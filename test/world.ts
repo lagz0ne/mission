@@ -114,8 +114,31 @@ const UNI_CARD = (cid: string) => GOOD_CARD(cid).replace("the check of leg one p
 /** An agent with two records on disk: the tools let it write nowhere. */
 export const TWIN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
+// The world is one fixed folder (the golden files hold its path), so two test runs at once would break each other.
+// A run takes the world for itself until its process ends; the next run waits.
+const LOCK = ROOT + ".lock";
+let mine = false;
+function takeWorld(): void {
+  if (mine) return;
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; } };
+  for (const until = Date.now() + 600_000; ;) {
+    try { mkdirSync(LOCK); break; } catch { /* held */ }
+    let pid = NaN;
+    try { pid = Number(readFileSync(join(LOCK, "pid"), "utf8")); } catch { /* the holder writes it in a moment */ }
+    let age = 0;
+    try { age = Date.now() - statSync(LOCK).mtimeMs; } catch { continue; }
+    if ((Number.isFinite(pid) && !alive(pid)) || (!Number.isFinite(pid) && age > 5000)) { rmSync(LOCK, { recursive: true, force: true }); continue; }
+    if (Date.now() > until) throw new Error(`the test world ${ROOT} is held by process ${pid} for 10 minutes`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  }
+  writeFileSync(join(LOCK, "pid"), String(process.pid));
+  mine = true;
+  process.on("exit", () => { try { rmSync(LOCK, { recursive: true, force: true }); } catch { /* gone */ } });
+}
+
 /** Makes the world new, from the fixtures. Gives its config. */
 export function buildWorld(): Config {
+  takeWorld();
   const fx = fixtures(), A = agents(fx);
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(ROOT, { recursive: true });
