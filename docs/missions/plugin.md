@@ -111,4 +111,5 @@ retire) -> `bin` -> `tools` (plugin, installs as `mission-test`) -> `socket` (bi
 Everything in this repo. Nothing outside it, except the test config file and the test install of the plugin.
 
 ## Now
-The road is in the ledger: `mission road mission/plugin`. Legs `codex`, `inject`, `diffs` and `bench` wait on the human.
+The road is in the ledger: `mission road mission/plugin`. All legs are done in code. Legs `codex`, `inject`, `diffs`,
+`bench` and `proof` wait on the human.

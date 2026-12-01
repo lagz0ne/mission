@@ -43,12 +43,18 @@ In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`
 `tab` and `readme` are done in code; they close when the human has answered leg `codex` (who reviews).
 
 ## Next steps
-1. Legs in road order: `mission road mission/plugin`. Next in code: `proof`.
-2. Leg `proof`: a throwaway lead on the cheapest model; a real `new`, `send`, `status`, `board` and `retire`; see
-   the rules arrive at the open of its session, the road nudge after a turn, and an agent tool called by the lead.
-   Do it on a second daemon with a home of its own (see "Traps"): there the setting for agent tools can be on, and
-   no live lead, live ledger or live tool sees the throwaway lead.
-3. `mission-health` is not ported yet.
+1. Legs in road order: `mission road mission/plugin`. All legs are done in code; what is left waits on the human.
+2. Leg `proof`, the half that is done (2026-12-01, on a second daemon with a home of its own, see "Traps"; nothing
+   live was touched): a fresh Paseo home takes the plugin from the git URL; `mission-setup` on a new Claude config
+   folder; `doctor`, `status`, `list`, `board`, `road`; `new` (workspace, lead on the cheapest model, labels,
+   prompt); `send`; `retire`; the Mission tab with a live lead on the board.
+3. Leg `proof`, the half that waits: the rules in the system prompt of a lead, an agent tool called by a lead, the
+   road nudge after a real turn, the guard hook in a real session. Each needs an answer of the model. The first turn
+   of the throwaway lead failed with "weekly limit". When a Claude login works on the second daemon: start it, set
+   `daemon.mcp.injectIntoAgents` there, `mission new sandbox/<slug> "<a goal that asks for mission_road, for the
+   first line of its rules, and for a WAITING line with no road>"`, then read `paseo logs <id>` for the tool call,
+   the quoted rule and the one message of the nudge.
+4. `mission-health` is not ported yet.
 
 ## Waiting on the human
 - Leg `codex`: codex is not logged in on the first machine, so no cross-review by a second model family.
@@ -56,6 +62,9 @@ In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`
   `daemon.mcp.injectIntoAgents` is on; the default is off. With it on, each agent also gets Paseo's own 43 tools
   (`create_agent`, `kill_agent`, `update_agent` ...), which pass by the lead guard unless they are switched off for
   the provider (`agents.providers.<id>.paseoTools.disabledTools`).
+- Leg `proof`: the half of the proof that needs a model answer (see "Next steps"). The Claude login in the lead's own
+  environment hit its weekly limit; the working one is in the config of the live daemon, which the lead does not
+  read without a yes.
 - Leg `diffs`: the differences below.
 - Leg `bench`: road is 1.1x, not 5x. Bash road reads one file in about 36 ms and asks Paseo nothing. An empty bun
   script alone starts in 5 ms, and the bin needs about 30 ms (start, load, one talk with the plugin). Inside the
@@ -113,6 +122,10 @@ the log of the road nudge stays `~/.cache/lead-budget/road-nudge.log`.
   `http://127.0.0.1:<port>/` with a headless browser: the workspace, then "Mission" in the list of new tabs. The
   live daemon serves no web app and its settings are not ours to change. The second daemon starts a download of a
   speech model into its home; delete the home after.
+- For a lead on the second daemon, start that daemon with `env -i` and only what it needs (PATH, the login of the
+  provider, a `HOME` and a `CLAUDE_CONFIG_DIR` of its own): else its sessions get the environment of the session
+  that started it, the Claude hooks of the machine, and the log of the road nudge lands in the real home.
+  `claudeHome` in the config file of the mission tools names that Claude folder, for the context numbers.
 - The panel test draws the panel with `react-test-renderer` (dev only) and `mock.module` for `react-native` and
   `@getpaseo/plugin/client`. In bun a mocked module is mocked for every test file of the run: no other test may
   import those two.
