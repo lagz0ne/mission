@@ -403,6 +403,13 @@
   "code": 0
  },
  {
+  "name": "guard: a wide space between paseo and run",
+  "hook": "guard",
+  "stdin": "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"paseo　run --label role=lead\"}}",
+  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"A lead is made only by the mission tool. To make this chat the lead of a mission that has no lead: mission adopt <project>/<slug>. To start a new lead: mission start <project>/<slug>. Both point to the lead that holds the mission, if one does.\"}}\n",
+  "code": 0
+ },
+ {
   "name": "guard: the mission tool itself",
   "hook": "guard",
   "stdin": "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"mission start alpha/x\"}}",

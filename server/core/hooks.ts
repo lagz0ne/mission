@@ -64,26 +64,33 @@ export function stopHook(cfg: Config, agentId: string, input: string, now: () =>
 /** Runs a mission command and gives what it printed. */
 export type Run = (argv: string[]) => Promise<{ code: number; stdout: string }>;
 const cut = (text: string): string => text.replace(/\n+$/, "");
+/** How long each command of the hook may take, in seconds, as the bash hook gave them with "timeout". */
+export const HOOK_SECONDS = { ledger: 20, road: 20, board: 30, rules: 10 };
+/** A command that takes too long counts as failed, with no output (exit 124, as "timeout" gives): the rest of the hook still speaks. */
+const within = (run: Run, argv: string[], seconds: number): Promise<{ code: number; stdout: string }> => new Promise((done) => {
+  const timer = setTimeout(() => done({ code: 124, stdout: "" }), seconds * 1000);
+  run(argv).then((r) => { clearTimeout(timer); done(r); }, () => { clearTimeout(timer); done({ code: 1, stdout: "" }); });
+});
 
 /**
  * The SessionStart hook of Claude Code after a compaction: a lead gets its road, its open streams and its rules again.
  * The summary can drop them; the ledger cannot. Gives the text to print; "" for a session that is no lead.
  */
-export async function sessionStartHook(cfg: Config, agentId: string, run: Run): Promise<string> {
+export async function sessionStartHook(cfg: Config, agentId: string, run: Run, seconds = HOOK_SECONDS): Promise<string> {
   if (!agentId) return "";
   const all = agentRecords(cfg, agentId);
   // two records for one id name no lead: the bash hook read two roles there, and neither was "lead"
   const L = all.length === 1 ? leadOf(all[0].labels) : null;
   if (!L) return "";
-  const p = L.project, s = L.mission, ledger = await run(["ledger", `${p}/${s}`]);
+  const p = L.project, s = L.mission, ledger = await within(run, ["ledger", `${p}/${s}`], seconds.ledger);
   if (ledger.code !== 0) return "";
-  const road = await run(["road", `${p}/${s}`]);
+  const road = await within(run, ["road", `${p}/${s}`], seconds.road);
   let text = `Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n${road.code === 0 ? cut(road.stdout) : ""}\n\n${cut(ledger.stdout)}\nBefore you act on a stream, run: mission ledger ${p}/${s} --verify\nYour next report to the human starts with: mission road ${p}/${s}\n`;
   if (s === "reporter") {
     // a reporter also gets the board of its project, so it does not build it again from memory
-    const board = await run(["board", p]);
+    const board = await within(run, ["board", p], seconds.board);
     text += `\nThe board of ${p} now:\n${board.code === 0 ? cut(board.stdout) : ""}\nNext: mission news ${p} --mark. Your next report starts with: mission board ${p}\n`;
-    text += `\nYour rules (the summary can drop them):\n${cut((await run(["rules", `${p}/reporter`])).stdout)}\n`;
-  } else text += `\nYour mission rules (the summary can drop them):\n${cut((await run(["rules", `${p}/${s}`])).stdout)}\n`;
+    text += `\nYour rules (the summary can drop them):\n${cut((await within(run, ["rules", `${p}/reporter`], seconds.rules)).stdout)}\n`;
+  } else text += `\nYour mission rules (the summary can drop them):\n${cut((await within(run, ["rules", `${p}/${s}`], seconds.rules)).stdout)}\n`;
   return text;
 }

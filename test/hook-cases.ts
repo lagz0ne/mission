@@ -69,6 +69,7 @@ export function hookCases(fx: Fx): HookCase[] {
   guard("run at the end of the command", "echo role=lead && paseo run");
   guard("run before a sign", "paseo run; echo role=lead");
   guard("a letter that is not ASCII after run", "paseo runé role=lead");
+  guard("a wide space between paseo and run", "paseo　run --label role=lead");
   guard("the mission tool itself", "mission start alpha/x");
   guard("paseo agent archive", "paseo agent archive x # role=lead");
   guard("an empty command", "");

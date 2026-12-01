@@ -60,17 +60,19 @@ describe("the plugin", () => {
   test("the road nudge: a lead whose turn ends with a report that has no road gets the words of the Stop hook as one message", async () => {
     const A = agents(fixtures()), gold: { name: string; stdout: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
     const reason = (name: string): string => JSON.parse(gold.find((g) => g.name === name)!.stdout).reason;
-    const sent: [string, string][] = []; let reads = 0, failSend = false;
+    const sent: [string, string][] = [], how: unknown[] = []; let reads = 0, failSend = false;
     const paseo = (labels: Record<string, string>, text: string, turnId = "t1") => ({ agents: { ref: (id: string) => ({
-      timeline: { refetch: async () => { reads++; return { agent: { labels }, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
+      timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent: { labels }, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
       refresh: async () => ({ agent: { labels } }),
-      send: async (t: string) => { if (failSend) throw new Error("the agent is gone"); sent.push([id, t]); },
+      send: async (t: string, o: unknown) => { if (failSend) throw new Error("the agent is gone"); how.push(o); sent.push([id, t]); },
     }) } });
     const end = (a: { id: string; cwd: string; labels: Record<string, string> }, text: string, more: Record<string, unknown> = {}) =>
       hooks["agent.turn.after"]({ agent: { id: a.id, workspaceId: null, parentAgentId: null, provider: "claude", cwd: a.cwd, title: null, background: false, metadata: {} }, turnId: "t1", outcome: { kind: "completed" }, ...more }, { paseo: paseo(a.labels, text) });
     // the third mission of alpha has two legs that wait on the human
     await end(A.l2, "WAITING: jobs - the build runs");
     expect(sent).toEqual([[A.l2.id, reason("stop: jobs and no road, while legs wait on the human")]]);
+    // the last turn is read whole and as a reader sees it; the words never cut a running turn off
+    expect(how).toEqual([{ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }, { activeTurnBehavior: "steer" }]);
     // the turn that the nudge started is not judged; the one after it is
     await end(A.l2, "WAITING: jobs - the build runs");
     expect(sent.length).toBe(1);

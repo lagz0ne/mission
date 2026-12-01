@@ -75,6 +75,24 @@ describe("the hook bin, as Claude Code starts it", () => {
   }, 30_000);
 });
 
+describe("a command of the hook that takes too long", () => {
+  const A = agents(fixtures()), fast = { ledger: 0.05, road: 0.05, board: 0.05, rules: 0.05 };
+  const run = (slow: string) => async (argv: string[]) => (argv[0] === slow ? new Promise<never>(() => {}) : runCli(argv, { cfg: worldConfig(), agentId: A.l0.id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
+  test("the road hangs: the lead still gets its ledger and its rules; the ledger hangs: nothing, as in bash", async () => {
+    buildWorld();
+    const whole = GOLD[cases.findIndex((c) => c.name === "session-start: a lead that runs")].stdout, first = "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n";
+    const noRoad = await sessionStartHook(worldConfig(), A.l0.id, run("road"), fast);
+    expect(noRoad.startsWith(first + "\n\n")).toBe(true);
+    expect(whole.endsWith(noRoad.slice(first.length))).toBe(true);
+    expect(noRoad.length).toBeGreaterThan(2000);
+    expect(await sessionStartHook(worldConfig(), A.l0.id, run("ledger"), fast)).toBe("");
+    const noRules = await sessionStartHook(worldConfig(), A.l0.id, run("rules"), fast);
+    expect(noRules.endsWith("Your mission rules (the summary can drop them):\n\n")).toBe(true);
+    // a command that fails by a fault counts as failed too
+    expect(await sessionStartHook(worldConfig(), A.l0.id, async () => { throw new Error("broken"); }, fast)).toBe("");
+  });
+});
+
 describe("who is a lead, and what makes one by hand", () => {
   test("a lead has the role, a project and a mission", () => {
     expect(leadOf({ role: "lead", project: "a", mission: "b" })).toEqual({ project: "a", mission: "b" });

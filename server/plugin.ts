@@ -49,8 +49,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: R
     try {
       const cfg = config();
       if (request.purpose !== "interactive" || projectOf(cfg, request.cwd) === null) return;
-      const lead = leadHere(cfg, request.labels, request.cwd);
-      return { ...request, tools: [...request.tools, ...tools], ...(lead ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), leadPrompt(cfg, lead)] } : {}) };
+      // a fault in the rules of a lead must not cost it its tools
+      let rules: string[] = [];
+      try { const lead = leadHere(cfg, request.labels, request.cwd); if (lead) rules = [leadPrompt(cfg, lead)]; }
+      catch (err) { console.error(`mission: agent.open.before gave the lead no rules: ${(err as Error).message}`); }
+      return { ...request, tools: [...request.tools, ...tools], ...(rules.length > 0 ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...rules] } : {}) };
     } catch (err) {
       console.error(`mission: agent.open.before left the agent unchanged: ${(err as Error).message}`);
       return;
@@ -61,10 +64,12 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: R
   const nudge = roadNudgeHook(config, (t) => console.warn(t));
   const offTurn = server.addHook("agent.turn.after", async (end, { paseo: api }) => nudge(end, {
     turn: async (id, turnId) => {
-      const agent = api.agents.ref(id), page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      // "projected": the rows as a reader sees them, each message of the agent whole, not in the pieces it came in
+      const agent = api.agents.ref(id), page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
       return { labels: (page.agent ?? (await agent.refresh())?.agent)?.labels ?? {}, text: lastText(page.entries as Entry[], turnId) };
     },
-    send: (id, text) => api.agents.ref(id).send(text),
+    // "steer": when the human started a new turn in the meantime, the words go into that turn; they never cut it off
+    send: (id, text) => api.agents.ref(id).send(text, { activeTurnBehavior: "steer" }),
   }));
 
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
