@@ -14,6 +14,8 @@ export function S(v: unknown): string {
   return typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v);
 }
 export const pad = (s: string, n: number): string => { const l = clen(s); return l < n ? s + " ".repeat(n - l) : s; };
+/** printf '%-<n>s' of bash: it counts bytes, so a name with a sign of two bytes gets one space less. */
+export const padBytes = (s: string, n: number): string => { const l = Buffer.byteLength(s); return l < n ? s + " ".repeat(n - l) : s; };
 export const cut = (s: string, n: number): string => (clen(s) > n ? cps(s).slice(0, n - 1).join("") + "…" : s);
 export const rep = (c: string, n: number): string => c.repeat(Math.max(0, n));
 
@@ -53,20 +55,22 @@ export const cutChars = (s: string, n: number): string => cps(s).slice(0, n).joi
 export const lastLine = (s: string): string => { const a = s.split("\n"); return a[a.length - 1]; };
 
 // The order of bash globs and sort in an en_US.UTF-8 locale: letters and digits first (case does not count, signs do
-// not count), then the signs break a tie: - before . before _ before a letter or a digit.
-const rank = (c: string): number => (c === "-" ? 0 : c === "." ? 1 : c === "_" ? 2 : /[0-9]/.test(c) ? 3 : 4);
+// not count); then the case breaks a tie (lower before upper); then the signs: a space before - before . before _
+// before a letter or a digit. (Found by tests against sort; 2 of 1500 sets of made-up words with signs inside still differ.)
+const rank = (c: string): number => (c === " " ? -1 : c === "-" ? 0 : c === "." ? 1 : c === "_" ? 2 : /[0-9]/.test(c) ? 3 : 4);
 const alnum = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export function collate(a: string, b: string): number {
   const x = alnum(a), y = alnum(b);
   if (x !== y) return x < y ? -1 : 1;
+  const ca = a.replace(/[^a-zA-Z0-9]/g, ""), cb = b.replace(/[^a-zA-Z0-9]/g, "");
+  for (let i = 0; i < ca.length; i++) if (ca[i] !== cb[i]) return ca[i] === ca[i].toLowerCase() ? -1 : 1;
   const la = a.toLowerCase(), lb = b.toLowerCase();
   for (let i = 0; i < la.length && i < lb.length; i++) {
     if (la[i] === lb[i]) continue;
     const d = rank(la[i]) - rank(lb[i]);
     return d !== 0 ? d : la[i] < lb[i] ? -1 : 1;
   }
-  if (la.length !== lb.length) return la.length - lb.length;
-  return a === b ? 0 : a > b ? -1 : 1;  // lower case before upper case
+  return la.length - lb.length;
 }
 
 const two = (n: number): string => String(n).padStart(2, "0");

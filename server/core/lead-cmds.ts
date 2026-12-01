@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync, writeFileSync 
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { actor, agentRecord, type Ctx, die, type Mission, split, title } from "./ctx.ts";
-import { collate, iso, pad, S, tsvRead } from "./jq.ts";
+import { collate, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { legs, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
 import type { PaseoPort, PortAgent } from "./port.ts";
@@ -61,15 +61,16 @@ async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
 }
 
 /** Only one start of a mission runs at a time. The lock is the one the bash CLI takes (flock on the same file). */
-async function lock(c: Ctx, m: Mission): Promise<() => void> {
+async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
   const dir = join(c.cfg.ledgerDir, m.p), f = join(dir, `.${m.s}.lock`);
   mkdirSync(dir, { recursive: true });
   const busy = (): never => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`);
-  const got = await new Promise<(() => void) | "busy" | "no flock">((done) => {
+  const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
     // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
     const ch = startProcess("flock", ["-n", f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
     ch.on("error", () => done("no flock"));
-    ch.stdout.once("data", () => done(() => { ch.stdin.end(); }));
+    // letting go is done only when the child is gone: the next start in this process must find the lock free
+    ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));
     ch.on("close", () => done("busy"));
   });
   if (got === "busy") return busy();
@@ -78,7 +79,7 @@ async function lock(c: Ctx, m: Mission): Promise<() => void> {
   const d = f + ".d";
   try { if (Date.now() - statSync(d).mtimeMs > 600_000) rmdirSync(d); } catch { /* none */ }
   try { mkdirSync(d); } catch { return busy(); }
-  return () => { try { rmdirSync(d); } catch { /* gone */ } };
+  return async () => { try { rmdirSync(d); } catch { /* gone */ } };
 }
 /** Says where the lead of this mission is, when another open lead holds it. */
 async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean> {
@@ -119,7 +120,7 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
     if (await taken(c, P, m)) return 1;
     await spawn(c, P, m, "1", "", takeover(c, m));
     return 0;
-  } finally { free(); }
+  } finally { await free(); }
 }
 /** new <project/slug> "<goal>": a mission with no handoff file yet */
 export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
@@ -133,7 +134,7 @@ export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
 Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
 ${rules(m)}`);
     return 0;
-  } finally { free(); }
+  } finally { await free(); }
 }
 
 /** send <project/slug> "<text>" [--ask] */
@@ -159,7 +160,7 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
 }
 
 const STATUS_W = [7, 24, 8, 8, 4, 6, 6];
-const statusLine = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? pad(x, STATUS_W[i]) : x)).join(" ");
+const statusLine = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? padBytes(x, STATUS_W[i]) : x)).join(" ");
 /** The age of an agent in hours, as: floor((now - CreatedAt) / 3600) */
 const ageH = (c: Ctx, a: PortAgent): string => { const t = Date.parse(a.createdAt.replace(/\.[0-9]+Z$/, "Z")); return Number.isNaN(t) ? "" : String(Math.floor((c.now() - t) / 3600_000)); };
 
@@ -186,7 +187,7 @@ export async function cmdList(c: Ctx): Promise<void> {
   const P = await c.paseo(), out: string[] = [];
   for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) {
     const ids = (await leadsOf(P, { p, s })).map((x) => short(x.id)).join(",");
-    out.push(`${pad(p, 7)} ${pad(s, 28)} ${ids === "" ? "-" : ids}`);
+    out.push(`${padBytes(p, 7)} ${padBytes(s, 28)} ${ids === "" ? "-" : ids}`);
   }
   for (const l of out.sort(collate)) c.w(l);
 }
@@ -233,7 +234,7 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
     await mtag(c, P, m, me, gen, "", mine || w);
     c.w(`${short(me)} is the lead of ${m.p}/${m.s} (gen ${gen}). Next: mission road ${m.p}/${m.s}`);
     return 0;
-  } finally { free(); }
+  } finally { await free(); }
 }
 
 /** reporter <project>: start the reporter of a project, or show its lead */

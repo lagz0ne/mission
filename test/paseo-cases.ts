@@ -46,6 +46,8 @@ export function paseoCases(fx: Fx): Case[] {
       s("adopt", "gamma/solo"), as(A.solo.id, "adopt", "gamma/solo"), as(A.chat.id, "adopt", "gamma/shared"), as(A.chat.id, "adopt", a0), as(A.child.id, "adopt", a3),
       as(A.l1.id, "adopt", a1), as(A.orphan.id, "adopt", b1), as(A.nameless.id, "adopt", b0), as(A.solo.id, "adopt"), s("status"), s("doctor"),
     ] },
+    // bash pads with printf, which counts bytes: a name with signs of two bytes gets fewer spaces
+    { name: "a name with signs of two bytes", setup: (st) => { st.agents.find((x) => x.id === A.l1.id)!.labels.mission = "été"; }, steps: [s("status"), s("list")] },
     // a Paseo in disorder: what the doctor is for
     { name: "doctor of a mess", setup: (st) => {
       const find = (id: string) => st.agents.find((x) => x.id === id)!;

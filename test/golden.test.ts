@@ -31,7 +31,7 @@ describe("same output as the bash CLI", () => {
         // and "find" says that a project has no ledger folder yet; the new tools say nothing there
         const said = g.stderr.split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
         if (!/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: said });
-        expect({ what, code: r.code }).toEqual({ what, code: g.code === 0 ? 0 : r.code === 0 ? g.code : r.code });
+        expect({ what, code: r.code }).toEqual({ what, code: g.code });
       }
       expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
       expect(loadState(STATE).calls).toEqual(gold.paseo);
