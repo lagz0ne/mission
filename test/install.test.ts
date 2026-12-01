@@ -2,7 +2,7 @@
 // folder of its own; no settings and no bin folder of this machine is read or written.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherText, mergeHooks, setup, wantedHooks } from "../bin/setup-lib.ts";
@@ -18,47 +18,75 @@ const OLD = {
   model: "a-model", permissions: { allow: ["Bash(ls:*)"] },
   hooks: {
     PreToolUse: [{ matcher: "Read|Bash", hooks: [{ type: "command", command: "/usr/bin/node /opt/tools/gate.mjs", timeout: 10 }] }, { matcher: "Bash", hooks: [{ type: "command", command: "/opt/tools/mission-guard.sh" }] }],
-    Stop: [{ hooks: [{ type: "command", command: "/usr/bin/node /opt/tools/lead-budget.mjs", timeout: 20 }, { type: "command", command: "/opt/tools/other.sh" }] }, { hooks: [{ type: "command", command: "/opt/tools/effort.sh", timeout: 10 }] }],
+    Stop: [{ hooks: [{ type: "command", command: "/usr/bin/node-24 /opt/tools/lead-budget.mjs", timeout: 20 }, { type: "command", command: "/opt/tools/other.sh" }] }, { hooks: [{ type: "command", command: "/opt/tools/effort.sh", timeout: 10 }] }],
     SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "/opt/tools/lead-ledger.sh" }] }],
     Notification: [{ hooks: [{ type: "command", command: "/opt/tools/notify.sh" }] }],
   },
   env: { A: "1" },
 };
+const [GATE, GUARD_SH, BUDGET, OTHER, EFFORT, LEDGER_SH, NOTIFY] = ["/usr/bin/node /opt/tools/gate.mjs", "/opt/tools/mission-guard.sh", "/usr/bin/node-24 /opt/tools/lead-budget.mjs", "/opt/tools/other.sh", "/opt/tools/effort.sh", "/opt/tools/lead-ledger.sh", "/opt/tools/notify.sh"];
 const commands = (s: any): string[] => Object.values(s.hooks ?? {}).flatMap((groups: any) => groups.flatMap((g: any) => g.hooks.map((h: any) => h.command)));
+const one = (command: string, event = "Stop") => ({ hooks: { [event]: [{ hooks: [{ type: "command", command }] }] } });
 
 describe("the hooks in the settings of Claude Code", () => {
-  test("the three lead hooks go in; each other key and hook stays; the bash hooks stay and are named", () => {
+  test("the guard and the compact hook go in; each other key and hook stays; the bash hooks stay and are named", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"));
     expect({ ...settings, hooks: undefined }).toEqual({ ...OLD, hooks: undefined });
     expect(Object.keys(settings)).toEqual(Object.keys(OLD));
-    expect(commands(settings)).toEqual([...commands(OLD).slice(0, 2), "'/b/mission-hook' guard", ...commands(OLD).slice(2, 5), "'/b/mission-hook' stop", commands(OLD)[5], "'/b/mission-hook' session-start", commands(OLD)[6]]);
+    expect(Object.keys(settings.hooks)).toEqual(Object.keys(OLD.hooks));
+    expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY]);
     expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
-    expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 60 }] });
-    expect(settings.hooks.Stop.at(-1)).toEqual({ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 20 }] });
+    expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
+    // the road nudge is the plugin's: no Stop hook goes in, so a lead is never told twice
+    expect(settings.hooks.Stop).toEqual(OLD.hooks.Stop);
     expect(notes.length).toBe(3);
     expect(notes.every((t) => t.includes("--replace-bash"))).toBe(true);
     expect(JSON.stringify(OLD)).not.toContain("mission-hook");  // what came in is not changed
   });
-  test("a second run changes nothing; a run from another folder moves the hooks, it does not double them", () => {
-    const once = mergeHooks(OLD, wantedHooks("/b/mission-hook")).settings, twice = mergeHooks(once, wantedHooks("/b/mission-hook")).settings;
-    expect(twice).toEqual(once);
+  test("a second run changes nothing, also when a hook of another tool was put after ours; a run from another folder moves the hooks, it does not double them", () => {
+    const once = mergeHooks(OLD, wantedHooks("/b/mission-hook")).settings;
+    expect(mergeHooks(once, wantedHooks("/b/mission-hook")).settings).toEqual(once);
+    const later = structuredClone(once);
+    later.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: "/opt/tools/late.sh" }] });
+    expect(mergeHooks(later, wantedHooks("/b/mission-hook")).settings).toEqual(later);
     const moved = mergeHooks(once, wantedHooks("/c d/mission-hook")).settings;
-    expect(commands(moved).filter((c) => c.includes("mission-hook"))).toEqual(["'/c d/mission-hook' guard", "'/c d/mission-hook' stop", "'/c d/mission-hook' session-start"]);
+    expect(commands(moved).filter((c) => c.includes("mission-hook"))).toEqual(["'/c d/mission-hook' guard", "'/c d/mission-hook' session-start"]);
+  });
+  test("a hook of ours in an old form is put right, not doubled: with words after it, with another timeout, or the Stop hook of an older setup", () => {
+    const old = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard 2>/dev/null", timeout: 10 }] }], SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 60 }] }],
+      Stop: [{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 20 }, { type: "command", command: OTHER }] }] } };
+    const got = mergeHooks(old, wantedHooks("/b/mission-hook")).settings;
+    expect(commands(got)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER]);
+    expect(got.hooks.SessionStart[0].hooks[0].timeout).toBe(90);
   });
   test("--replace-bash takes the three bash hooks out and nothing else; a group left empty goes too", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"), { replaceBash: true });
-    expect(commands(settings)).toEqual(["/usr/bin/node /opt/tools/gate.mjs", "'/b/mission-hook' guard", "/opt/tools/other.sh", "/opt/tools/effort.sh", "'/b/mission-hook' stop", "'/b/mission-hook' session-start", "/opt/tools/notify.sh"]);
+    expect(commands(settings)).toEqual([GATE, "'/b/mission-hook' guard", OTHER, EFFORT, "'/b/mission-hook' session-start", NOTIFY]);
     expect(settings.hooks.PreToolUse.length).toBe(2);
-    expect(settings.hooks.Stop[0]).toEqual({ hooks: [{ type: "command", command: "/opt/tools/other.sh" }] });
+    expect(settings.hooks.Stop[0]).toEqual({ hooks: [{ type: "command", command: OTHER }] });
     expect(notes.map((t) => t.split(": ")[0])).toEqual(["took out the bash hook", "took out the bash hook", "took out the bash hook"]);
+  });
+  test("a bash hook is known in the forms people write it; a hook that only names one is left, and said", () => {
+    for (const cmd of ["~/.local/bin/lead-budget.mjs", "node ~/.local/bin/lead-budget.mjs 2>/dev/null", "/usr/bin/node-24 '/a b/lead-budget.mjs'", "~/.local/bin/mission-guard.sh || true", 'bash "$HOME/.local/bin/lead-ledger.sh"']) {
+      const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
+      expect({ cmd, left: commands(r.settings).includes(cmd), notes: r.notes }).toEqual({ cmd, left: false, notes: [`took out the bash hook: ${cmd}`] });
+    }
+    for (const cmd of ["cat /x/lead-ledger.sh", "echo mission-guard.sh", "bash -c 'x; ~/bin/lead-budget.mjs'"]) {
+      const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
+      expect({ cmd, left: commands(r.settings).includes(cmd), said: r.notes.some((t) => t.startsWith("left as it is, look at it by hand") && t.endsWith(cmd)) }).toEqual({ cmd, left: true, said: true });
+    }
+    // a hook that only says our name is not ours
+    for (const cmd of ["echo mission-hook stop", "/opt/x/mission-hook-2 stop", "mission-hook", "/opt/x/mission-hook other"]) expect(commands(mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { remove: true }).settings)).toEqual([cmd]);
   });
   test("--remove takes out only what the setup put in", () => {
     const withOurs = mergeHooks(OLD, wantedHooks("/b/mission-hook")).settings;
-    expect(mergeHooks(withOurs, wantedHooks("/b/mission-hook"), { remove: true }).settings).toEqual(OLD);
+    const back = mergeHooks(withOurs, wantedHooks("/b/mission-hook"), { remove: true });
+    expect(back.settings).toEqual(OLD);
+    expect(back.notes).toEqual([]);
     expect(mergeHooks({ hooks: mergeHooks({}, wantedHooks("/b/mission-hook")).settings.hooks }, wantedHooks("/x/mission-hook"), { remove: true }).settings).toEqual({});
   });
   test("settings with no hooks, and settings that are not what hooks look like", () => {
-    expect(commands(mergeHooks({ model: "m" }, wantedHooks("/b/mission-hook")).settings)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", "'/b/mission-hook' stop"]);
+    expect(commands(mergeHooks({ model: "m" }, wantedHooks("/b/mission-hook")).settings)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start"]);
     for (const bad of [null, [], "x", { hooks: [] }, { hooks: "x" }, { hooks: { Stop: {} } }, { hooks: { Stop: [null] } }, { hooks: { PreToolUse: [{ matcher: "Bash" }] } }]) expect(() => mergeHooks(bad, wantedHooks("/b/mission-hook"))).toThrow();
   });
 });
@@ -82,10 +110,20 @@ describe("mission-setup on files", () => {
     expect(readFileSync(f.settings, "utf8")).toBe(after);
     expect(readdirSync(join(f.home, "claude")).sort()).toEqual(["settings.json", "settings.json.bak-20261201-040000"]);
   });
-  test("no settings file yet: it is made, with no copy; settings that are not JSON: nothing is touched", () => {
+  test("two changes in one second: the second copy gets a name of its own, the first copy stays", () => {
+    const f = fresh(), text = JSON.stringify(OLD);
+    writeFileSync(f.settings, text);
+    setup({ checkout: REPO, binDir: f.bin, settings: f.settings, now: NOW });
+    const mid = readFileSync(f.settings, "utf8");
+    setup({ checkout: REPO, binDir: f.bin, settings: f.settings, replaceBash: true, now: NOW });
+    expect(readFileSync(f.settings + ".bak-20261201-040000", "utf8")).toBe(text);
+    expect(readFileSync(f.settings + ".bak-20261201-040000-2", "utf8")).toBe(mid);
+  });
+  test("no settings file yet: it is made, for the user only, with no copy; settings that are not JSON: nothing is touched", () => {
     const f = fresh();
     expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, now: NOW }).code).toBe(0);
-    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(2);
+    expect(statSync(f.settings).mode & 0o777).toBe(0o600);
     expect(readdirSync(join(f.home, "claude"))).toEqual(["settings.json"]);
     const g = fresh();
     writeFileSync(g.settings, '{ "model": ');
@@ -93,6 +131,34 @@ describe("mission-setup on files", () => {
     expect({ code: r.code, said: r.lines[0].startsWith("NOT changed: ") }).toEqual({ code: 1, said: true });
     expect(readFileSync(g.settings, "utf8")).toBe('{ "model": ');
     expect(readdirSync(join(g.home, "claude"))).toEqual(["settings.json"]);
+  });
+  // root reads each file, so the case cannot be made as root
+  test.skipIf(process.getuid?.() === 0)("settings that cannot be read are never written over", () => {
+    const f = fresh();
+    writeFileSync(f.settings, JSON.stringify(OLD));
+    chmodSync(f.settings, 0o000);
+    const r = setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, now: NOW });
+    chmodSync(f.settings, 0o600);
+    expect({ code: r.code, said: r.lines[0].includes("cannot be read") }).toEqual({ code: 1, said: true });
+    expect(readFileSync(f.settings, "utf8")).toBe(JSON.stringify(OLD));
+    expect(readdirSync(join(f.home, "claude"))).toEqual(["settings.json"]);
+  });
+  test("settings that are a link stay a link, and the file behind it gets the hooks; a link to nothing is refused", () => {
+    const f = fresh(), real = join(f.home, "dotfiles", "claude-settings.json");
+    mkdirSync(join(f.home, "dotfiles"));
+    writeFileSync(real, JSON.stringify(OLD, null, 2) + "\n");
+    symlinkSync(real, f.settings);
+    expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, now: NOW }).code).toBe(0);
+    expect(lstatSync(f.settings).isSymbolicLink()).toBe(true);
+    expect(commands(JSON.parse(readFileSync(real, "utf8"))).filter((c) => c.includes("mission-hook")).length).toBe(2);
+    expect(JSON.parse(readFileSync(f.settings + ".bak-20261201-040000", "utf8"))).toEqual(OLD);
+    expect(readdirSync(join(f.home, "dotfiles"))).toEqual(["claude-settings.json"]);
+    const g = fresh();
+    symlinkSync(join(g.home, "nowhere.json"), g.settings);
+    const r = setup({ checkout: REPO, binDir: g.bin, settings: g.settings, launchers: false, now: NOW });
+    expect({ code: r.code, said: r.lines[0].includes("a link to a file that is not there") }).toEqual({ code: 1, said: true });
+    expect(lstatSync(g.settings).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(g.home, "nowhere.json"))).toBe(false);
   });
   test("a mission in the bin folder that is not a launcher stays, until --replace-bash moves it aside", () => {
     const f = fresh();
@@ -106,6 +172,7 @@ describe("mission-setup on files", () => {
     const r2 = setup({ checkout: REPO, binDir: f.bin, settings: f.settings, hooks: false, replaceBash: true, now: NOW });
     expect(r2.code).toBe(0);
     expect(readFileSync(join(f.bin, "mission.before-setup-20261201-040000"), "utf8")).toBe("#!/bin/bash\necho the bash CLI\n");
+    expect(statSync(join(f.bin, "mission.before-setup-20261201-040000")).mode & 0o777).toBe(0o755);
     expect(readFileSync(join(f.bin, "mission"), "utf8")).toBe(launcherText("mission", REPO));
   });
   test("--dry-run says what it would do and writes nothing; --remove takes out the launchers and the hooks, and leaves a file that is not its own", () => {
@@ -127,7 +194,7 @@ describe("mission-setup on files", () => {
 
 describe("the launchers", () => {
   // no daemon of this machine is named here
-  const env = (home: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", MISSION_NOW: "1796097600", FAKE_HOME: home });
+  const env = (): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", MISSION_NOW: "1796097600" });
   test("a plugin that Paseo keeps is found again after an update gave its folder a new name", () => {
     buildWorld();
     const f = fresh(), plugins = join(f.home, "paseo", "plugins", "mission"), key = "alpha/" + fixtures().missions.alpha[0];
@@ -135,23 +202,35 @@ describe("the launchers", () => {
     symlinkSync(REPO, join(plugins, "id-one", "checkout"));
     expect(setup({ checkout: join(plugins, "id-one", "checkout"), binDir: f.bin, settings: f.settings, now: NOW }).code).toBe(0);
     expect(readFileSync(join(f.bin, "mission"), "utf8")).toContain(`for d in '${plugins}'/*/checkout/bin; do`);
-    const want = spawnSync(join(REPO, "bin", "mission"), ["rules", key], { encoding: "utf8", env: env(f.home) });
-    const run = () => spawnSync(join(f.bin, "mission"), ["rules", key], { encoding: "utf8", env: env(f.home) });
+    const want = spawnSync(join(REPO, "bin", "mission"), ["rules", key], { encoding: "utf8", env: env() });
+    const run = () => spawnSync(join(f.bin, "mission"), ["rules", key], { encoding: "utf8", env: env() });
     expect(want.stdout.length).toBeGreaterThan(200);
     expect({ stdout: run().stdout, code: run().status }).toEqual({ stdout: want.stdout, code: 0 });
     renameSync(join(plugins, "id-one"), join(plugins, "id-two"));
     expect({ stdout: run().stdout, code: run().status }).toEqual({ stdout: want.stdout, code: 0 });
     // the hook through its launcher, as the settings name it
     const guard = JSON.parse(readFileSync(f.settings, "utf8")).hooks.PreToolUse[0].hooks[0].command;
-    const deny = spawnSync("sh", ["-c", guard], { input: JSON.stringify({ tool_input: { command: "paseo run --label role=lead x" } }), encoding: "utf8", env: env(f.home) });
+    const deny = spawnSync("sh", ["-c", guard], { input: JSON.stringify({ tool_input: { command: "paseo run --label role=lead x" } }), encoding: "utf8", env: env() });
     expect(JSON.parse(deny.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
     // the plugin is gone: the command says so, the hook says nothing and lets the session go on
     rmSync(join(plugins, "id-two"), { recursive: true });
     const none = run();
     expect({ code: none.status, said: none.stderr.includes("no plugin at " + plugins) }).toEqual({ code: 127, said: true });
-    const quiet = spawnSync("sh", ["-c", guard], { input: "{}", encoding: "utf8", env: env(f.home) });
+    const quiet = spawnSync("sh", ["-c", guard], { input: "{}", encoding: "utf8", env: env() });
     expect({ stdout: quiet.stdout, stderr: quiet.stderr, code: quiet.status }).toEqual({ stdout: "", stderr: "", code: 0 });
   }, 60_000);
+  test("an update left two folders: the launcher takes the newest; a folder with no bin yet is passed by", () => {
+    const f = fresh(), plugins = join(f.home, "paseo", "plugins", "mission");
+    const make = (id: string, says: string | null, at: number) => {
+      mkdirSync(join(plugins, id, "checkout", "bin"), { recursive: true });
+      if (says !== null) writeFileSync(join(plugins, id, "checkout", "bin", "mission.ts"), `console.log("${says}");\n`);
+      utimesSync(join(plugins, id, "checkout", "bin"), at, at);
+    };
+    make("b-old", "old", 1000); make("a-new", "new", 2000); make("c-half", null, 3000);
+    setup({ checkout: join(plugins, "b-old", "checkout"), binDir: f.bin, settings: f.settings, hooks: false, now: NOW });
+    const r = spawnSync(join(f.bin, "mission"), [], { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
+    expect({ stdout: r.stdout, code: r.status }).toEqual({ stdout: "new\n", code: 0 });
+  });
   test("a checkout that Paseo does not keep is named as it is, also with a sign of the shell in its path", () => {
     expect(launcherText("mission", "/src/mission")).toContain("for d in '/src/mission/bin'; do");
     expect(launcherText("mission", "/src/it's here/mission")).toContain("for d in '/src/it'\\''s here/mission/bin'; do");
@@ -164,16 +243,36 @@ describe("the launchers", () => {
     const r = spawnSync(join(f.bin, "mission"), ["a b", "c"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
     expect({ stdout: r.stdout, code: r.status }).toEqual({ stdout: "ran a b,c\n", code: 0 });
   });
+  test("a caller with no bun on its PATH: the launcher knows where bun is; a hook with nothing to run it says nothing", () => {
+    const f = fresh(), co = join(f.home, "clone");
+    mkdirSync(join(co, "bin"), { recursive: true });
+    for (const name of ["mission", "mission-hook"]) writeFileSync(join(co, "bin", name + ".ts"), 'console.log("ran with " + (typeof Bun !== "undefined" ? "bun" : "node"));\n');
+    // a PATH with sh and its tools, and no bun and no node
+    const bare = join(f.home, "bare");
+    mkdirSync(bare);
+    setup({ checkout: co, binDir: f.bin, settings: f.settings, hooks: false, bun: process.execPath, now: NOW });
+    const withBun = spawnSync("/bin/sh", [join(f.bin, "mission")], { encoding: "utf8", env: { PATH: bare } });
+    expect({ stdout: withBun.stdout, code: withBun.status }).toEqual({ stdout: "ran with bun\n", code: 0 });
+    setup({ checkout: co, binDir: f.bin, settings: f.settings, hooks: false, bun: join(f.home, "no-bun-here"), now: NOW });
+    const hook = spawnSync("/bin/sh", [join(f.bin, "mission-hook"), "guard"], { input: "{}", encoding: "utf8", env: { PATH: bare } });
+    expect({ stdout: hook.stdout, stderr: hook.stderr, code: hook.status }).toEqual({ stdout: "", stderr: "", code: 0 });
+  });
   test("the command mission-setup itself: on made-up files, and it refuses what it does not know", () => {
     const f = fresh(), bin = join(REPO, "bin", "mission-setup"), e = { PATH: process.env.PATH ?? "", HOME: f.home, MISSION_CONFIG: join(f.home, "config.json") };
     const r = spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings], { encoding: "utf8", env: e });
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(r.stdout).toContain("no config file yet");
-    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);
-    expect(readFileSync(join(f.bin, "mission"), "utf8")).toBe(launcherText("mission", REPO));
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(2);
+    const launcher = readFileSync(join(f.bin, "mission"), "utf8");
+    expect(launcher).toContain(`for d in '${join(REPO, "bin")}'; do`);
+    expect(launcher).toMatch(/if \[ -x '[^']*bun[^']*' \]; then exec/);
     const bad = spawnSync(bin, ["--settings"], { encoding: "utf8", env: e }), odd = spawnSync(bin, ["--force"], { encoding: "utf8", env: e });
-    expect([bad.status, odd.status]).toEqual([2, 2]);
+    // a flag is not taken for the name of a file
+    const eaten = spawnSync(bin, ["--settings", "--remove"], { encoding: "utf8", env: e, cwd: f.home });
+    expect([bad.status, odd.status, eaten.status]).toEqual([2, 2, 2]);
     expect(odd.stderr).toContain("unknown: --force");
+    expect(existsSync(join(f.home, "--remove"))).toBe(false);
+    expect(existsSync(join(f.bin, "mission"))).toBe(true);
     // with no folder given, the defaults are in the home it was given: nothing of this machine
     const d = spawnSync(bin, ["--dry-run"], { encoding: "utf8", env: e });
     expect(d.stdout).toContain(`would: wrote the launcher ${join(f.home, ".local", "bin", "mission")}`);
