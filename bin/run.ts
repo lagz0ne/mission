@@ -1,0 +1,54 @@
+// Runs one command as the command line does. A command that only reads goes to the running plugin, which has the
+// core loaded and a connection to the daemon. Each other command, and each command when no plugin answers, runs here.
+import { isAbsolute } from "node:path";
+import { type Config, loadConfig } from "../server/core/config.ts";
+import { readsOnly, type SocketClient, socketPort } from "../server/socket.ts";
+
+type Env = Record<string, string | undefined>;
+/** The plugin reads a path from its own folder, not from the folder of the caller: only full paths may go to it. */
+const fullPaths = (cfg: Config): boolean => [cfg.ledgerDir, cfg.home, cfg.paseoHome, cfg.claudeHome, ...Object.values(cfg.projects)].every((p) => isAbsolute(p));
+
+/** Gives the exit code. out and err get each piece of output as it comes. */
+export async function runCommand(argv: string[], env: Env, out: (text: string) => void, err: (text: string) => void): Promise<number> {
+  let close = async (): Promise<void> => {};
+  try {
+    const cfg = loadConfig(env);
+    // MISSION_NOW (seconds since 1970) fixes the clock. It is for tests. MISSION_SOCKET=off: do not ask the plugin.
+    const fixed = env.MISSION_NOW ? Number(env.MISSION_NOW) * 1000 : 0;
+    let plugin: SocketClient | null = null, alone = cfg.socket === "off";
+    const ask = async (): Promise<SocketClient | null> => {
+      if (plugin || alone) return plugin;
+      try { plugin = await socketPort(cfg.socket); close = plugin.close; } catch { alone = true; /* no plugin runs */ }
+      return plugin;
+    };
+    let wrote = false;
+    const o = (t: string): void => { wrote = true; out(t); }, e = (t: string): void => { wrote = true; err(t); };
+    const who = { agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "" };
+    if (!fixed && readsOnly(argv) && fullPaths(cfg) && (await ask())?.sameCode) {
+      try { return await plugin!.run({ argv, cfg, ...who }, o, e); }
+      catch (x) {
+        if (wrote) throw x;
+        // The plugin did not take it, went away or said nothing, and nothing is printed yet: the command runs here,
+        // and without this plugin, whose socket may be dead.
+        const shut = close;
+        close = async () => {}; plugin = null; alone = true;
+        await shut();
+      }
+    }
+    const [{ runCli }, { runCheckProcess }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts")]);
+    const r = await runCli(argv, {
+      cfg, ...who, now: fixed ? () => fixed : undefined, check: runCheckProcess,
+      // only a command that needs Paseo pays for a connection; the running plugin, when there is one, has it already
+      paseo: async () => {
+        const p = await ask();
+        if (p) return p.port;
+        const d = await (await import("../server/daemon-port.ts")).daemonPort(cfg, env); close = d.close; return d.port;
+      },
+      onOut: o, onErr: e,
+    });
+    return r.code;
+  } catch (x) {
+    err(`mission: ${(x as Error).message}\n`);
+    return 1;
+  } finally { await close().catch(() => {}); }
+}

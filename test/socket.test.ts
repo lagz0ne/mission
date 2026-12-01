@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
-import { readsOnly, serveSocket, socketPort } from "../server/socket.ts";
+import { MAX_RUNS, readsOnly, serveSocket, socketPort, VERSION } from "../server/socket.ts";
+import { STAMP } from "../server/stamp.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { checkCase } from "./golden-run.ts";
@@ -67,22 +68,52 @@ describe("whole commands through the socket, as the bin sends them", () => {
     expect(ran).toBe(before);
     await s.close();
   });
+  // The real bin, in the world. Its environment names no daemon of this machine: a command that needs Paseo and gets
+  // none from the socket fails, it reaches nothing real. Not spawnSync: the server of the socket is this process.
+  const binEnv = (socket: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: socket });
+  const bin = (argv: string[], env: Record<string, string>, cwd = ROOT) => new Promise<{ status: number | null; stdout: string; stderr: string }>((ok) => {
+    const p = spawn(join(import.meta.dir, "..", "bin", "mission"), argv, { env, cwd, stdio: ["ignore", "pipe", "pipe"] }); let stdout = "", stderr = "";
+    p.stdout.on("data", (d) => { stdout += d; }); p.stderr.on("data", (d) => { stderr += d; }); p.on("close", (status) => ok({ status, stdout, stderr }));
+  });
   test("the bin sends a command that only reads to the plugin, and prints what comes back", async () => {
     buildWorld();
-    const before = ran, fx = fixtures(), key = "alpha/" + fx.missions.alpha[0];
-    const env = { ...process.env, HOME: ROOT + "/home", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: path, PASEO_AGENT_ID: "" };
-    writeFileSync(ROOT + "/config.json", JSON.stringify({ projects: worldConfig().projects, ledgerDir: worldConfig().ledgerDir }));
-    // not spawnSync: the server of the socket is this process, and must be free to answer
-    const bin = (e: Record<string, string | undefined>) => new Promise<{ status: number | null; stdout: string }>((ok) => {
-      const p = spawn(join(import.meta.dir, "..", "bin", "mission"), ["rules", key], { env: e, stdio: ["ignore", "pipe", "inherit"] }); let stdout = "";
-      p.stdout.on("data", (d) => { stdout += d; }); p.on("close", (status) => ok({ status, stdout }));
-    });
-    const viaPlugin = await bin(env), alone = await bin({ ...env, MISSION_SOCKET: "off" });
-    expect(viaPlugin.status).toBe(0);
+    const before = ran, key = "alpha/" + fixtures().missions.alpha[0];
+    const viaPlugin = await bin(["rules", key], binEnv(path)), alone = await bin(["rules", key], binEnv("off"));
     expect(viaPlugin.stdout.length).toBeGreaterThan(200);
-    expect(viaPlugin.stdout).toBe(alone.stdout);
+    expect(viaPlugin).toEqual(alone);
+    expect(viaPlugin.status).toBe(0);
     expect(ran).toBe(before + 1);
+    // a command that writes, and a ledger folder that is not a full path (the plugin would read it from its own folder): the bin runs these itself
+    const mid = ran;
+    expect((await bin(["log", key, "-", "a note"], binEnv(path))).status).toBe(0);
+    const rel = await bin(["road", key], { ...binEnv(path), MISSION_LEDGER_DIR: "ledgers" });
+    expect({ status: rel.status, road: rel.stdout.includes("· road ·") }).toEqual({ status: 0, road: true });
+    expect(ran).toBe(mid);
   }, 30_000);
+  test("a plugin that runs other core code, and a plugin that goes away in the middle: the bin runs the command itself and does not hang", async () => {
+    buildWorld();
+    const key = "alpha/" + fixtures().missions.alpha[0], alone = await bin(["rules", key], binEnv("off"));
+    // other code: the plugin is never asked to run the command
+    const other = join(dir, "other-code.sock"); let asked = 0;
+    const stop = await serveSocket(other, async () => fakePort(STATE, NOW), () => {}, async () => { asked++; return 0; }, "some-older-code");
+    expect(await bin(["rules", key], binEnv(other))).toEqual(alone);
+    expect(asked).toBe(0);
+    stop();
+    // goes away: it says hello, then closes the socket when the command comes
+    const dying = join(dir, "dying.sock"); let runs = 0;
+    const d = createServer((sock) => { sock.setEncoding("utf8"); sock.on("error", () => {}); sock.on("data", (t: string) => { if (t.includes('"run"')) { runs++; sock.destroy(); } else sock.write(JSON.stringify({ hello: VERSION, core: STAMP }) + "\n"); }); });
+    await new Promise<void>((ok) => d.listen(dying, ok));
+    expect(await bin(["rules", key], binEnv(dying))).toEqual(alone);
+    expect(runs).toBe(1);
+    // a command that needs Paseo: after the socket died the bin asks the daemon itself, as when it works alone.
+    // Here there is no daemon, so both say that; the point is that it ends, and ends the same way.
+    const t = Date.now(), list = await bin(["list"], binEnv(dying));
+    expect(runs).toBe(2);
+    expect(Date.now() - t).toBeLessThan(15_000);
+    expect(list.stderr).toContain("Error: ");
+    expect(list).toEqual(await bin(["list"], binEnv("off")));
+    d.close();
+  }, 60_000);
 });
 
 describe("the socket", () => {
@@ -119,6 +150,70 @@ describe("the socket", () => {
     await new Promise<void>((ok) => o.listen(other, ok));
     await expect(socketPort(other)).rejects.toThrow("another version");
     o.close();
+    const odd = join(dir, "odd.sock"), d = createServer((sock) => { sock.on("data", () => sock.write("null\n")); });
+    await new Promise<void>((ok) => d.listen(odd, ok));
+    await expect(socketPort(odd)).rejects.toThrow("another version");
+    d.close();
+  });
+  test("a plugin that runs other core code: its Paseo data is good, a whole command is not for it", async () => {
+    const path = join(dir, "f.sock"), stop = await serveSocket(path, port, () => {}, async () => 0, "some-older-code");
+    const s = await socketPort(path);
+    expect(s.sameCode).toBe(false);
+    expect(Array.isArray(await s.port.agents("ls"))).toBe(true);
+    await s.close(); stop();
+    const stop2 = await serveSocket(path, port, () => {}, async () => 0), s2 = await socketPort(path);
+    expect(s2.sameCode).toBe(true);
+    expect(STAMP).toMatch(/^[0-9a-f]{16}$/);
+    await s2.close(); stop2();
+  });
+  test("a line that is no request ends that talk, not the server", async () => {
+    const path = join(dir, "g.sock"), stop = await serveSocket(path, port, () => {}, async () => 0);
+    for (const bad of ["null", "[]", "5", '"x"', "{", '{"id":1,"run":null}', '{"id":1,"run":{"argv":[1]}}', '{"id":1,"run":{"argv":"road"}}']) {
+      const got = await new Promise<string>((ok) => { let all = ""; const raw = connect(path, () => raw.write(bad + "\n")); raw.on("data", (x) => { all += x; raw.destroy(); }); raw.on("close", () => ok(all)); });
+      // either the talk is over with no word, or the request is refused
+      if (got !== "") expect({ bad, e: JSON.parse(got).e }).toEqual({ bad, e: "this command does not run in the plugin" });
+    }
+    const s = await socketPort(path);
+    expect(Array.isArray(await s.port.schedules())).toBe(true);
+    await s.close(); stop();
+  });
+  test("the plugin runs only so many commands at one time; one more is refused", async () => {
+    const path = join(dir, "h.sock"); let free = (): void => {};
+    const hold = new Promise<void>((ok) => { free = ok; });
+    const stop = await serveSocket(path, port, () => {}, async () => { await hold; return 0; });
+    const s = await socketPort(path), req = { argv: ["status"], cfg: worldConfig(), agentId: "", taskActor: "" };
+    const held = Array.from({ length: MAX_RUNS }, () => s.run(req, () => {}, () => {}));
+    await expect(s.run(req, () => {}, () => {})).rejects.toThrow("runs enough commands");
+    free();
+    expect(await Promise.all(held)).toEqual(Array(MAX_RUNS).fill(0));
+    expect(await s.run(req, () => {}, () => {})).toBe(0);
+    await s.close(); stop();
+  });
+  test("a plugin that says nothing for too long: the command fails, it does not hang; each word gives it more time", async () => {
+    const path = join(dir, "i.sock");
+    const stop = await serveSocket(path, async () => ({ ...fakePort(STATE, NOW), schedules: () => new Promise(() => {}) }), () => {}, async (req, out) => {
+      if (req.argv[0] === "status") return new Promise<number>(() => {});
+      for (let i = 0; i < 4; i++) { await new Promise((ok) => setTimeout(ok, 40)); out("a word\n"); }
+      return 3;
+    });
+    const s = await socketPort(path, { run: 80, call: 80 }), cfg = worldConfig();
+    await expect(s.run({ argv: ["status"], cfg, agentId: "", taskActor: "" }, () => {}, () => {})).rejects.toThrow("did not answer");
+    await expect(s.port.schedules()).rejects.toThrow("did not answer");
+    let said = "";
+    expect(await s.run({ argv: ["road", "a/b"], cfg, agentId: "", taskActor: "" }, (t) => { said += t; }, () => {})).toBe(3);
+    expect(said).toBe("a word\n".repeat(4));
+    await s.close(); stop();
+  });
+  test("after the socket is gone, each request fails at once", async () => {
+    const path = join(dir, "j.sock"), stop = await serveSocket(path, port, () => {}, async () => 0);
+    const s = await socketPort(path);
+    stop();
+    await new Promise((ok) => setTimeout(ok, 30));
+    const t = Date.now();
+    await expect(s.port.agents("ls")).rejects.toThrow("closed the socket");
+    await expect(s.run({ argv: ["status"], cfg: worldConfig(), agentId: "", taskActor: "" }, () => {}, () => {})).rejects.toThrow("closed the socket");
+    expect(Date.now() - t).toBeLessThan(500);
+    expect(VERSION).toBeGreaterThan(2);
   });
   test("a failure of Paseo comes through with its words; a call that is not of the port is refused", async () => {
     const path = join(dir, "d.sock"), stop = await serveSocket(path, async () => ({ ...fakePort(STATE, NOW), archiveAgent: async () => { throw new Error("the agent is busy"); } }));
