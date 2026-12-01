@@ -88,13 +88,14 @@ export function auditLines(rows: readonly AuditRow[]): string[] {
 export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
   const P = await c.paseo();
   if (a[0] === "--fix") {
-    for (const l of auditLines(await audit(P, true))) c.w(l);
+    // the helper of the bash CLI prints its lines at the end: when a fix fails, it prints only its error, and the doctor goes on
+    try { for (const l of auditLines(await audit(P, true))) c.w(l); } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); }
     for (const r of lsRows(await P.agents("ls"), { role: "lead" })) {
       if (r.labels.project == null || r.labels.mission == null) continue;
       const want = `m: ${r.labels.project}/${r.labels.mission}`;
       if (nameOf(r) === want) continue;
       const [id, n] = tsvRead([r.id, want], 2);
-      try { await P.updateAgent(id, { name: n }); } catch { continue; }
+      try { await P.updateAgent(id, { name: n }); } catch (err) { c.e(`Error: ${(err as Error).message}`); continue; }
       c.w(`fixed    renamed lead ${short(id)} to "${n}"`);
     }
     c.w("after the fix:");

@@ -1,0 +1,65 @@
+{
+ "name": "Paseo fails an archive",
+ "steps": [
+  {
+   "argv": [
+    "retire",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \n",
+   "stderr": "Error: the agent is busy\nmission: lead 2222222 is running. Stop it first: paseo stop 2222222\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire",
+    "beta/juted"
+   ],
+   "stdout": "",
+   "stderr": "Error: the agent is busy\nmission: lead 4444444 is running. Stop it first: paseo stop 4444444\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire",
+    "gamma/solo"
+   ],
+   "stdout": "",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": [
+  {
+   "op": "pause",
+   "id": "sch_0001"
+  },
+  {
+   "op": "pause",
+   "id": "sch_0004"
+  },
+  {
+   "op": "update",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "update",
+   "id": "44444444-4444-4444-8444-444444444444",
+   "labels": {
+    "role": "retired"
+   }
+  }
+ ]
+}

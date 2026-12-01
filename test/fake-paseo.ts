@@ -6,7 +6,11 @@ import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "../serve
 
 export interface FakeAgent extends PortAgent { archivedAt: string | null }
 export interface FakeWorkspace extends PortWorkspace { archivedAt: string | null }
-export interface FakeState { agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[] }
+export interface FakeState {
+  agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[];
+  /** changes that fail, by their op, with the reason Paseo gives */
+  fail?: Record<string, string>;
+}
 
 export const loadState = (file: string): FakeState => JSON.parse(readFileSync(file, "utf8"));
 
@@ -16,6 +20,7 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
   const agent = (id: string): FakeAgent => { const a = st.agents.find((x) => x.id === id); if (!a) throw new Error(`Agent not found: ${id}`); return a; };
   const ws = (id: string): FakeWorkspace => { const w = st.workspaces.find((x) => x.id === id && !x.archivedAt); if (!w) throw new Error(`Workspace not found: ${id}`); return w; };
   let out: any = null;
+  if (st.fail?.[call.op]) throw new Error(st.fail[call.op]);
   st.calls.push(call);
   switch (call.op) {
     case "run": {

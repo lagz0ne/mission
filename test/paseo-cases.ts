@@ -48,6 +48,15 @@ export function paseoCases(fx: Fx): Case[] {
     ] },
     // bash pads with printf, which counts bytes: a name with signs of two bytes gets fewer spaces
     { name: "a name with signs of two bytes", setup: (st) => { st.agents.find((x) => x.id === A.l1.id)!.labels.mission = "été"; }, steps: [s("status"), s("list")] },
+    // Paseo says no: the bash CLI ends with the line of the paseo CLI, or goes on where it has a word of its own
+    { name: "Paseo fails a message, a start and a change of a lead", setup: (st) => { st.fail = { send: "the agent is gone", run: "no such provider", update: "the daemon said no" }; }, steps: [
+      s("send", a0, "a word"), as(A.l1.id, "send", a0, "from a lead"), s("start", "gamma/solo"), s("new", "gamma/idea", "a goal"), s("retire", a1), as(A.solo.id, "adopt", "gamma/solo"),
+      s("doctor", "--fix"), s("status"),
+    ] },
+    { name: "Paseo fails metadata, a workspace and a schedule", setup: (st) => { st.fail = { "agent-meta": "metadata is closed", "ws-create": "no room", "ws-meta": "no tag", pause: "the schedule is stuck" }; }, steps: [
+      s("start", "gamma/solo"), s("new", "alpha/gone", "a workspace from before metadata"), s("retire", a1), s("retire", a0), as(A.solo.id, "adopt", "gamma/solo"), s("doctor", "--fix"), s("status"), s("doctor"),
+    ] },
+    { name: "Paseo fails an archive", setup: (st) => { st.fail = { archive: "the agent is busy", "ws-archive": "the workspace is not empty" }; }, steps: [s("retire", a1), s("retire", b0), s("retire", "gamma/solo"), s("status")] },
     // a Paseo in disorder: what the doctor is for
     { name: "doctor of a mess", setup: (st) => {
       const find = (id: string) => st.agents.find((x) => x.id === id)!;

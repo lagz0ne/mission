@@ -37,13 +37,15 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
     do { const r = await fetch({ limit: 200, ...(cursor ? { cursor } : {}) }); all.push(...r.entries); cursor = r.pageInfo?.nextCursor ?? undefined; } while (cursor);
     return all;
   };
+  /** the words the paseo CLI puts before the reason of a failure */
+  const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
   const port: PaseoPort = {
     // "ls" asks as "paseo ls -g" does (the newest first); "all" asks as the doctor of the bash tools does (with the background ones)
     agents: async (view) => (await pages((page) => c.fetchAgents(view === "ls" ? { sort: [{ key: "created_at", direction: "desc" }], page } : { filter: { includeBackground: true }, page })))
       .map((e) => e.agent).filter((a) => !a.archivedAt).map(agentOf),
     workspaces: async (view) => (await pages((page) => c.fetchWorkspaces(view === "ls" ? { page } : { filter: { includeBackground: true }, page })))
       .filter((w) => view === "ls" || !w.archivingAt).map(workspaceOf),
-    run: async (r) => {
+    run: (r) => as("Failed to create agent", async () => {
       const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
       const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
       if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
@@ -51,11 +53,11 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
       const a = await c.createAgent({ provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model, thinkingOptionId: r.thinking, initialPrompt: r.prompt,
         labels: Object.keys(r.labels).length > 0 ? r.labels : undefined });
       return a.id;
-    },
-    send: async (id, text, how) => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.steer ? "steer" : undefined })) ?? {},
-    updateAgent: async (id, change) => { await c.updateAgent(id, change); },
+    }),
+    send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.steer ? "steer" : undefined })) ?? {}),
+    updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },
-    archiveAgent: async (id) => (await c.archiveAgent(id)).archivedAt,
+    archiveAgent: (id) => as("Failed to archive agent", async () => (await c.archiveAgent(id)).archivedAt),
     createWorkspace: async (dir, title, metadata) => {
       const r = await c.createWorkspace({ source: { kind: "directory", path: dir }, title, metadata });
       if (!r.workspace?.id) throw new Error(r.error ?? "no workspace");

@@ -7,7 +7,7 @@ import { cmdDoctor } from "./doctor.ts";
 import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus } from "./lead-cmds.ts";
 import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
-import { type PaseoPort, remember } from "./port.ts";
+import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
 
@@ -37,7 +37,7 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     cfg: deps.cfg, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
-    check: deps.check, paseo: async () => (port ??= remember(await deps.paseo())),
+    check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
   };
   try {
     const cmd = Object.hasOwn(COMMANDS, argv[0] ?? "") ? COMMANDS[argv[0]] : null;
@@ -46,6 +46,8 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {
     if (e instanceof Die) { deps.onErr?.(`mission: ${e.message}\n`); return { stdout, stderr: `${stderr}mission: ${e.message}\n`, code: e.code }; }
+    // a call to Paseo failed where the bash CLI has no word of its own: it ends there, with the line of the paseo CLI
+    if (e instanceof PaseoFail) { c.e(`Error: ${e.message}`); return { stdout, stderr, code: 1 }; }
     throw e;
   }
 }

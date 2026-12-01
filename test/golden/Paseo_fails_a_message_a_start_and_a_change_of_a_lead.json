@@ -1,0 +1,135 @@
+{
+ "name": "Paseo fails a message, a start and a change of a lead",
+ "steps": [
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "a word"
+   ],
+   "stdout": "",
+   "stderr": "Error: the agent is gone\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "from a lead"
+   ],
+   "agent": "22222222-2222-4222-8222-222222222222",
+   "stdout": "",
+   "stderr": "Error: the agent is gone\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "start",
+    "gamma/solo"
+   ],
+   "stdout": "",
+   "stderr": "Using workspace wks_a000000000000001\nError: no such provider\nmission: paseo run failed for gamma/solo\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "new",
+    "gamma/idea",
+    "a goal"
+   ],
+   "stdout": "",
+   "stderr": "Using workspace wks_a000000000000002\nError: no such provider\nmission: paseo run failed for gamma/idea\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \n",
+   "stderr": "Error: the daemon said no\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "adopt",
+    "gamma/solo"
+   ],
+   "agent": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "stdout": "",
+   "stderr": "Error: the daemon said no\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "doctor",
+    "--fix"
+   ],
+   "stdout": "CONFLICT beta/juted             2 workspaces: \"m: beta/juted\" (444444), \"m: beta/juted\" (dddddd)\n                                -> use \"m: beta/juted\" (444444); archive the others when empty: paseo workspace archive <id>\nWARN     alpha/temuro-gozako    lead 5555555 shares \"List the things\" (999999) with 7777777, 8888888\n                                -> the next lead gets its own workspace \"m: alpha/temuro-gozako\"\nFIXED    alpha/temuro-gozako    tagged lead 5555555\nWARN     alpha/levuh-r          chat 6666666 \"worker\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/levuh-r          chat eeeeeee \"\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nFIXED    alpha/muke-zamur       renamed \"an old name\" (222222) to \"m: alpha/muke-zamur\"\nWARN     alpha/gone             \"m: alpha/gone\" (888888) is named like a mission but belongs to none\n                                -> rename it, or archive it when empty: paseo workspace archive wks_8888888888888888\nafter the fix:\nCONFLICT beta/juted             2 workspaces: \"m: beta/juted\" (444444), \"m: beta/juted\" (dddddd)\n                                -> use \"m: beta/juted\" (444444); archive the others when empty: paseo workspace archive <id>\nWARN     alpha/temuro-gozako    lead 5555555 shares \"List the things\" (999999) with 7777777, 8888888\n                                -> the next lead gets its own workspace \"m: alpha/temuro-gozako\"\nWARN     alpha/levuh-r          chat 6666666 \"worker\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/levuh-r          chat eeeeeee \"\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/gone             \"m: alpha/gone\" (888888) is named like a mission but belongs to none\n                                -> rename it, or archive it when empty: paseo workspace archive wks_8888888888888888\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "status"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\nalpha   muke-zamur               2222222  idle     2    160k   20     8/8 ▶-\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\nbeta    juted                    4444444  idle     1    220k   50     7/7 ▶-\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": [
+  {
+   "op": "ws-create",
+   "dir": "/tmp/mission-golden/proj/gamma",
+   "title": "m: gamma/solo",
+   "metadata": {
+    "mission": {
+     "key": "gamma/solo",
+     "project": "gamma",
+     "slug": "solo"
+    }
+   }
+  },
+  {
+   "op": "ws-create",
+   "dir": "/tmp/mission-golden/proj/gamma",
+   "title": "m: gamma/idea",
+   "metadata": {
+    "mission": {
+     "key": "gamma/idea",
+     "project": "gamma",
+     "slug": "idea"
+    }
+   }
+  },
+  {
+   "op": "pause",
+   "id": "sch_0001"
+  },
+  {
+   "op": "pause",
+   "id": "sch_0004"
+  },
+  {
+   "op": "agent-meta",
+   "id": "55555555-5555-4555-8555-555555555555",
+   "metadata": {
+    "mission": {
+     "key": "alpha/temuro-gozako",
+     "project": "alpha",
+     "slug": "temuro-gozako",
+     "gen": null,
+     "prev": null,
+     "workspace": "wks_9999999999999999"
+    }
+   }
+  },
+  {
+   "op": "ws-title",
+   "id": "wks_2222222222222222",
+   "title": "m: alpha/muke-zamur"
+  }
+ ]
+}

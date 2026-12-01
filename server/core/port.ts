@@ -53,6 +53,17 @@ export interface PaseoPort {
   pauseSchedule(id: string): Promise<PortSchedule>;
 }
 
+/** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
+export class PaseoFail extends Error {}
+const failed = (err: unknown): PaseoFail => (err instanceof PaseoFail ? err : new PaseoFail(err instanceof Error ? err.message : String(err)));
+/** Each failure of a call comes out as a PaseoFail, so a command can tell it from a fault of its own. */
+export function guard(p: PaseoPort): PaseoPort {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p) as (keyof PaseoPort)[]) out[k] = async (...a: unknown[]) => { try { return await (p[k] as (...x: unknown[]) => Promise<unknown>)(...a); } catch (err) { throw failed(err); } };
+  return out as unknown as PaseoPort;
+}
+export const connect = async (open: () => Promise<PaseoPort>): Promise<PaseoPort> => { try { return guard(await open()); } catch (err) { throw failed(err); } };
+
 /** Reads are kept for the length of one command; a change drops them. */
 export function remember(p: PaseoPort): PaseoPort {
   const kept = new Map<string, Promise<any>>();

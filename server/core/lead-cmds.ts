@@ -47,15 +47,19 @@ async function wsOld(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
   const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
   return others.length === 0 ? own : "";
 }
+/** A change that the bash CLI makes through its helper mission-meta: a failure is one line of that helper. */
+async function meta(c: Ctx, change: () => Promise<unknown>): Promise<boolean> {
+  try { await change(); return true; } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return false; }
+}
 const tagOf = (m: Mission): Record<string, any> => ({ mission: { key: `${m.p}/${m.s}`, project: m.p, slug: m.s } });
 /** The workspace of the mission: the one with its metadata, an old one that gets the metadata now, or a new one. */
 async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
   let id = await wsFind(P, m);
   if (id === "") {
     id = await wsOld(c, P, m);
-    if (id !== "") { await P.setWorkspaceMetadata(id, tagOf(m)); await P.setWorkspaceTitle(id, title(m)); }
+    if (id !== "") { const w = id; await meta(c, async () => { await P.setWorkspaceMetadata(w, tagOf(m)); await P.setWorkspaceTitle(w, title(m)); }); }
   }
-  if (id === "") { try { id = await P.createWorkspace(m.dir, title(m), tagOf(m)); } catch { id = ""; } }
+  if (id === "") await meta(c, async () => { id = await P.createWorkspace(m.dir, title(m), tagOf(m)); });
   if (!id || id === "null") die(`could not make workspace ${title(m)}`);
   return id;
 }
@@ -94,8 +98,8 @@ async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean
 }
 /** The key of the mission in the metadata of its lead. */
 async function mtag(c: Ctx, P: PaseoPort, m: Mission, id: string, gen: string, prev: string, w: string): Promise<void> {
-  try { await P.setAgentMetadata(id, { mission: { key: `${m.p}/${m.s}`, project: m.p, slug: m.s, gen, prev: prev.slice(0, 7), workspace: w } }); }
-  catch { c.e(`mission: could not tag ${id} with ${m.p}/${m.s}`); }
+  if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key: `${m.p}/${m.s}`, project: m.p, slug: m.s, gen, prev: prev.slice(0, 7), workspace: w } })))
+    c.e(`mission: could not tag ${id} with ${m.p}/${m.s}`);
 }
 /** Starts a lead as the human and prints its id. */
 async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string): Promise<void> {
@@ -205,7 +209,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
       stop();
     }
     let at = "";
-    try { at = await P.archiveAgent(l.id); } catch (err) { c.e(`Error: Failed to archive agent: ${(err as Error).message}`); stop(); }
+    try { at = await P.archiveAgent(l.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); stop(); }
     c.w(table(ARCHIVE, { agentId: l.id, status: "archived", archivedAt: at }));
   }
   const w = await wsFind(P, m);
@@ -228,7 +232,8 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
     let mine = await wsFind(P, m);
     if (mine === "") {
       if ((await P.agents("ls")).filter((x) => x.workspaceId === w && x.status !== "closed" && x.id !== me).length === 0) {
-        await P.setWorkspaceMetadata(w, tagOf(m)); await P.setWorkspaceTitle(w, title(m)); mine = w;
+        if (!await meta(c, async () => { await P.setWorkspaceMetadata(w, tagOf(m)); await P.setWorkspaceTitle(w, title(m)); })) return 2;
+        mine = w;
       } else c.w(`This chat shares its workspace with other chats. It stays the lead here; the next lead of ${m.p}/${m.s} gets its own workspace "${title(m)}".`);
     } else if (mine !== w) c.w(`${m.p}/${m.s} has its workspace ${mine}; this chat sits in ${w} (Paseo cannot move a chat). The next lead goes to ${mine}.`);
     await mtag(c, P, m, me, gen, "", mine || w);
