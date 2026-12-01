@@ -1,0 +1,70 @@
+// One agent tool for each command of the mission tools. A tool takes named fields, makes from them the arguments
+// the command line takes, runs the same core, and gives back the same text.
+import { z } from "zod";
+import { type Deps, runCli } from "./core/cli.ts";
+
+export interface ToolSpec {
+  /** the name agents see: mission_<command> */
+  name: string;
+  command: string;
+  description: string;
+  input: z.ZodObject<any>;
+  argv(input: any): string[];
+}
+
+const M = z.string().describe("The mission: <project>/<slug>");
+const P = z.string().describe("The project, as the config file names it");
+const flag = (what: string) => z.boolean().optional().describe(what);
+const opt = (v: string | undefined): string[] => (v === undefined ? [] : [v]);
+const pair = (name: string, v: string | undefined): string[] => (v === undefined ? [] : [name, v]);
+const on = (name: string, v: boolean | undefined): string[] => (v ? [name] : []);
+const tool = (command: string, description: string, shape: Record<string, z.ZodType>, argv: (i: any) => string[]): ToolSpec =>
+  ({ name: `mission_${command}`, command, description, input: z.object(shape), argv });
+
+const STREAM = {
+  mission: M,
+  stream: z.string().describe('The stream: a-z 0-9 . _ - (such as t577, slice-6.6, design). "-" is the note of the mission, for log only'),
+  text: z.string().describe("What is done now and the next step, short"),
+  check: z.string().optional().describe("A shell command that fails now and passes when the work is done. Best: one that runs the tests or the app"),
+  leg: z.string().optional().describe("The leg of the road this stream is on"),
+  baseline_ok: z.string().optional().describe("Why the check passes already (the state is true and you only track it)"),
+};
+const streamArgs = (i: any): string[] => [i.mission, i.stream, i.text, ...pair("--check", i.check), ...pair("--leg", i.leg), ...pair("--baseline-ok", i.baseline_ok)];
+
+export const TOOLS: ToolSpec[] = [
+  tool("road", "The road of a mission: its legs from the start to the end, with the open streams on each leg. Each report to the human starts with it.", { mission: M }, (i) => [i.mission]),
+  tool("ledger", "The open streams of a mission. verify: run the check of each open stream now and write the results. all: closed streams too.",
+    { mission: M, verify: flag("Run each check now and write the result"), all: flag("Show closed streams too") }, (i) => [i.mission, ...on("--verify", i.verify), ...on("--all", i.all)]),
+  tool("open", "Open a stream in the ledger of your mission: a new task, slice, ship or design round. The tool runs the check now; a check that passes before the work is refused.", STREAM, streamArgs),
+  tool("log", "Add a line to an open stream of your mission (a job started, a ship queued, a wait on the human), or a note of the mission with stream \"-\".", STREAM, streamArgs),
+  tool("close", "Close a stream of your mission, with the reason (a sha or a task id). The tool runs its check and writes the result.", STREAM, streamArgs),
+  tool("leg", "Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
+    { mission: M, leg: z.string().describe("The leg: a-z 0-9 . _ - (such as p6, slice-6)"), state: z.string().describe("done, now, next, ask or cut"),
+      text: z.string().optional().describe("What this leg is, short; with the sha when done. Left out: the text stays"), after: z.string().optional().describe("Put the leg behind this leg") },
+    (i) => [i.mission, i.leg, i.state, ...(i.text !== undefined || i.after !== undefined ? [i.text ?? ""] : []), ...pair("--after", i.after)]),
+  tool("status", "The lead of each mission, or of one: status, generation, context size, age in hours and road.", { mission: M.optional() }, (i) => opt(i.mission)),
+  tool("list", "Each handoff file of each project, and its lead.", {}, () => []),
+  tool("board", "The live missions of a project (or of all) on one screen: road, proof, what waits on the human, checks that fail.", { project: P.optional() }, (i) => opt(i.project)),
+  tool("news", "What happened in the missions of a project since the reporter last looked. mark: remember that it is read.",
+    { project: P, since: z.string().optional().describe("From this time on, such as 2026-11-29T06:00:00Z"), mark: flag("Mark as read (the reporter only)") },
+    (i) => [i.project, ...pair("--since", i.since), ...on("--mark", i.mark)]),
+  tool("card", "The ledger facts for a question to the human (a leg in state ask). new: write the frame of a decision card. lint: check the card.",
+    { mission: M, leg: z.string().describe("The leg or the stream of the question"), new: flag("Write the card frame"), lint: flag("Check the card") },
+    (i) => [i.mission, i.leg, ...on("--new", i.new), ...on("--lint", i.lint)]),
+  tool("rules", "The rules of a mission, as a new lead gets them.", { mission: M }, (i) => [i.mission]),
+  tool("send", "Send a message to the lead of another mission. This is the only way one lead talks to another.",
+    { mission: M, text: z.string().describe("The message"), ask: flag("The reporter's own question, not the human's word") }, (i) => [i.mission, i.text, ...on("--ask", i.ask)]),
+  tool("doctor", "Check that each mission has one lead and one workspace. A conflict names the thing to use. fix: write missing metadata and names.",
+    { fix: flag("Write the missing metadata and names") }, (i) => on("--fix", i.fix)),
+  tool("start", "Start a new lead for a mission from its handoff file. Refused when the mission has a lead.", { mission: M }, (i) => [i.mission]),
+  tool("new", "Start a mission that has no handoff file yet, with a lead and a goal.", { mission: M, goal: z.string().describe("The goal, with what is done when it is reached") }, (i) => [i.mission, i.goal]),
+  tool("retire", "The mission is done or parked: pause its schedules, archive its lead and its workspace.", { mission: M }, (i) => [i.mission]),
+  tool("adopt", "This chat becomes the lead of the mission. The only way to take over a mission by hand.", { mission: M }, (i) => [i.mission]),
+  tool("reporter", "Start the reporter of a project, or show its lead.", { project: P }, (i) => [i.project]),
+];
+
+/** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */
+export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
+  const r = await runCli([spec.command, ...spec.argv(input)], { ...deps, agentId });
+  return { text: r.stdout + r.stderr, isError: r.code !== 0 };
+}

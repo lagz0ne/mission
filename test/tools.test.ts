@@ -1,0 +1,77 @@
+// The agent tools: there is one for each command, and a tool gives the text the command line gives.
+// Each step of each golden case that a tool can express runs through its tool, against the output of the bash CLI.
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runCheckProcess } from "../server/core/check.ts";
+import { COMMANDS, runCli } from "../server/core/cli.ts";
+import { runTool, TOOLS } from "../server/tools.ts";
+import { allCases } from "./all-cases.ts";
+import { fakePort, loadState } from "./fake-paseo.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, STATE, worldConfig } from "./world.ts";
+
+/** The fields of a tool for the arguments of a command line. null: the tool has no way to say this. */
+function inputOf(argv: string[]): Record<string, unknown> | null {
+  const [cmd, ...a] = argv;
+  const flags = (from: number, names: Record<string, string>, bool: Record<string, string> = {}): Record<string, unknown> | null => {
+    const out: Record<string, unknown> = {};
+    for (let i = from; i < a.length; i++) {
+      if (a[i] in bool) out[bool[a[i]]] = true;
+      else if (a[i] in names && a[i + 1] !== undefined) out[names[a[i]]] = a[++i];
+      else return null;
+    }
+    return out;
+  };
+  const withFlags = (base: Record<string, unknown>, f: Record<string, unknown> | null) => (f === null ? null : { ...base, ...f });
+  switch (cmd) {
+    case "list": return a.length === 0 ? {} : null;
+    case "status": return a.length === 0 ? {} : a.length === 1 ? { mission: a[0] } : null;
+    case "board": return a.length === 0 ? {} : a.length === 1 ? { project: a[0] } : null;
+    case "doctor": return withFlags({}, flags(0, {}, { "--fix": "fix" }));
+    case "road": case "rules": case "start": case "retire": case "adopt": return a.length === 1 ? { mission: a[0] } : null;
+    case "reporter": return a.length === 1 ? { project: a[0] } : null;
+    case "ledger": return withFlags({ mission: a[0] }, flags(1, {}, { "--verify": "verify", "--all": "all" }));
+    case "open": case "log": case "close": return a.length < 3 ? null : withFlags({ mission: a[0], stream: a[1], text: a[2] }, flags(3, { "--check": "check", "--leg": "leg", "--baseline-ok": "baseline_ok" }));
+    case "leg": return a.length < 3 ? null : withFlags({ mission: a[0], leg: a[1], state: a[2], ...(a[3] !== undefined ? { text: a[3] } : {}) }, flags(4, { "--after": "after" }));
+    case "news": return a.length < 1 ? null : withFlags({ project: a[0] }, flags(1, { "--since": "since" }, { "--mark": "mark" }));
+    case "card": return a.length < 2 ? null : withFlags({ mission: a[0], leg: a[1] }, flags(2, {}, { "--new": "new", "--lint": "lint" }));
+    case "send": return a.length < 2 ? null : withFlags({ mission: a[0], text: a[1] }, flags(2, {}, { "--ask": "ask" }));
+    case "new": return a.length === 2 ? { mission: a[0], goal: a[1] } : null;
+    default: return null;
+  }
+}
+
+test("there is a tool for each command, and no other", () => {
+  expect(TOOLS.map((t) => t.command).sort()).toEqual(Object.keys(COMMANDS).sort());
+  for (const t of TOOLS) { expect(t.name).toMatch(/^[a-z][a-z0-9_]{0,63}$/); expect(t.description.length).toBeGreaterThan(20); }
+});
+
+describe("a tool gives the text of the command line", () => {
+  let ran = 0, direct = 0;
+  for (const c of allCases(fixtures())) {
+    test(c.name, async () => {
+      const gold = JSON.parse(readFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), "utf8"));
+      buildWorld();
+      if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
+      const before = snapshot(ROOT + "/ledgers");
+      for (let i = 0; i < c.steps.length; i++) {
+        const st = c.steps[i], g = gold.steps[i], now = st.env?.FAKE_EPOCH ? Number(st.env.FAKE_EPOCH) * 1000 : NOW;
+        const deps = { cfg: worldConfig(st.env), taskActor: st.env?.TASK_ACTOR ?? "", now: () => now, check: runCheckProcess, paseo: async () => fakePort(STATE, now) };
+        const spec = TOOLS.find((t) => t.command === st.argv[0]), raw = inputOf(st.argv), parsed = spec && raw ? spec.input.safeParse(raw) : null;
+        // a step with a missing or unknown argument is not something a tool can say: it runs as a command line, to keep the world in step
+        if (!spec || !parsed?.success || JSON.stringify(spec.argv(parsed.data)) !== JSON.stringify(st.argv.slice(1))) { direct++; await runCli(st.argv, { ...deps, agentId: st.agent ?? "" }); settle(); continue; }
+        const r = await runTool(spec, parsed.data, st.agent ?? "", deps);
+        settle(); ran++;
+        const what = `step ${i + 1}: ${spec.name} ${JSON.stringify(parsed.data)}`;
+        const said = g.stderr.split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
+        // bash says a missing argument in its own words ("<file>: line 12: 2: give ..."); the tools say it as "mission: give ..."
+        if (/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, text: r.text }).toEqual({ what, text: g.stdout + r.text.slice(g.stdout.length) });
+        else expect({ what, text: r.text }).toEqual({ what, text: g.stdout + said });
+        expect({ what, isError: r.isError }).toEqual({ what, isError: g.code !== 0 });
+      }
+      expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
+      expect(loadState(STATE).calls).toEqual(gold.paseo);
+    }, 60_000);
+  }
+  test("most steps ran through a tool", () => { expect(ran).toBeGreaterThan(250); expect(direct).toBeLessThan(50); });
+});
