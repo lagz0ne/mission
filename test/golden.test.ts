@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { allCases } from "./all-cases.ts";
-import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, snapshot, worldConfig } from "./world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, worldConfig } from "./world.ts";
 
 describe("same output as the bash CLI", () => {
   for (const c of allCases(fixtures())) {
@@ -22,6 +22,7 @@ describe("same output as the bash CLI", () => {
           cfg: worldConfig(st.env), agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", now: () => NOW, check: runCheckProcess,
           paseo: async () => { throw new Error("no Paseo in this test"); },
         });
+        settle();
         const what = `step ${i + 1}: mission ${st.argv.join(" ")}`;
         expect({ what, stdout: r.stdout }).toEqual({ what, stdout: g.stdout });
         if (g.stderr.startsWith("mission: ")) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: g.stderr });

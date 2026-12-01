@@ -1,6 +1,6 @@
 // The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
 // golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Config, loadConfig } from "../server/core/config.ts";
@@ -127,6 +127,19 @@ export const worldConfig = (env: Record<string, string> = {}): Config => loadCon
 
 export const askLegs = (fx: Fx, p: string, s: string): string[] => legs(fx.ledger(p, s)).filter((l) => l.state === "ask").map((l) => l.leg);
 export const streams = (fx: Fx, p: string, s: string) => lstate(fx.ledger(p, s));
+
+/** A card file that a command wrote gets a fixed time, so "card" prints the same time in every run. */
+export function settle(): void {
+  const root = join(ROOT, "ledgers", "_reporter");
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const f = join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (f.includes("/decisions/") && ![NOW - 3600_000, NOW - 7200_000].includes(statSync(f).mtimeMs)) utimesSync(f, (NOW - 60_000) / 1000, (NOW - 60_000) / 1000);
+    }
+  };
+  try { walk(root); } catch { /* no reporter folder */ }
+}
 
 /** Every file under a folder with its text: to see what a command wrote. */
 export function snapshot(dir: string): Record<string, string> {

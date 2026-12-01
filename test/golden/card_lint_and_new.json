@@ -73,7 +73,7 @@
     "alpha/muke-zamur",
     "q1"
    ],
-   "stdout": "card alpha/muke-zamur q1 · ledger facts · 12-01 04:00 UTC\nLeg: no leg named q1 on the road.\nStreams on it: none.\nLines with the word q1 (0 of 0):\nOther missions that name it: none found (the search is for the words \"muke-zamur q1\").\nReporter: stream ask.muke-zamur.q1 not open yet.\nCard file: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q1.md (12-01 03:35 UTC). Check it: mission card alpha/muke-zamur q1 --lint\n",
+   "stdout": "card alpha/muke-zamur q1 · ledger facts · 12-01 04:00 UTC\nLeg: no leg named q1 on the road.\nStreams on it: none.\nLines with the word q1 (0 of 0):\nOther missions that name it: none found (the search is for the words \"muke-zamur q1\").\nReporter: stream ask.muke-zamur.q1 not open yet.\nCard file: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q1.md (12-01 03:59 UTC). Check it: mission card alpha/muke-zamur q1 --lint\n",
    "stderr": "",
    "code": 0
   },

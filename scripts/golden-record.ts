@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { allCases } from "../test/all-cases.ts";
-import { buildWorld, changes, fixtures, GOLDEN, NOW, PROJECTS, ROOT, snapshot } from "../test/world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, PROJECTS, ROOT, settle, snapshot } from "../test/world.ts";
 import { prepareBashPaseo } from "../test/bash-paseo.ts";
 
 const BIN = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
@@ -55,7 +55,7 @@ for (const c of allCases(fixtures())) {
       ...(st.agent ? { PASEO_AGENT_ID: st.agent } : {}), ...(st.env ?? {}),
     };
     const r = spawnSync("bash", [join(ROOT, "bash", "mission"), ...st.argv], { env, encoding: "utf8", cwd: ROOT });
-    n++;
+    n++; settle();
     return { ...st, stdout: r.stdout, stderr: r.stderr, code: r.status };
   });
   const out = { name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: readCalls() };
