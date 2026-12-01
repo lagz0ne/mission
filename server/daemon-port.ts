@@ -25,7 +25,7 @@ const agentOf = (a: any): PortAgent => ({
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
-export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env): Promise<{ port: PaseoPort; close: () => Promise<void> }> {
+export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const { createHostClient } = await import("@getpaseo/client/node");
   const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
@@ -84,5 +84,6 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
       return scheduleRow(r.schedule);
     },
   };
-  return { port, close: async () => { await c.close().catch(() => {}); } };
+  // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
+  return { port, close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
