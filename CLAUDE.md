@@ -8,7 +8,7 @@ Mission-based development for Paseo, as a Paseo plugin.
 - **Lead**: the one agent that holds a mission. It plans, does the work, checks it and reports.
 - **Ledger**: an append-only JSONL file for each mission. It holds streams, checks and handoff gates.
 - **Road**: the legs of a mission, each done, now, next, ask or cut. Every report shows it.
-- **Generation**: a fresh lead that takes over at a budget (3 compactions, 400k tokens or 24 h). It reads the handoff file.
+- **Generation**: a count of the leads a mission has had. A lead keeps one session for its whole mission; Paseo compacts it inside the 400k window. The count goes up only when the human starts a parked mission again with `mission start`; the new lead reads the handoff file.
 
 ## Rules
 

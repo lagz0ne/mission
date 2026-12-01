@@ -13,7 +13,7 @@ get the same commands with the same output, much faster than the bash CLI, and a
 3. A thin `mission` bin uses the same core over `@getpaseo/client` (one daemon connection for each call). Golden tests
    compare its output with the bash CLI on scrubbed copies of real ledgers.
 4. A UI tab shows the board and the road of each mission.
-5. The lead hooks (budget, ledger at start, lead guard) run as plugin lifecycle hooks where Paseo allows. The rest ship
+5. The lead hooks (road nudge, ledger at start, lead guard) run as plugin lifecycle hooks where Paseo allows. The rest ship
    as Claude hooks, with an installer that backs up and merges settings.
 6. A bench script (median of 10 runs) shows status, road, board and doctor at least 5x faster than bash.
 7. README: set up a new machine in 5 steps or fewer, with the config file shown filled in.
@@ -42,8 +42,10 @@ get the same commands with the same output, much faster than the bash CLI, and a
   ledger folder of its own, so the test install cannot reach a live lead.
 - **Agent tools** are attached in `agent.open.before`, one tool for each command (`mission_road`, `mission_open`, ...),
   only for agents of a project in the config file.
-- **Hooks.** Budget: `agent.turn.after` reads the last turn and sends the same nudge once (Paseo cannot block a turn,
-  so "block once" becomes "one follow-up message"; it then works for every provider). Ledger at start:
+- **Hooks.** Road nudge (the Stop hook of today: it only blocks, once, a WAITING report with no road):
+  `agent.turn.after` reads the last turn and sends the same nudge once (Paseo cannot block a turn, so "block once"
+  becomes "one follow-up message"; it then works for every provider). No compaction count and no age limit is ported:
+  a lead keeps one session for its whole mission, and nothing starts a new lead by itself. Ledger at start:
   `agent.open.before` adds the road and the open streams when a lead's session opens again. Lead guard:
   `agent.create.before` refuses a hand-made lead. Paseo has no hook for a compaction or for `paseo agent update`,
   so the compact hook and the Bash guard stay Claude hooks, and call the fast bin.
@@ -61,7 +63,7 @@ get the same commands with the same output, much faster than the bash CLI, and a
 A bare process start: bun 6 ms, node 48 ms. So the bin runs on bun (node works, but road is then about 2x).
 The import of `@getpaseo/client`: 220-260 ms on bun, about 400 ms on node; one file from a bundler is not faster.
 Connect: about 30 ms. The two list calls: about 25 ms.
-So road, status and board reach 5x with the bin as written. **Doctor does not**: the client import alone is 2x its budget.
+So road, status and board reach 5x with the bin as written. **Doctor does not**: the client import alone takes 2x the time doctor may take.
 
 ## Decided: bin-data = A (the human, 2026-12-01)
 Where does the bin get its Paseo data?
