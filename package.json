@@ -23,6 +23,8 @@
     "typecheck": "tsc --noEmit",
     "bench": "bun scripts/bench.ts",
     "golden:record": "bun scripts/golden-record.ts",
+    "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
+    "stamp": "bun scripts/stamp.ts",
     "live:compare": "bun scripts/live-compare.ts"
   },
   "devDependencies": {
@@ -39,6 +41,8 @@
     "@getpaseo/client": "0.17.6"
   },
   "bin": {
-    "mission": "bin/mission"
+    "mission": "bin/mission",
+    "mission-hook": "bin/mission-hook",
+    "mission-setup": "bin/mission-setup"
   }
 }
