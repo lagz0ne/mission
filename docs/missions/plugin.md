@@ -1,6 +1,6 @@
 # m: plugin
 
-Lead: `mission status mission/plugin`. Agreed by the human: not yet. State: open.
+Lead: `mission status mission/plugin`. Agreed by the human: 2026-12-01. State: open.
 
 ## Goal
 A person installs the mission tools on a new machine with `paseo plugin install <git url>` and one config file. Leads
@@ -63,12 +63,12 @@ The import of `@getpaseo/client`: 220-260 ms on bun, about 400 ms on node; one f
 Connect: about 30 ms. The two list calls: about 25 ms.
 So road, status and board reach 5x with the bin as written. **Doctor does not**: the client import alone is 2x its budget.
 
-## Open question: bin-data
+## Decided: bin-data = A (the human, 2026-12-01)
 Where does the bin get its Paseo data?
-- **A (pick)**: from the running plugin over a local socket (user only), with the `@getpaseo/client` connection as the
+- **A (chosen)**: from the running plugin over a local socket (user only), with the `@getpaseo/client` connection as the
   fallback when the plugin is not running. All four commands reach 5x (doctor: about 60 ms). Cost: 1 more leg,
   about 150 lines, one more part that can fail (the fallback covers it). Checks of a stream still run in the bin.
-- **B**: `@getpaseo/client` only, as Done when 3 says. Doctor is about 2x (about 300 ms). Done when 6 then counts
+- **B (not chosen)**: `@getpaseo/client` only, as Done when 3 says. Doctor is about 2x (about 300 ms). Done when 6 then counts
   doctor as an agent tool only (in the plugin process it is about 50 ms).
 
 ## Proof
@@ -83,11 +83,11 @@ Where does the bin get its Paseo data?
 
 ## Plan (the road)
 `core` (config, ledger, road, checks, cards, golden tests) -> `paseo` (status, board, list, doctor, start, send,
-retire) -> `bin` -> `tools` (plugin, installs as `mission-test`) -> `hooks` -> `tab` -> `bench` -> `readme` ->
+retire) -> `bin` -> `tools` (plugin, installs as `mission-test`) -> `socket` (bin-data A) -> `hooks` -> `tab` -> `bench` -> `readme` ->
 `proof` (install from the git URL, sandbox lead, handoff).
 
 ## Files
 Everything in this repo. Nothing outside it, except the test config file and the test install of the plugin.
 
 ## Now
-Waits on the human: yes to this page, and A or B for bin-data.
+The road is in the ledger: `mission road mission/plugin`. Nothing waits on the human.
