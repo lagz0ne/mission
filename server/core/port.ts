@@ -1,17 +1,17 @@
 // The port to Paseo: the few things the mission tools ask of it. The plugin gives it its own Paseo API;
-// the bin gives it the running plugin (a local socket) or a daemon connection.
+// the bin gives it the running plugin (a local socket) or a daemon connection. It gives data; the core makes the text.
 
 export interface PortAgent {
   id: string;
-  /** the name people see */
-  name: string;
+  /** the name people see; null when the agent has none */
+  title: string | null;
   status: string;
   labels: Record<string, string>;
   metadata: Record<string, any>;
-  workspaceId: string;
+  workspaceId: string | null;
   cwd: string;
   createdAt: string;
-  archivedAt: string | null;
+  background: boolean;
 }
 export interface PortWorkspace {
   id: string;
@@ -20,29 +20,49 @@ export interface PortWorkspace {
   dir: string;
   createdAt: string;
   metadata: Record<string, any>;
+  background: boolean;
 }
-export interface PortSchedule { id: string; name: string }
+/** A schedule that starts a new agent, as "paseo schedule ls" shows it. */
+export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 export interface RunRequest {
-  workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string;
+  workspace: string;
+  /** <provider>/<model> */
+  provider: string;
+  mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string;
 }
+/** "ls": what "paseo ls -g" and "paseo workspace ls" show: not archived, not in the background; agents the newest first.
+ *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */
+export type View = "ls" | "all";
 
 export interface PaseoPort {
-  /** the agents that are not archived, also the closed ones */
-  agents(): Promise<PortAgent[]>;
-  /** the workspaces that are not archived */
-  workspaces(): Promise<PortWorkspace[]>;
-  /** starts an agent as the human (no parent), does not wait for it; gives the new id */
+  agents(view: View): Promise<PortAgent[]>;
+  workspaces(view: View): Promise<PortWorkspace[]>;
+  /** starts an agent as the human (no parent, no caller workspace), does not wait for it; gives the new id */
   run(req: RunRequest): Promise<string>;
-  /** sends a message, does not wait; steer: the agent gets it inside its running turn. Gives the text paseo send prints. */
-  send(agentId: string, text: string, steer: boolean): Promise<string>;
+  /** sends a message and does not wait. steer: the agent gets it inside its running turn. from: the agent that sends, or "". */
+  send(agentId: string, text: string, how: { steer: boolean; from: string }): Promise<{ deliveryStatus?: string; guidance?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, any>): Promise<void>;
-  /** gives the text paseo archive prints; throws when the agent runs */
+  /** gives the time of the archive */
   archiveAgent(agentId: string): Promise<string>;
   createWorkspace(dir: string, title: string, metadata: Record<string, any>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, any>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
   archiveWorkspace(id: string): Promise<string>;
   schedules(): Promise<PortSchedule[]>;
-  pauseSchedule(id: string): Promise<string>;
+  pauseSchedule(id: string): Promise<PortSchedule>;
+}
+
+/** Reads are kept for the length of one command; a change drops them. */
+export function remember(p: PaseoPort): PaseoPort {
+  const kept = new Map<string, Promise<any>>();
+  const read = <T>(k: string, f: () => Promise<T>): Promise<T> => { if (!kept.has(k)) kept.set(k, f()); return kept.get(k) as Promise<T>; };
+  const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
+  return {
+    agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
+    run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
+    setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),
+    createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
+    setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), pauseSchedule: change((i) => p.pauseSchedule(i)),
+  };
 }

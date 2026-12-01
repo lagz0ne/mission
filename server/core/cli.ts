@@ -2,9 +2,12 @@
 // output back, the same text the bash CLI prints.
 import type { Config } from "./config.ts";
 import { type Ctx, Die } from "./ctx.ts";
+import { cmdBoard } from "./board.ts";
+import { cmdDoctor } from "./doctor.ts";
+import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus } from "./lead-cmds.ts";
 import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
-import type { PaseoPort } from "./port.ts";
+import { type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
 
@@ -17,30 +20,32 @@ export interface Deps {
   paseo: () => Promise<PaseoPort>;
   /** gets each piece of output as it comes; without it the output is only in the result */
   onOut?: (text: string) => void;
+  onErr?: (text: string) => void;
 }
 export interface Result { stdout: string; stderr: string; code: number }
 type Cmd = (c: Ctx, a: string[]) => Promise<void | number>;
 
 export const COMMANDS: Record<string, Cmd> = {
   open: cmdOpen, log: cmdLog, close: cmdClose, ledger: cmdLedger, leg: cmdLeg, road: cmdRoad, news: cmdNews, card: cmdCard, rules: cmdRules,
+  // these talk to Paseo
+  adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter,
 };
-/** More commands (the ones that talk to Paseo) join here. */
-export function addCommands(more: Record<string, Cmd>): void { Object.assign(COMMANDS, more); }
 
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {
-  let stdout = "";
+  let stdout = "", stderr = "", port: PaseoPort | null = null;
   const c: Ctx = {
     cfg: deps.cfg, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
-    check: deps.check, paseo: deps.paseo,
+    e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
+    check: deps.check, paseo: async () => (port ??= remember(await deps.paseo())),
   };
   try {
     const cmd = Object.hasOwn(COMMANDS, argv[0] ?? "") ? COMMANDS[argv[0]] : null;
     if (!cmd) throw new Die(USAGE);
     const code = await cmd(c, argv.slice(1));
-    return { stdout, stderr: "", code: typeof code === "number" ? code : 0 };
+    return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {
-    if (e instanceof Die) return { stdout, stderr: `mission: ${e.message}\n`, code: e.code };
+    if (e instanceof Die) { deps.onErr?.(`mission: ${e.message}\n`); return { stdout, stderr: `${stderr}mission: ${e.message}\n`, code: e.code }; }
     throw e;
   }
 }

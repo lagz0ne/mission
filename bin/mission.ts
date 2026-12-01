@@ -11,7 +11,6 @@ const r = await runCli(process.argv.slice(2), {
   cfg: loadConfig(env), agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", now: fixed ? () => fixed : undefined,
   check: runCheckProcess,
   paseo: async () => { throw new Error("no way to reach Paseo yet"); },
-  onOut: (t) => process.stdout.write(t),
+  onOut: (t) => process.stdout.write(t), onErr: (t) => process.stderr.write(t),
 });
-process.stderr.write(r.stderr);
 process.exitCode = r.code;

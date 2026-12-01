@@ -21,6 +21,8 @@ export interface Ctx {
   now(): number;
   /** one line (or one block) of output */
   w(text: string): void;
+  /** one line for stderr: what the paseo CLI says there when the bash CLI calls it */
+  e(text: string): void;
   /** runs a check in a folder, as: cd <dir> && timeout <seconds> bash -c <cmd>, with stdin closed. rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   paseo(): Promise<PaseoPort>;

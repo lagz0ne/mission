@@ -37,6 +37,16 @@ export function groupBy<T>(xs: readonly T[], key: (x: T) => unknown): T[][] {
 export const unique = (xs: readonly string[]): string[] => groupBy(xs, (x) => x).map((g) => g[0]);
 export const last = <T>(xs: readonly T[]): T | null => (xs.length ? xs[xs.length - 1] : null);
 
+/** jq @tsv read by bash "IFS=<tab> read -r a b c": a backslash comes out doubled, a null is empty, tabs next to each other
+ *  count as one (so an empty field moves the later ones left), and the last name gets the rest. */
+export function tsvRead(fields: readonly unknown[], n: number): string[] {
+  const esc = (v: unknown): string => (v == null ? "" : String(v).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r"));
+  const line = fields.map(esc).join("\t").replace(/^\t+|\t+$/g, "");
+  const parts = line === "" ? [] : line.split(/\t+/), out: string[] = [];
+  for (let i = 0; i < n; i++) out.push(i < n - 1 ? parts[i] ?? "" : parts.slice(i).join("\t"));
+  return out;
+}
+
 /** cut -c1-n: the first n characters (the cut of the box that made the golden files counts characters, not bytes). */
 export const cutChars = (s: string, n: number): string => cps(s).slice(0, n).join("");
 /** The last line of a text, as tail -1 gives it. */
