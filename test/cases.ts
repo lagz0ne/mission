@@ -1,6 +1,6 @@
 // The golden cases: each is a list of commands run one after the other in a new test world.
 // The recorder runs them with the bash CLI; the tests run them with the new core. The outputs must be the same.
-import { agents, askLegs, type Fx, streams } from "./world.ts";
+import { agents, askLegs, type Fx, streams, TWIN } from "./world.ts";
 
 export interface Step { argv: string[]; agent?: string; env?: Record<string, string> }
 export interface Case { name: string; steps: Step[] }
@@ -62,6 +62,17 @@ export function coreCases(fx: Fx): Case[] {
     as(A.chat.id, "log", "alpha/" + a0, "-", "a chat with no labels"), as(A.orphan.id, "log", "alpha/" + a0, "-", "its parent is gone"), as("99999999-0000-4000-8000-000000000000", "log", "alpha/" + a0, "-", "nobody knows it"),
     as(A.l0.id, "leg", "alpha/" + a1, "zz", "next", "not its road"), as(A.rep.id, "news", "alpha", "--mark"), as(A.rep.id, "news", "alpha"), as(A.l0.id, "news", "alpha", "--mark"), s("news", "beta", "--mark"), s("news", "beta"),
     { argv: ["log", "alpha/" + a0, "-", "by a named actor"], env: { TASK_ACTOR: "a-script" } },
+  ] });
+  // what the cross-review of the core found (2026-12-01): each was a difference from the bash CLI
+  const F = "gamma/found";
+  cases.push({ name: "what a review found", steps: [
+    s("leg", F, "a", "next", "the only leg"), s("leg", F, "a", "cut"), s("open", F, "s1", "a stream on no leg", "--check", "exit 1"), s("road", F),
+    s("open", F, "nl", "a check that ends with a newline", "--check", "exit 1\n"), s("log", F, "nl", "the same check", "--check", "exit 1\n"), s("close", F, "nl", "closed"),
+    s("leg", F, "b", "next", "a text that ends with a newline\n"), s("leg", F, "b", "now"),
+    s("log", F, "-", "the Kelvin sign \u212A is no k, and the sign 127 \x7f is written as jq writes it"), s("card", F, "k"),
+    s("card", `alpha/${a1}`, "uni", "--lint"), as(TWIN, "log", "alpha/" + a0, "-", "an agent with two records"),
+    { argv: ["open", F, "slow", "a timeout with a unit", "--check", "sleep 3"], env: { MISSION_CHECK_TIMEOUT: "1s" } },
+    s("ledger", F, "--all"),
   ] });
   cases.push({ name: "wrong use", steps: [
     s(), s("bogus"), s("road"), s("road", "nokey"), s("road", "zeta/x"), s("road", "beta/" + a0), s("road", "gamma/solo"), s("ledger", "gamma/solo"), s("ledger", "gamma/none"), s("ledger", "alpha/" + a0, "--bad"),

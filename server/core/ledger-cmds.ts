@@ -7,7 +7,9 @@ import { cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl } fr
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
-const append = (file: string, obj: Record<string, unknown>): void => { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, JSON.stringify(obj) + "\n"); };
+/** One ledger line, with the bytes jq writes (it writes the sign 127 as \u007f). */
+export const jline = (obj: Record<string, unknown>): string => JSON.stringify(obj).replace(/\x7f/g, "\\u007f") + "\n";
+export const append = (file: string, obj: Record<string, unknown>): void => { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, jline(obj)); };
 
 async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
   return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);
@@ -65,7 +67,7 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
     const row = lstate(readLedger(f)).find((x) => x.stream === stream);
     if (kind === "open" && row?.open) die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
     if (kind !== "open" && !row?.open) die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
-    cur = row?.check ?? "";
+    cur = (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
     if (chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
       pk = pkind(chk);
       if (pk === "todo") base = "todo";
@@ -140,7 +142,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   const rest = a.slice(4);
   for (let i = 0; i < rest.length; i += 2) { if (rest[i] === "--after") after = rest[i + 1] || die("give the leg"); else die(`unknown: ${rest[i]}`); }
   const f = lfile(c, m), all = legs(readLedger(f));
-  if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n");
+  if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, "");
   if (text === "") die("give the text: what this leg is, short");
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
   scope(c, m);
@@ -161,8 +163,8 @@ const ptag = (x: StreamState): string => (x.check === "" ? "no check" : x.proof 
 
 /** The road as text: the legs from the start to Done when, and the open streams on each leg. */
 export function roadLines(c: Ctx, m: Mission): string[] {
-  const lines = readLedger(lfile(c, m)), R = legs(lines).filter((l) => l.state !== "cut");
-  if (R.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
+  const lines = readLedger(lfile(c, m)), every = legs(lines), R = every.filter((l) => l.state !== "cut");
+  if (every.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
   const st = lstate(lines), O = st.filter((x) => x.open), cur = R.find((l) => l.state === "now")?.leg ?? "";
   const home = (x: StreamState): string => {
     if (x.leg !== "" && R.some((l) => l.leg === x.leg)) return x.leg;

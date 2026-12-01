@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { actor, type Ctx, die, globLedgers, lfile, scope, split } from "./ctx.ts";
 import { collate, cut, cutChars, fromdate, groupBy, iso, last, mdhm, S, sl, unique } from "./jq.ts";
 import { hasData, legs, type Line, readLedger } from "./ledger.ts";
+import { jline } from "./ledger-cmds.ts";
 import { CARD_LABELS, cardFrame } from "./texts.ts";
 
 /** news <project> [--since <iso>] [--mark]: what changed in the missions of a project since its reporter's last read */
@@ -42,7 +43,7 @@ export async function cmdNews(c: Ctx, a: string[]): Promise<void> {
   if (mark) {
     scope(c, { p: P, s: "reporter" });
     mkdirSync(dirname(rf), { recursive: true });
-    appendFileSync(rf, JSON.stringify({ t: upto, by: actor(c), kind: "seen", upto }) + "\n");
+    appendFileSync(rf, jline({ t: upto, by: actor(c), kind: "seen", upto }));
     c.w(`(marked as read to ${upto.slice(11, 16)})`);
   }
 }
@@ -63,14 +64,16 @@ function range(lines: string[], start: RegExp, end: RegExp): string[] {
   return out;
 }
 /** grep -oiwE: the hits of a list of words, as whole words */
-const hits = (text: string, list: string): string[] => text.match(new RegExp(`(?<![A-Za-z0-9_])(${list})(?![A-Za-z0-9_])`, "gi")) ?? [];
+const hits = (text: string, list: string): string[] => text.match(new RegExp(`(?<![\\p{L}\\p{N}_])(${list})(?![\\p{L}\\p{N}_])`, "giu")) ?? [];
+/** jq ascii_downcase: only A to Z change */
+const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
 const sortU = (xs: string[]): string => [...new Set(xs)].sort(collate).join(",");
 
 /** The card has the standard shape. Gives the lines to print and if it is ok. */
 export function cardLint(f: string, cid: string): { ok: boolean; lines: string[] } {
   if (!existsSync(f) || !statSync(f).isFile()) die(`no card file: ${f}. Make it with --new`);
   const body = readFileSync(f, "utf8").replace(/\n+$/, ""), L = body.split("\n"), e: string[] = [];
-  const open = L.findIndex((l) => /<[^<>]{2,}>/.test(l));
+  const open = L.findIndex((l) => /<[^<>]{2,}>/u.test(l));
   if (open !== -1) e.push(`a <...> part is not filled: ${cutChars(`${open + 1}:${L[open]}`, 60)}`);
   let lastAt = 0;
   for (const l of CARD_LABELS) {
@@ -87,7 +90,7 @@ export function cardLint(f: string, cid: string): { ok: boolean; lines: string[]
     if (!/^- F[0-9]+ /.test(l)) e.push(`a fact has no F number: ${Array.from(l).slice(0, 50).join("")}`);
     if (!/\[(ledger|file|run|gh|doop|lead|human|url) [^\]]+\]$/.test(l)) e.push(`a fact does not end with its source [ledger|file|run|gh|doop|lead|human|url ...]: ${Array.from(l).slice(0, 50).join("")}`);
   }
-  if (!range(L, /^\*\*Not known\*\*/, /^\*\*Options\*\*/).some((l) => /^- ./.test(l))) e.push("Not known has no line (write: - none)");
+  if (!range(L, /^\*\*Not known\*\*/, /^\*\*Options\*\*/).some((l) => /^- [\s\S]/.test(l))) e.push("Not known has no line (write: - none)");
   const opts = range(L, /^\*\*Options\*\*/, /^\*\*Lead/).filter((l) => l.startsWith("|"));
   const cols = ((opts[0] ?? "").match(/\| *[A-C]: *[^|]+/g) ?? []).length;
   if (cols !== 2 && cols !== 3) e.push("the Options head needs 2 or 3 options: | | A: name | B: name |");
@@ -101,8 +104,8 @@ export function cardLint(f: string, cid: string): { ok: boolean; lines: string[]
   if (x !== "") e.push(`Facts and Options must be neutral. Take out: ${x}`);
   x = sortU(hits(opts.filter((o) => /^\| *(Cost|Gain|Risk) *\|/.test(o)).join("\n"), "small|minor|some|a bit|a few|low|high|big|large|many"));
   if (x !== "") e.push(`Cost, Gain and Risk need a number with its unit, or "not known". Take out: ${x}`);
-  if (!L.some((l) => /^\*\*Lead's pick:\*\* (A|B|C|none)\b/.test(l))) e.push("Lead's pick starts with A, B, C or none");
-  if (!L.some((l) => /^\*\*Reporter's view:\*\* (A|B|C|no view), confidence (low|medium|high) - ./.test(l))) e.push("Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"");
+  if (!L.some((l) => /^\*\*Lead's pick:\*\* (A|B|C|none)(?![\p{L}\p{N}_])/u.test(l))) e.push("Lead's pick starts with A, B, C or none");
+  if (!L.some((l) => /^\*\*Reporter's view:\*\* (A|B|C|no view), confidence (low|medium|high) - [\s\S]/.test(l))) e.push("Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"");
   if (words(after("**Against this view:**")) < 5) e.push("Against this view is too short (5 words or more)");
   if (!L.some((l) => l.includes("**Answer with:**") && l.includes(`${cid} A`))) e.push(`Answer with must show: ${cid} A`);
   if (L.filter((l) => l !== "").length > 45) e.push("the card has more than 45 lines");
@@ -160,7 +163,7 @@ export async function cmdCard(c: Ctx, a: string[]): Promise<number> {
       }
     }
     if (M.length === 0 && H.length === 0) {
-      const W = A.filter((l) => l.kind !== "result" && String(l.text ?? "").toLowerCase().includes(id.toLowerCase()));
+      const W = A.filter((l) => l.kind !== "result" && asciiLower(String(l.text ?? "")).includes(asciiLower(id)));
       c.w(`Lines with the word ${id} (${Math.min(W.length, 8)} of ${W.length}):`);
       for (const l of W.slice(-8)) c.w(`  ${hm(l.t)} ${S(l.by)} ${S(l.kind)} ${l.stream || l.leg || "-"}: ${S(sl(l.text, 0, 420))}`);
     }

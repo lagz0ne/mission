@@ -1,0 +1,184 @@
+{
+ "name": "what a review found",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/found",
+    "a",
+    "next",
+    "the only leg"
+   ],
+   "stdout": "road gamma/found: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/found",
+    "a",
+    "cut"
+   ],
+   "stdout": "road gamma/found: a cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/found",
+    "s1",
+    "a stream on no leg",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/found: open s1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/found"
+   ],
+   "stdout": "gamma/found · road · 12-01 04:00 UTC\n  0 of 0 legs done (0 proven by a run)\n\n  ◎  end    Done when, in the mission page\n\nopen, on no leg: s1\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/found",
+    "nl",
+    "a check that ends with a newline",
+    "--check",
+    "exit 1\n"
+   ],
+   "stdout": "ledger gamma/found: open nl (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/found",
+    "nl",
+    "the same check",
+    "--check",
+    "exit 1\n"
+   ],
+   "stdout": "ledger gamma/found: step nl (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/found",
+    "nl",
+    "closed"
+   ],
+   "stdout": "ledger gamma/found: close nl\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/found",
+    "b",
+    "next",
+    "a text that ends with a newline\n"
+   ],
+   "stdout": "road gamma/found: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/found",
+    "b",
+    "now"
+   ],
+   "stdout": "road gamma/found: b now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/found",
+    "-",
+    "the Kelvin sign K is no k, and the sign 127  is written as jq writes it"
+   ],
+   "stdout": "ledger gamma/found: step -\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/found",
+    "k"
+   ],
+   "stdout": "card gamma/found k · ledger facts · 12-01 04:00 UTC\nLeg: no leg named k on the road.\nStreams on it: none.\nLines with the word k (3 of 3):\n  12-01 04:00 human open nl: a check that ends with a newline\n  12-01 04:00 human step nl: the same check\n  12-01 04:00 human step -: the Kelvin sign K is no k, and the sign 127  is written as jq writes it\nOther missions that name it: none found (the search is for the words \"found k\").\nCard file: none yet. Make it: mission card gamma/found k --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "uni",
+    "--lint"
+   ],
+   "stdout": "card not ok: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.uni.md\n  - Lead's pick starts with A, B, C or none\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "log",
+    "alpha/levuh-r",
+    "-",
+    "an agent with two records"
+   ],
+   "agent": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+   "stdout": "",
+   "stderr": "mission: this ledger is alpha/levuh-r. Your mission is alpha/levuh-r\nalpha/levuh-r. Do not take its work. Ask its lead: mission send alpha/levuh-r \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/found",
+    "slow",
+    "a timeout with a unit",
+    "--check",
+    "sleep 3"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1s"
+   },
+   "stdout": "ledger gamma/found: open slow (check: proxy, timed out now, so it is not sure it fails first)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/found",
+    "--all"
+   ],
+   "stdout": "ledger gamma/found, open streams:\n- note (12-01T04:00 by human): the Kelvin sign K is no k, and the sign 127  is written as jq writes it\n- slow (since 12-01T04:00, last 12-01T04:00 by human): a timeout with a unit\n    check [proxy]: sleep 3\n- s1 (since 12-01T04:00, last 12-01T04:00 by human): a stream on no leg\n    check [proxy]: exit 1\n\nclosed (last 10):\n- nl closed 12-01T04:00 by human: closed\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/found.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the only leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"cut\",\"text\":\"the only leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"open\",\"text\":\"a stream on no leg\",\"check\":\"exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"nl\",\"kind\":\"open\",\"text\":\"a check that ends with a newline\",\"check\":\"exit 1\\n\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"nl\",\"kind\":\"step\",\"text\":\"the same check\",\"check\":\"exit 1\\n\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"nl\",\"kind\":\"close\",\"text\":\"closed\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"nl\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"exit 1\",\"when\":\"close\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"a text that ends with a newline\\n\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"a text that ends with a newline\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"the Kelvin sign K is no k, and the sign 127 \\u007f is written as jq writes it\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"slow\",\"kind\":\"open\",\"text\":\"a timeout with a unit\",\"check\":\"sleep 3\",\"proof\":\"proxy\",\"baseline\":\"timeout\"}\n"
+ },
+ "paseo": []
+}

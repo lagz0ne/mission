@@ -22,7 +22,7 @@ export interface Ctx {
   /** one line (or one block) of output */
   w(text: string): void;
   /** runs a check in a folder, as: cd <dir> && timeout <seconds> bash -c <cmd>, with stdin closed. rc 124 = timeout */
-  check(dir: string, cmd: string, seconds: number): Promise<{ rc: number; out: string }>;
+  check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   paseo(): Promise<PaseoPort>;
 }
 
@@ -57,21 +57,24 @@ export function split(c: Ctx, key: string | undefined): Mission {
 
 export const actor = (c: Ctx): string => (c.agentId ? `paseo-${c.agentId.slice(0, 7)}` : c.taskActor || "human");
 
-/** The record Paseo keeps of an agent on disk (labels, session). null when there is none. */
-export function agentRecord(cfg: Config, id: string): Record<string, any> | null {
-  const root = join(cfg.paseoHome, "agents");
+/** The records Paseo keeps of an agent on disk (labels, session). There is one, as a rule. */
+export function agentRecords(cfg: Config, id: string): Record<string, any>[] {
+  const root = join(cfg.paseoHome, "agents"), out: Record<string, any>[] = [];
   let dirs: string[] = [];
-  try { dirs = readdirSync(root).sort(collate); } catch { return null; }
+  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
   for (const d of dirs) {
     const f = join(root, d, id + ".json");
-    if (existsSync(f)) { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } }
+    if (existsSync(f)) { try { out.push(JSON.parse(readFileSync(f, "utf8"))); } catch { /* a record that is not JSON counts as none */ } }
   }
-  return null;
+  return out;
 }
+export const agentRecord = (cfg: Config, id: string): Record<string, any> | null => agentRecords(cfg, id)[0] ?? null;
 const missionOf = (r: Record<string, any> | null): string => (r ? `${r.labels?.project ?? ""}/${r.labels?.mission ?? ""}` : "");
 /** The mission of the calling agent: its own labels, or those of its parent lead. */
 export function callerMission(c: Ctx): string {
-  const r = agentRecord(c.cfg, c.agentId);
+  const all = agentRecords(c.cfg, c.agentId), r = all[0] ?? null;
+  // two records for one id: the bash CLI gets two lines and lets no write through. The same here.
+  if (all.length > 1) return all.map(missionOf).join("\n");
   let m = missionOf(r);
   if (m === "/" || m === "") {
     const pid: string = r?.labels?.["paseo.parent-agent-id"] ?? "";

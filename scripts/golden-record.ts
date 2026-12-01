@@ -43,7 +43,8 @@ function prepareBash(): void {
   prepareBashPaseo(BIN);
 }
 
-rmSync(GOLDEN, { recursive: true, force: true }); mkdirSync(GOLDEN, { recursive: true });
+if (!only) rmSync(GOLDEN, { recursive: true, force: true });
+mkdirSync(GOLDEN, { recursive: true });
 let n = 0;
 for (const c of allCases(fixtures())) {
   if (only && !c.name.includes(only)) continue;

@@ -94,6 +94,11 @@ const BAD_CARD = (cid: string) => `### alpha/${cid}
 **Answer with:** A or B
 `;
 
+// a card with letters that are not ASCII next to the words the lint looks for
+const UNI_CARD = (cid: string) => GOOD_CARD(cid).replace("the check of leg one passed twice", "the check is résimply done").replace("**Lead's pick:** A -", "**Lead's pick:** Aé -");
+/** An agent with two records on disk: the tools let it write nowhere. */
+export const TWIN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
 /** Makes the world new, from the fixtures. Gives its config. */
 export function buildWorld(): Config {
   const fx = fixtures(), A = agents(fx);
@@ -114,6 +119,8 @@ export function buildWorld(): Config {
   const ask = askLegs(fx, "alpha", fx.missions.alpha[0]);
   put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${fx.missions.alpha[0]}.${ask[0] ?? "x"}.md`), GOOD_CARD(`${fx.missions.alpha[0]}.${ask[0] ?? "x"}`), NOW - 3600_000);
   put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${fx.missions.alpha[1]}.bad.md`), BAD_CARD(`${fx.missions.alpha[1]}.bad`), NOW - 7200_000);
+  put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${fx.missions.alpha[1]}.uni.md`), UNI_CARD(`${fx.missions.alpha[1]}.uni`), NOW - 7200_000);
+  for (const d of ["d1", "d2"]) put(join(ROOT, "home", ".paseo", "agents", d, TWIN + ".json"), JSON.stringify({ id: TWIN, labels: { project: "alpha", mission: fx.missions.alpha[0], role: "lead" } }));
   for (const a of A.all) {
     put(join(ROOT, "home", ".paseo", "agents", "d1", a.id + ".json"), JSON.stringify({ id: a.id, labels: a.labels, persistence: { sessionId: a.sessionId } }));
     put(join(ROOT, "home", ".claude", "projects", "p1", a.sessionId + ".jsonl"),

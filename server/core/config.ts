@@ -15,9 +15,9 @@ export interface Config {
   reporterThinking: string;
   /** context window of a lead, in tokens */
   ctxMax: number;
-  /** seconds a check may run; checkTimeoutRun is for a check that runs tests or the app */
-  checkTimeout: number;
-  checkTimeoutRun: number;
+  /** how long a check may run, as "timeout" takes it (30, 90s, 2m); checkTimeoutRun is for a check that runs tests or the app */
+  checkTimeout: string;
+  checkTimeoutRun: string;
   home: string;
   paseoHome: string;
   claudeHome: string;
@@ -50,8 +50,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),
     ctxMax: num(env.MISSION_CTX_MAX, "ctxMax", 400000),
-    checkTimeout: num(env.MISSION_CHECK_TIMEOUT, "checkTimeout", 30),
-    checkTimeoutRun: num(env.MISSION_CHECK_TIMEOUT_RUN, "checkTimeoutRun", 90),
+    checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),
+    checkTimeoutRun: String(env.MISSION_CHECK_TIMEOUT_RUN || raw.checkTimeoutRun || 90),
     home,
     paseoHome,
     claudeHome: tilde(str("claudeHome", "~/.claude"), home),
