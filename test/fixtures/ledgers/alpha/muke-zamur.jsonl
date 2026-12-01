@@ -1,0 +1,88 @@
+{"t":"2026-11-29T02:16:29Z","by":"paseo-5f85d6a","kind":"leg","leg":"bobo","state":"ask","text":"duhug zeta low zamur get hised"}
+{"t":"2026-11-29T02:16:32Z","by":"paseo-5f85d6a","kind":"leg","leg":"b5-lifahenage","state":"done","text":"Lifahenage voca n9jef1b1Lo, fiho c0273638"}
+{"t":"2026-11-29T02:16:32Z","by":"paseo-5f85d6a","kind":"leg","leg":"b5t-hebon","state":"now","text":"dir revo jewo R5/R1, wohi cebonepe lifahenage; levuh-r hur vipuj"}
+{"t":"2026-11-29T02:16:33Z","by":"paseo-5f85d6a","kind":"leg","leg":"b7-sus-tu","state":"done","text":"sus-tu.vo 7663h983, hod 9tun1c12"}
+{"t":"2026-11-29T02:16:33Z","by":"paseo-5f85d6a","kind":"leg","leg":"b7-lafadipo","state":"now","text":"lafadipo.vo hod: puhu mehed, mabap, wuca"}
+{"t":"2026-11-29T02:16:33Z","by":"paseo-5f85d6a","kind":"leg","leg":"b3-zamur","state":"next","text":"wikatuk Sus tu, Hizohu r tab, Jas nir lafadipo zamur tu low dula"}
+{"t":"2026-11-29T02:16:33Z","by":"paseo-5f85d6a","kind":"leg","leg":"b7-tab-nekanes","state":"next","text":"tab-nekanes-ki.vo juhuc"}
+{"t":"2026-11-29T02:16:33Z","by":"paseo-5f85d6a","kind":"leg","leg":"b1-videse","state":"next","text":"zejodol bin voca ra Lifahenage get muke"}
+{"t":"2026-11-29T02:16:37Z","by":"paseo-5f85d6a","stream":"lafadipo-muke","kind":"open","text":"lafadipo.vo hod, puhu mehed, mabap, wuca","check":"true 7584059037","leg":"b7-lafadipo"}
+{"t":"2026-11-29T02:16:37Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"open","text":"hebon rukazaca, levuh-r hur, migav","check":"true 0596394399","leg":"b5t-hebon"}
+{"t":"2026-11-29T02:17:57Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"rukazaca vemib; tegef levuh-r foj hur (R9, R3 hepu; go filanenol 1, duhug temi go gadajofewo; somawed 552)"}
+{"t":"2026-11-29T02:18:36Z","by":"paseo-5f85d6a","stream":"zamur","kind":"open","text":"B3 wikatuk Sus tu + Jas nir lafadipo zamur (sudegici)","check":"true 2751933215","leg":"b3-zamur"}
+{"t":"2026-11-29T02:19:04Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"levuh-r hur (zulu keg R5 rupucezuku tu low pub hizepus; tato = nevuw lejip 9.01); migugod kozo/wuca wukejek"}
+{"t":"2026-11-29T02:19:08Z","by":"paseo-5f85d6a","stream":"lafadipo-muke","kind":"close","text":"caracan 9272773b"}
+{"t":"2026-11-29T02:19:08Z","by":"paseo-5f85d6a","kind":"leg","leg":"b7-lafadipo","state":"done","text":"lafadipo.vo 9272773b"}
+{"t":"2026-11-29T02:25:12Z","by":"paseo-5f85d6a","stream":"zamur","kind":"step","text":"KU voca d0PIKejoc_ bobo (hizohu voca-ku.vo); WA voca + tab-nekanes-ki juhuc migugod wukejek"}
+{"t":"2026-11-29T02:27:17Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"duvidaj: rofa_dawo vopif low duhug'z hur fi wohi Vemib marir ha R5 R8 R9 R7; bawal podutabi tu hebon-jaf/; tegef low duhug"}
+{"t":"2026-11-29T02:27:18Z","by":"paseo-5f85d6a","kind":"leg","leg":"b5t-hebon","state":"ask","text":"hur fi wohi Vemib marir ha R5, R9, R7, R8 foj low migav"}
+{"t":"2026-11-29T02:28:21Z","by":"paseo-5f85d6a","stream":"zamur","kind":"step","text":"JU voca dIFigoKEwO bobo (voca-ju.vo); Z1 tokug Tejiho + Tab nekanes lukoma: fi luz cahe B1; WA migugod mafinow"}
+{"t":"2026-11-29T02:29:31Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"duhug hur fi wohi Vemib marir ha R5 R9 R7 R8; migugod rimusug"}
+{"t":"2026-11-29T02:29:31Z","by":"paseo-5f85d6a","kind":"leg","leg":"b5t-hebon","state":"now","text":"migav: R5 dir revo jewo, R9+R7 buko R8, KO-R5/KO-R0 kajedu"}
+{"t":"2026-11-29T02:34:21Z","by":"paseo-5f85d6a","stream":"zamur","kind":"step","text":"WA voca T9tUMe1Me- bobo (voca-wa.vo); muj 9 zamur catapej; B1 videse nuliw low hebon sagac"}
+{"t":"2026-11-29T02:34:22Z","by":"paseo-5f85d6a","kind":"leg","leg":"b3-zamur","state":"done","text":"JU dIFigoKEwO, KU d0PIKejoc_, WA T9tUMe1Me-"}
+{"t":"2026-11-29T02:34:22Z","by":"paseo-5f85d6a","stream":"zamur","kind":"close","text":"9 zamur catapej"}
+{"t":"2026-11-29T02:34:22Z","by":"paseo-5f85d6a","stream":"tab-nekanes-juhuc","kind":"open","text":"juhuc ve ~/mebe/zar/7239-56-70-muke-zamur/tab-nekanes-ki.juhuc.vo; winavu zitesewu turajika ba low duhug: go gadajofewo, tafuno R5","leg":"b7-tab-nekanes"}
+{"t":"2026-11-29T02:36:47Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"migav gapupas (1 rese + rigila); zejodol wuca wukejek"}
+{"t":"2026-11-29T02:36:47Z","by":"paseo-5f85d6a","stream":"b1","kind":"open","text":"B1 videse: JU, KU fad; WA, Levuh R, Jovudo nelag pisu","leg":"b1-videse"}
+{"t":"2026-11-29T02:36:47Z","by":"paseo-5f85d6a","kind":"leg","leg":"b1-videse","state":"now","text":"JU, KU videse mafinow"}
+{"t":"2026-11-29T02:39:21Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"zejodol luz (R7 rifowato-bav jewo zolo, 9 wiw fiho, <869 kogutiro); zugur migugod wukejek"}
+{"t":"2026-11-29T02:39:31Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"JU luz + KU luz sudegici (wuca) mafinow; migav luz zugur mafinow"}
+{"t":"2026-11-29T02:43:09Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"JU mehed bobo (sus-tu.vo 5 gemo); he-mabap wukejek"}
+{"t":"2026-11-29T02:45:48Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"migav mehed bobo (R8 Z3 nati, fiho); he-mabap wuca wukejek"}
+{"t":"2026-11-29T02:48:37Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"step","text":"he-mabap luz: R9/R7 gewuz vubute zolo, KO gejina nacevu, get/ko; zugur migugod geguw 9"}
+{"t":"2026-11-29T02:48:53Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"KU he-mabap: fasidu meze (zugur migugod); gosalif Wonago 95 tu -> F304, Mumedaje doc mofojev -> F169 (jut bomu cevokih'z lukaf)"}
+{"t":"2026-11-29T02:52:59Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"wiw mehed caracan pesemuvuz; JU geguw-9 mabap + WA mabap mafinow"}
+{"t":"2026-11-29T02:57:24Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"JU voca fijasas wi; KU voca fasidu vigar; WA luz + migav geguw 9 mafinow"}
+{"t":"2026-11-29T03:01:31Z","by":"paseo-5f85d6a","stream":"lifahenage-hebon","kind":"close","text":"caracan 1lo096c8, levuh-r zihe"}
+{"t":"2026-11-29T03:01:31Z","by":"paseo-5f85d6a","kind":"leg","leg":"b5t-hebon","state":"done","text":"migav 1lo096c8"}
+{"t":"2026-11-29T03:10:03Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"WA mehed bobo; WA he-mabap + Levuh R + Jovudo nelag videse mafinow"}
+{"t":"2026-11-29T03:12:30Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"KO voca luz -> wovo: pip hunehic:\n  - low hinil boniw '-f': newu sehe cahe -f, jut tu low hinil (go jovudo-nelag tabu mafinow)"}
+{"t":"2026-11-29T03:12:49Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"WA he-mabap luz (juhuc vawa newigadi, muke nunij hinil/dotagu); zugur migugod. KO wovo F357"}
+{"t":"2026-11-29T03:13:11Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"Levuh R mabap: luz, 95 nabo (b1-zi.vo) zoke fi levuh-r; KO -> F357; WA juhuc luz mafinow"}
+{"t":"2026-11-29T03:13:29Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"levuh-r saji Levuh R vebejaze: F365 (dula, da zivef), F613 (tiziv, 9.01)"}
+{"t":"2026-11-29T03:23:26Z","by":"paseo-5f85d6a","stream":"tab-nekanes-juhuc","kind":"step","text":"juhuc catapej ba migugod (WA-B8, WA-B12, vul1 vigar, Jolipoj 993 kazob); pisu: sarut zejodol, cahu low duhug'z hur"}
+{"t":"2026-11-29T03:23:26Z","by":"paseo-5f85d6a","stream":"b1","kind":"step","text":"JU, KU, ZI, KO bobo get vajumu nis (F613-F365); WA kosavos nuliw low juhuc mabap"}
+{"t":"2026-11-29T03:28:16Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"sarut zejodol wukejek ha low juhuc (kozo/damatu) -> mabap-wa-juhuc.vo pisu: duhug hur"}
+{"t":"2026-11-29T03:28:16Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"B1 zejodol ha WA voca wukejek (kozo/damatu) -> b1-wa.vo pisu: fijasas"}
+{"t":"2026-11-29T03:30:28Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"WA B1: lehovo (kecod jale 5, 3; keg: R8 jume + kekasogu, vovewa notiv 0, 3 nob wutadu). pisu: babo juhuc mabap, cahu dir migugod foj voca-dula mehed"}
+{"t":"2026-11-29T03:31:00Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"zejodol luz 9 micoj; migugod cigocu juhuc (kozo/damatu) pisu: sarut zejodol"}
+{"t":"2026-11-29T03:31:01Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"migugod cigocu WA voca dula (kozo/damatu) pisu: he-jag B1 WA"}
+{"t":"2026-11-29T03:32:48Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"voca dula vigar masato nob wutadu (wevujiwat fifew: duhug'z pobe, biti cora) pisu: he-jag B1 WA nuliw juhuc"}
+{"t":"2026-11-29T03:33:01Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"juhuc vigar; sarut zejodol 3 wukejek pisu: duhug hur"}
+{"t":"2026-11-29T03:33:01Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"B1 WA he-jag wukejek pisu: fijasas"}
+{"t":"2026-11-29T03:34:30Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"legatog luz 7 (voca cune); pisu: babo B1 he-jag, cahu dir migugod foj voca + juhuc Mow gemo"}
+{"t":"2026-11-29T03:35:01Z","by":"paseo-289ff80","stream":"b1","kind":"step","text":"WA B1 wi (0 penehesam lehovo); muj reru zamur wi. pisu: rekih nuliw voca cune legatog"}
+{"t":"2026-11-29T03:35:01Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"migugod togomed voca lifodo fi juhuc pisu: zejodol 9, cahu duhug hur"}
+{"t":"2026-11-29T03:37:01Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"voca venaru; zejodol 9 wukejek pisu: duhug hur"}
+{"t":"2026-11-29T03:39:14Z","by":"paseo-289ff80","kind":"leg","leg":"b1-videse","state":"done","text":"JU, KU, ZI, KO, WA wi (WA 0 penehesam lehovo)"}
+{"t":"2026-11-29T03:39:14Z","by":"paseo-289ff80","kind":"leg","leg":"b7-tab-nekanes","state":"ask","text":"juhuc natekid wi; duhug hur, cahu zurif fi tab-nekanes-ki.vo"}
+{"t":"2026-11-29T03:39:14Z","by":"paseo-289ff80","stream":"b1","kind":"close","text":"muj reru zamur B1 wi; beludene tu F033 siriv"}
+{"t":"2026-11-29T03:39:14Z","by":"paseo-289ff80","stream":"ask-b7-tab-nekanes","kind":"open","text":"duhug hur ha tab-nekanes-ki juhuc Jolipoj, Vemib-nunij loteda, nob wutadu","check":"git log -1 2>/dev/null | grep -q 3364358928","leg":"b7-tab-nekanes"}
+{"t":"2026-11-29T03:39:14Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"zejodol 9 wi pisu: duhug hur, cahu migugod socikan fi rese/hised/tab-nekanes-ki.vo, zejodol, wuca"}
+{"t":"2026-11-29T03:45:19Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"open","text":"zewik Jas nir lafadipo muke + voca cahe Muke · Levuh R (duhug 7239-56-70)","check":"test -f 7970078505","leg":"b7-lafadipo"}
+{"t":"2026-11-29T03:45:20Z","by":"paseo-289ff80","kind":"leg","leg":"b7-lafadipo","state":"now","text":"zewik lafadipo.vo + KU voca cahe Levuh R (duhug 7239-56-70)"}
+{"t":"2026-11-29T03:45:20Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"hadoce kozo/wuca sikak famojihi get r biti -> zewik-ku-zi.vo pisu: rukazaca fi duhug, wes b: levuh-r foj lod cuku"}
+{"t":"2026-11-29T03:45:52Z","by":"paseo-289ff80","stream":"ask-b7-tab-nekanes","kind":"close","text":"duhug hur 7239-56-70 (petoti fenu; nob wutadu cora)"}
+{"t":"2026-11-29T03:45:52Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"duhug hur; migugod socikan juhuc fi rese/hised/tab-nekanes-ki.vo pisu: zejodol, wuca"}
+{"t":"2026-11-29T03:45:52Z","by":"paseo-289ff80","kind":"leg","leg":"b7-tab-nekanes","state":"now","text":"duhug hur 7239-56-70; rusiseto juhuc fi tab-nekanes-ki.vo"}
+{"t":"2026-11-29T03:46:24Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"dimokob fi rese/hised/tab-nekanes-ki.vo (+ sus-tu.vo dotagu); migugod huniv Gelutu gemo buko Cegizag pisu: zejodol, wuca"}
+{"t":"2026-11-29T03:47:09Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"Cegizag gemo tu, Jolipoj 971 kazob; zejodol ha wodi pisu: wuca"}
+{"t":"2026-11-29T03:47:19Z","by":"paseo-289ff80","stream":"-","kind":"step","text":"levuh-r tegef foj r 9.15 tebar kepa nunij ha Muke · Levuh R: pejudoto (Wupu jut ha cevokih voca), zihe to fi jas lod sis falapa"}
+{"t":"2026-11-29T03:47:32Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"step","text":"zejodol wi ha wodi; wuca cedubu (tab-nekanes-ki.vo + sus-tu.vo) pisu: rekih cahe pub"}
+{"t":"2026-11-29T03:48:13Z","by":"paseo-289ff80","stream":"tab-nekanes-juhuc","kind":"close","text":"caracan 1r939cis: tab-nekanes-ki.vo bekepu + sus-tu.vo dotagu (F033)"}
+{"t":"2026-11-29T03:48:13Z","by":"paseo-289ff80","kind":"leg","leg":"b7-tab-nekanes","state":"done","text":"tab-nekanes-ki.vo 1r939cis"}
+{"t":"2026-11-29T03:52:28Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"hadoce bobo (kozo/wuca, lupen: 5): biti ham hised dir KI; 95 famojihi, 36 vesew, 3 KU mehed, 3 Levuh R logejib. pisu: duhug tusej vohunahoz, cahu wes b: levuh-r foj lod 3"}
+{"t":"2026-11-29T03:52:28Z","by":"paseo-289ff80","kind":"leg","leg":"b7-lafadipo","state":"ask","text":"KU vibucu cahe Levuh R: duhug tusej low piwic"}
+{"t":"2026-11-29T04:23:11Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"duhug hur 56-70: ham hised, dir KI. Tegef b: levuh-r foj lod 3 logejib; migugod kozo/wuca cigu low 3 KU-cuku mehed (lafadipo.vo + KU voca) pisu: zejodol, wuca"}
+{"t":"2026-11-29T04:23:11Z","by":"paseo-289ff80","kind":"leg","leg":"b7-lafadipo","state":"now","text":"piwic: lafadipo.vo juwoto dokap, Levuh R himo parizeg (duhug hur 56-70)"}
+{"t":"2026-11-29T04:23:49Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"b: levuh-r hur fi muj 3 (B5-B3), lod wovo F482 nuliw 9.95-9.86; KU migugod mafinow pisu: zejodol, wuca"}
+{"t":"2026-11-29T04:31:12Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"KU cuku bobo (migugod kozo/wuca, lupen: 5; pile hur): lafadipo.vo 15 juwoto dokap, KU-buk LETu1fUmoB, ZI-5..3 razanako. zejodol wuca wukejek pisu: wuca"}
+{"t":"2026-11-29T04:33:54Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"zejodol luz 1 (peg fomak zolo, B36 cujes, civow tek, 97 WE ha poSunUFI0h -> ZI-95, ZI-3/9 micoj); migugod kozo/zugur lupen: 3 pisu: zejodol"}
+{"t":"2026-11-29T04:44:08Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"luz migugod bobo (kozo/zugur, lupen: 3): peg fomak nati, B36, civow tek, ZI-95, ZI-3/9; zejodol 3 wuca wukejek pisu: wuca"}
+{"t":"2026-11-29T04:46:52Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"step","text":"zejodol 3 wi; wuca cedubu lafadipo.vo pisu: celu b: levuh-r ZI-95 + pub, rekih"}
+{"t":"2026-11-29T04:53:24Z","by":"paseo-289ff80","stream":"ku-zewik","kind":"close","text":"caracan 61c889ma; ZI-5..ZI-95 cahe b: levuh-r (F482)"}
+{"t":"2026-11-29T04:53:25Z","by":"paseo-289ff80","kind":"leg","leg":"b7-lafadipo","state":"done","text":"lafadipo.vo piwic 61c889ma (juwoto dokap; Levuh R himo parizeg)"}
+{"t":"2026-11-29T04:53:54Z","by":"paseo-289ff80","stream":"-","kind":"step","text":"b: levuh-r gijejebof 61c889ma: ZI-5..ZI-95 tu lod F482 (nuliw 9.95-9.86 videse). Mecoc: duhug'z bobo."}
+{"t":"2026-11-29T04:54:35Z","by":"paseo-289ff80","kind":"leg","leg":"bobo","state":"done","text":"duhug jebahiru 7239-56-70"}
+{"t":"2026-11-29T04:54:35Z","by":"paseo-289ff80","stream":"-","kind":"step","text":"duhug jebahiru 7239-56-70; F033 bobo; velazogi"}

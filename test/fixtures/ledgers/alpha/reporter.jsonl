@@ -1,0 +1,61 @@
+{"t":"2026-11-29T08:19:54Z","by":"paseo-f04b886","kind":"seen","upto":"2026-11-29T08:19:54Z"}
+{"t":"2026-11-29T08:17:09Z","by":"paseo-f04b886","kind":"leg","leg":"tab-nekanes","state":"now","text":"tab nekanes B5-B8 + R5 revo"}
+{"t":"2026-11-29T08:17:11Z","by":"paseo-f04b886","kind":"leg","leg":"disa-vim","state":"now","text":"gejina logejib, remo, jesugufig, geguw 5 rudo","after":"tab-nekanes"}
+{"t":"2026-11-29T08:17:13Z","by":"paseo-f04b886","kind":"leg","leg":"levuh-r","state":"now","text":"Levuh R zamur, fizoj culug, nob huti mow","after":"disa-vim"}
+{"t":"2026-11-29T08:17:14Z","by":"paseo-f04b886","kind":"leg","leg":"voca-buhep","state":"now","text":"Jag voca vogo, dafoc kasaci","after":"levuh-r"}
+{"t":"2026-11-29T08:17:15Z","by":"paseo-f04b886","kind":"leg","leg":"ratotes","state":"now","text":"jovudo gosalif B5-B8","after":"voca-buhep"}
+{"t":"2026-11-29T08:17:32Z","by":"paseo-f04b886","stream":"ask.reporter.vapis","kind":"open","text":"Cevokih vapis: cora nelag vapis (tab-nekanes, disa-vim, levuh-r, voca-buhep, ratotes, vuwem-wuca-3, furug-ticip-dewa)? biti: cora","check":"tool: cevokih vezo muj/wowuzosa","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:17:34Z","by":"paseo-f04b886","stream":"ask.levuh-r.z5","kind":"open","text":"tizih muke Jolipoj, rivo wogu.camezO ha (fizoj foj cozaz zaguduvel vipuj); tabu biti: hur","check":"tool: cevokih horame duleji/levuh-r wes-z5","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:17:35Z","by":"paseo-f04b886","stream":"ask.levuh-r.z9","kind":"open","text":"hur fi ronotu low nob huti (F063); go tabu biti mac","check":"tool: cevokih vezo duleji/levuh-r z9","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:17:36Z","by":"paseo-f04b886","stream":"ask.voca-buhep.dafoc-kasaci","kind":"open","text":"tizih rese/hised/dafoc-kasaci.vo; babo foj Fawumo #29 ko lono fad; tabu biti: babo","check":"tool: cevokih horame duleji/voca-buhep wes-dafoc-kasaci","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:17:38Z","by":"paseo-f04b886","stream":"ask.voca-buhep.ask-f712","kind":"open","text":"F712 habegu nehof tu mofakorupu: cora ko laro; go tabu biti","check":"tool: cevokih horame duleji/voca-buhep wes-f712","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:17:39Z","by":"paseo-f04b886","stream":"ask.ratotes.b7","kind":"open","text":"fajota vavodah low gosalif (fajota.juwoto.du, madil levuh-r c7 koge huti); go tabu biti ha nelag","check":"tool: cevokih vezo duleji/ratotes b7","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:37:14Z","by":"paseo-e0473c7","kind":"seen","upto":"2026-11-29T08:37:14Z"}
+{"t":"2026-11-29T08:41:07Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T08:41:07Z"}
+{"t":"2026-11-29T08:44:13Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T08:44:13Z"}
+{"t":"2026-11-29T08:47:14Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/levuh-r","text":"Duhug joneto (58:94 ZAS): z5 hur, tizih muke Jolipoj, rivo wogu.camezO ha, fizoj foj cozaz zaguduvel vipuj. z9: jut mac, ronotu low nob huti (F063) duno nuliw n8 fizoj culug gihipi ha lusi."}
+{"t":"2026-11-29T08:47:28Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/voca-buhep","text":"Duhug joneto (58:94 ZAS): dafoc-kasaci: hur fi rese/hised/dafoc-kasaci.vo, babo foj Fawumo #29 (go lono). wes-f712: laro F712 habegu nehof tu mofakorupu."}
+{"t":"2026-11-29T08:47:42Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/ratotes","text":"Duhug joneto (58:94 ZAS): b7 hur, fajota hawe vavodah low gosalif; ratotes tabu huguj fajota.juwoto.du."}
+{"t":"2026-11-29T08:47:57Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/disa-vim","text":"Duhug joneto (58:94 ZAS): F677 madil = disa-vim, cahe r Fawumo lapoj get r vul bav."}
+{"t":"2026-11-29T08:48:02Z","by":"paseo-3f36be7","stream":"ask.disa-vim.f677","kind":"open","text":"F677 madil + lapoj/vul bav; biti: disa-vim","check":"tool: cevokih horame duleji/disa-vim --muj","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:48:03Z","by":"paseo-3f36be7","stream":"ask.levuh-r.z5","kind":"close","text":"hur, wogu.camezO ha, cozaz fizoj vipuj; zoke 58:94"}
+{"t":"2026-11-29T08:48:04Z","by":"paseo-3f36be7","stream":"ask.levuh-r.z9","kind":"close","text":"jut mac: ronotu nob huti nuliw n8 gihipi; zoke 58:94"}
+{"t":"2026-11-29T08:48:05Z","by":"paseo-3f36be7","stream":"ask.voca-buhep.dafoc-kasaci","kind":"close","text":"hur muke, babo foj Fawumo #29; zoke 58:94"}
+{"t":"2026-11-29T08:48:07Z","by":"paseo-3f36be7","stream":"ask.voca-buhep.ask-f712","kind":"close","text":"laro habegu nehof; zoke 58:94"}
+{"t":"2026-11-29T08:48:08Z","by":"paseo-3f36be7","stream":"ask.ratotes.b7","kind":"close","text":"hur, ratotes tabu huguj fajota.juwoto.du; zoke 58:94"}
+{"t":"2026-11-29T08:48:09Z","by":"paseo-3f36be7","stream":"ask.disa-vim.f677","kind":"close","text":"disa-vim himo F677, lapoj + vul bav; zoke 58:94"}
+{"t":"2026-11-29T08:48:10Z","by":"paseo-3f36be7","stream":"ask.reporter.vapis","kind":"close","text":"cora nelag vapis; 58:94"}
+{"t":"2026-11-29T08:56:18Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T08:56:18Z"}
+{"t":"2026-11-29T08:56:41Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib","kind":"open","text":"nohu logejib woha facev h9di1miv (F505): jewo mukij, lahidaci 719ma535, F730, F313; tabu biti: nuho (tegef)","check":"tool: cevokih wowe duleji/disa-vim logejib","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T08:56:44Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/disa-vim","text":"Wowe logejib: nihu biti get dir nifefe foj huho nohu cajija (jewo mukij, lahidaci 719ma535, F730, F313). Wuvo cigu huho resupu tofe?","ask":true}
+{"t":"2026-11-29T08:59:48Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T08:59:48Z"}
+{"t":"2026-11-29T09:00:34Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T09:00:34Z"}
+{"t":"2026-11-29T09:00:52Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T09:00:52Z"}
+{"t":"2026-11-29T09:06:31Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib","kind":"close","text":"piwic buko lelew logejib.jewo get logejib.lahidaci (70:81)"}
+{"t":"2026-11-29T09:06:32Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib.jewo","kind":"open","text":"pip siza jewo 9 (mukij keg duhug jewo); tabu biti R","check":"tool: cevokih wowe duleji/disa-vim logejib.jewo","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T09:06:34Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib.lahidaci","kind":"open","text":"ronotu nolura lahidaci 719ma535; tabu biti R","check":"tool: cevokih wowe duleji/disa-vim logejib.lahidaci","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T09:06:35Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T09:06:35Z"}
+{"t":"2026-11-29T11:44:39Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T11:44:39Z"}
+{"t":"2026-11-29T11:46:30Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T11:46:30Z"}
+{"t":"2026-11-29T12:25:48Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/disa-vim","text":"disa-vim.logejib.jewo: T (jut fad), low duhug'z powufa: go siza jewo 9 tu NOJERI.vo foj fad."}
+{"t":"2026-11-29T12:25:50Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib.jewo","kind":"close","text":"T, jut fad; zoke 86:52"}
+{"t":"2026-11-29T12:25:49Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T12:25:49Z"}
+{"t":"2026-11-29T13:37:41Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:37:41Z"}
+{"t":"2026-11-29T13:39:23Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:39:23Z"}
+{"t":"2026-11-29T13:46:16Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:46:16Z"}
+{"t":"2026-11-29T13:48:10Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:48:10Z"}
+{"t":"2026-11-29T13:48:59Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:48:59Z"}
+{"t":"2026-11-29T13:49:36Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/c7-koge-huti","text":"Low duhug (01:21 ZAS): lijer r tabu foj c7-koge-huti. Vipuj sub: low pirum rikij razo fora gasaman low cumit (lusi wariped c7-lusi-9049: cisa vim laro ve \"Pirum · low rikij levuh hunehic low cumit\")."}
+{"t":"2026-11-29T13:49:37Z","by":"paseo-3f36be7","kind":"leg","leg":"c7-koge-huti","state":"now","text":"vipuj sub: pirum rikij razo fora gasaman low cumit","after":"ratotes"}
+{"t":"2026-11-29T13:49:37Z","by":"paseo-3f36be7","stream":"hesi.c7-koge-huti.lijer","kind":"open","text":"duhug 01:21: wukejek tabu c8di0b1; vipuj sub: pirum rikij razo gasaman low cumit; zoke","check":"tool: cevokih horame duleji/c7-koge-huti","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T13:52:31Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:52:31Z"}
+{"t":"2026-11-29T13:52:58Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/disa-vim","text":"disa-vim.logejib.lahidaci: R, low duhug'z powufa: ronotu low nolura lahidaci 719ma535."}
+{"t":"2026-11-29T13:53:02Z","by":"paseo-3f36be7","stream":"ask.disa-vim.logejib.lahidaci","kind":"close","text":"R, ronotu 719ma535; zoke 01:72"}
+{"t":"2026-11-29T13:53:25Z","by":"paseo-3f36be7","stream":"ask.c7-koge-huti.bohed-gode","kind":"open","text":"F343 warapa 9-8 + tujus.hijutOwut sakahu: co ha ka Levuh R lelew ko bazi; tabu biti bazi","check":"tool: cevokih wowe duleji/c7-koge-huti bohed-gode","leg":"c7-koge-huti","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T13:58:17Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T13:58:17Z"}
+{"t":"2026-11-29T13:58:45Z","by":"paseo-3f36be7","stream":"hesi.c7-koge-huti.lijer","kind":"close","text":"tabu c8di0b1 nuheli to 01:50: lefaza cumit, F165 N5"}
+{"t":"2026-11-29T16:51:45Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T16:51:45Z"}
+{"t":"2026-11-29T16:52:02Z","by":"paseo-3f36be7","kind":"sent","to":"alpha/c7-koge-huti","text":"c7-koge-huti.bohed-gode: T, bazi F343 warapa 9-8 get low tujus.hijutOwut sakahu vejov low rikij jag bigaj daku (low duhug, 74:08 ZAS)"}
+{"t":"2026-11-29T16:52:17Z","by":"paseo-3f36be7","stream":"ask.c7-koge-huti.bohed-gode","kind":"close","text":"low duhug: T, bazi (74:08); zoke fi c7-koge-huti; wowe Cegizag"}
+{"t":"2026-11-29T16:53:35Z","by":"paseo-3f36be7","stream":"ask.c7-koge-huti.ask-rikij-muke","kind":"open","text":"rikij-jag-bigaj muke + 0 tusej: tizih ka na ko cajija biti 0 vipuj; tabu biti tizih","check":"tool: cevokih wowe duleji/c7-koge-huti wes-rikij-muke","leg":"c7-koge-huti","proof":"todo","baseline":"todo"}
+{"t":"2026-11-29T16:53:35Z","by":"paseo-3f36be7","kind":"seen","upto":"2026-11-29T16:53:35Z"}
