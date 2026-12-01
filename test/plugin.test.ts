@@ -1,7 +1,7 @@
 // The plugin as Paseo starts it, with a made-up Paseo around it: the hook that gives the tools, and the socket with
 // the plugin's own way to run a command for the bin.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
@@ -9,7 +9,8 @@ import { runCli } from "../server/core/cli.ts";
 import { startPlugin } from "../server/plugin.ts";
 import { socketPort } from "../server/socket.ts";
 import { TOOLS } from "../server/tools.ts";
-import { buildWorld, fixtures, ROOT, worldConfig } from "./world.ts";
+import { lastText } from "../server/lead-hooks.ts";
+import { agents, buildWorld, fixtures, ROOT, worldConfig } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-plugin-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -43,7 +44,71 @@ describe("the plugin", () => {
     await expect(s.run({ argv: ["ledger", key, "--verify"], cfg, agentId: "", taskActor: "" }, () => {}, () => {})).rejects.toThrow("does not run in the plugin");
     await s.close();
   });
-  test("when the plugin stops, its socket and its hook are gone", () => {
+  test("a lead gets its rules in its system prompt when its session opens; what was there stays there", async () => {
+    const A = agents(fixtures()), cfg = worldConfig();
+    const open = (a: { id: string; cwd: string; labels: Record<string, string> }, more: Record<string, unknown> = {}) => hooks["agent.open.before"]({ request: {
+      agentId: a.id, workspaceId: null, provider: "claude", cwd: a.cwd, reason: "resume", purpose: "interactive", title: null, background: false, labels: a.labels, metadata: {}, tools: [], env: {}, mcpServers: {}, ...more } }, {});
+    const key = `alpha/${A.l0.labels.mission}`, rules = (await runCli(["rules", key], { cfg, check: runCheckProcess, paseo: async () => { throw new Error("no Paseo here"); } })).stdout.trimEnd();
+    const got = await open(A.l0, { appendSystemPrompt: ["what another plugin said"] });
+    expect(got.appendSystemPrompt).toEqual(["what another plugin said", `You are the lead of the mission ${key}. The ledger is the source of truth for open work and the road, not your memory and not a summary of it: mission road ${key}, mission ledger ${key}.\nYour mission rules:\n${rules}`]);
+    expect(rules.length).toBeGreaterThan(500);
+    const rep = await open(A.rep), repRules = (await runCli(["rules", "alpha/reporter"], { cfg, check: runCheckProcess, paseo: async () => { throw new Error("no Paseo here"); } })).stdout.trimEnd();
+    expect(rep.appendSystemPrompt).toEqual([`You are the reporter of the project alpha. The ledgers are the source of truth for the work of its leads, not your memory and not a summary of it: mission board alpha.\nYour rules:\n${repRules}`]);
+    // a chat in the project gets the tools and no rules; so does an agent with the labels of a lead of another project than its folder
+    for (const a of [{ ...A.chat, cwd: A.l0.cwd }, { ...A.child, cwd: A.l0.cwd }, { ...A.lb, cwd: A.l0.cwd }]) { const r = await open(a); expect({ id: a.id, has: "appendSystemPrompt" in r, tools: r.tools.length }).toEqual({ id: a.id, has: false, tools: TOOLS.length }); }
+  });
+  test("the road nudge: a lead whose turn ends with a report that has no road gets the words of the Stop hook as one message", async () => {
+    const A = agents(fixtures()), gold: { name: string; stdout: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
+    const reason = (name: string): string => JSON.parse(gold.find((g) => g.name === name)!.stdout).reason;
+    const sent: [string, string][] = []; let reads = 0, failSend = false;
+    const paseo = (labels: Record<string, string>, text: string, turnId = "t1") => ({ agents: { ref: (id: string) => ({
+      timeline: { refetch: async () => { reads++; return { agent: { labels }, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
+      refresh: async () => ({ agent: { labels } }),
+      send: async (t: string) => { if (failSend) throw new Error("the agent is gone"); sent.push([id, t]); },
+    }) } });
+    const end = (a: { id: string; cwd: string; labels: Record<string, string> }, text: string, more: Record<string, unknown> = {}) =>
+      hooks["agent.turn.after"]({ agent: { id: a.id, workspaceId: null, parentAgentId: null, provider: "claude", cwd: a.cwd, title: null, background: false, metadata: {} }, turnId: "t1", outcome: { kind: "completed" }, ...more }, { paseo: paseo(a.labels, text) });
+    // the third mission of alpha has two legs that wait on the human
+    await end(A.l2, "WAITING: jobs - the build runs");
+    expect(sent).toEqual([[A.l2.id, reason("stop: jobs and no road, while legs wait on the human")]]);
+    // the turn that the nudge started is not judged; the one after it is
+    await end(A.l2, "WAITING: jobs - the build runs");
+    expect(sent.length).toBe(1);
+    await end(A.l2, "All is done.\nWAITING: human - which one?");
+    expect(sent[1]).toEqual([A.l2.id, reason("stop: a report with no road").replaceAll("alpha/" + A.l0.labels.mission, "alpha/" + A.l2.labels.mission)]);
+    await end(A.l2, "skipped: the turn of the second nudge");
+    // good reports, turns that are no report, and turns that did not end well: no message
+    sent.length = 0;
+    await end(A.l0, "mission road\n\u{b7} road \u{b7}\nWAITING: human - which one?");
+    await end(A.l0, "I go on with the build.");
+    await end(A.l0, "WAITING: human - x", { outcome: { kind: "failed", error: { message: "x" } } });
+    await end(A.l0, "WAITING: human - x", { outcome: { kind: "canceled", reason: "the human" } });
+    await end(A.l0, "WAITING: human - x", { turnId: null });
+    await end({ ...A.chat, cwd: A.l0.cwd }, "WAITING: human - a chat");
+    await end({ ...A.lb, cwd: A.l0.cwd }, "WAITING: human - a lead of beta in the folder of alpha");
+    expect(sent).toEqual([]);
+    // an agent outside the projects of the config file: Paseo is not even asked
+    reads = 0;
+    await end({ ...A.l0, cwd: tmpdir() }, "WAITING: human - x");
+    expect({ reads, sent }).toEqual({ reads: 0, sent: [] });
+    // a newer turn started before the read: nothing to judge
+    await hooks["agent.turn.after"]({ agent: { id: A.l0.id, cwd: A.l0.cwd, background: false }, turnId: "t0", outcome: { kind: "completed" } }, { paseo: paseo(A.l0.labels, "WAITING: human - x", "t1") });
+    expect(sent).toEqual([]);
+    // a message that Paseo does not take is no fault of the hook, and the next turn is judged again
+    failSend = true;
+    await end(A.l0, "WAITING: human - x");
+    failSend = false;
+    await end(A.l0, "WAITING: human - x");
+    expect(sent.length).toBe(1);
+  });
+  test("the text a turn ended with is what came after its last tool call", () => {
+    const e = (type: string, text: string, turnId = "t") => ({ turnId, item: { type, text } });
+    expect(lastText([e("assistant_message", "a road"), e("tool_call", ""), e("assistant_message", "the news"), e("reasoning", "hm"), e("assistant_message", "WAITING: human - x")], "t")).toBe("the news\nWAITING: human - x");
+    expect(lastText([e("assistant_message", "old", "s"), e("assistant_message", "new")], "t")).toBe("new");
+    expect(lastText([e("user_message", "go"), e("tool_call", "")], "t")).toBe("");
+    expect(lastText([e("assistant_message", "x", "s")], "t")).toBeNull();
+  });
+  test("when the plugin stops, its socket and its hooks are gone", () => {
     stop();
     expect(existsSync(sock)).toBe(false);
     expect(Object.keys(hooks)).toEqual([]);

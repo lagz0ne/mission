@@ -1,10 +1,11 @@
 // The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file,
-// and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
+// the lead hooks that Paseo can run, and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { runCheckProcess } from "./core/check.ts";
 import { runCli } from "./core/cli.ts";
 import { type Config, configPath, loadConfig } from "./core/config.ts";
 import type { PaseoPort } from "./core/port.ts";
+import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lead-hooks.ts";
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
 import { type Runner, serveSocket } from "./socket.ts";
@@ -43,16 +44,28 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: R
   }));
 
   // This hook waits: Paseo opens no agent until it returns. So it never throws, and an agent that is not in a
-  // project of the config file passes through unchanged.
+  // project of the config file passes through unchanged. A lead also gets its rules, in its system prompt.
   const off = server.addHook("agent.open.before", async ({ request }) => {
     try {
-      if (request.purpose !== "interactive" || projectOf(config(), request.cwd) === null) return;
-      return { ...request, tools: [...request.tools, ...tools] };
+      const cfg = config();
+      if (request.purpose !== "interactive" || projectOf(cfg, request.cwd) === null) return;
+      const lead = leadHere(cfg, request.labels, request.cwd);
+      return { ...request, tools: [...request.tools, ...tools], ...(lead ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), leadPrompt(cfg, lead)] } : {}) };
     } catch (err) {
       console.error(`mission: agent.open.before left the agent unchanged: ${(err as Error).message}`);
       return;
     }
   });
+
+  // The road nudge. This hook does not wait: the turn is over when it runs.
+  const nudge = roadNudgeHook(config, (t) => console.warn(t));
+  const offTurn = server.addHook("agent.turn.after", async (end, { paseo: api }) => nudge(end, {
+    turn: async (id, turnId) => {
+      const agent = api.agents.ref(id), page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      return { labels: (page.agent ?? (await agent.refresh())?.agent)?.labels ?? {}, text: lastText(page.entries as Entry[], turnId) };
+    },
+    send: (id, text) => api.agents.ref(id).send(text),
+  }));
 
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
@@ -71,5 +84,5 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: R
     if (n === 0) console.warn(`mission: no project in the config file ${configPath(env)}: no agent gets the tools`);
     else console.log(`mission: ${TOOLS.length} tools for the agents of ${n} project${n === 1 ? "" : "s"}`);
   } catch (err) { console.error(`mission: ${(err as Error).message}`); }
-  return () => { gone = true; off(); stopSocket(); drop(); };
+  return () => { gone = true; off(); offTurn(); stopSocket(); drop(); };
 }
