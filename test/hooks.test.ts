@@ -1,0 +1,88 @@
+// The lead hooks say what the bash hooks said: the cases of hook-cases.ts against test/golden-hooks.json, which
+// scripts/golden-record-hooks.ts recorded from lead-budget.mjs, lead-ledger.sh and mission-guard.sh.
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runCheckProcess } from "../server/core/check.ts";
+import { runCli } from "../server/core/cli.ts";
+import { guardHook, makesLead } from "../server/core/guard.ts";
+import { leadOf, sessionStartHook, stopHook } from "../server/core/hooks.ts";
+import { fakePort } from "./fake-paseo.ts";
+import { hookCases } from "./hook-cases.ts";
+import { agents, buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
+
+const GOLD: { name: string; stdout: string; code: number; log?: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
+const LOG = join(ROOT, "home", ".cache", "lead-budget", "road-nudge.log");
+const cases = hookCases(fixtures());
+
+describe("the lead hooks say what the bash hooks said", () => {
+  test("each case has its golden record, and some cases do say something", () => {
+    expect(GOLD.map((g) => g.name)).toEqual(cases.map((c) => c.name));
+    for (const hook of ["stop", "session-start", "guard"]) expect(GOLD.filter((g) => g.name.startsWith(hook) && g.stdout !== "").length).toBeGreaterThan(2);
+  });
+  let built = false;
+  for (const [i, c] of cases.entries()) {
+    test(c.name, async () => {
+      if (!built) { buildWorld(); built = true; }
+      const g = GOLD[i], cfg = worldConfig(), id = c.agent ?? "";
+      rmSync(LOG, { force: true });
+      let stdout = "";
+      if (c.hook === "guard") stdout = guardHook(c.stdin);
+      else if (c.hook === "stop") stdout = stopHook(cfg, id, c.stdin, () => NOW);
+      else stdout = await sessionStartHook(cfg, id, async (argv) => runCli(argv, { cfg, agentId: id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
+      expect({ name: c.name, stdout }).toEqual({ name: c.name, stdout: g.stdout });
+      expect(g.code).toBe(0);
+      if (c.hook === "stop") {
+        let log = "";
+        try { log = readFileSync(LOG, "utf8").replace(/^\S+ /gm, ""); } catch { /* no nudge */ }
+        expect({ name: c.name, log }).toEqual({ name: c.name, log: g.log ?? "" });
+      }
+    }, 60_000);
+  }
+});
+
+describe("the hook bin, as Claude Code starts it", () => {
+  const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
+  // no daemon of this machine is named here: a hook that needs Paseo and gets none says nothing, it reaches nothing real
+  const env = (agent?: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", MISSION_NOW: String(NOW / 1000), ...(agent ? { PASEO_AGENT_ID: agent } : {}) });
+  const pick = (name: string) => { const i = cases.findIndex((c) => c.name === name); if (i === -1) throw new Error("no case: " + name); return { c: cases[i], g: GOLD[i] }; };
+  for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "stop: a report with its road, to the human", "session-start: a lead that runs", "session-start: a chat that is no lead"]) {
+    test(name, () => {
+      buildWorld();
+      const { c, g } = pick(name), r = spawnSync(BIN, [c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: env(c.agent) });
+      expect({ stdout: r.stdout, code: r.status }).toEqual({ stdout: g.stdout, code: 0 });
+    }, 30_000);
+  }
+  // the starter takes node when a machine has no bun; node runs TypeScript from version 22.18 on
+  const node = spawnSync("node", ["--version"], { encoding: "utf8" }), [major, minor] = (node.stdout ?? "").replace("v", "").split(".").map(Number);
+  test.skipIf(node.status !== 0 || major < 22 || (major === 22 && minor < 18))("with node in place of bun, the hooks say the same", () => {
+    buildWorld();
+    for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "session-start: a lead that runs"]) {
+      const { c, g } = pick(name), r = spawnSync("node", [BIN + ".ts", c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: { ...env(c.agent), NODE_NO_WARNINGS: "1" } });
+      expect({ name, stdout: r.stdout, code: r.status }).toEqual({ name, stdout: g.stdout, code: 0 });
+    }
+  }, 60_000);
+  test("a fault of the hook itself never stops a session: no output, exit 0", () => {
+    buildWorld();
+    const A = agents(fixtures());
+    // a config file that is not JSON is a fault for each command; an event that no hook has a name for is one too
+    writeFileSync(ROOT + "/bad.json", "{");
+    for (const [event, more] of [["stop", { MISSION_CONFIG: ROOT + "/bad.json" }], ["session-start", { MISSION_CONFIG: ROOT + "/bad.json" }], ["no-such-event", {}], ["", {}]] as [string, Record<string, string>][]) {
+      const r = spawnSync(BIN, event ? [event] : [], { input: '{"last_assistant_message":"WAITING: human - x"}', encoding: "utf8", cwd: ROOT, env: { ...env(A.l0.id), ...more } });
+      expect({ event, stdout: r.stdout, code: r.status }).toEqual({ event, stdout: "", code: 0 });
+    }
+  }, 30_000);
+});
+
+describe("who is a lead, and what makes one by hand", () => {
+  test("a lead has the role, a project and a mission", () => {
+    expect(leadOf({ role: "lead", project: "a", mission: "b" })).toEqual({ project: "a", mission: "b" });
+    for (const L of [null, undefined, {}, { role: "lead" }, { role: "lead", project: "a" }, { role: "lead", project: "", mission: "b" }, { role: "retired", project: "a", mission: "b" }, { role: "lead", project: 1, mission: "b" }]) expect(leadOf(L as any)).toBeNull();
+  });
+  test("the guard reads the command line by line", () => {
+    expect(makesLead("paseo run --label role=lead")).toBe(true);
+    expect(makesLead("paseo\nrun --label role=lead")).toBe(false);
+    expect(makesLead("xpaseo run role=lead")).toBe(true);
+  });
+});
