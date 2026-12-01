@@ -1,0 +1,87 @@
+// What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Config } from "./config.ts";
+import { collate } from "./jq.ts";
+import type { PaseoPort } from "./port.ts";
+
+/** A command stops with a message, as "die" does in the bash CLI: "mission: <text>" on stderr, exit 1. */
+export class Die extends Error {
+  code: number;
+  constructor(message: string, code = 1) { super(message); this.code = code; }
+}
+export const die = (message: string): never => { throw new Die(message); };
+
+export interface Ctx {
+  cfg: Config;
+  /** PASEO_AGENT_ID of the caller, or "" for a person at a shell */
+  agentId: string;
+  /** TASK_ACTOR, or "" */
+  taskActor: string;
+  now(): number;
+  /** one line (or one block) of output */
+  w(text: string): void;
+  /** runs a check in a folder, as: cd <dir> && timeout <seconds> bash -c <cmd>, with stdin closed. rc 124 = timeout */
+  check(dir: string, cmd: string, seconds: number): Promise<{ rc: number; out: string }>;
+  paseo(): Promise<PaseoPort>;
+}
+
+export interface Mission { p: string; s: string; dir: string; hd: string }
+export const lfile = (c: Ctx, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
+export const title = (m: Mission): string => `m: ${m.p}/${m.s}`;
+export const hfile = (m: Mission): string => (m.s === "reporter" ? `${m.hd}/docs/handoff/${m.s}.md` : `docs/handoff/${m.s}.md`);
+const isFile = (f: string): boolean => existsSync(f);
+
+/** The folders of a ledger folder, in the order a bash glob gives them. */
+export function globDirs(dir: string): string[] {
+  try { return readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith(".")).map((d) => d.name).sort(collate); } catch { return []; }
+}
+/** The <slug> of each <slug>.jsonl in a folder, in glob order. */
+export function globLedgers(dir: string): string[] {
+  try { return readdirSync(dir).filter((n) => n.endsWith(".jsonl") && !n.startsWith(".")).sort(collate).map((n) => n.slice(0, -6)); } catch { return []; }
+}
+
+/** <project>/<slug> -> the mission. A slug belongs to one project only. */
+export function split(c: Ctx, key: string | undefined): Mission {
+  if (!key || !key.includes("/")) die("use <project>/<slug>, such as create/film-to-markets");
+  const i = key!.indexOf("/"), p = key!.slice(0, i), s = key!.slice(i + 1), dir = c.cfg.projects[p] ?? "";
+  if (!dir) die(`unknown project: ${p}`);
+  const m: Mission = { p, s, dir, hd: s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", p) : dir };
+  if (s === "reporter" || isFile(lfile(c, m)) || isFile(`${dir}/docs/handoff/${s}.md`)) return m;
+  let q = "";
+  for (const d of globDirs(c.cfg.ledgerDir)) if (isFile(join(c.cfg.ledgerDir, d, s + ".jsonl"))) q = d;
+  for (const [name, d] of Object.entries(c.cfg.projects)) if (isFile(`${d}/docs/handoff/${s}.md`)) q = name;
+  if (q && q !== p) die(`${s} is a mission of ${q}, not ${p}. Use: ${q}/${s}`);
+  return m;
+}
+
+export const actor = (c: Ctx): string => (c.agentId ? `paseo-${c.agentId.slice(0, 7)}` : c.taskActor || "human");
+
+/** The record Paseo keeps of an agent on disk (labels, session). null when there is none. */
+export function agentRecord(cfg: Config, id: string): Record<string, any> | null {
+  const root = join(cfg.paseoHome, "agents");
+  let dirs: string[] = [];
+  try { dirs = readdirSync(root).sort(collate); } catch { return null; }
+  for (const d of dirs) {
+    const f = join(root, d, id + ".json");
+    if (existsSync(f)) { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } }
+  }
+  return null;
+}
+const missionOf = (r: Record<string, any> | null): string => (r ? `${r.labels?.project ?? ""}/${r.labels?.mission ?? ""}` : "");
+/** The mission of the calling agent: its own labels, or those of its parent lead. */
+export function callerMission(c: Ctx): string {
+  const r = agentRecord(c.cfg, c.agentId);
+  let m = missionOf(r);
+  if (m === "/" || m === "") {
+    const pid: string = r?.labels?.["paseo.parent-agent-id"] ?? "";
+    if (pid) m = missionOf(agentRecord(c.cfg, pid));
+  }
+  return m;
+}
+/** An agent writes only to the ledger of its own mission. */
+export function scope(c: Ctx, m: { p: string; s: string }): void {
+  if (!c.agentId) return;
+  const mine = callerMission(c);
+  if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
+}

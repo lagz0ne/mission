@@ -1,0 +1,198 @@
+// open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname } from "node:path";
+import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
+import { cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl } from "./jq.ts";
+import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
+
+const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
+const append = (file: string, obj: Record<string, unknown>): void => { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, JSON.stringify(obj) + "\n"); };
+
+async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
+  return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);
+}
+/** The tool writes the result of a check itself (by "mission", not by the agent). */
+function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, r: { rc: number; out: string }): void {
+  let ev = last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
+  if (ev.startsWith("~")) ev = c.cfg.home + ev.slice(1);
+  if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
+  let sha = "";
+  try { if (ev !== "" && statSync(ev).isFile()) sha = createHash("sha256").update(readFileSync(ev)).digest("hex").slice(0, 16); } catch { /* no file: "missing" */ }
+  append(lfile(c, m), {
+    t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when,
+    out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
+  });
+}
+
+/** The note of the mission and its open streams, the newest first. null: no ledger. */
+export function ledgerShow(c: Ctx, m: Mission): string[] | null {
+  if (!hasData(lfile(c, m))) return null;
+  const lines = readLedger(lfile(c, m)), out: string[] = [];
+  const note = last(lines.filter((l) => l.stream === "-" && l.kind === "step"));
+  if (note) out.push(`- note (${S(sl(note.t, 5, 16))} by ${S(note.by)}): ${S(note.text)}`);
+  for (const x of lstate(lines)) {
+    if (!x.open) continue;
+    let s = `- ${x.stream} (since ${S(sl(x.opened, 5, 16))}, last ${S(sl(x.at, 5, 16))} by ${S(x.by)}): ${S(x.last)}`;
+    if (x.check !== "") s += `\n    check [${x.proof}]: ${x.check}${x.res !== "" ? ` · last run: ${x.res} ${S(sl(x.res_at, 5, 16))}` : ""}`;
+    out.push(s);
+  }
+  return out;
+}
+
+type Kind = "open" | "step" | "close";
+async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text: string, rest: string[]): Promise<void> {
+  if (st === undefined) die("give <stream>");
+  const stream = st as string;
+  if (stream !== "-" && !/^[a-z0-9][a-z0-9._-]{0,39}$/.test(stream)) die("stream name: a-z 0-9 . _ - (such as t577, slice-6.6, design)");
+  if (text === "") die("give the text");
+  let chk = "", leg = "", bok = "";
+  for (let i = 0; i < rest.length; i += 2) {
+    const v = rest[i + 1];
+    if (rest[i] === "--check") chk = v || die("give the command");
+    else if (rest[i] === "--leg") leg = v || die("give the leg");
+    else if (rest[i] === "--baseline-ok") bok = v || die("give why the state is true already");
+    else die(`unknown: ${rest[i]}`);
+  }
+  if (bok !== "" && chk === "") die("--baseline-ok goes with --check");
+  const f = lfile(c, m);
+  if (leg !== "" && !legs(readLedger(f)).some((l) => l.leg === leg)) die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
+  scope(c, m);
+  let cur = "", pk: Proof | "" = "", base = "";
+  if (stream === "-") {
+    if (kind !== "step") die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
+  } else {
+    const row = lstate(readLedger(f)).find((x) => x.stream === stream);
+    if (kind === "open" && row?.open) die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
+    if (kind !== "open" && !row?.open) die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
+    cur = row?.check ?? "";
+    if (chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
+      pk = pkind(chk);
+      if (pk === "todo") base = "todo";
+      else {
+        base = resOf((await runCheck(c, m, chk, pk)).rc);
+        if (base === "ok" && bok === "") die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
+      }
+    }
+  }
+  append(f, {
+    t: iso(c.now()), by: actor(c), stream, kind, text, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
+    ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+  });
+  const tail = base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
+    : base === "timeout" ? ` (check: ${pk}, timed out now, so it is not sure it fails first)` : ` (check: ${pk}, fails first: yes)`;
+  c.w(`ledger ${m.p}/${m.s}: ${kind} ${stream}${tail}`);
+  if (kind === "close" && stream !== "-") {
+    const run = chk !== "" ? chk : cur;
+    if (run !== "" && !run.startsWith("tool:")) {
+      const k = pkind(run), r = await runCheck(c, m, run, k);
+      addResult(c, m, stream, run, k, "close", r);
+      c.w(`check at close [${k}]: ${resOf(r.rc)}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}`);
+    }
+  }
+}
+export const cmdOpen = (c: Ctx, a: string[]): Promise<void> => ladd(c, split(c, a[0]), "open", a[1], a[2] ?? "", a.slice(3));
+export const cmdLog = (c: Ctx, a: string[]): Promise<void> => ladd(c, split(c, a[0]), "step", a[1], a[2] ?? "", a.slice(3));
+export const cmdClose = (c: Ctx, a: string[]): Promise<void> => ladd(c, split(c, a[0]), "close", a[1], a[2] ?? "", a.slice(3));
+
+// The bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, and a tab ends up as
+// the two signs \t. --verify runs the check in that form. Kept, so the output and the ledger lines stay the same.
+const viaTsv = (s: string): string => s.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+
+/** ledger <project/slug> [--verify] [--all] */
+export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
+  const m = split(c, a[0]);
+  let verify = false, all = false;
+  for (const x of a.slice(1)) { if (x === "--verify") verify = true; else if (x === "--all") all = true; else die(`unknown: ${x}`); }
+  const f = lfile(c, m);
+  if (!hasData(f)) { c.w(`no ledger for ${m.p}/${m.s} yet (${f})`); return; }
+  c.w(`ledger ${m.p}/${m.s}, open streams:`);
+  for (const l of ledgerShow(c, m) ?? []) c.w(l);
+  if (verify) {
+    c.w(""); c.w("checks:");
+    let mayWrite = true;
+    try { scope(c, m); } catch { mayWrite = false; }
+    for (const x of lstate(readLedger(f)).filter((x) => x.open && x.check !== "")) {
+      const chk = viaTsv(x.check);
+      if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
+      const pk = pkind(chk), r = await runCheck(c, m, chk, pk);
+      if (mayWrite) addResult(c, m, x.stream, chk, pk, "verify", r);
+      c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
+    }
+    const open = lstate(readLedger(f)).filter((x) => x.open);
+    const kinds = groupBy(open.filter((x) => x.check !== "").map((x) => x.proof), (x) => x).map((g) => `${g.length} ${g[0]}`).join(", ");
+    if (kinds !== "") c.w(`proof: ${kinds}`);
+    if (open.some((x) => x.proof === "proxy")) c.w("A proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.");
+  }
+  if (all) {
+    c.w(""); c.w("closed (last 10):");
+    for (const x of lstate(readLedger(f)).filter((x) => !x.open).slice(0, 10)) c.w(`- ${x.stream} closed ${S(sl(x.at, 5, 16))} by ${S(x.by)}: ${S(x.last)}`);
+  }
+}
+
+/** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] */
+export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
+  const m = split(c, a[0]);
+  const id = a[1] ?? die("give <leg>, such as p6"), state = a[2] ?? die("give done, now, next, ask or cut");
+  let text = a[3] ?? "", after = "";
+  if (!/^[a-z0-9][a-z0-9._-]{0,23}$/.test(id)) die("leg name: a-z 0-9 . _ - (such as p6, slice-6, s1)");
+  if (!/^(done|now|next|ask|cut)$/.test(state)) die("state: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road)");
+  const rest = a.slice(4);
+  for (let i = 0; i < rest.length; i += 2) { if (rest[i] === "--after") after = rest[i + 1] || die("give the leg"); else die(`unknown: ${rest[i]}`); }
+  const f = lfile(c, m), all = legs(readLedger(f));
+  if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n");
+  if (text === "") die("give the text: what this leg is, short");
+  if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
+  scope(c, m);
+  append(f, { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}) });
+  c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
+}
+
+/** The mission page named in the handoff file. */
+function missionPage(m: Mission): string {
+  try {
+    const hit = /Mission page: `([^`]*)`/.exec(readFileSync(`${m.hd}/docs/handoff/${m.s}.md`, "utf8"));
+    return hit && hit[1] !== "" ? hit[1] : "the mission page";
+  } catch { return "the mission page"; }
+}
+const MARK: Record<string, string> = { now: "▶ ", next: "○ ", ask: "? " };
+const TAG: Record<string, string> = { now: "◀ now", ask: "◀ waits on you" };
+const ptag = (x: StreamState): string => (x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`);
+
+/** The road as text: the legs from the start to Done when, and the open streams on each leg. */
+export function roadLines(c: Ctx, m: Mission): string[] {
+  const lines = readLedger(lfile(c, m)), R = legs(lines).filter((l) => l.state !== "cut");
+  if (R.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
+  const st = lstate(lines), O = st.filter((x) => x.open), cur = R.find((l) => l.state === "now")?.leg ?? "";
+  const home = (x: StreamState): string => {
+    if (x.leg !== "" && R.some((l) => l.leg === x.leg)) return x.leg;
+    return R.find((l) => namedFor(x.stream, l.leg))?.leg ?? R.find((l) => wordFor(x.stream, l.leg))?.leg ?? cur;
+  };
+  const d = R.filter((l) => l.state === "done").length, n = R.length, pv = R.filter((l) => l.state === "done" && proven(st, l.leg)).length;
+  const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
+  const out: string[] = [
+    `${m.p}/${m.s} · road · ${mdhm(c.now())} UTC`,
+    `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done (${pv} proven by a run)` + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
+      + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
+    "",
+  ];
+  for (const g of R) {
+    const mark = g.state === "done" ? (proven(st, g.leg) ? "✔ " : "✔?") : S(MARK[g.state] ?? null), tag = TAG[g.state];
+    out.push(`  ${mark} ${pad(g.leg, 6)} ` + (tag ? pad(cut(S(g.text), 46), 47) + tag : cut(S(g.text), 62)));
+    for (const x of O) if (home(x) === g.leg) out.push(`            · ${pad(x.stream, 12)} ${pad(cut(S(x.last), 40), 41)} [${ptag(x)}]`);
+  }
+  out.push(`  ◎  end    Done when, in ${missionPage(m)}`);
+  if (R.some((l) => l.state === "done" && !proven(st, l.leg))) out.push("  ✔ = a run of the app or tests passed · ✔? = done, but no run proves it");
+  const lost = O.filter((x) => home(x) === "").map((x) => x.stream);
+  if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
+  return out;
+}
+export async function cmdRoad(c: Ctx, a: string[]): Promise<void> { for (const l of roadLines(c, split(c, a[0]))) c.w(l); }
+
+/** "7/12 ▶p3,p4": the road in one word, for status. */
+export function roadShort(all: readonly Leg[]): string {
+  const R = all.filter((l) => l.state !== "cut");
+  if (R.length === 0) return "-";
+  const now = R.filter((l) => l.state === "now").map((l) => l.leg).join(",");
+  return `${R.filter((l) => l.state === "done").length}/${R.length} ▶${now === "" ? "-" : now}`;
+}

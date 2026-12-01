@@ -1,0 +1,60 @@
+// The config file: every machine fact of the mission tools. Nothing of this is in the repo.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export interface Config {
+  /** project name -> its folder */
+  projects: Record<string, string>;
+  /** where the ledgers are */
+  ledgerDir: string;
+  /** provider/model of a new lead */
+  lead: string;
+  mode: string;
+  thinking: string;
+  reporterThinking: string;
+  /** context window of a lead, in tokens */
+  ctxMax: number;
+  /** seconds a check may run; checkTimeoutRun is for a check that runs tests or the app */
+  checkTimeout: number;
+  checkTimeoutRun: number;
+  home: string;
+  paseoHome: string;
+  claudeHome: string;
+  /** the socket the running plugin listens on, for the bin */
+  socket: string;
+}
+
+export const configPath = (env: Record<string, string | undefined> = process.env): string =>
+  env.MISSION_CONFIG || join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "mission", "config.json");
+
+const tilde = (p: string, home: string): string => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
+
+/** Reads the config file. The MISSION_* variables of the bash CLI still win, so old habits and tests keep working. */
+export function loadConfig(env: Record<string, string | undefined> = process.env, file = configPath(env)): Config {
+  const home = env.HOME || homedir();
+  let raw: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try { raw = JSON.parse(readFileSync(file, "utf8")); } catch (e) { throw new Error(`config file ${file} is not JSON: ${(e as Error).message}`); }
+  }
+  const str = (k: string, d: string): string => (typeof raw[k] === "string" && raw[k] !== "" ? (raw[k] as string) : d);
+  const num = (v: string | undefined, k: string, d: number): number => { const n = Number(v ?? raw[k] ?? d); return Number.isFinite(n) ? n : d; };
+  const projects: Record<string, string> = {};
+  for (const [k, v] of Object.entries((raw.projects as Record<string, string>) ?? {})) if (typeof v === "string") projects[k] = tilde(v, home);
+  const paseoHome = tilde(env.PASEO_HOME || str("paseoHome", "~/.paseo"), home);
+  return {
+    projects,
+    ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
+    lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-5"),
+    mode: env.MISSION_MODE || str("mode", "auto"),
+    thinking: env.MISSION_THINKING || str("thinking", "high"),
+    reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),
+    ctxMax: num(env.MISSION_CTX_MAX, "ctxMax", 400000),
+    checkTimeout: num(env.MISSION_CHECK_TIMEOUT, "checkTimeout", 30),
+    checkTimeoutRun: num(env.MISSION_CHECK_TIMEOUT_RUN, "checkTimeoutRun", 90),
+    home,
+    paseoHome,
+    claudeHome: tilde(str("claudeHome", "~/.claude"), home),
+    socket: tilde(env.MISSION_SOCKET || str("socket", join(paseoHome, "mission.sock")), home),
+  };
+}
