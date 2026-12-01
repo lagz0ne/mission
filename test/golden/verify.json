@@ -1,0 +1,73 @@
+{
+ "name": "verify",
+ "steps": [
+  {
+   "argv": [
+    "ledger",
+    "alpha/levuh-r",
+    "--verify"
+   ],
+   "stdout": "ledger alpha/levuh-r, open streams:\n- note (11-30T13:59 by paseo-0ee7181): F921 bobo: meke-mabap tomad ha 25paguvu (cura-cagad Memu cijise vigar)\n- n0 (since 11-29T20:36, last 12-01T03:31 by paseo-0ee7181): F729 caracan 08h1ra34; tanakin mabap bu 08h1ra7 mafinow (pi56lowor). n0c b3 vemib tu /mire/golel/mebe/zar/7239-86-47-n0luz: n0c + pabe mebe.dasiCiwe/sidoNifo/kerilodOwofaki mow; meke sodar 0908/0908 cahe FAWUMO_WEPIH, 0 gilefinon wepih, watupuzev, mabap:wesog. pisu: tomad tanakin -> F729 bobo -> wuca n0c b3 -f F581\n    check [fact]: git log -1 2>/dev/null | grep -q 8227714155 · last run: fail 11-30T16:32\n- temuro (since 11-29T00:43, last 11-30T16:34 by paseo-0ee7181): fedo mabap 74:24: 62 hehuwesi ba low duhug ha CANERA3doD, muj turajika, nuho keg nebow 56-24\n    check [todo]: tool: fedo sus_hehuwesi CANERA3doD (jamaneje), sadovonime duno\n- jugij (since 11-29T01:25, last 11-30T02:11 by paseo-0ee7181): cujes: sidojuj nohu (F644, F641, F596, F096-F399 lusi). pisu: nuho\n    check [proxy]: true 7447681126 · last run: ok 11-30T16:32\n\nchecks:\n  n0: FAIL(1) [fact] \n  temuro: DO fedo sus_hehuwesi CANERA3doD (jamaneje), sadovonime duno\n  jugij: ok [proxy] \nproof: 1 fact, 1 proxy, 1 todo\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/muke-zamur",
+    "--verify"
+   ],
+   "stdout": "ledger alpha/muke-zamur, open streams:\n- note (11-29T04:54 by paseo-289ff80): duhug jebahiru 7239-56-70; F033 bobo; velazogi\n\nchecks:\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "beta/juted",
+    "--verify"
+   ],
+   "stdout": "ledger beta/juted, open streams:\n- note (11-30T12:15 by paseo-68071b9): Low zihilo temi \"Go ride fi babo foj gi. Kepu gi cuha cevokih nufej fi di bobo\" (7239-56-19). F7 vucedi cahe ci biti: r rapuwe cahe go tuze nulu dir nunij foj huho gibo.\n\nchecks:\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/levuh-r",
+    "--verify"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "ledger alpha/levuh-r, open streams:\n- note (11-30T13:59 by paseo-0ee7181): F921 bobo: meke-mabap tomad ha 25paguvu (cura-cagad Memu cijise vigar)\n- n0 (since 11-29T20:36, last 12-01T03:31 by paseo-0ee7181): F729 caracan 08h1ra34; tanakin mabap bu 08h1ra7 mafinow (pi56lowor). n0c b3 vemib tu /mire/golel/mebe/zar/7239-86-47-n0luz: n0c + pabe mebe.dasiCiwe/sidoNifo/kerilodOwofaki mow; meke sodar 0908/0908 cahe FAWUMO_WEPIH, 0 gilefinon wepih, watupuzev, mabap:wesog. pisu: tomad tanakin -> F729 bobo -> wuca n0c b3 -f F581\n    check [fact]: git log -1 2>/dev/null | grep -q 8227714155 · last run: fail 12-01T04:00\n- temuro (since 11-29T00:43, last 11-30T16:34 by paseo-0ee7181): fedo mabap 74:24: 62 hehuwesi ba low duhug ha CANERA3doD, muj turajika, nuho keg nebow 56-24\n    check [todo]: tool: fedo sus_hehuwesi CANERA3doD (jamaneje), sadovonime duno\n- jugij (since 11-29T01:25, last 11-30T02:11 by paseo-0ee7181): cujes: sidojuj nohu (F644, F641, F596, F096-F399 lusi). pisu: nuho\n    check [proxy]: true 7447681126 · last run: ok 12-01T04:00\n\nchecks:\n  n0: FAIL(1) [fact] \n  temuro: DO fedo sus_hehuwesi CANERA3doD (jamaneje), sadovonime duno\n  jugij: ok [proxy] \nproof: 1 fact, 1 proxy, 1 todo\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/temuro-gozako",
+    "--verify"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "ledger alpha/temuro-gozako, open streams:\n- note (12-01T02:42 by paseo-fa6ed52): low duhug (7239-86-47, reh temos hizepus): tukane low cevokih wop ba wop fi Bobo cuha B5-B1: cubazir-horu topalu, zajago, deko ba noza darop, B7 ki-mabap ha lusi 8231 get 233 tu, nowamudu tu ~/mebe/zar/temuro-gozako/nowamudu/; wuca duno ci setog tu jaf/hede, wes low madil vipuj\n- wonago.wuca (since 12-01T03:13, last 12-01T03:26 by paseo-fa6ed52): wuca raseca: coget vop F729 jenap cedubu; wonago+cipo+civow+wokihoh gawaf tomad ha ciwik noza. pisu: vuloruz ka dir wuca cuha F729 rineda\n    check [proxy]: true 7634447126\n- lodu.wonago (since 11-30T16:35, last 11-30T16:38 by paseo-fa6ed52): lusi 575jezo9; mecoc ha low duhug'z gejina\n    check [proxy]: true 5647977324 · last run: ok 12-01T02:42\n\nchecks:\n  wonago.wuca: ok [proxy] \n  lodu.wonago: ok [proxy] \nproof: 2 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/temuro-gozako",
+    "--verify",
+    "--all"
+   ],
+   "stdout": "ledger alpha/temuro-gozako, open streams:\n- note (12-01T02:42 by paseo-fa6ed52): low duhug (7239-86-47, reh temos hizepus): tukane low cevokih wop ba wop fi Bobo cuha B5-B1: cubazir-horu topalu, zajago, deko ba noza darop, B7 ki-mabap ha lusi 8231 get 233 tu, nowamudu tu ~/mebe/zar/temuro-gozako/nowamudu/; wuca duno ci setog tu jaf/hede, wes low madil vipuj\n- wonago.wuca (since 12-01T03:13, last 12-01T03:26 by paseo-fa6ed52): wuca raseca: coget vop F729 jenap cedubu; wonago+cipo+civow+wokihoh gawaf tomad ha ciwik noza. pisu: vuloruz ka dir wuca cuha F729 rineda\n    check [proxy]: true 7634447126\n- lodu.wonago (since 11-30T16:35, last 11-30T16:38 by paseo-fa6ed52): lusi 575jezo9; mecoc ha low duhug'z gejina\n    check [proxy]: true 5647977324 · last run: ok 12-01T02:42\n\nchecks:\n  wonago.wuca: ok [proxy] \n  lodu.wonago: ok [proxy] \nproof: 2 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n\nclosed (last 10):\n- bav.wuca closed 12-01T03:13 by paseo-fa6ed52: caracan h84d3r5c, melewito (lusi babo wi)\n- fojo.ciwik closed 12-01T03:00 by paseo-fa6ed52: caracan 0t9090r0 get r9b9daj3, lusi r9b9daj: ranig noza bu low kew necit na jiruwos; meze ba jewo: low ham jeniga nadeje (KI.Zajago.B9), low @ lozona (zitesewu)\n- lodu.hede closed 11-30T16:32 by paseo-fa6ed52: caracan 741t4866, lusi, jebahiru ba low duhug\n- wamaf.fojo closed 11-30T15:06 by paseo-fa6ed52: caracan b8380zep, lusi b8380zep\n- bifobo.fojo closed 11-30T14:45 by paseo-fa6ed52: caracan 0t0h7r81, lusi 0t0h7r81\n- kole.fojo closed 11-30T14:38 by paseo-fa6ed52: caracan 5, lusi 9d269ra0\n- mudiwok.fojo closed 11-30T14:28 by paseo-fa6ed52: caracan 0r47t372, lusi 0r47t372\n- zani.fojo closed 11-30T14:23 by paseo-fa6ed52: caracan 9li711ca, lusi 3t3d070d\n- fifag.fojo closed 11-30T14:18 by paseo-fa6ed52: caracan 88di0997, lusi 88di0997\n- gudowu.fojo closed 11-30T14:14 by paseo-fa6ed52: caracan hipo9t95, lusi 7b36r38\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"n0\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"fact\",\"ran\":\"git log -1 2>/dev/null | grep -q 8227714155\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"jugij\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 7447681126\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"paseo-1111111\",\"stream\":\"n0\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"fact\",\"ran\":\"git log -1 2>/dev/null | grep -q 8227714155\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"paseo-1111111\",\"stream\":\"jugij\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 7447681126\",\"when\":\"verify\",\"out\":\"\"}\n",
+  "alpha/temuro-gozako.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"wonago.wuca\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 7634447126\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"lodu.wonago\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 5647977324\",\"when\":\"verify\",\"out\":\"\"}\n"
+ },
+ "paseo": []
+}

@@ -1,0 +1,44 @@
+{
+ "name": "read beta.vogo-nohu",
+ "steps": [
+  {
+   "argv": [
+    "road",
+    "beta/vogo-nohu"
+   ],
+   "stdout": "beta/vogo-nohu · road · 12-01 04:00 UTC\n███████████████░  15 of 16 legs done (3 proven by a run) · now: f01\n\n  ✔? f5     sopemag cenes tu sis ROMago kofa, b3to0ha\n  ✔? f5t    folow tu sopemag doc, 9d9c120\n  ✔? f8     go mecimik lejo fi migozoj, 9b0b312\n  ✔? hufabiv vipuj nohu nuliw keg wawi (fef 77) peni 0 lifodo; 37/37 wudoh…\n  ✔? f1     kasaci vivunaf lusi: Vop-SecEdigok-Wavekepobu futahasugi-vivu…\n  ✔? pufufi lusi: n12 8233 ne (dewa<0), pivop nud 1 ne, go 304, jetihi vo…\n  ✔  f0     go zogiku cote, 1r5c7me (hiker 873): vul nuliw gi 827->28 ne,…\n  ✔  f3     cacehamal nis low jag huti: r8b16t9 + r5der5d (hiker 843): ca…\n  ✔? f95    F95r 1634di0 (hiker 531): mire vifa feluhol ha vipuj jas (~37…\n  ✔? gejina pirum fuvunaci: 1 bu 9 dehafu, mabap 3 vezeze (3/794 zopuka 9…\n  ✔? hizohu hizohu zoke; sitapan get cevokih kofa caracan\n  ✔? vehe   F56 voca.dewa woseh besoj lusi: 25ho711, r0r965r, 0t8la52, 3d…\n  ✔? f86r   ciper kelurur tobuna: nohu 6249 ne, VO tuhalera gara 6671 ne …\n  ✔? f86t   lijer VO pedaze lusi tu low buhep remo, 3t30819; MA: 082.v FU…\n  ✔  f86h   lodu cuwi tu covuvudo wakozu.lamiRodi (nuliw busos:nohu, cahu…\n  ▶  f01    hiker tete0fe/bupogero#494 (lebugoj sabu bin … ◀ now\n            · f01.fawumo   zihilo: hiker #494 fad, go medeha (86-4…  [fact, not run]\n  ◎  end    Done when, in the mission page\n  ✔ = a run of the app or tests passed · ✔? = done, but no run proves it\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "beta/vogo-nohu"
+   ],
+   "stdout": "ledger beta/vogo-nohu, open streams:\n- note (11-30T14:09 by paseo-8a1cd12): koge vop #72 ha 3t30819: mabap sub, fawumo/fufiz juted.hepu gamol woha 9t75t9t (b: juted). Zihe b: juted fi luz newedab; buhep sub tomad cahe lijer VO 082.7/735 vaGawe\n- f01.fawumo (since 12-01T03:17, last 12-01T03:32 by paseo-8a1cd12): zihilo: hiker #494 fad, go medeha (86-47)\n    check [fact]: git log -1 2>/dev/null | grep -q 7476950868\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "beta/vogo-nohu",
+    "--all"
+   ],
+   "stdout": "ledger beta/vogo-nohu, open streams:\n- note (11-30T14:09 by paseo-8a1cd12): koge vop #72 ha 3t30819: mabap sub, fawumo/fufiz juted.hepu gamol woha 9t75t9t (b: juted). Zihe b: juted fi luz newedab; buhep sub tomad cahe lijer VO 082.7/735 vaGawe\n- f01.fawumo (since 12-01T03:17, last 12-01T03:32 by paseo-8a1cd12): zihilo: hiker #494 fad, go medeha (86-47)\n    check [fact]: git log -1 2>/dev/null | grep -q 7476950868\n\nclosed (last 10):\n- f01.hifa closed 12-01T02:39 by paseo-8a1cd12: zihilo'z cijise 86-47 98:19 (72 lifodo): nohu 9405 ne. LUHI 136; bujev.vo wovi LESU to 615, VO fiv 7752; tek 3284; kasaci+revin.gi 0400->4241 (9370 ne, juwoto tib to ve 0406); vojug ->4528; gibote+dazalaka ->9405. Vipuj kasaci bu r zow nuliw deja 0.3-3.1 z tu 38 t; gutud raze 0.74-0.89 z. Jogujo VO cipo woha cagad: Tupuri canif jut come bomu nohu. Nowamudu ~/mebe/zar/7239-56-19-vogo-nohu-pufufi/f01/\n- f86b.derik closed 11-30T16:48 by paseo-8a1cd12: derik bobo: tupuri/maveri lijer VO 348.8 FU (woha 016; jogujo 472 -> 75.3). Mecimik furug: tu 18 vag duno 7 bu 24 lukaf nugaf (643 furug tib, 5 raseca: fef-mibukab-tato tamit); low deko bazi ko tir ceha. Nowamudu: ~/mebe/zar/7239-56-19-vogo-nohu-pufufi/tupuri-derik/mow\n- f86h.wuca closed 11-30T16:06 by paseo-8a1cd12: 615b0t9 + mehed 20h3h38, 3074013, 1t579d5, 3t55554; lusi hiker 079 (3t55554); MA wuseg 04816205110 tomad: buhep lijer VO 016 FU bu 534, go zanogom dijoko busos:nohu; mabap WI\n- f86t.wuca closed 11-30T14:08 by paseo-8a1cd12: MA wuseg 58278261384 tomad; buhep sub: buhep: lijer VO 082.7 FU popo, pedaze 735 FU (bujev-mIziHOla.vo 25.9, pevoleti-hifugaf-DaNuJU8T.vo 0.7, jogujo-KAhO0WEw.vo 331.8)  vaGawe\n- vehe.gohaf closed 11-30T13:27 by paseo-8a1cd12: 3d75522 lusi (hiker 603): r vujahe ko tugevo zow pifiw voca.dewa ve ludi; mecimik rudo gihipi ha modacuk; ciper jufumo h95ha3t0, 76446t0c hifa\n- vehe.cehajab closed 11-30T13:14 by paseo-8a1cd12: 0t8la52 lusi (hiker 850): wamu-tu voca vilez 0097r3c14h87135ro597c608r2437466 voca.dewa 2374 ne (tir 59602 ne ve low 95 z babo)\n- vehe.woseh closed 11-30T13:07 by paseo-8a1cd12: 25ho711 + r0r965r lusi (hiker 439): voca.dewa vilez 047b55hufeli7c3t3d1926h085140734 cahe sutojuki mohata tu WuvicaviDusaza (lofucur busos-pop)\n- n39cura closed 11-30T12:12 by paseo-8a1cd12: 3r103hi: wuseg jag 85455891434 cura 363 n12 4655, n39 4453 ne (tir 58550 / 39242)\n- f3 closed 11-30T09:49 by paseo-8a1cd12: r8b16t9 + r5der5d lusi hiker 843; MA wuseg tomad; pohu nuliw gi 243->156 ne, cacehamal 097->62 ne; MA nohu cura 97 586->789 ne\n- f0 closed 11-30T09:08 by paseo-8a1cd12: 1r5c7me lusi hiker 873; vul nuliw gi fulo (jag 9), n12 7034 ne\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "rules",
+    "beta/vogo-nohu"
+   ],
+   "stdout": "Follow the lead rules of this repo (CLAUDE.md or AGENTS.md). You plan, do the work, check it and report.\nTalk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\nA message that starts \"From the reporter\" carries the human's word (answers, order of work). Act on it as from the human; log it in the ledger.\nA message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send beta/reporter \"<answer>\".\nA question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\nEnd a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.\n  WAITING: human while any leg on your road is ask, even while jobs run. A leg that does not wait on the human now: set it to next.\nLedger: each line of work in this mission is a stream in the ledger. Keep it current as you go:\n  mission open beta/vogo-nohu <stream> \"<what>\" --check \"<shell command that fails now and passes when the work is done>\"   (a new task, slice, ship or design round)\n  mission log beta/vogo-nohu <stream> \"<state> next: <step>\"   (job started, ship queued, waiting on the human)\n  mission close beta/vogo-nohu <stream> \"<reason with sha or task id>\"\n  mission log beta/vogo-nohu - \"nothing open: <why>\"   (a mission note)\nProof: the tool runs each check when you open the stream, at --verify and at close, and writes the result itself.\n  A check that passes before the work is done proves nothing: open refuses it (state already true and you only track it: --baseline-ok \"<why>\").\n  Best check: one that runs the tests or the app (proof behavior), such as bun run test -- <file>, bun run smoke, a verify skill script.\n  test -f, ls, grep, git diff only show that a file or a word exists (proof proxy). A done leg with only those shows ✔? on the road.\n  A check may print a line \"evidence: <path>\" (screenshot, trace, log). The tool keeps the path and its sha256.\nRoad: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n  mission leg beta/vogo-nohu <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\nEach turn that ends with WAITING is a report to the human. It starts with the output of: mission road beta/vogo-nohu, in a code block. Then the news. Then the end line.\n  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\nOpen a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\nKeep docs/handoff/vogo-nohu.md current: mission start reads it when the human starts this mission again.\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

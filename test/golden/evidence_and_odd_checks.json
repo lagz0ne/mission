@@ -1,0 +1,167 @@
+{
+ "name": "evidence and odd checks",
+ "steps": [
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "e1",
+    "evidence that is there",
+    "--check",
+    "echo 'evidence: docs/e.txt'; exit 1"
+   ],
+   "stdout": "ledger alpha/ev: open e1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "alpha/ev",
+    "e1",
+    "done"
+   ],
+   "stdout": "ledger alpha/ev: close e1\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "e2",
+    "evidence that is not there",
+    "--check",
+    "echo first; echo 'evidence: nope.png'; echo last; exit 1"
+   ],
+   "stdout": "ledger alpha/ev: open e2 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "alpha/ev",
+    "e2",
+    "done"
+   ],
+   "stdout": "ledger alpha/ev: close e2\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "bs",
+    "a backslash in the check",
+    "--check",
+    "test -f 'a\\.b'"
+   ],
+   "stdout": "ledger alpha/ev: open bs (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "long",
+    "long output",
+    "--check",
+    "printf '%0300d\\n' 7; exit 2"
+   ],
+   "stdout": "ledger alpha/ev: open long (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "uni",
+    "output with wide signs",
+    "--check",
+    "printf '%s' 'ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'; exit 1"
+   ],
+   "stdout": "ledger alpha/ev: open uni (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/ev",
+    "--verify"
+   ],
+   "stdout": "ledger alpha/ev, open streams:\n- uni (since 12-01T04:00, last 12-01T04:00 by human): output with wide signs\n    check [proxy]: printf '%s' 'ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'; exit 1\n- long (since 12-01T04:00, last 12-01T04:00 by human): long output\n    check [proxy]: printf '%0300d\\n' 7; exit 2\n- bs (since 12-01T04:00, last 12-01T04:00 by human): a backslash in the check\n    check [proxy]: test -f 'a\\.b'\n\nchecks:\n  uni: FAIL(1) [proxy] ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\n  long: FAIL(2) [proxy] 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\n  bs: FAIL(1) [proxy] \nproof: 3 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "alpha/ev",
+    "long",
+    "x"
+   ],
+   "stdout": "ledger alpha/ev: close long\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "alpha/ev",
+    "uni",
+    "x"
+   ],
+   "stdout": "ledger alpha/ev: close uni\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/ev",
+    "--all"
+   ],
+   "stdout": "ledger alpha/ev, open streams:\n- bs (since 12-01T04:00, last 12-01T04:00 by human): a backslash in the check\n    check [proxy]: test -f 'a\\.b'\n\nclosed (last 10):\n- uni closed 12-01T04:00 by human: x\n- long closed 12-01T04:00 by human: x\n- e2 closed 12-01T04:00 by human: done\n- e1 closed 12-01T04:00 by human: done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/ev",
+    "slow",
+    "a check that takes too long",
+    "--check",
+    "sleep 3"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1"
+   },
+   "stdout": "ledger alpha/ev: open slow (check: proxy, timed out now, so it is not sure it fails first)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/ev",
+    "--verify"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1"
+   },
+   "stdout": "ledger alpha/ev, open streams:\n- slow (since 12-01T04:00, last 12-01T04:00 by human): a check that takes too long\n    check [proxy]: sleep 3\n- bs (since 12-01T04:00, last 12-01T04:00 by human): a backslash in the check\n    check [proxy]: test -f 'a\\.b'\n\nchecks:\n  slow: TIMEOUT [proxy] \n  bs: FAIL(1) [proxy] \nproof: 2 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "alpha/ev.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"e1\",\"kind\":\"open\",\"text\":\"evidence that is there\",\"check\":\"echo 'evidence: docs/e.txt'; exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"e1\",\"kind\":\"close\",\"text\":\"done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"e1\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"echo 'evidence: docs/e.txt'; exit 1\",\"when\":\"close\",\"out\":\"evidence: docs/e.txt\",\"evidence\":\"/tmp/mission-golden/proj/alpha/docs/e.txt\",\"sha256\":\"41a811b1140310b8\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"e2\",\"kind\":\"open\",\"text\":\"evidence that is not there\",\"check\":\"echo first; echo 'evidence: nope.png'; echo last; exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"e2\",\"kind\":\"close\",\"text\":\"done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"e2\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"echo first; echo 'evidence: nope.png'; echo last; exit 1\",\"when\":\"close\",\"out\":\"last\",\"evidence\":\"/tmp/mission-golden/proj/alpha/nope.png\",\"sha256\":\"missing\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"bs\",\"kind\":\"open\",\"text\":\"a backslash in the check\",\"check\":\"test -f 'a\\\\.b'\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"long\",\"kind\":\"open\",\"text\":\"long output\",\"check\":\"printf '%0300d\\\\n' 7; exit 2\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"uni\",\"kind\":\"open\",\"text\":\"output with wide signs\",\"check\":\"printf '%s' 'ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'; exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"uni\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"printf '%s' 'ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'; exit 1\",\"when\":\"verify\",\"out\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"long\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":2,\"proof\":\"proxy\",\"ran\":\"printf '%0300d\\\\\\\\n' 7; exit 2\",\"when\":\"verify\",\"out\":\"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"bs\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"test -f 'a\\\\\\\\.b'\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"long\",\"kind\":\"close\",\"text\":\"x\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"long\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":2,\"proof\":\"proxy\",\"ran\":\"printf '%0300d\\\\n' 7; exit 2\",\"when\":\"close\",\"out\":\"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"uni\",\"kind\":\"close\",\"text\":\"x\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"uni\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"printf '%s' 'ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'; exit 1\",\"when\":\"close\",\"out\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"slow\",\"kind\":\"open\",\"text\":\"a check that takes too long\",\"check\":\"sleep 3\",\"proof\":\"proxy\",\"baseline\":\"timeout\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"slow\",\"kind\":\"result\",\"res\":\"timeout\",\"rc\":124,\"proof\":\"proxy\",\"ran\":\"sleep 3\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"bs\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"test -f 'a\\\\\\\\.b'\",\"when\":\"verify\",\"out\":\"\"}\n"
+ },
+ "paseo": []
+}

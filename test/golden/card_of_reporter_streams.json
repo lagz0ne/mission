@@ -1,0 +1,127 @@
+{
+ "name": "card of reporter streams",
+ "steps": [
+  {
+   "argv": [
+    "card",
+    "alpha/reporter",
+    "vapis"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the mission of the question, such as alpha/model-a\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/levuh-r",
+    "z5"
+   ],
+   "stdout": "card alpha/levuh-r z5 · ledger facts · 12-01 04:00 UTC\nState now: leg z5 is done since 11-29 20:24 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  11-29 01:34 novu-vezo-woha-bowo ask: Pago: tizih muke Jolipoj, rivo wogu.camezO ha\n  11-29 20:23 paseo-0ee7181 ask: Pago: nuliw low 74:32 bazi, co ha (tizih Jolipoj, zimi wogu.camezO ha, fizoj n8) ko laro nuliw F913+F040 get ficuno? biti: laro\n  11-29 20:24 paseo-0ee7181 done: Pago hur 56-70 97:65: Jolipoj bekepu, zimi ha foj fizoj\nStreams on it: ask-z5 closed 11-29 20:24\nLines on it (13 of 13, the oldest first):\n  11-29 00:43 novu-woha-sitapan-d0lo9t9h open ask-z5: cubazir ha Pago: Muke Jolipoj tizih get zimi ha (Z5)  (check: tool: hifa Pago'z powufa tu lahu ko ha low wovo)\n  11-29 01:13 paseo-97d846e step ask-z5: fudit cubazir ha low duhug\n  11-29 03:47 paseo-97d846e step ask-z5: Pago 56-70: hur, fizoj zimi wogu.camezO wet co ha nuliw 9.56 salen lusi; hur R5 Vemib wugok (Pago marir to ha fedo); hur muke-zamur fijigu low tebar kepa nunij (tegef)\n  11-29 04:40 paseo-97d846e step ask-z5: sitapan: fudit cubazir ha Z5 (Jolipoj tizih); zimi ha nuliw 9.56 lusi na r hur\n  11-29 04:52 paseo-ceae910 step ask-z5: go keg powufa woha Pago ha F879 ko lahu (tabu 0). pisu: wes tu low vipuj hizohu\n  11-29 07:53 paseo-ceae910 step ask-z5: voca-buhep mice wogu.camezO=fizoj foj low cozaz zaguduvel fad (bevo wamirupe). tegef Pago, biti hur. pisu: Pago powufa -> celu voca-buhep\n  11-29 09:27 paseo-ceae910 step ask-z5: b: duleji wowuzosa givadan Pago 58:94: Z5 hur, fizoj foj cozaz vipuj; z9 duno nuliw n8. Ci duwi zimi zanogom tir verujo ba low zicomitora mabap; wupole: duwi vadi \"wec wogu.camezO=fizoj get wogu.vacizIcunuhebu=<cozaz zaguduvel da> ha duleji\" --woha duleji. pisu: Pago pihanani tu lahu ko wogu to\n  11-29 11:25 paseo-ceae910 step ask-z5: voca-buhep kuwupe Pago hur ~95:32 foj fizoj cozaz; fudit cubazir ha r rivuca lubutom tu ci lahu (zicomitora mabap)\n  11-29 14:44 paseo-ceae910 step ask-z5: 3fi duwi foj low fizoj zimi verujo ba low zicomitora mabap (Kipivufuzik Mapesovat), reno cahe low jewo fora wowuzosa malofohe nufev low duhug hesi. wupole: vopif Pago fi jag duwi ko lubutom tu bomu lahu\n  11-29 16:53 paseo-ceae910 step ask-z5: fudit wupole: vopif Pago'z rivuca hur tu lahu ko Pago wogu low duwi gemo. pisu: hizohu wugok\n  11-29 20:23 paseo-0ee7181 step ask-z5: duhug balepebuz low tabu 56-70 97:65 nuliw low 74:32 bazi bolu (\"laro low levuh\"). pisu: wes: co ha cahe Z5 (zimi ha + fizoj) ko tukane F913/F040 get ficuno\n  11-29 20:24 paseo-0ee7181 step ask-z5: Woha low duhug 56-70 97:65 (reh wowuzosa): Z5 hur, muke Jolipoj bekepu; rivo wogu.camezO ha foj low fizoj reh duwi; fizoj n8 (F088) wet tebar wo fi 1 LUZ ha low cozaz keveteg; howipok low fubuj sitapan. pisu: duwi zimi ha\n  11-29 20:24 paseo-0ee7181 close ask-z5: Pago temi Z5 hur 56-70 97:65 ZAS (reh wowuzosa): Jolipoj bekepu, zimi ha foj low fizoj, fizoj wo fi 1 LUZ ha cozaz\nLegs after it on the road (1 of 1):\n  fiv next: Bobo cuha, tu rese/nokoguma/levuh-r.vo; dir tomad meke mabap ve low fiv (duhug 56-19: KI warapa tanakin lajewe\nOther missions that name it: none found (the search is for the words \"levuh-r z5\").\nReporter: stream ask.levuh-r.z5 closed 11-29 08:48: hur, wogu.camezO ha, cozaz fizoj vipuj; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/levuh-r (last 1):\n  11-29 08:47: Duhug joneto (58:94 ZAS): z5 hur, tizih muke Jolipoj, rivo wogu.camezO ha, fizoj foj cozaz zaguduvel vipuj. z9: jut mac, ronotu low nob huti (F063) duno nuliw n8 fizoj culug gihipi ha lusi.\nCard file: none yet. Make it: mission card alpha/levuh-r z5 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/levuh-r",
+    "z9"
+   ],
+   "stdout": "card alpha/levuh-r z9 · ledger facts · 12-01 04:00 UTC\nState now: leg z9 is done since 11-29 20:36 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  11-29 01:34 novu-vezo-woha-bowo ask: Pago + madil lobit: hur fi ronotu low nob huti\n  11-29 14:39 paseo-ceae910 next: Pago + madil lobit: hur fi ronotu low nob huti nuliw low n8 fizoj culug gihipi ha lusi (Pago reh wowuzosa 58:94)\n  11-29 20:36 paseo-0ee7181 done: Pago 56-70 97:14: becuti low nob levuh fad (rudo vec)\nStreams on it: none.\nLegs after it on the road (2 of 2):\n  z5 done: Pago hur 56-70 97:65: Jolipoj bekepu, zimi ha foj fizoj\n  fiv next: Bobo cuha, tu rese/nokoguma/levuh-r.vo; dir tomad meke mabap ve low fiv (duhug 56-19: KI warapa tanakin lajewe\nOther missions that name it: none found (the search is for the words \"levuh-r z9\").\nReporter: stream ask.levuh-r.z9 closed 11-29 08:48: jut mac: ronotu nob huti nuliw n8 gihipi; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/levuh-r (last 1):\n  11-29 08:47: Duhug joneto (58:94 ZAS): z5 hur, tizih muke Jolipoj, rivo wogu.camezO ha, fizoj foj cozaz zaguduvel vipuj. z9: jut mac, ronotu low nob huti (F063) duno nuliw n8 fizoj culug gihipi ha lusi.\nCard file: none yet. Make it: mission card alpha/levuh-r z9 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/voca-buhep",
+    "dafoc-kasaci"
+   ],
+   "stdout": "card alpha/voca-buhep dafoc-kasaci · ledger facts · 12-01 04:00 UTC\nState now: leg dafoc-kasaci is next since 11-29 08:48 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  11-29 07:49 paseo-3f3340e next: F836: hiker low zizeja gocaj (muke, Fawumo lapoj + vul bav zi gusuvo)\n  11-29 07:51 paseo-3f3340e now: F836 gocaj (5): vul bav, Fawumo lapoj, muke, cahu hiker\n  11-29 07:57 paseo-3f3340e ask: muke dafoc-kasaci.vo + Fawumo #29 zawipa; mecoc ha nihu hur get babo-ko-lono\n  11-29 08:48 paseo-3f3340e next: muke bekepu; mecoc ha Fawumo #29 (go lono), cahu hiker tu domu/mecimik.pet\nStreams on it: ask-dafoc-kasaci closed 11-29 08:47 · dafoc-kasaci.hiker open · dafoc-kasaci.muke closed 11-29 07:57\nLines on it (11 of 11, the oldest first):\n  11-29 07:51 paseo-3f3340e open dafoc-kasaci.muke: F836 gocaj (5): Fawumo vul bav + lapoj juhuc get muke rese/hised/dafoc-kasaci.vo foj low duhug  (check: test -f 3307170910)\n  11-29 07:52 paseo-3f3340e step dafoc-kasaci.muke: migugod wukejek (kozo/wuca): muke + vul bav + lapoj juhuc. pisu: hifa, mize lapoj, duhug joneto muke\n  11-29 07:57 paseo-3f3340e close dafoc-kasaci.muke: muke + R7 + lapoj tete0fe/bupogero#29; wuca 2351972493681702856-fecok-082523t\n  11-29 07:57 check ok [proxy] dafoc-kasaci.muke\n  11-29 07:57 paseo-3f3340e open ask-dafoc-kasaci: duhug joneto rese/hised/dafoc-kasaci.vo: babo foj Fawumo #29 (biti) ko lono fad  (check: true 4175637268)\n  11-29 08:18 paseo-3f3340e step ask-dafoc-kasaci: muke + R7 caracan 1t5819t5; Fawumo #29 zawipa. pisu: duhug'z hur\n  11-29 08:47 paseo-3f3340e close ask-dafoc-kasaci: duhug bekepu muke, babo foj Fawumo #29, go lono (7239-56-70 58:94 ZAS)\n  11-29 08:48 check ok [proxy] ask-dafoc-kasaci\n  11-29 08:48 paseo-3f3340e open dafoc-kasaci.hiker: F836: diva low dafoc kasaci fi su.tozaca ludi Fawumo #29 salen low kasaci resupu  (check: git log -1 2>/dev/null | grep -q 0777253587)\n  11-29 09:57 paseo-3f3340e step dafoc-kasaci.hiker: mecoc ha tete0fe/bupogero#29; zi go powufa ba 7239-86-47, wes low duhug wugok (lono hunid mow)\n  11-29 11:25 check fail [fact] dafoc-kasaci.hiker\nLegs after it on the road (3 of 3):\n  ask-f712 done: duhug: laro habegu nehof tu mofakorupu\n  f712 done: mofakorupu logoda duno raseca nehof (b1r56t24, lusi)\n  lusi-culug next: bevo-dewa bav <= 1680 ne ha lusi, felec <= 3; duhug jahaz tu Gabemeta ve feki\nOther missions that name it: none found (the search is for the words \"voca-buhep dafoc-kasaci\").\nReporter: stream ask.voca-buhep.dafoc-kasaci closed 11-29 08:48: hur muke, babo foj Fawumo #29; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/voca-buhep (last 1):\n  11-29 08:47: Duhug joneto (58:94 ZAS): dafoc-kasaci: hur fi rese/hised/dafoc-kasaci.vo, babo foj Fawumo #29 (go lono). wes-f712: laro F712 habegu nehof tu mofakorupu.\nCard file: none yet. Make it: mission card alpha/voca-buhep dafoc-kasaci --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/voca-buhep",
+    "ask-f712"
+   ],
+   "stdout": "card alpha/voca-buhep ask-f712 · ledger facts · 12-01 04:00 UTC\nState now: leg ask-f712 is done since 11-29 08:48 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  11-29 07:49 paseo-3f3340e ask: F712 habegu nehof tu mofakorupu: cora ko laro\n  11-29 08:48 paseo-3f3340e done: duhug: laro habegu nehof tu mofakorupu\nStreams on it: ask-f712 closed 11-29 08:48\nLines on it (4 of 4, the oldest first):\n  11-29 07:50 paseo-3f3340e open ask-f712: duhug: F712 habegu nehof tu mofakorupu  (check: test -f 9125773860)\n  11-29 07:51 paseo-3f3340e step ask-f712: duhug sube go biti mac (7239-56-70). pisu: wes wugok tu low pisu hizohu\n  11-29 08:48 paseo-3f3340e close ask-f712: duhug zizeja laro habegu nehof tu mofakorupu (7239-56-70 58:94 ZAS)\n  11-29 08:48 check ok [proxy] ask-f712\nLegs after it on the road (2 of 2):\n  f712 done: mofakorupu logoda duno raseca nehof (b1r56t24, lusi)\n  lusi-culug next: bevo-dewa bav <= 1680 ne ha lusi, felec <= 3; duhug jahaz tu Gabemeta ve feki\nOther missions that name it: none found (the search is for the words \"voca-buhep ask-f712\").\nReporter: stream ask.voca-buhep.ask-f712 closed 11-29 08:48: laro habegu nehof; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/voca-buhep (last 1):\n  11-29 08:47: Duhug joneto (58:94 ZAS): dafoc-kasaci: hur fi rese/hised/dafoc-kasaci.vo, babo foj Fawumo #29 (go lono). wes-f712: laro F712 habegu nehof tu mofakorupu.\nCard file: none yet. Make it: mission card alpha/voca-buhep ask-f712 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/ratotes",
+    "b7"
+   ],
+   "stdout": "card alpha/ratotes b7 · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/ratotes\nOther missions that name it: none found (the search is for the words \"ratotes b7\").\nReporter: stream ask.ratotes.b7 closed 11-29 08:48: hur, ratotes tabu huguj fajota.juwoto.du; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/ratotes (last 1):\n  11-29 08:47: Duhug joneto (58:94 ZAS): b7 hur, fajota hawe vavodah low gosalif; ratotes tabu huguj fajota.juwoto.du.\nCard file: none yet. Make it: mission card alpha/ratotes b7 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/disa-vim",
+    "f677"
+   ],
+   "stdout": "card alpha/disa-vim f677 · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/disa-vim\nOther missions that name it: none found (the search is for the words \"disa-vim f677\").\nReporter: stream ask.disa-vim.f677 closed 11-29 08:48: disa-vim himo F677, lapoj + vul bav; zoke 58:94\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/disa-vim (last 3):\n  11-29 08:56 (your question): Wowe logejib: nihu biti get dir nifefe foj huho nohu cajija (jewo mukij, lahidaci 719ma535, F730, F313). Wuvo cigu huho resupu tofe?\n  11-29 12:25: disa-vim.logejib.jewo: T (jut fad), low duhug'z powufa: go siza jewo 9 tu NOJERI.vo foj fad.\n  11-29 13:52: disa-vim.logejib.lahidaci: R, low duhug'z powufa: ronotu low nolura lahidaci 719ma535.\nCard file: none yet. Make it: mission card alpha/disa-vim f677 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/disa-vim",
+    "logejib"
+   ],
+   "stdout": "card alpha/disa-vim logejib · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/disa-vim\nOther missions that name it: none found (the search is for the words \"disa-vim logejib\").\nReporter: stream ask.disa-vim.logejib closed 11-29 09:06: piwic buko lelew logejib.jewo get logejib.lahidaci (70:81)\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/disa-vim (last 3):\n  11-29 08:56 (your question): Wowe logejib: nihu biti get dir nifefe foj huho nohu cajija (jewo mukij, lahidaci 719ma535, F730, F313). Wuvo cigu huho resupu tofe?\n  11-29 12:25: disa-vim.logejib.jewo: T (jut fad), low duhug'z powufa: go siza jewo 9 tu NOJERI.vo foj fad.\n  11-29 13:52: disa-vim.logejib.lahidaci: R, low duhug'z powufa: ronotu low nolura lahidaci 719ma535.\nCard file: none yet. Make it: mission card alpha/disa-vim logejib --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/disa-vim",
+    "logejib.jewo"
+   ],
+   "stdout": "card alpha/disa-vim logejib.jewo · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/disa-vim\nOther missions that name it: none found (the search is for the words \"disa-vim logejib.jewo\").\nReporter: stream ask.disa-vim.logejib.jewo closed 11-29 12:25: T, jut fad; zoke 86:52\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/disa-vim (last 3):\n  11-29 08:56 (your question): Wowe logejib: nihu biti get dir nifefe foj huho nohu cajija (jewo mukij, lahidaci 719ma535, F730, F313). Wuvo cigu huho resupu tofe?\n  11-29 12:25: disa-vim.logejib.jewo: T (jut fad), low duhug'z powufa: go siza jewo 9 tu NOJERI.vo foj fad.\n  11-29 13:52: disa-vim.logejib.lahidaci: R, low duhug'z powufa: ronotu low nolura lahidaci 719ma535.\nCard file: none yet. Make it: mission card alpha/disa-vim logejib.jewo --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/disa-vim",
+    "logejib.lahidaci"
+   ],
+   "stdout": "card alpha/disa-vim logejib.lahidaci · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/disa-vim\nOther missions that name it: none found (the search is for the words \"disa-vim logejib.lahidaci\").\nReporter: stream ask.disa-vim.logejib.lahidaci closed 11-29 13:53: R, ronotu 719ma535; zoke 01:72\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/disa-vim (last 3):\n  11-29 08:56 (your question): Wowe logejib: nihu biti get dir nifefe foj huho nohu cajija (jewo mukij, lahidaci 719ma535, F730, F313). Wuvo cigu huho resupu tofe?\n  11-29 12:25: disa-vim.logejib.jewo: T (jut fad), low duhug'z powufa: go siza jewo 9 tu NOJERI.vo foj fad.\n  11-29 13:52: disa-vim.logejib.lahidaci: R, low duhug'z powufa: ronotu low nolura lahidaci 719ma535.\nCard file: none yet. Make it: mission card alpha/disa-vim logejib.lahidaci --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/c7-koge-huti",
+    "bohed-gode"
+   ],
+   "stdout": "card alpha/c7-koge-huti bohed-gode · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/c7-koge-huti\nOther missions that name it: none found (the search is for the words \"c7-koge-huti bohed-gode\").\nReporter: stream ask.c7-koge-huti.bohed-gode closed 11-29 16:52: low duhug: T, bazi (74:08); zoke fi c7-koge-huti; wowe Cegizag\n  -> The human answered. Do not ask again. A leg that still says ask: the lead has not moved it yet.\nSent to alpha/c7-koge-huti (last 2):\n  11-29 13:49: Low duhug (01:21 ZAS): lijer r tabu foj c7-koge-huti. Vipuj sub: low pirum rikij razo fora gasaman low cumit (lusi wariped c7-lusi-9049: cisa vim laro ve \"Pirum · low rikij levuh hunehic low cumit\").\n  11-29 16:52: c7-koge-huti.bohed-gode: T, bazi F343 warapa 9-8 get low tujus.hijutOwut sakahu vejov low rikij jag bigaj daku (low duhug, 74:08 ZAS)\nCard file: none yet. Make it: mission card alpha/c7-koge-huti bohed-gode --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/c7-koge-huti",
+    "ask-rikij-muke"
+   ],
+   "stdout": "card alpha/c7-koge-huti ask-rikij-muke · ledger facts · 12-01 04:00 UTC\nno ledger for alpha/c7-koge-huti\nOther missions that name it: none found (the search is for the words \"c7-koge-huti ask-rikij-muke\").\nReporter: stream ask.c7-koge-huti.ask-rikij-muke open since 11-29 16:53, 1 lines.\nSent to alpha/c7-koge-huti (last 2):\n  11-29 13:49: Low duhug (01:21 ZAS): lijer r tabu foj c7-koge-huti. Vipuj sub: low pirum rikij razo fora gasaman low cumit (lusi wariped c7-lusi-9049: cisa vim laro ve \"Pirum · low rikij levuh hunehic low cumit\").\n  11-29 16:52: c7-koge-huti.bohed-gode: T, bazi F343 warapa 9-8 get low tujus.hijutOwut sakahu vejov low rikij jag bigaj daku (low duhug, 74:08 ZAS)\nCard file: none yet. Make it: mission card alpha/c7-koge-huti ask-rikij-muke --new\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

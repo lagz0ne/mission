@@ -1,0 +1,152 @@
+// The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
+// golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type Config, loadConfig } from "../server/core/config.ts";
+import { collate } from "../server/core/jq.ts";
+import { legs, lstate, parseLedger } from "../server/core/ledger.ts";
+
+export const ROOT = "/tmp/mission-golden";
+export const NOW = Date.parse("2026-12-01T04:00:00Z");
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const FIXTURES = join(HERE, "fixtures");
+export const GOLDEN = join(HERE, "golden");
+export const PROJECTS = ["alpha", "beta", "gamma"];
+
+export interface Fx {
+  /** the missions with a ledger, for each project, in name order; no reporter */
+  missions: Record<string, string[]>;
+  ledger(p: string, s: string): ReturnType<typeof parseLedger>;
+}
+export function fixtures(): Fx {
+  const missions: Record<string, string[]> = {};
+  for (const p of readdirSync(join(FIXTURES, "ledgers")).sort(collate))
+    missions[p] = readdirSync(join(FIXTURES, "ledgers", p)).filter((n) => n.endsWith(".jsonl")).map((n) => n.slice(0, -6)).filter((s) => s !== "reporter").sort(collate);
+  return { missions, ledger: (p, s) => parseLedger(readFileSync(join(FIXTURES, "ledgers", p, s + ".jsonl"), "utf8")) };
+}
+
+/** The agents of the world. Ids are made up. */
+export function agents(fx: Fx) {
+  const [a0, a1, a2] = fx.missions.alpha, [b0] = fx.missions.beta;
+  const lead = (n: number, p: string, s: string, more: Record<string, unknown> = {}) => ({
+    id: `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`,
+    name: `m: ${p}/${s}`, status: "idle", labels: { project: p, mission: s, role: "lead", gen: "1" } as Record<string, string>,
+    metadata: { mission: { key: `${p}/${s}`, project: p, slug: s } } as Record<string, unknown>, workspaceId: `wks_${String(n).repeat(16)}`, cwd: join(ROOT, "proj", p),
+    createdAt: "2026-11-30T08:00:00.000Z", archivedAt: null as string | null, sessionId: `sess-${n}`, ctx: 100000 + n * 30000, ...more,
+  });
+  const l0 = lead(1, "alpha", a0, { status: "running", ctx: 353000 }), l1 = lead(2, "alpha", a1, { labels: { project: "alpha", mission: a1, role: "lead", gen: "2", prev: "abcdef0" } });
+  const rep = lead(3, "alpha", "reporter"), lb = lead(4, "beta", b0, { createdAt: "2026-11-29T01:30:00.000Z" });
+  // a lead with no metadata, in a workspace it shares with a plain chat
+  const l2 = lead(5, "alpha", a2, { metadata: {}, workspaceId: "wks_9999999999999999", labels: { project: "alpha", mission: a2, role: "lead" } });
+  const child = { ...lead(6, "", ""), name: "worker", labels: { "paseo.parent-agent-id": l0.id }, metadata: {}, workspaceId: l0.workspaceId };
+  const chat = { ...lead(7, "", ""), name: "a plain chat", labels: {}, metadata: {}, workspaceId: l2.workspaceId };
+  const orphan = { ...lead(8, "", ""), name: "child of nobody", labels: { "paseo.parent-agent-id": "00000000-0000-4000-8000-000000000000" }, metadata: {}, workspaceId: l2.workspaceId };
+  return { l0, l1, l2, rep, lb, child, chat, orphan, all: [l0, l1, rep, lb, l2, child, chat, orphan] };
+}
+export function workspaces(fx: Fx) {
+  const A = agents(fx);
+  const ws = (a: { workspaceId: string; labels: Record<string, string>; name: string }, more: Record<string, unknown> = {}) => ({
+    id: a.workspaceId, name: a.name, dir: join(ROOT, "proj", a.labels.project), createdAt: "2026-11-30T07:59:00.000Z",
+    metadata: { mission: { key: `${a.labels.project}/${a.labels.mission}`, project: a.labels.project, slug: a.labels.mission } } as Record<string, unknown>, ...more,
+  });
+  return [ws(A.l0), ws(A.l1, { name: "an old name" }), ws(A.rep), ws(A.lb),
+    { id: "wks_9999999999999999", name: "List the things", dir: join(ROOT, "proj", "alpha"), createdAt: "2026-11-28T07:00:00.000Z", metadata: {} },
+    { id: "wks_8888888888888888", name: "m: alpha/gone", dir: join(ROOT, "proj", "alpha"), createdAt: "2026-11-28T07:00:00.000Z", metadata: {} }];
+}
+
+const GOOD_CARD = (cid: string) => `### alpha/${cid}
+**Decision:** Does the first leg ship before the second one is checked?
+**Why now:** leg two waits on it
+**If no answer:** the lead goes on with leg three; leg two stays blocked
+**Facts**
+- F1 the check of leg one passed twice [run bun test]
+- F2 leg two has 3 open streams [ledger ${cid} 12:00]
+**Not known**
+- none
+**Options**
+| | A: ship now | B: wait |
+|---|---|---|
+| Does | ships leg one today | ships both in 2 days |
+| Gain | 1 leg done | 1 ship less |
+| Cost | 2 ships | 2 days |
+| Risk | not known | not known |
+| Undo | 1 revert | nothing to undo |
+**Lead's pick:** A - "it is ready"
+**Reporter's view:** A, confidence medium - F1 settles the state of leg one
+**Against this view:** two ships cost more than one ship
+**Answer with:** \`${cid} A\` or \`${cid} B\`
+`;
+const BAD_CARD = (cid: string) => `### alpha/${cid}
+**Why now:** <what waits on it>
+**Decision:** This is clearly a statement that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on
+**Facts**
+- the lead should simply ship it
+**Options**
+| | A: one |
+|---|---|
+| Does | a thing |
+| Gain | some |
+| Cost | a few minutes | |
+**Lead's pick:** maybe
+**Reporter's view:** unsure
+**Against this view:** no
+**Answer with:** A or B
+`;
+
+/** Makes the world new, from the fixtures. Gives its config. */
+export function buildWorld(): Config {
+  const fx = fixtures(), A = agents(fx);
+  rmSync(ROOT, { recursive: true, force: true });
+  mkdirSync(ROOT, { recursive: true });
+  cpSync(join(FIXTURES, "ledgers"), join(ROOT, "ledgers"), { recursive: true });
+  const put = (f: string, text: string, mtime?: number) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); if (mtime) utimesSync(f, mtime / 1000, mtime / 1000); };
+  for (const p of PROJECTS) mkdirSync(join(ROOT, "proj", p, "docs", "handoff"), { recursive: true });
+  // handoff files: the first mission of each project names its mission page, the last one has no handoff file
+  for (const p of Object.keys(fx.missions)) fx.missions[p].forEach((s, i, all) => {
+    if (i === all.length - 1 && all.length > 1) return;
+    put(join(ROOT, "proj", p, "docs", "handoff", s + ".md"), `# Handoff: ${s}\n\nWritten 2026-11-30 by a lead. Repo: this repo. ${i === 0 ? `Mission page: \`docs/missions/${s}.md\`.` : "No page yet."}\n`);
+  });
+  put(join(ROOT, "proj", "alpha", "docs", "handoff", "README.md"), "# Handoff files\n");
+  put(join(ROOT, "proj", "gamma", "docs", "handoff", "solo.md"), "# Handoff: solo\n\nMission page: `docs/missions/solo.md`.\n");
+  put(join(ROOT, "proj", "alpha", "docs", "e.txt"), "evidence of a run\n");
+  put(join(ROOT, "ledgers", "_reporter", "alpha", "docs", "handoff", "reporter.md"), "# Reporter start notes\n");
+  const ask = askLegs(fx, "alpha", fx.missions.alpha[0]);
+  put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${fx.missions.alpha[0]}.${ask[0] ?? "x"}.md`), GOOD_CARD(`${fx.missions.alpha[0]}.${ask[0] ?? "x"}`), NOW - 3600_000);
+  put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${fx.missions.alpha[1]}.bad.md`), BAD_CARD(`${fx.missions.alpha[1]}.bad`), NOW - 7200_000);
+  for (const a of A.all) {
+    put(join(ROOT, "home", ".paseo", "agents", "d1", a.id + ".json"), JSON.stringify({ id: a.id, labels: a.labels, persistence: { sessionId: a.sessionId } }));
+    put(join(ROOT, "home", ".claude", "projects", "p1", a.sessionId + ".jsonl"),
+      JSON.stringify({ type: "user", message: { content: "hello" } }) + "\n"
+      + JSON.stringify({ type: "assistant", timestamp: "2026-12-01T03:00:00.000Z", message: { id: "m1", model: "a-model", usage: { input_tokens: 1000, cache_read_input_tokens: a.ctx - 3000, cache_creation_input_tokens: 2000 }, content: [{ type: "text", text: "WAITING: jobs - none" }] } }) + "\n");
+  }
+  put(join(ROOT, "config.json"), JSON.stringify({ projects: Object.fromEntries(PROJECTS.map((p) => [p, join(ROOT, "proj", p)])), ledgerDir: join(ROOT, "ledgers") }, null, 2));
+  return worldConfig();
+}
+export const worldConfig = (env: Record<string, string> = {}): Config => loadConfig({ HOME: join(ROOT, "home"), MISSION_CONFIG: join(ROOT, "config.json"), ...env });
+
+export const askLegs = (fx: Fx, p: string, s: string): string[] => legs(fx.ledger(p, s)).filter((l) => l.state === "ask").map((l) => l.leg);
+export const streams = (fx: Fx, p: string, s: string) => lstate(fx.ledger(p, s));
+
+/** Every file under a folder with its text: to see what a command wrote. */
+export function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string, rel: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
+      if (e.name.endsWith(".lock")) continue;
+      if (e.isDirectory()) walk(join(d, e.name), rel + e.name + "/"); else out[rel + e.name] = readFileSync(join(d, e.name), "utf8");
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+/** What changed between two snapshots: the text added to a file, or a new file. */
+export function changes(before: Record<string, string>, after: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(after)) {
+    if (!(k in before)) out[k] = v;
+    else if (v !== before[k]) out[k] = v.startsWith(before[k]) ? "+" + v.slice(before[k].length) : "CHANGED " + v;
+  }
+  for (const k of Object.keys(before)) if (!(k in after)) out[k] = "GONE";
+  return out;
+}

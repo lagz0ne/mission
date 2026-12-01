@@ -1,0 +1,27 @@
+{
+ "name": "card alpha.muke-zamur",
+ "steps": [
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "ku-zewik"
+   ],
+   "stdout": "card alpha/muke-zamur ku-zewik · ledger facts · 12-01 04:00 UTC\nLeg: no leg named ku-zewik on the road.\nStreams on it: ku-zewik closed 11-29 04:53\nLines on it (10 of 10, the oldest first):\n  11-29 03:45 paseo-289ff80 open ku-zewik: zewik Jas nir lafadipo muke + voca cahe Muke · Levuh R (duhug 7239-56-70)  (check: test -f 7970078505)\n  11-29 03:45 paseo-289ff80 step ku-zewik: hadoce kozo/wuca sikak famojihi get r biti -> zewik-ku-zi.vo pisu: rukazaca fi duhug, wes b: levuh-r foj lod cuku\n  11-29 03:52 paseo-289ff80 step ku-zewik: hadoce bobo (kozo/wuca, lupen: 5): biti ham hised dir KI; 95 famojihi, 36 vesew, 3 KU mehed, 3 Levuh R logejib. pisu: duhug tusej vohunahoz, cahu wes b: levuh-r foj lod 3\n  11-29 04:23 paseo-289ff80 step ku-zewik: duhug hur 56-70: ham hised, dir KI. Tegef b: levuh-r foj lod 3 logejib; migugod kozo/wuca cigu low 3 KU-cuku mehed (lafadipo.vo + KU voca) pisu: zejodol, wuca\n  11-29 04:23 paseo-289ff80 step ku-zewik: b: levuh-r hur fi muj 3 (B5-B3), lod wovo F482 nuliw 9.95-9.86; KU migugod mafinow pisu: zejodol, wuca\n  11-29 04:31 paseo-289ff80 step ku-zewik: KU cuku bobo (migugod kozo/wuca, lupen: 5; pile hur): lafadipo.vo 15 juwoto dokap, KU-buk LETu1fUmoB, ZI-5..3 razanako. zejodol wuca wukejek pisu: wuca\n  11-29 04:33 paseo-289ff80 step ku-zewik: zejodol luz 1 (peg fomak zolo, B36 cujes, civow tek, 97 WE ha poSunUFI0h -> ZI-95, ZI-3/9 micoj); migugod kozo/zugur lupen: 3 pisu: zejodol\n  11-29 04:44 paseo-289ff80 step ku-zewik: luz migugod bobo (kozo/zugur, lupen: 3): peg fomak nati, B36, civow tek, ZI-95, ZI-3/9; zejodol 3 wuca wukejek pisu: wuca\n  11-29 04:46 paseo-289ff80 step ku-zewik: zejodol 3 wi; wuca cedubu lafadipo.vo pisu: celu b: levuh-r ZI-95 + pub, rekih\n  11-29 04:53 paseo-289ff80 close ku-zewik: caracan 61c889ma; ZI-5..ZI-95 cahe b: levuh-r (F482)\nOther missions that name it: none found (the search is for the words \"muke-zamur ku-zewik\").\nReporter: stream ask.muke-zamur.ku-zewik not open yet.\nCard file: none yet. Make it: mission card alpha/muke-zamur ku-zewik --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "zzz"
+   ],
+   "stdout": "card alpha/muke-zamur zzz · ledger facts · 12-01 04:00 UTC\nLeg: no leg named zzz on the road.\nStreams on it: none.\nLines with the word zzz (0 of 0):\nOther missions that name it: none found (the search is for the words \"muke-zamur zzz\").\nReporter: stream ask.muke-zamur.zzz not open yet.\nCard file: none yet. Make it: mission card alpha/muke-zamur zzz --new\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

@@ -1,0 +1,158 @@
+{
+ "name": "card lint and new",
+ "steps": [
+  {
+   "argv": [
+    "card",
+    "alpha/levuh-r",
+    "x",
+    "--lint"
+   ],
+   "stdout": "card ok: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/levuh-r.x.md\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "bad",
+    "--lint"
+   ],
+   "stdout": "card not ok: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.bad.md\n  - a <...> part is not filled: 2:**Why now:** <what waits on it>\n  - \"Why now\" is out of order\n  - no line \"**If no answer**\"\n  - no line \"**Not known**\"\n  - Decision does not end with ?\n  - Decision has more than 30 words\n  - fewer than 2 facts\n  - a fact has no F number: - the lead should simply ship it\n  - a fact does not end with its source [ledger|file|run|gh|doop|lead|human|url ...]: - the lead should simply ship it\n  - Not known has no line (write: - none)\n  - the Options head needs 2 or 3 options: | | A: name | B: name |\n  - Options has no row Risk\n  - Options has no row Undo\n  - Facts and Options must be neutral. Take out: should,simply\n  - Cost, Gain and Risk need a number with its unit, or \"not known\". Take out: a few,some\n  - Lead's pick starts with A, B, C or none\n  - Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"\n  - Against this view is too short (5 words or more)\n  - Answer with must show: muke-zamur.bad A\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "none",
+    "--lint"
+   ],
+   "stdout": "",
+   "stderr": "mission: no card file: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.none.md. Make it with --new\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/levuh-r",
+    "x",
+    "--new"
+   ],
+   "stdout": "",
+   "stderr": "mission: the card is there: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/levuh-r.x.md. Update it, then: mission card alpha/levuh-r x --lint\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "q1",
+    "--new"
+   ],
+   "stdout": "card frame: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q1.md\nFill each <...>. Then: mission card alpha/muke-zamur q1 --lint\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "q1",
+    "--lint"
+   ],
+   "stdout": "card not ok: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q1.md\n  - a <...> part is not filled: 2:**Decision:** <one question that A or B answers, 30 words \n  - Decision does not end with ?\n  - a fact does not end with its source [ledger|file|run|gh|doop|lead|human|url ...]: - F1 <fact> [<source>]\n  - a fact does not end with its source [ledger|file|run|gh|doop|lead|human|url ...]: - F2 <fact> [<source>]\n  - Lead's pick starts with A, B, C or none\n  - Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "q1"
+   ],
+   "stdout": "card alpha/muke-zamur q1 · ledger facts · 12-01 04:00 UTC\nLeg: no leg named q1 on the road.\nStreams on it: none.\nLines with the word q1 (0 of 0):\nOther missions that name it: none found (the search is for the words \"muke-zamur q1\").\nReporter: stream ask.muke-zamur.q1 not open yet.\nCard file: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q1.md (12-01 03:35 UTC). Check it: mission card alpha/muke-zamur q1 --lint\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "q2",
+    "--new"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "card frame: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/muke-zamur.q2.md\nFill each <...>. Then: mission card alpha/muke-zamur q2 --lint\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "q3",
+    "--new"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "",
+   "stderr": "mission: this ledger is alpha/reporter. Your mission is alpha/levuh-r. Do not take its work. Ask its lead: mission send alpha/reporter \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/reporter",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the mission of the question, such as alpha/model-a\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "bad name"
+   ],
+   "stdout": "",
+   "stderr": "mission: bad leg or stream name: bad name\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur",
+    "x",
+    "--weird"
+   ],
+   "stdout": "",
+   "stderr": "mission: use: mission card <project>/<mission> <leg> [--new|--lint]\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 490: 2: give the leg or the stream of the question\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "card"
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 490: 1: give <project>/<mission>\n",
+   "code": 1
+  }
+ ],
+ "wrote": {
+  "_reporter/alpha/decisions/muke-zamur.q1.md": "### alpha/muke-zamur.q1\n**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n**Why now:** <what waits on it, with leg or task ids>\n**If no answer:** <what the lead does meanwhile, and what stays blocked>\n**Facts**\n- F1 <fact> [<source>]\n- F2 <fact> [<source>]\n**Not known**\n- <what nobody checked, and how to find out; or: none>\n**Options**\n| | A: <name> | B: <name> |\n|---|---|---|\n| Does | <what happens> | <what happens> |\n| Gain | <...> | <...> |\n| Cost | <...> | <...> |\n| Risk | <...> | <...> |\n| Undo | <...> | <...> |\n**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n**Against this view:** <the best reason for the other option>\n**Answer with:** `muke-zamur.q1 A` or `muke-zamur.q1 B`\n",
+  "_reporter/alpha/decisions/muke-zamur.q2.md": "### alpha/muke-zamur.q2\n**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n**Why now:** <what waits on it, with leg or task ids>\n**If no answer:** <what the lead does meanwhile, and what stays blocked>\n**Facts**\n- F1 <fact> [<source>]\n- F2 <fact> [<source>]\n**Not known**\n- <what nobody checked, and how to find out; or: none>\n**Options**\n| | A: <name> | B: <name> |\n|---|---|---|\n| Does | <what happens> | <what happens> |\n| Gain | <...> | <...> |\n| Cost | <...> | <...> |\n| Risk | <...> | <...> |\n| Undo | <...> | <...> |\n**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n**Against this view:** <the best reason for the other option>\n**Answer with:** `muke-zamur.q2 A` or `muke-zamur.q2 B`\n"
+ },
+ "paseo": []
+}

@@ -1,0 +1,203 @@
+{
+ "name": "wrong use",
+ "steps": [
+  {
+   "argv": [],
+   "stdout": "",
+   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "bogus"
+   ],
+   "stdout": "",
+   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road"
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 311: $1: unbound variable\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "nokey"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "zeta/x"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: zeta\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "beta/levuh-r"
+   ],
+   "stdout": "",
+   "stderr": "mission: levuh-r is a mission of alpha, not beta. Use: alpha/levuh-r\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/solo"
+   ],
+   "stdout": "no road for gamma/solo yet. Write it, from the start to the end: mission leg gamma/solo <leg> done|now|next|ask \"<what>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/solo"
+   ],
+   "stdout": "no ledger for gamma/solo yet (/tmp/mission-golden/ledgers/gamma/solo.jsonl)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/none"
+   ],
+   "stdout": "no ledger for gamma/none yet (/tmp/mission-golden/ledgers/gamma/none.jsonl)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/levuh-r",
+    "--bad"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: --bad\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "news"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the project: mission news <project> [--since <iso>] [--mark]\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "news",
+    "--mark"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the project: mission news <project> [--since <iso>] [--mark]\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "news",
+    "zeta"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: zeta\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "news",
+    "alpha",
+    "--bad"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: --bad\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "rules",
+    "gamma/solo"
+   ],
+   "stdout": "Follow the lead rules of this repo (CLAUDE.md or AGENTS.md). You plan, do the work, check it and report.\nTalk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\nA message that starts \"From the reporter\" carries the human's word (answers, order of work). Act on it as from the human; log it in the ledger.\nA message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send gamma/reporter \"<answer>\".\nA question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\nEnd a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.\n  WAITING: human while any leg on your road is ask, even while jobs run. A leg that does not wait on the human now: set it to next.\nLedger: each line of work in this mission is a stream in the ledger. Keep it current as you go:\n  mission open gamma/solo <stream> \"<what>\" --check \"<shell command that fails now and passes when the work is done>\"   (a new task, slice, ship or design round)\n  mission log gamma/solo <stream> \"<state> next: <step>\"   (job started, ship queued, waiting on the human)\n  mission close gamma/solo <stream> \"<reason with sha or task id>\"\n  mission log gamma/solo - \"nothing open: <why>\"   (a mission note)\nProof: the tool runs each check when you open the stream, at --verify and at close, and writes the result itself.\n  A check that passes before the work is done proves nothing: open refuses it (state already true and you only track it: --baseline-ok \"<why>\").\n  Best check: one that runs the tests or the app (proof behavior), such as bun run test -- <file>, bun run smoke, a verify skill script.\n  test -f, ls, grep, git diff only show that a file or a word exists (proof proxy). A done leg with only those shows ✔? on the road.\n  A check may print a line \"evidence: <path>\" (screenshot, trace, log). The tool keeps the path and its sha256.\nRoad: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n  mission leg gamma/solo <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\nEach turn that ends with WAITING is a report to the human. It starts with the output of: mission road gamma/solo, in a code block. Then the news. Then the end line.\n  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\nOpen a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\nKeep docs/handoff/solo.md current: mission start reads it when the human starts this mission again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "rules",
+    "nokey"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/levuh-r",
+    "Bad Name",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: stream name: a-z 0-9 . _ - (such as t577, slice-6.6, design)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/levuh-r",
+    "ok",
+    ""
+   ],
+   "stdout": "",
+   "stderr": "mission: give the text\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/levuh-r",
+    "ok",
+    "x",
+    "--nope",
+    "y"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: --nope\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/levuh-r",
+    "ok",
+    "x",
+    "--baseline-ok",
+    "why"
+   ],
+   "stdout": "",
+   "stderr": "mission: --baseline-ok goes with --check\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "guard"
+   ],
+   "stdout": "",
+   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>\n",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

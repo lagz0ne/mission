@@ -1,0 +1,27 @@
+{
+ "name": "card beta.juted",
+ "steps": [
+  {
+   "argv": [
+    "card",
+    "beta/juted",
+    "f9"
+   ],
+   "stdout": "card beta/juted f9 · ledger facts · 12-01 04:00 UTC\nState now: leg f9 is done since 12-01 02:52 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  11-30 11:05 paseo-68071b9 ask: Lijer F9 fad (low juted bagaz, sogi mozeha)? Biti: hur, lijer fad; to na low pisu wop bu low bowo\n  11-30 11:07 paseo-68071b9 now: Low juted bagaz: fale low juted lifodo lupuvo, bema low suruj lusi\n  11-30 12:00 paseo-68071b9 done: Low juted bagaz: sogi zamur get lifodo, 88wo25d, lusi hiker 793\n  12-01 02:45 paseo-68071b9 now: Juzikuse: lifodo cosejo feki r zucufo dewa dijoko r wivofa\n  12-01 02:52 paseo-68071b9 done: Juzikuse: lifodo cosejo feki r zucufo, 1wem36h, lusi hiker 236\nStreams on it: f9 closed 12-01 02:52 · f9.wuca closed 11-30 12:00\nLines on it (6 of 6, the oldest first):\n  11-30 12:00 paseo-68071b9 open f9.wuca: F9 low juted bagaz, 88wo25d, lusi hiker 793, wuseg tomad  (check: echo smoke 0104050843; exit 1)\n  11-30 12:00 paseo-68071b9 close f9.wuca: 88wo25d lusi hiker 793; MA wuseg tomad; fawumo mabap WI ha r ciwik noza\n  11-30 12:00 check ok [behavior] f9.wuca\n  12-01 02:45 paseo-68071b9 open f9: Lifodo cosejo feki r zucufo bu low rijo dewa dijoko r wivofa (juzikuse bobo low rigila)  (check: echo smoke 0953103314; exit 1)\n  12-01 02:52 paseo-68071b9 close f9: 1wem36h lusi hiker 236; lusi: 3 lifodo pipun low tato (513 tu bu 979) lusi dijoko r wivofa, 9373 tu get pipun lelew\n  12-01 02:52 check ok [behavior] f9\nLegs after it on the road: none (it is the last leg).\nOther missions that name it: none found (the search is for the words \"juted f9\").\nReporter: stream ask.juted.f9 not open yet.\nCard file: none yet. Make it: mission card beta/juted f9 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "beta/juted",
+    "zzz"
+   ],
+   "stdout": "card beta/juted zzz · ledger facts · 12-01 04:00 UTC\nLeg: no leg named zzz on the road.\nStreams on it: none.\nLines with the word zzz (0 of 0):\nOther missions that name it: none found (the search is for the words \"juted zzz\").\nReporter: stream ask.juted.zzz not open yet.\nCard file: none yet. Make it: mission card beta/juted zzz --new\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

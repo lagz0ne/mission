@@ -1,0 +1,543 @@
+{
+ "name": "write a road and streams",
+ "steps": [
+  {
+   "argv": [
+    "road",
+    "gamma/fresh"
+   ],
+   "stdout": "no road for gamma/fresh yet. Write it, from the start to the end: mission leg gamma/fresh <leg> done|now|next|ask \"<what>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/fresh"
+   ],
+   "stdout": "no ledger for gamma/fresh yet (/tmp/mission-golden/ledgers/gamma/fresh.jsonl)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "a",
+    "next",
+    "The first leg, with a text long enough to be cut at the end of the line: one two three four"
+   ],
+   "stdout": "road gamma/fresh: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "b",
+    "next",
+    "second leg … ✔ 你好 🙂"
+   ],
+   "stdout": "road gamma/fresh: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "c",
+    "ask",
+    "A question to the human, with a pick and a reason that is long enough to be cut"
+   ],
+   "stdout": "road gamma/fresh: c ask\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "a",
+    "now"
+   ],
+   "stdout": "road gamma/fresh: a now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/fresh"
+   ],
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done (0 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n  ○  b      second leg … ✔ 你好 🙂\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s1",
+    "work on a",
+    "--check",
+    "test -f marker"
+   ],
+   "stdout": "ledger gamma/fresh: open s1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s1",
+    "again"
+   ],
+   "stdout": "",
+   "stderr": "mission: s1 is open already. Use: mission log gamma/fresh s1 \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/fresh",
+    "s1",
+    "a step. next: more"
+   ],
+   "stdout": "ledger gamma/fresh: step s1\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/fresh",
+    "zz",
+    "not open"
+   ],
+   "stdout": "",
+   "stderr": "mission: zz is not open. Use: mission open gamma/fresh zz \"...\" --check \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s2",
+    "passes now",
+    "--check",
+    "true"
+   ],
+   "stdout": "",
+   "stderr": "mission: the check passes now, before the work, so it proves nothing about s2. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok \"<why>\".\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s2",
+    "tracked",
+    "--check",
+    "true",
+    "--baseline-ok",
+    "it is true already"
+   ],
+   "stdout": "ledger gamma/fresh: open s2 (check: proxy, passes now, baseline ok: it is true already)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s3",
+    "a tool step",
+    "--check",
+    "tool: look at the page"
+   ],
+   "stdout": "ledger gamma/fresh: open s3 (check: todo, a step you do)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "b.1",
+    "on leg b by its name",
+    "--check",
+    "echo smoke; exit 1"
+   ],
+   "stdout": "ledger gamma/fresh: open b.1 (check: behavior, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s4",
+    "on leg c by --leg, with a long text so that the road has to cut it somewhere",
+    "--leg",
+    "c",
+    "--check",
+    "exit 3"
+   ],
+   "stdout": "ledger gamma/fresh: open s4 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s5",
+    "no such leg",
+    "--leg",
+    "nope"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg nope on the road. Add it: mission leg gamma/fresh nope next \"<what>\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "s6",
+    "no check"
+   ],
+   "stdout": "ledger gamma/fresh: open s6\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "ask-c",
+    "the question itself"
+   ],
+   "stdout": "ledger gamma/fresh: open ask-c\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "x.b",
+    "word.leg form"
+   ],
+   "stdout": "ledger gamma/fresh: open x.b\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/fresh"
+   ],
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done (0 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n            · s2           tracked                                   [proxy, not run]\n            · s1           a step. next: more                        [proxy, not run]\n  ○  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n            · b.1          on leg b by its name                      [behavior, not run]\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n            · s4           on leg c by --leg, with a long text so …  [proxy, not run]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/fresh"
+   ],
+   "stdout": "ledger gamma/fresh, open streams:\n- x.b (since 12-01T04:00, last 12-01T04:00 by human): word.leg form\n- s6 (since 12-01T04:00, last 12-01T04:00 by human): no check\n- s4 (since 12-01T04:00, last 12-01T04:00 by human): on leg c by --leg, with a long text so that the road has to cut it somewhere\n    check [proxy]: exit 3\n- s3 (since 12-01T04:00, last 12-01T04:00 by human): a tool step\n    check [todo]: tool: look at the page\n- s2 (since 12-01T04:00, last 12-01T04:00 by human): tracked\n    check [proxy]: true\n- s1 (since 12-01T04:00, last 12-01T04:00 by human): a step. next: more\n    check [proxy]: test -f marker\n- b.1 (since 12-01T04:00, last 12-01T04:00 by human): on leg b by its name\n    check [behavior]: echo smoke; exit 1\n- ask-c (since 12-01T04:00, last 12-01T04:00 by human): the question itself\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/fresh",
+    "--verify"
+   ],
+   "stdout": "ledger gamma/fresh, open streams:\n- x.b (since 12-01T04:00, last 12-01T04:00 by human): word.leg form\n- s6 (since 12-01T04:00, last 12-01T04:00 by human): no check\n- s4 (since 12-01T04:00, last 12-01T04:00 by human): on leg c by --leg, with a long text so that the road has to cut it somewhere\n    check [proxy]: exit 3\n- s3 (since 12-01T04:00, last 12-01T04:00 by human): a tool step\n    check [todo]: tool: look at the page\n- s2 (since 12-01T04:00, last 12-01T04:00 by human): tracked\n    check [proxy]: true\n- s1 (since 12-01T04:00, last 12-01T04:00 by human): a step. next: more\n    check [proxy]: test -f marker\n- b.1 (since 12-01T04:00, last 12-01T04:00 by human): on leg b by its name\n    check [behavior]: echo smoke; exit 1\n- ask-c (since 12-01T04:00, last 12-01T04:00 by human): the question itself\n\nchecks:\n  s4: FAIL(3) [proxy] \n  s3: DO look at the page\n  s2: ok [proxy] \n  s1: FAIL(1) [proxy] \n  b.1: FAIL(1) [behavior] smoke\nproof: 1 behavior, 3 proxy, 1 todo\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/fresh",
+    "s2",
+    "done"
+   ],
+   "stdout": "ledger gamma/fresh: close s2\ncheck at close [proxy]: ok\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/fresh",
+    "s1",
+    "done, abc1234"
+   ],
+   "stdout": "ledger gamma/fresh: close s1\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/fresh",
+    "-",
+    "a note of the mission"
+   ],
+   "stdout": "ledger gamma/fresh: step -\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/fresh",
+    "-",
+    "not a stream"
+   ],
+   "stdout": "",
+   "stderr": "mission: stream - is the mission note. Use: mission log gamma/fresh - \"<text>\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/fresh",
+    "b.1",
+    "passes now",
+    "--check",
+    "echo smoke; exit 0"
+   ],
+   "stdout": "ledger gamma/fresh: close b.1\ncheck at close [behavior]: ok\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "b",
+    "done"
+   ],
+   "stdout": "road gamma/fresh: b done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/fresh"
+   ],
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n█░░  1 of 3 legs done (1 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n            · s4           on leg c by --leg, with a long text so …  [fail proxy]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/fresh",
+    "--all"
+   ],
+   "stdout": "ledger gamma/fresh, open streams:\n- note (12-01T04:00 by human): a note of the mission\n- x.b (since 12-01T04:00, last 12-01T04:00 by human): word.leg form\n- s6 (since 12-01T04:00, last 12-01T04:00 by human): no check\n- s4 (since 12-01T04:00, last 12-01T04:00 by human): on leg c by --leg, with a long text so that the road has to cut it somewhere\n    check [proxy]: exit 3 · last run: fail 12-01T04:00\n- s3 (since 12-01T04:00, last 12-01T04:00 by human): a tool step\n    check [todo]: tool: look at the page\n- ask-c (since 12-01T04:00, last 12-01T04:00 by human): the question itself\n\nclosed (last 10):\n- s2 closed 12-01T04:00 by human: done\n- s1 closed 12-01T04:00 by human: done, abc1234\n- b.1 closed 12-01T04:00 by human: passes now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "d",
+    "next",
+    "moved behind a",
+    "--after",
+    "a"
+   ],
+   "stdout": "road gamma/fresh: d next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "zz",
+    "next"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the text: what this leg is, short\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "BAD",
+    "next",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: leg name: a-z 0-9 . _ - (such as p6, slice-6, s1)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "a",
+    "what",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: state: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "e",
+    "next",
+    "x",
+    "--after",
+    "nope"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg nope on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "c",
+    "cut"
+   ],
+   "stdout": "road gamma/fresh: c cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/fresh",
+    "a",
+    "done",
+    "first leg done (abc1234)"
+   ],
+   "stdout": "road gamma/fresh: a done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/fresh"
+   ],
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n██░  2 of 3 legs done (1 proven by a run)\n\n  ✔? a      first leg done (abc1234)\n  ○  d      moved behind a\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ◎  end    Done when, in the mission page\n  ✔ = a run of the app or tests passed · ✔? = done, but no run proves it\n\nopen, on no leg: s6, s4, s3, ask-c\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/fresh",
+    "c"
+   ],
+   "stdout": "card gamma/fresh c · ledger facts · 12-01 04:00 UTC\nState now: leg c is cut since 12-01 04:00 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  12-01 04:00 human ask: A question to the human, with a pick and a reason that is long enough to be cut\n  12-01 04:00 human cut: A question to the human, with a pick and a reason that is long enough to be cut\nStreams on it: ask-c open · s4 open\nLines on it (3 of 3, the oldest first):\n  12-01 04:00 human open s4: on leg c by --leg, with a long text so that the road has to cut it somewhere  (check: exit 3)\n  12-01 04:00 human open ask-c: the question itself\n  12-01 04:00 check fail [proxy] s4\nLegs after it on the road: none (it is the last leg).\nOther missions that name it: none found (the search is for the words \"fresh c\").\nCard file: none yet. Make it: mission card gamma/fresh c --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/fresh",
+    "s4"
+   ],
+   "stdout": "card gamma/fresh s4 · ledger facts · 12-01 04:00 UTC\nLeg: no leg named s4 on the road.\nStreams on it: s4 open\nLines on it (2 of 2, the oldest first):\n  12-01 04:00 human open s4: on leg c by --leg, with a long text so that the road has to cut it somewhere  (check: exit 3)\n  12-01 04:00 check fail [proxy] s4\nOther missions that name it: none found (the search is for the words \"fresh s4\").\nCard file: none yet. Make it: mission card gamma/fresh s4 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/fresh",
+    "b"
+   ],
+   "stdout": "card gamma/fresh b · ledger facts · 12-01 04:00 UTC\nState now: leg b is done since 12-01 04:00 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  12-01 04:00 human next: second leg … ✔ 你好 🙂\n  12-01 04:00 human done: second leg … ✔ 你好 🙂\nStreams on it: b.1 closed 12-01 04:00\nLines on it (4 of 4, the oldest first):\n  12-01 04:00 human open b.1: on leg b by its name  (check: echo smoke; exit 1)\n  12-01 04:00 check fail [behavior] b.1: smoke\n  12-01 04:00 human close b.1: passes now  (check: echo smoke; exit 0)\n  12-01 04:00 check ok [behavior] b.1: smoke\nLegs after it on the road: none (it is the last leg).\nOther missions that name it: none found (the search is for the words \"fresh b\").\nCard file: none yet. Make it: mission card gamma/fresh b --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/fresh",
+    "s3",
+    "a new check",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/fresh: step s3 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/fresh",
+    "s3",
+    "the same check",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/fresh: step s3\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/fresh",
+    "s3",
+    "closed"
+   ],
+   "stdout": "ledger gamma/fresh: close s3\ncheck at close [proxy]: fail. The work is not proven done. Not expected: open the stream again.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/fresh",
+    "--verify",
+    "--all"
+   ],
+   "stdout": "ledger gamma/fresh, open streams:\n- note (12-01T04:00 by human): a note of the mission\n- x.b (since 12-01T04:00, last 12-01T04:00 by human): word.leg form\n- s6 (since 12-01T04:00, last 12-01T04:00 by human): no check\n- s4 (since 12-01T04:00, last 12-01T04:00 by human): on leg c by --leg, with a long text so that the road has to cut it somewhere\n    check [proxy]: exit 3 · last run: fail 12-01T04:00\n- ask-c (since 12-01T04:00, last 12-01T04:00 by human): the question itself\n\nchecks:\n  s4: FAIL(3) [proxy] \nproof: 1 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n\nclosed (last 10):\n- s3 closed 12-01T04:00 by human: closed\n- s2 closed 12-01T04:00 by human: done\n- s1 closed 12-01T04:00 by human: done, abc1234\n- b.1 closed 12-01T04:00 by human: passes now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "news",
+    "gamma",
+    "--since",
+    "2026-12-01T00:00:00Z"
+   ],
+   "stdout": "news since 12-01T00:00 UTC:\ngamma/fresh:\n  04:00 road a next: The first leg, with a text long enough to be cut at the end of the li…\n  04:00 road b next: second leg … ✔ 你好 🙂\n  04:00 road c ask: A question to the human, with a pick and a reason that is long enough…\n  04:00 road a now: The first leg, with a text long enough to be cut at the end of the li…\n  04:00 open s1: work on a\n  04:00 open s2: tracked\n  04:00 open s3: a tool step\n  04:00 open b.1: on leg b by its name\n  04:00 open s4: on leg c by --leg, with a long text so that the road has to cut it so…\n  04:00 open s6: no check\n  04:00 open ask-c: the question itself\n  04:00 open x.b: word.leg form\n  04:00 check s4 fail [proxy] at verify\n  04:00 check s2 ok [proxy] at verify\n  04:00 check s1 fail [proxy] at verify\n  04:00 check b.1 fail [behavior] at verify\n  04:00 close s2: done\n  04:00 check s2 ok [proxy] at close\n  04:00 close s1: done, abc1234\n  04:00 check s1 fail [proxy] at close\n  04:00 note: a note of the mission\n  04:00 close b.1: passes now\n  04:00 check b.1 ok [behavior] at close\n  04:00 road b done: second leg … ✔ 你好 🙂\n  04:00 road d next: moved behind a\n  04:00 road c cut: A question to the human, with a pick and a reason that is long enough…\n  04:00 road a done: first leg done (abc1234)\n  04:00 close s3: closed\n  04:00 check s3 fail [proxy] at close\n  04:00 check s4 fail [proxy] at verify\n  + 3 log lines (to read them: mission ledger gamma/fresh --all)\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/fresh.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"The first leg, with a text long enough to be cut at the end of the line: one two three four\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"second leg … ✔ 你好 🙂\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"ask\",\"text\":\"A question to the human, with a pick and a reason that is long enough to be cut\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"The first leg, with a text long enough to be cut at the end of the line: one two three four\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"open\",\"text\":\"work on a\",\"check\":\"test -f marker\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"step\",\"text\":\"a step. next: more\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s2\",\"kind\":\"open\",\"text\":\"tracked\",\"check\":\"true\",\"proof\":\"proxy\",\"baseline\":\"ok\",\"baseline_why\":\"it is true already\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s3\",\"kind\":\"open\",\"text\":\"a tool step\",\"check\":\"tool: look at the page\",\"proof\":\"todo\",\"baseline\":\"todo\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"b.1\",\"kind\":\"open\",\"text\":\"on leg b by its name\",\"check\":\"echo smoke; exit 1\",\"proof\":\"behavior\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s4\",\"kind\":\"open\",\"text\":\"on leg c by --leg, with a long text so that the road has to cut it somewhere\",\"check\":\"exit 3\",\"leg\":\"c\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s6\",\"kind\":\"open\",\"text\":\"no check\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"ask-c\",\"kind\":\"open\",\"text\":\"the question itself\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"x.b\",\"kind\":\"open\",\"text\":\"word.leg form\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s4\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":3,\"proof\":\"proxy\",\"ran\":\"exit 3\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s2\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s1\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"test -f marker\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"b.1\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"behavior\",\"ran\":\"echo smoke; exit 1\",\"when\":\"verify\",\"out\":\"smoke\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s2\",\"kind\":\"close\",\"text\":\"done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s2\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true\",\"when\":\"close\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"close\",\"text\":\"done, abc1234\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s1\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"test -f marker\",\"when\":\"close\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"a note of the mission\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"b.1\",\"kind\":\"close\",\"text\":\"passes now\",\"check\":\"echo smoke; exit 0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"b.1\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"behavior\",\"ran\":\"echo smoke; exit 0\",\"when\":\"close\",\"out\":\"smoke\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"second leg … ✔ 你好 🙂\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"moved behind a\",\"after\":\"a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"cut\",\"text\":\"A question to the human, with a pick and a reason that is long enough to be cut\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"first leg done (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s3\",\"kind\":\"step\",\"text\":\"a new check\",\"check\":\"exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s3\",\"kind\":\"step\",\"text\":\"the same check\",\"check\":\"exit 1\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s3\",\"kind\":\"close\",\"text\":\"closed\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s3\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"exit 1\",\"when\":\"close\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s4\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":3,\"proof\":\"proxy\",\"ran\":\"exit 3\",\"when\":\"verify\",\"out\":\"\"}\n"
+ },
+ "paseo": []
+}

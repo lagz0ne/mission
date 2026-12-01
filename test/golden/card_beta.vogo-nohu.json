@@ -1,0 +1,37 @@
+{
+ "name": "card beta.vogo-nohu",
+ "steps": [
+  {
+   "argv": [
+    "card",
+    "beta/vogo-nohu",
+    "f01.fawumo"
+   ],
+   "stdout": "card beta/vogo-nohu f01.fawumo · ledger facts · 12-01 04:00 UTC\nLeg: no leg named f01.fawumo on the road.\nStreams on it: f01.fawumo open\nLines on it (2 of 2, the oldest first):\n  12-01 03:17 paseo-8a1cd12 open f01.fawumo: tete0fe/bupogero#494: hahazeBuhi cuhovip (juwoto fobalura vavodah livesi; tozaca rife vucedi vemib; meniz pifiw duno logejib)  (check: git log -1 2>/dev/null | grep -q 7476950868)\n  12-01 03:32 paseo-8a1cd12 step f01.fawumo: zihilo: hiker #494 fad, go medeha (86-47)\nOther missions that name it: none found (the search is for the words \"vogo-nohu f01.fawumo\").\nReporter: stream ask.vogo-nohu.f01.fawumo not open yet.\nCard file: none yet. Make it: mission card beta/vogo-nohu f01.fawumo --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "beta/vogo-nohu",
+    "f01.hifa"
+   ],
+   "stdout": "card beta/vogo-nohu f01.hifa · ledger facts · 12-01 04:00 UTC\nLeg: no leg named f01.hifa on the road.\nStreams on it: f01.hifa closed 12-01 02:39\nLines on it (3 of 3, the oldest first):\n  12-01 02:36 paseo-8a1cd12 open f01.hifa: hifa low duhug'z voca.dewa jufumo (busos-pop) bu low puhu 38 t: pipap low luda hawe; selepet cahe low 3 z wufo; bufol low pisu hod cahe lod bene  (check: true 0784680154)\n  12-01 02:39 paseo-8a1cd12 close f01.hifa: zihilo'z cijise 86-47 98:19 (72 lifodo): nohu 9405 ne. LUHI 136; bujev.vo wovi LESU to 615, VO fiv 7752; tek 3284; kasaci+revin.gi 0400->4241 (9370 ne, juwoto tib to ve 0406); vojug ->4528; gibote+dazalaka ->9405. Vipuj kasaci bu r zow nuliw deja 0.3-3.1 z tu 38 t; gutud raze 0.74-0.89 z. Jogujo VO cipo woha cagad: Tupuri canif jut come bomu nohu. Nowamudu ~/mebe/zar/7239-56-19-vogo-nohu-pufufi/f01/\n  12-01 02:39 check ok [proxy] f01.hifa\nOther missions that name it: none found (the search is for the words \"vogo-nohu f01.hifa\").\nReporter: stream ask.vogo-nohu.f01.hifa not open yet.\nCard file: none yet. Make it: mission card beta/vogo-nohu f01.hifa --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "beta/vogo-nohu",
+    "zzz"
+   ],
+   "stdout": "card beta/vogo-nohu zzz · ledger facts · 12-01 04:00 UTC\nLeg: no leg named zzz on the road.\nStreams on it: none.\nLines with the word zzz (0 of 0):\nOther missions that name it: none found (the search is for the words \"vogo-nohu zzz\").\nReporter: stream ask.vogo-nohu.zzz not open yet.\nCard file: none yet. Make it: mission card beta/vogo-nohu zzz --new\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}
