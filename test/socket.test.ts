@@ -2,16 +2,18 @@
 // and the socket is safe to start, to stop and to find broken.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
-import { serveSocket, socketPort } from "../server/socket.ts";
+import { readsOnly, serveSocket, socketPort } from "../server/socket.ts";
+import { allCases } from "./all-cases.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { checkCase } from "./golden-run.ts";
 import { paseoCases } from "./paseo-cases.ts";
-import { fixtures, NOW, STATE, worldConfig } from "./world.ts";
+import { buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-sock-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -33,6 +35,54 @@ describe("through the socket, the same output as the bash CLI", () => {
       } finally { await close(); }
     }), 60_000);
   }
+});
+
+describe("whole commands through the socket, as the bin sends them", () => {
+  const path = join(dir, "run.sock");
+  let now = NOW, stop = (): void => {}, ran = 0;
+  beforeAll(async () => {
+    stop = await serveSocket(path, async () => fakePort(STATE, now), () => {}, async (req, onOut, onErr) => {
+      ran++;
+      return (await runCli(req.argv, { cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, now: () => now, paseo: async () => fakePort(STATE, now), onOut, onErr,
+        check: async () => { throw new Error("no check here"); } })).code;
+    });
+  });
+  afterAll(() => stop());
+  for (const c of allCases(fixtures())) {
+    test(c.name, () => checkCase(c, async (st, at) => {
+      now = at;
+      const cfg = worldConfig(st.env), agentId = st.agent ?? "", taskActor = st.env?.TASK_ACTOR ?? "";
+      if (!readsOnly(st.argv)) return runCli(st.argv, { cfg, agentId, taskActor, now: () => at, check: runCheckProcess, paseo: async () => fakePort(STATE, at) });
+      const s = await socketPort(path);
+      let stdout = "", stderr = "";
+      try { return { code: await s.run({ argv: st.argv, cfg, agentId, taskActor }, (t) => { stdout += t; }, (t) => { stderr += t; }), stdout, stderr }; } finally { await s.close(); }
+    }), 60_000);
+  }
+  test("many commands went through the plugin; a command that writes or runs a check is refused there", async () => {
+    expect(ran).toBeGreaterThan(60);
+    for (const [argv, yes] of [[["road", "a/b"], true], [["status"], true], [["doctor"], true], [["doctor", "--fix"], false], [["ledger", "a/b"], true], [["ledger", "a/b", "--verify"], false],
+      [["open", "a/b", "s", "t"], false], [["send", "a/b", "t"], false], [["leg", "a/b", "x", "now"], false], [[], false]] as [string[], boolean][]) expect({ argv, reads: readsOnly(argv) }).toEqual({ argv, reads: yes });
+    const s = await socketPort(path), before = ran;
+    await expect(s.run({ argv: ["open", "alpha/x", "s", "t"], cfg: worldConfig(), agentId: "", taskActor: "" }, () => {}, () => {})).rejects.toThrow("does not run in the plugin");
+    expect(ran).toBe(before);
+    await s.close();
+  });
+  test("the bin sends a command that only reads to the plugin, and prints what comes back", async () => {
+    buildWorld();
+    const before = ran, fx = fixtures(), key = "alpha/" + fx.missions.alpha[0];
+    const env = { ...process.env, HOME: ROOT + "/home", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: path, PASEO_AGENT_ID: "" };
+    writeFileSync(ROOT + "/config.json", JSON.stringify({ projects: worldConfig().projects, ledgerDir: worldConfig().ledgerDir }));
+    // not spawnSync: the server of the socket is this process, and must be free to answer
+    const bin = (e: Record<string, string | undefined>) => new Promise<{ status: number | null; stdout: string }>((ok) => {
+      const p = spawn(join(import.meta.dir, "..", "bin", "mission"), ["rules", key], { env: e, stdio: ["ignore", "pipe", "inherit"] }); let stdout = "";
+      p.stdout.on("data", (d) => { stdout += d; }); p.on("close", (status) => ok({ status, stdout }));
+    });
+    const viaPlugin = await bin(env), alone = await bin({ ...env, MISSION_SOCKET: "off" });
+    expect(viaPlugin.status).toBe(0);
+    expect(viaPlugin.stdout.length).toBeGreaterThan(200);
+    expect(viaPlugin.stdout).toBe(alone.stdout);
+    expect(ran).toBe(before + 1);
+  }, 30_000);
 });
 
 describe("the socket", () => {

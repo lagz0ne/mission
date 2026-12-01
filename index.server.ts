@@ -2,11 +2,12 @@
 // and the socket that gives the bin its Paseo data.
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { runCheckProcess } from "./server/core/check.ts";
+import { runCli } from "./server/core/cli.ts";
 import { type Config, configPath, loadConfig } from "./server/core/config.ts";
 import type { PaseoPort } from "./server/core/port.ts";
 import { projectOf } from "./server/scope.ts";
 import { loginEnv } from "./server/shell-env.ts";
-import { serveSocket } from "./server/socket.ts";
+import { type Runner, serveSocket } from "./server/socket.ts";
 import { runTool, TOOLS } from "./server/tools.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
@@ -54,11 +55,16 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  // The bin asks this process for its Paseo data, so a call of the command line needs no connection of its own.
+  // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
+  // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
+  const run: Runner = async (req, onOut, onErr) => (await runCli(req.argv, {
+    cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr,
+    check: async () => { throw new Error("a command that the plugin runs for the bin runs no check"); },
+  })).code;
   let gone = false, stopSocket = (): void => {};
   try {
     const path = config().socket;
-    if (path !== "off") serveSocket(path, paseo, (t) => console.warn(t)).then((stop) => { if (gone) stop(); else stopSocket = stop; }, (err) => console.error(`mission: no socket for the bin: ${(err as Error).message}`));
+    if (path !== "off") serveSocket(path, paseo, (t) => console.warn(t), run).then((stop) => { if (gone) stop(); else stopSocket = stop; }, (err) => console.error(`mission: no socket for the bin: ${(err as Error).message}`));
   } catch (err) { console.error(`mission: no socket for the bin: ${(err as Error).message}`); }
 
   try {
