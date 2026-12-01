@@ -1,34 +1,44 @@
-// The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file.
+// The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file,
+// and the socket that gives the bin its Paseo data.
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { runCheckProcess } from "./server/core/check.ts";
 import { type Config, configPath, loadConfig } from "./server/core/config.ts";
 import type { PaseoPort } from "./server/core/port.ts";
+import { projectOf } from "./server/scope.ts";
+import { loginEnv } from "./server/shell-env.ts";
+import { serveSocket } from "./server/socket.ts";
 import { runTool, TOOLS } from "./server/tools.ts";
 
-/** An agent belongs to the mission tools when its folder is a project of the config file, or inside one. */
-export const inProject = (cfg: Config, cwd: string): boolean => Object.values(cfg.projects).some((d) => cwd === d || cwd.startsWith(d.endsWith("/") ? d : d + "/"));
+type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
 
 export default function contribute(server: PluginServerContext) {
   const env = process.env;
   // read at each use: a change of the config file needs no reload of the plugin
   const config = (): Config => loadConfig(env);
-  // The connection to the daemon, made at the first tool call that needs Paseo. Its code is large (the checks of each
-  // message of the daemon), so it loads then, not when the plugin starts.
-  let link: Promise<{ port: PaseoPort; close(): void | Promise<void> }> | null = null;
+
+  // The connection to the daemon, made at the first call that needs Paseo. Its code is large (the checks of each
+  // message of the daemon), so it loads then, not when the plugin starts. A connection that the client gave up
+  // (it does not come back by itself) is replaced at the next call.
+  let link: Promise<Link> | null = null;
   const paseo = async (): Promise<PaseoPort> => {
-    link ??= import("./server/daemon-port.ts").then((m) => m.daemonPort(config(), env));
-    try { return (await link).port; } catch (err) { link = null; throw err; }
+    for (let fresh = false; ; fresh = true) {
+      const mine = (link ??= import("./server/daemon-port.ts").then((m) => m.daemonPort(config(), env)));
+      let l: Link;
+      try { l = await mine; } catch (err) { if (link === mine) link = null; throw err; }
+      if (l.alive() || fresh) return l.port;
+      if (link === mine) link = null;
+      void l.close();
+    }
   };
   const drop = (): void => { const old = link; link = null; void old?.then((l) => l.close()).catch(() => {}); };
 
   const tools = TOOLS.map((spec) => defineAgentTool({
     name: spec.name, description: spec.description, input: spec.input,
     async execute(input, { agent }) {
-      try { return await runTool(spec, input, agent.id, { cfg: config(), check: runCheckProcess, paseo }); }
-      catch (err) {
-        drop();  // the next call makes a new connection
-        return { isError: true, text: `mission: ${(err as Error).message}\n` };
-      }
+      // a check is a command of the user: it gets the environment of the login shell, and the id of the agent as in its own shell
+      const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...loginEnv(), PASEO_HOME: config().paseoHome, PASEO_AGENT_ID: agent.id });
+      try { return await runTool(spec, input, agent.id, { cfg: config(), check, paseo }); }
+      catch (err) { return { isError: true, text: `mission: ${(err as Error).message}\n` }; }
     },
   }));
 
@@ -36,7 +46,7 @@ export default function contribute(server: PluginServerContext) {
   // project of the config file passes through unchanged.
   const off = server.addHook("agent.open.before", async ({ request }) => {
     try {
-      if (request.purpose !== "interactive" || !inProject(config(), request.cwd)) return;
+      if (request.purpose !== "interactive" || projectOf(config(), request.cwd) === null) return;
       return { ...request, tools: [...request.tools, ...tools] };
     } catch (err) {
       console.error(`mission: agent.open.before left the agent unchanged: ${(err as Error).message}`);
@@ -44,10 +54,17 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
+  // The bin asks this process for its Paseo data, so a call of the command line needs no connection of its own.
+  let gone = false, stopSocket = (): void => {};
+  try {
+    const path = config().socket;
+    if (path !== "off") serveSocket(path, paseo, (t) => console.warn(t)).then((stop) => { if (gone) stop(); else stopSocket = stop; }, (err) => console.error(`mission: no socket for the bin: ${(err as Error).message}`));
+  } catch (err) { console.error(`mission: no socket for the bin: ${(err as Error).message}`); }
+
   try {
     const n = Object.keys(config().projects).length;
     if (n === 0) console.warn(`mission: no project in the config file ${configPath(env)}: no agent gets the tools`);
     else console.log(`mission: ${TOOLS.length} tools for the agents of ${n} project${n === 1 ? "" : "s"}`);
   } catch (err) { console.error(`mission: ${(err as Error).message}`); }
-  return () => { off(); drop(); };
+  return () => { gone = true; off(); stopSocket(); drop(); };
 }
