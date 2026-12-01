@@ -1,0 +1,84 @@
+// A made-up Paseo for the tests. Its state is one JSON file, so the bash CLI (through a "paseo" on its PATH and a
+// copy of mission-meta with this client) and the new core (through the port) see and change the same things.
+// Every change is written down in "calls": a test compares them with what the bash CLI did.
+import { readFileSync, writeFileSync } from "node:fs";
+import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "../server/core/port.ts";
+
+export interface FakeAgent extends PortAgent { archivedAt: string | null }
+export interface FakeWorkspace extends PortWorkspace { archivedAt: string | null }
+export interface FakeState { agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[] }
+
+export const loadState = (file: string): FakeState => JSON.parse(readFileSync(file, "utf8"));
+
+/** Makes one change and writes it down. Gives what Paseo gives back. */
+export function change(file: string, nowMs: number, call: Record<string, any>): any {
+  const st = loadState(file), now = new Date(nowMs).toISOString();
+  const agent = (id: string): FakeAgent => { const a = st.agents.find((x) => x.id === id); if (!a) throw new Error(`Agent not found: ${id}`); return a; };
+  const ws = (id: string): FakeWorkspace => { const w = st.workspaces.find((x) => x.id === id && !x.archivedAt); if (!w) throw new Error(`Workspace not found: ${id}`); return w; };
+  let out: any = null;
+  st.calls.push(call);
+  switch (call.op) {
+    case "run": {
+      const w = ws(call.workspace), n = String(++st.seq);
+      out = `a${n.padStart(7, "0")}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+      st.agents.push({ id: out, title: call.title ?? null, status: "running", labels: call.labels ?? {}, metadata: {}, workspaceId: w.id, cwd: w.dir, createdAt: now, background: false, archivedAt: null });
+      break;
+    }
+    case "send": { const a = agent(call.to); out = a.status === "running" && !call.steer ? { deliveryStatus: "queued", guidance: "Message queued: the agent reads it when its turn ends" } : {}; break; }
+    case "update": { const a = agent(call.id); if (call.name) a.title = call.name; Object.assign(a.labels, call.labels ?? {}); break; }
+    case "agent-meta": Object.assign(agent(call.id).metadata, call.metadata); break;
+    case "archive": agent(call.id).archivedAt = now; out = now; break;
+    case "ws-create": {
+      out = `wks_a${String(++st.seq).padStart(15, "0")}`;
+      st.workspaces.push({ id: out, name: call.title, dir: call.dir, createdAt: now, metadata: call.metadata ?? {}, background: false, archivedAt: null });
+      break;
+    }
+    case "ws-meta": Object.assign(ws(call.id).metadata, call.metadata); break;
+    case "ws-title": ws(call.id).name = call.title; break;
+    case "ws-archive": ws(call.id).archivedAt = now; out = now; break;
+    case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
+    default: throw new Error(`fake paseo: no such change: ${call.op}`);
+  }
+  writeFileSync(file, JSON.stringify(st, null, 1));
+  return out;
+}
+
+const live = <T extends { archivedAt: string | null }>(xs: T[]): T[] => xs.filter((x) => !x.archivedAt);
+const newestFirst = (A: FakeAgent[]): FakeAgent[] => A.map((a, i) => ({ a, i })).sort((x, y) => Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i).map((e) => e.a);
+/** What "paseo ls -g" reads from the daemon: not archived, not in the background, the newest first. */
+export const lsAgents = (file: string): FakeAgent[] => newestFirst(live(loadState(file).agents).filter((a) => !a.background));
+export const lsWorkspaces = (file: string): FakeWorkspace[] => live(loadState(file).workspaces).filter((w) => !w.background);
+
+/** The port of the new core. */
+export function fakePort(file: string, nowMs: number): PaseoPort {
+  const ch = (call: Record<string, any>): any => change(file, nowMs, call);
+  return {
+    agents: async (view) => (view === "ls" ? lsAgents(file) : live(loadState(file).agents)),
+    workspaces: async (view) => (view === "ls" ? lsWorkspaces(file) : live(loadState(file).workspaces)),
+    run: async (r) => ch({ op: "run", ...r, asHuman: true }),
+    send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from }),
+    updateAgent: async (id, c) => { ch({ op: "update", id, ...c }); },
+    setAgentMetadata: async (id, metadata) => { ch({ op: "agent-meta", id, metadata }); },
+    archiveAgent: async (id) => ch({ op: "archive", id }),
+    createWorkspace: async (dir, title, metadata) => ch({ op: "ws-create", dir, title, metadata }),
+    setWorkspaceMetadata: async (id, metadata) => { ch({ op: "ws-meta", id, metadata }); },
+    setWorkspaceTitle: async (id, title) => { ch({ op: "ws-title", id, title }); },
+    archiveWorkspace: async (id) => ch({ op: "ws-archive", id }),
+    schedules: async () => loadState(file).schedules,
+    pauseSchedule: async (id) => ch({ op: "pause", id }),
+  };
+}
+
+/** The daemon client that the copy of mission-meta gets. */
+export function fakeClient(file: string, nowMs: number): Record<string, (...a: any[]) => Promise<any>> {
+  const ch = (call: Record<string, any>): any => change(file, nowMs, call);
+  return {
+    fetchWorkspaces: async () => ({ entries: live(loadState(file).workspaces).map((w) => ({ id: w.id, name: w.name, workspaceDirectory: w.dir, createdAt: w.createdAt, metadata: w.metadata })), pageInfo: {} }),
+    fetchAgents: async () => ({ entries: loadState(file).agents.map((agent) => ({ agent })), pageInfo: {} }),
+    setWorkspaceMetadata: async (id: string, metadata: any) => ch({ op: "ws-meta", id, metadata }),
+    setWorkspaceTitle: async (id: string, title: string) => ch({ op: "ws-title", id, title }),
+    setAgentMetadata: async (id: string, metadata: any) => ch({ op: "agent-meta", id, metadata }),
+    createWorkspace: async (r: any) => ({ workspace: { id: ch({ op: "ws-create", dir: r.source.path, title: r.title, metadata: r.metadata }) } }),
+    close: async () => {},
+  };
+}

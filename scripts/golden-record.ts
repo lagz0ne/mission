@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { allCases } from "../test/all-cases.ts";
-import { buildWorld, changes, fixtures, GOLDEN, NOW, PROJECTS, ROOT, settle, snapshot } from "../test/world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, PROJECTS, ROOT, settle, snapshot, STATE } from "../test/world.ts";
 import { prepareBashPaseo } from "../test/bash-paseo.ts";
 
 const BIN = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
@@ -49,10 +49,11 @@ let n = 0;
 for (const c of allCases(fixtures())) {
   if (only && !c.name.includes(only)) continue;
   buildWorld(); prepareBash();
+  if (c.setup) { const st = JSON.parse(readFileSync(STATE, "utf8")); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
   const before = snapshot(ROOT + "/ledgers");
   const steps = c.steps.map((st) => {
     const env: Record<string, string> = {
-      HOME: join(ROOT, "home"), PATH: `${ROOT}/shims:/usr/local/bin:/usr/bin:/bin`, MISSION_LEDGER_DIR: join(ROOT, "ledgers"), FAKE_EPOCH: String(NOW / 1000), LC_ALL: "en_US.UTF-8",
+      NODE_NO_WARNINGS: "1", HOME: join(ROOT, "home"), PATH: `${ROOT}/shims:/usr/local/bin:/usr/bin:/bin`, MISSION_LEDGER_DIR: join(ROOT, "ledgers"), FAKE_EPOCH: String(NOW / 1000), LC_ALL: "en_US.UTF-8",
       ...(st.agent ? { PASEO_AGENT_ID: st.agent } : {}), ...(st.env ?? {}),
     };
     const r = spawnSync("bash", [join(ROOT, "bash", "mission"), ...st.argv], { env, encoding: "utf8", cwd: ROOT });
@@ -63,5 +64,5 @@ for (const c of allCases(fixtures())) {
   writeFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), JSON.stringify(out, null, 1) + "\n");
   console.log(`${c.name}: ${steps.length} steps`);
 }
-function readCalls(): unknown[] { try { return readFileSync(join(ROOT, "paseo-calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } }
+function readCalls(): unknown[] { return JSON.parse(readFileSync(STATE, "utf8")).calls; }
 console.log(`recorded ${n} steps`);

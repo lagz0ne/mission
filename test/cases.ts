@@ -1,9 +1,14 @@
 // The golden cases: each is a list of commands run one after the other in a new test world.
 // The recorder runs them with the bash CLI; the tests run them with the new core. The outputs must be the same.
+import type { FakeState } from "./fake-paseo.ts";
 import { agents, askLegs, type Fx, streams, TWIN } from "./world.ts";
 
 export interface Step { argv: string[]; agent?: string; env?: Record<string, string> }
-export interface Case { name: string; steps: Step[] }
+export interface Case {
+  name: string; steps: Step[];
+  /** changes the made-up Paseo before the first step */
+  setup?: (st: FakeState) => void;
+}
 const s = (...argv: string[]): Step => ({ argv });
 const as = (agent: string, ...argv: string[]): Step => ({ argv, agent });
 
