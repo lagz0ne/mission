@@ -1,0 +1,37 @@
+{
+  "name": "paseo-plugin-mission",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mission-based development for Paseo: one lead for each mission, a ledger, a road and a board.",
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "README.md",
+    "LICENSE",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "bin/",
+    "hooks/"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "bench": "bun scripts/bench.ts",
+    "golden:record": "bun scripts/golden-record.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.17.6",
+    "@types/bun": "^1.2.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
