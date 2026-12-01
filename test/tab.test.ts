@@ -9,6 +9,8 @@ import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { startPlugin } from "../server/plugin.ts";
 import { view } from "../server/view.ts";
+import { keepOrder } from "../client/order.ts";
+import type { PaseoPort } from "../server/core/port.ts";
 import { missionView, type MissionViewInput } from "../shared/contracts.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
@@ -71,6 +73,20 @@ describe("the view of the tab", () => {
     expect(got.board).toContain("0 live leads");
     expect(got.road).toBe((await cli(["road", key])).stdout);
   });
+  test("a Paseo that does not answer costs the wait, not more: the board comes with no leads", async () => {
+    const never = new Promise<never>(() => {}), real = fakePort(STATE, NOW), key = keys("alpha")[0];
+    const hang: Record<string, unknown> = {};
+    for (const k of Object.keys(real)) hang[k] = () => never;
+    for (const paseo of [async () => hang as unknown as PaseoPort, () => never as Promise<PaseoPort>]) {
+      const t0 = Date.now(), got = await view({ project: "alpha", mission: key }, { ...deps(), paseo, wait: 60 });
+      expect(Date.now() - t0).toBeLessThan(2000);
+      expect(got.note).toBe("Error: Paseo gave no answer in 0.06 s\n");
+      expect(got.board).toContain("0 live leads");
+      expect(got.road).toBe((await cli(["road", key])).stdout);
+    }
+    // a Paseo that answers in time is not changed by the wait
+    expect((await view({ project: "alpha" }, { ...deps(), wait: 5000 })).board).toBe((await cli(["board", "alpha"])).stdout);
+  });
   test("a project with no ledger has a board and no road; the view writes nothing", async () => {
     const cfg = { ...worldConfig(), projects: { ...worldConfig().projects, empty: folder("alpha") + "-none" } };
     const got = await view({ project: "empty" }, { ...deps(), cfg });
@@ -109,22 +125,29 @@ describe("the panel", () => {
   // tab is kept as the app keeps it (and checked as the app checks it).
   const calls: MissionViewInput[] = [];
   let fail: string | null = null, saved: unknown;
+  /** holds a call back until the test lets it go */
+  let hold: ((input: MissionViewInput) => Promise<void>) | null = null;
   let rtr: typeof import("react-test-renderer"), Panel: any, contribute: any, FIRST = 0;
   const say = console.error;
   beforeAll(async () => {
     // the renderer says at each use that it is old; it is all this test needs
     console.error = (...a: unknown[]) => { if (!String(a[0]).includes("react-test-renderer is deprecated")) say(...a); };
+    // In bun a mocked module stays mocked for every test file of the run (mock.restore does not undo it): no other
+    // test may import these two.
     mock.module("react-native", () => ({ View: "View", Text: "Text", Pressable: "Pressable", ScrollView: "ScrollView" }));
     mock.module("@getpaseo/plugin/client", () => ({
       useRpc: (contract: typeof missionView) => async (input: MissionViewInput) => {
         calls.push(input);
+        if (hold !== null) await hold(input);
         if (fail !== null) throw new Error(fail);
         return contract.output.parse(await view(contract.input.parse(input), deps()));
       },
       useWorkspace: (_id: string, pick: (w: { directory: string }) => unknown) => pick({ directory: folder("alpha") }),
-      useTabState: (tab: { state: unknown }, schema: { safeParse(v: unknown): { success: boolean; data?: unknown } }, start: unknown) => {
-        const [v, set] = useState(() => { const p = schema.safeParse(tab.state); return p.success ? p.data : start; });
-        return [v, (next: unknown) => { saved = next; set(next); }];
+      // as the SDK does it: the state is what the tab holds, checked at each read; a write goes to the tab, and the
+      // app draws again
+      useTabState: (tab: { state: unknown; setState(next: unknown): void }, schema: { safeParse(v: unknown): { success: boolean; data?: unknown } }, start: unknown) => {
+        const [, again] = useState(0), p = schema.safeParse(tab.state);
+        return [p.success ? p.data : start, (next: unknown) => { tab.setState(next); again((n) => n + 1); }];
       },
     }));
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -132,10 +155,10 @@ describe("the panel", () => {
     ({ MissionPanel: Panel, FIRST } = await import("../client/panel.tsx"));
     contribute = (await import("../index.client.tsx")).default;
   });
-  afterAll(() => { mock.restore(); console.error = say; });
+  afterAll(() => { console.error = say; });
 
   const theme = { colors: { surface0: "#000", surface1: "#111", surface2: "#222", border: "#333", foreground: "#fff", foregroundMuted: "#999", accent: "#09f", accentForeground: "#fff", statusSuccess: "#0f0", statusWarning: "#fa0", statusDanger: "#f00" } };
-  const props = (state?: unknown) => ({ theme, host: { id: "h", label: "host" }, layout: { compact: false, platform: "web" }, workspaceId: "wks_1", params: {}, revision: 0, tab: { state, setState() {}, setModified() {} }, context: "workspace" });
+  const props = (state?: unknown) => ({ theme, host: { id: "h", label: "host" }, layout: { compact: false, platform: "web" }, workspaceId: "wks_1", params: {}, revision: 0, tab: { state, setState(next: unknown) { this.state = next; saved = next; }, setModified() {} }, context: "workspace" });
   const draw = async (state?: unknown) => { let r!: import("react-test-renderer").ReactTestRenderer; await rtr.act(async () => { r = rtr.create(createElement(Panel, props(state))); }); return r; };
   const flat = (x: unknown): string => (Array.isArray(x) ? x.map(flat).join("") : x == null || typeof x === "boolean" ? "" : typeof x === "object" ? flat((x as any).props?.children) : String(x));
   const texts = (r: import("react-test-renderer").ReactTestRenderer): string[] => r.root.findAllByType("Text" as any).map((t) => flat(t.props.children));
@@ -187,6 +210,79 @@ describe("the panel", () => {
     expect(calls).toEqual([{ cwd: folder("alpha"), project: "beta", mission: keys("beta")[1] }]);
     expect(texts(again)).toContain((await cli(["road", keys("beta")[1]])).stdout.trimEnd());
     await rtr.act(async () => { again.unmount(); });
+  });
+  test("the mission on the screen and the order of the chips stay when another lead writes a line", async () => {
+    const [k0, k1, k2] = keys("alpha");
+    order("alpha", k0);
+    calls.length = 0; fail = null;
+    const r = await draw(), chips = () => r.root.findAllByType("Pressable" as any).map((p) => flat(p.props.children)).filter((l) => fixtures().missions.alpha.includes(l));
+    const before = chips(), road = (await cli(["road", k0])).stdout.trimEnd();
+    expect(before[0]).toBe(fixtures().missions.alpha[0]);
+    // the ledger of another mission is now the newest
+    order("alpha", k2);
+    expect((await view({ cwd: folder("alpha") }, deps())).mission).toBe(k2);
+    await press(r, "Refresh");
+    expect(calls.at(-1)).toEqual({ cwd: folder("alpha"), mission: k0 });
+    expect(texts(r)).toContain(road);
+    expect(chips()).toEqual(before);
+    // the reader's own pick still moves it, and another project starts new
+    await press(r, fixtures().missions.alpha[1]);
+    expect(texts(r)).toContain((await cli(["road", k1])).stdout.trimEnd());
+    await press(r, "beta");
+    expect(calls.at(-1)).toEqual({ cwd: folder("alpha"), project: "beta" });
+    await rtr.act(async () => { r.unmount(); });
+    order("alpha", k0);
+  });
+  test("known missions keep their place, a new one comes first, a gone one leaves", () => {
+    expect(keepOrder([], ["b", "a"])).toEqual(["b", "a"]);
+    expect(keepOrder(["b", "a"], ["a", "b"])).toEqual(["b", "a"]);
+    expect(keepOrder(["b", "a", "c"], ["n", "c", "b"])).toEqual(["n", "b", "c"]);
+  });
+  test("an old answer that comes after a newer one is dropped", async () => {
+    const [k0, k1, k2] = keys("alpha"), [s0, s1, s2] = fixtures().missions.alpha;
+    order("alpha", k0);
+    calls.length = 0; fail = null;
+    const r = await draw();
+    let letGo = (): void => {};
+    const slow = new Promise<void>((ok) => { letGo = ok; });
+    // the answer for the second mission waits; the one for the third comes at once
+    hold = async (input) => { if (input.mission === k1) await slow; };
+    await press(r, s1);
+    await press(r, s2);
+    const third = (await cli(["road", k2])).stdout.trimEnd();
+    expect(texts(r)).toContain(third);
+    await rtr.act(async () => { letGo(); await slow; await new Promise((ok) => setTimeout(ok, 20)); });
+    hold = null;
+    expect(texts(r)).toContain(third);
+    expect(texts(r)).not.toContain((await cli(["road", k1])).stdout.trimEnd());
+    expect(r.root.findAllByType("Pressable" as any).filter((p) => p.props.accessibilityState?.selected).map((p) => flat(p.props.children))).toEqual(["alpha", s2]);
+    expect(s0).toBeDefined();
+    await rtr.act(async () => { r.unmount(); });
+  });
+  test("the clock starts no call while one runs, and asks again when it is over", async () => {
+    const real = globalThis.setInterval, ticks: (() => void)[] = [];
+    (globalThis as any).setInterval = (fn: () => void, ms: number) => { if (ms === 10_000) { ticks.push(fn); return 0; } return real(fn, ms); };
+    let r!: import("react-test-renderer").ReactTestRenderer;
+    try { calls.length = 0; fail = null; r = await draw(); } finally { globalThis.setInterval = real; }
+    expect({ ticks: ticks.length, calls: calls.length }).toEqual({ ticks: 1, calls: 1 });
+    await rtr.act(async () => { ticks[0](); });
+    expect(calls.length).toBe(2);
+    let letGo = (): void => {};
+    const slow = new Promise<void>((ok) => { letGo = ok; });
+    hold = () => slow;
+    await rtr.act(async () => { ticks[0](); });
+    expect(calls.length).toBe(3);
+    // three turns of the clock while that call has no answer: no more calls
+    await rtr.act(async () => { ticks[0](); ticks[0](); ticks[0](); });
+    expect(calls.length).toBe(3);
+    // the reader can still ask
+    hold = null;
+    await press(r, "Refresh");
+    expect(calls.length).toBe(4);
+    await rtr.act(async () => { letGo(); await slow; await new Promise((ok) => setTimeout(ok, 20)); });
+    await rtr.act(async () => { ticks[0](); });
+    expect(calls.length).toBe(5);
+    await rtr.act(async () => { r.unmount(); });
   });
   test("with no answer it says so; with an answer on the screen, that stays", async () => {
     calls.length = 0; fail = "the plugin is not running";

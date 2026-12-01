@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { z } from "zod";
 import { missionView, type MissionView } from "../shared/contracts.ts";
+import { keepOrder } from "./order.ts";
 
 /** What the tab keeps when the app loads again. project null: the project of the folder; "": all projects. */
 const pickSchema = z.object({ project: z.string().nullable(), mission: z.string().nullable() });
@@ -24,24 +25,33 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
   const [fault, setFault] = useState<string | null>(null);
   const [at, setAt] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const turn = useRef(0);
+  // turn: the number of the newest question; running: calls with no answer yet; shown, order: what the reader has
+  // on the screen, which stays until the reader picks something else
+  const turn = useRef(0), running = useRef(0), shown = useRef<string | null>(null), order = useRef<string[]>([]);
 
   const refresh = useCallback(async () => {
     const mine = ++turn.current;
+    running.current++;
     try {
-      const got = await ask.current({ ...(cwd ? { cwd } : {}), ...(project !== null ? { project } : {}), ...(mission !== null ? { mission } : {}) });
+      // with no pick, the first answer names the mission (the ledger written last); after that it stays, so the
+      // road does not change under the reader when the lead of another mission writes a line
+      const want = mission ?? shown.current;
+      const got = await ask.current({ ...(cwd ? { cwd } : {}), ...(project !== null ? { project } : {}), ...(want !== null ? { mission: want } : {}) });
       // an answer that comes after a newer question (another pick) is old
       if (mine !== turn.current) return;
-      setData(got); setFault(null); setAt(new Date().toTimeString().slice(0, 8));
+      shown.current = got.mission;
+      order.current = keepOrder(order.current, got.missions);
+      setData({ ...got, missions: order.current }); setFault(null); setAt(new Date().toTimeString().slice(0, 8));
     } catch (err) {
       // the plugin or the daemon starts again: what is on the screen stays, the next turn asks again
       if (mine === turn.current) setFault(err instanceof Error ? err.message : String(err));
-    }
+    } finally { running.current--; }
   }, [cwd, project, mission]);
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), EVERY_MS);
+    // the clock starts no call while one runs: a slow daemon must not get a pile of them
+    const timer = setInterval(() => { if (running.current === 0) void refresh(); }, EVERY_MS);
     return () => { clearInterval(timer); turn.current++; };
   }, [refresh, revision]);
 
@@ -63,6 +73,8 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
     };
   }, [theme, layout.compact, layout.platform]);
 
+  // another project: its own missions, in its own order
+  const toProject = (p: string) => { shown.current = null; order.current = []; setPick({ project: p, mission: null }); };
   const chip = (key: string, label: string, on: boolean, press: () => void) => (
     <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={press} style={s.chip(on)}>
       <Text style={s.chipText(on)}>{label}</Text>
@@ -82,16 +94,16 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
       </View>
     );
   }
-  const shown = data.project, list = all ? data.missions : data.missions.slice(0, FIRST);
+  const here = data.project, list = all ? data.missions : data.missions.slice(0, FIRST);
   // the mission on the screen is always in the row, also when it is not one of the first
   const row = data.mission !== null && !list.includes(data.mission) ? [...list, data.mission] : list;
-  const name = (key: string): string => (shown === null ? key : key.slice(shown.length + 1));
+  const name = (key: string): string => (here === null ? key : key.slice(here.length + 1));
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.body}>
       <View style={s.row}>
         <Text style={s.head}>Board</Text>
-        {data.projects.length > 1 ? data.projects.map((p) => chip(`p:${p}`, p, shown === p, () => setPick({ project: p, mission: null }))) : null}
-        {data.projects.length > 1 ? chip("p:", "all", shown === null, () => setPick({ project: "", mission: null })) : null}
+        {data.projects.length > 1 ? data.projects.map((p) => chip(`p:${p}`, p, here === p, () => toProject(p))) : null}
+        {data.projects.length > 1 ? chip("p:", "all", here === null, () => toProject("")) : null}
         {chip("refresh", "Refresh", false, () => void refresh())}
         <Text style={s.muted}>{at === null ? "" : `read at ${at}`}</Text>
       </View>
