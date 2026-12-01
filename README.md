@@ -8,16 +8,17 @@ its lead, holds it: it plans, does the work, checks it and reports. The plugin g
 - a **road**: the legs of the mission from the start to the end; each report to the human starts with it;
 - a **board**: all live missions of a project on one screen, with what waits on the human.
 
-The same commands are a command line (`mission`) and agent tools (`mission_road`, `mission_open`, ...). It is a
-port of a set of bash tools: the commands, their output and the ledger files are the same, and old ledgers still read.
+The same commands are a command line (`mission`) and agent tools (`mission_road`, `mission_open`, ...), and a tab in
+the Paseo app shows the board and the road of each mission. It is a port of a set of bash tools: the commands, their output and the ledger files are the same, and old ledgers still read.
 
 ## Set up a new machine
 
 You need Paseo 0.17.6 or newer, git, bash with `timeout` (the checks of a stream run through them), and bun
 (node 22.18 or newer works too, but each command then starts slower).
 
-1. **Install the plugin.**
+1. **Install the plugin.** A new Paseo has plugins switched off as a whole; the first line switches them on.
    ```sh
+   paseo daemon config set pluginsEnabled true
    paseo plugin install <git url of this repo>
    ```
 2. **Write the one config file**, `~/.config/mission/config.json`. Only `projects` is needed; the other lines show
@@ -69,6 +70,7 @@ do not want with `agents.providers.<provider>.paseoTools.disabledTools`.
 |---|---|---|
 | `mission <command>` | the command line (`bin/`) | Every command. One that only reads is passed to the running plugin over a local socket (user only), where the code is loaded and the connection to Paseo is open. Each other one, and each one when no plugin answers, runs in the command itself. |
 | `mission_<command>` | the plugin, as agent tools | The same commands, for agents in a project of the config file. |
+| the Mission tab | the Paseo app, a tab of a workspace | The board of the project of that workspace and the road of the mission you pick, in the text the commands print. It reads again every 10 seconds. |
 | rules of a lead | the plugin (`agent.open.before`) | A lead gets its rules in its system prompt at each open of its session, so no compaction drops them. |
 | road nudge | the plugin (`agent.turn.after`) | A lead whose turn ends with `WAITING: human` or `WAITING: jobs` and shows no road gets one message that says so. |
 | lead guard | Claude Code (`mission-hook guard`) | A lead is made only by `mission start`, `new` or `adopt`; `paseo run` or `paseo agent update` with `role=lead` is refused. |

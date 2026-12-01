@@ -9,4 +9,5 @@ work, checks it and reports. The plugin gives leads the tools for that:
 - a **board**: all live missions of a project on one screen, with what waits on the human.
 
 The same commands are a command line (`mission`) and agent tools (`mission_road`, `mission_open`, ...). They are only
-there for agents that work in a project of the config file.
+there for agents that work in a project of the config file. The Mission tab of a workspace shows the board of its
+project and the road of each mission.
