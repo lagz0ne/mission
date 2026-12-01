@@ -1,0 +1,15 @@
+{
+ "name": "list",
+ "steps": [
+  {
+   "argv": [
+    "list"
+   ],
+   "stdout": "alpha   levuh-r                      1111111\nalpha   muke-zamur                   2222222\nalpha   temuro-gozako                5555555\nbeta    juted                        4444444\ngamma   solo                         -\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

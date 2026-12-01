@@ -1,0 +1,253 @@
+{
+ "name": "adopt",
+ "steps": [
+  {
+   "argv": [
+    "adopt",
+    "gamma/solo"
+   ],
+   "stdout": "",
+   "stderr": "mission: adopt runs inside the chat that becomes the lead (no PASEO_AGENT_ID here)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "adopt",
+    "gamma/solo"
+   ],
+   "agent": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "stdout": "ccccccc is the lead of gamma/solo (gen 1). Next: mission road gamma/solo\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "adopt",
+    "gamma/shared"
+   ],
+   "agent": "77777777-7777-4777-8777-777777777777",
+   "stdout": "This chat shares its workspace with other chats. It stays the lead here; the next lead of gamma/shared gets its own workspace \"m: gamma/shared\".\n7777777 is the lead of gamma/shared (gen 1). Next: mission road gamma/shared\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "adopt",
+    "alpha/levuh-r"
+   ],
+   "agent": "77777777-7777-4777-8777-777777777777",
+   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "adopt",
+    "alpha/voca-buhep"
+   ],
+   "agent": "66666666-6666-4666-8666-666666666666",
+   "stdout": "This chat shares its workspace with other chats. It stays the lead here; the next lead of alpha/voca-buhep gets its own workspace \"m: alpha/voca-buhep\".\n6666666 is the lead of alpha/voca-buhep (gen 1). Next: mission road alpha/voca-buhep\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "adopt",
+    "alpha/muke-zamur"
+   ],
+   "agent": "22222222-2222-4222-8222-222222222222",
+   "stdout": "2222222 is the lead of alpha/muke-zamur (gen 3). Next: mission road alpha/muke-zamur\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "adopt",
+    "beta/vogo-nohu"
+   ],
+   "agent": "88888888-8888-4888-8888-888888888888",
+   "stdout": "beta/vogo-nohu has its workspace wks_aaaaaaaaaaaaaaaa; this chat sits in wks_9999999999999999 (Paseo cannot move a chat). The next lead goes to wks_aaaaaaaaaaaaaaaa.\n8888888 is the lead of beta/vogo-nohu (gen 2). Next: mission road beta/vogo-nohu\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "adopt",
+    "beta/juted"
+   ],
+   "agent": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+   "stdout": "beta/juted has a lead: 4444444 (idle) in workspace \"m: beta/juted\".\nTalk to it: mission send beta/juted \"...\". Do not start or take over a second lead.\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "adopt"
+   ],
+   "agent": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 605: 1: give <project>/<slug>\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "status"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\nalpha   muke-zamur               2222222  idle     3    160k   20     8/8 ▶-\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\nalpha   voca-buhep               6666666  idle     1    280k   20     7/12 ▶jag-felec,vipuj-suraz\ngamma   shared                   7777777  idle     1    310k   20     -\nbeta    vogo-nohu                8888888  idle     2    340k   20     15/16 ▶f01\ngamma   solo                     ccccccc  idle     1    460k   20     -\nbeta    juted                    4444444  idle     1    220k   50     7/7 ▶-\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "doctor"
+   ],
+   "stdout": "CONFLICT beta/juted             2 workspaces: \"m: beta/juted\" (444444), \"m: beta/juted\" (dddddd)\n                                -> use \"m: beta/juted\" (444444); archive the others when empty: paseo workspace archive <id>\nWARN     alpha/temuro-gozako    lead 5555555 shares \"List the things\" (999999) with 7777777, 8888888\n                                -> the next lead gets its own workspace \"m: alpha/temuro-gozako\"\nFIX      alpha/temuro-gozako    lead 5555555 has no mission metadata\n                                -> mission doctor --fix\nCONFLICT alpha/voca-buhep       lead 6666666 sits in the workspace of alpha/levuh-r: \"m: alpha/levuh-r\" (111111)\n                                -> the next lead of alpha/voca-buhep gets its own workspace (mission start makes it); do not rename \"m: alpha/levuh-r\" (111111)\nWARN     gamma/shared           lead 7777777 shares \"List the things\" (999999) with 5555555, 8888888\n                                -> the next lead gets its own workspace \"m: gamma/shared\"\nWARN     beta/vogo-nohu         lead 8888888 shares \"List the things\" (999999) with 5555555, 7777777\n                                -> the next lead gets its own workspace \"m: beta/vogo-nohu\"\nWARN     alpha/levuh-r          chat 6666666 \"m: alpha/voca-buhep\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/levuh-r          chat eeeeeee \"\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nFIX      alpha/muke-zamur       \"an old name\" (222222) is the workspace of alpha/muke-zamur but is not named \"m: alpha/muke-zamur\"\n                                -> mission doctor --fix\nWARN     alpha/gone             \"m: alpha/gone\" (888888) is named like a mission but belongs to none\n                                -> rename it, or archive it when empty: paseo workspace archive wks_8888888888888888\n",
+   "stderr": "",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": [
+  {
+   "op": "update",
+   "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "name": "m: gamma/solo",
+   "labels": {
+    "project": "gamma",
+    "mission": "solo",
+    "role": "lead",
+    "gen": "1"
+   }
+  },
+  {
+   "op": "ws-meta",
+   "id": "wks_cccccccccccccccc",
+   "metadata": {
+    "mission": {
+     "key": "gamma/solo",
+     "project": "gamma",
+     "slug": "solo"
+    }
+   }
+  },
+  {
+   "op": "ws-title",
+   "id": "wks_cccccccccccccccc",
+   "title": "m: gamma/solo"
+  },
+  {
+   "op": "agent-meta",
+   "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "metadata": {
+    "mission": {
+     "key": "gamma/solo",
+     "project": "gamma",
+     "slug": "solo",
+     "gen": "1",
+     "prev": "",
+     "workspace": "wks_cccccccccccccccc"
+    }
+   }
+  },
+  {
+   "op": "update",
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "m: gamma/shared",
+   "labels": {
+    "project": "gamma",
+    "mission": "shared",
+    "role": "lead",
+    "gen": "1"
+   }
+  },
+  {
+   "op": "agent-meta",
+   "id": "77777777-7777-4777-8777-777777777777",
+   "metadata": {
+    "mission": {
+     "key": "gamma/shared",
+     "project": "gamma",
+     "slug": "shared",
+     "gen": "1",
+     "prev": "",
+     "workspace": "wks_9999999999999999"
+    }
+   }
+  },
+  {
+   "op": "update",
+   "id": "66666666-6666-4666-8666-666666666666",
+   "name": "m: alpha/voca-buhep",
+   "labels": {
+    "project": "alpha",
+    "mission": "voca-buhep",
+    "role": "lead",
+    "gen": "1"
+   }
+  },
+  {
+   "op": "agent-meta",
+   "id": "66666666-6666-4666-8666-666666666666",
+   "metadata": {
+    "mission": {
+     "key": "alpha/voca-buhep",
+     "project": "alpha",
+     "slug": "voca-buhep",
+     "gen": "1",
+     "prev": "",
+     "workspace": "wks_1111111111111111"
+    }
+   }
+  },
+  {
+   "op": "update",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "name": "m: alpha/muke-zamur",
+   "labels": {
+    "project": "alpha",
+    "mission": "muke-zamur",
+    "role": "lead",
+    "gen": "3"
+   }
+  },
+  {
+   "op": "agent-meta",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "metadata": {
+    "mission": {
+     "key": "alpha/muke-zamur",
+     "project": "alpha",
+     "slug": "muke-zamur",
+     "gen": "3",
+     "prev": "",
+     "workspace": "wks_2222222222222222"
+    }
+   }
+  },
+  {
+   "op": "update",
+   "id": "88888888-8888-4888-8888-888888888888",
+   "name": "m: beta/vogo-nohu",
+   "labels": {
+    "project": "beta",
+    "mission": "vogo-nohu",
+    "role": "lead",
+    "gen": "2"
+   }
+  },
+  {
+   "op": "agent-meta",
+   "id": "88888888-8888-4888-8888-888888888888",
+   "metadata": {
+    "mission": {
+     "key": "beta/vogo-nohu",
+     "project": "beta",
+     "slug": "vogo-nohu",
+     "gen": "2",
+     "prev": "",
+     "workspace": "wks_aaaaaaaaaaaaaaaa"
+    }
+   }
+  }
+ ]
+}

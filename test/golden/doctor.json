@@ -1,0 +1,15 @@
+{
+ "name": "doctor",
+ "steps": [
+  {
+   "argv": [
+    "doctor"
+   ],
+   "stdout": "CONFLICT beta/juted             2 workspaces: \"m: beta/juted\" (444444), \"m: beta/juted\" (dddddd)\n                                -> use \"m: beta/juted\" (444444); archive the others when empty: paseo workspace archive <id>\nWARN     alpha/temuro-gozako    lead 5555555 shares \"List the things\" (999999) with 7777777, 8888888\n                                -> the next lead gets its own workspace \"m: alpha/temuro-gozako\"\nFIX      alpha/temuro-gozako    lead 5555555 has no mission metadata\n                                -> mission doctor --fix\nWARN     alpha/levuh-r          chat 6666666 \"worker\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/levuh-r          chat eeeeeee \"\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nFIX      alpha/muke-zamur       \"an old name\" (222222) is the workspace of alpha/muke-zamur but is not named \"m: alpha/muke-zamur\"\n                                -> mission doctor --fix\nWARN     alpha/gone             \"m: alpha/gone\" (888888) is named like a mission but belongs to none\n                                -> rename it, or archive it when empty: paseo workspace archive wks_8888888888888888\n",
+   "stderr": "",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

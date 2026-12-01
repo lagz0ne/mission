@@ -1,0 +1,262 @@
+{
+ "name": "board of a day",
+ "steps": [
+  {
+   "argv": [
+    "open",
+    "alpha/reporter",
+    "ask.temuro-gozako.lodu",
+    "the question of the lead, as a card"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "env": {
+    "FAKE_EPOCH": "1796097660"
+   },
+   "stdout": "ledger alpha/reporter: open ask.temuro-gozako.lodu\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "alpha/reporter",
+    "ask.temuro-gozako.lodu",
+    "answered: A"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "env": {
+    "FAKE_EPOCH": "1796097720"
+   },
+   "stdout": "ledger alpha/reporter: close ask.temuro-gozako.lodu\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097780"
+   },
+   "stdout": "alpha · board · 12-01 04:03 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   31 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   36 min\n\nWaits on you (1, the oldest first):\n  alpha/temuro-gozako civow-ratotes · 36 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nAnswered by you, but the lead has not moved the leg yet (1). Read the line of the lead: it can wait on you for a step only you can do\n  alpha/temuro-gozako lodu: answered 04:02. No line from the lead on it after your answer.\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/temuro-gozako",
+    "ask-lodu",
+    "the lead read the answer and goes on with A"
+   ],
+   "agent": "55555555-5555-4555-8555-555555555555",
+   "env": {
+    "FAKE_EPOCH": "1796097840"
+   },
+   "stdout": "ledger alpha/temuro-gozako: open ask-lodu\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097900"
+   },
+   "stdout": "alpha · board · 12-01 04:05 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   33 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   1 min\n\nWaits on you (1, the oldest first):\n  alpha/temuro-gozako civow-ratotes · 38 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nAnswered by you, but the lead has not moved the leg yet (1). Read the line of the lead: it can wait on you for a step only you can do\n  alpha/temuro-gozako lodu: answered 04:02. The lead after it, 04:04: the lead read the answer and goes on with A\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/temuro-gozako",
+    "the human asks: when is it done?"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "env": {
+    "FAKE_EPOCH": "1796097960"
+   },
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n55555555-5555-4555-8555-555555555555  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/temuro-gozako",
+    "which leg is next?",
+    "--ask"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "env": {
+    "FAKE_EPOCH": "1796097960"
+   },
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n55555555-5555-4555-8555-555555555555  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098020"
+   },
+   "stdout": "alpha · board · 12-01 04:07 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   35 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   3 min\n\nWaits on you (1, the oldest first):\n  alpha/temuro-gozako civow-ratotes · 40 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nAnswered by you, but the lead has not moved the leg yet (1). Read the line of the lead: it can wait on you for a step only you can do\n  alpha/temuro-gozako lodu: answered 04:02. The lead after it, 04:04: the lead read the answer and goes on with A\nSent, no ledger line from the lead after it (2):\n  04:06 to alpha/temuro-gozako: the human asks: when is it done?\n  04:06 to alpha/temuro-gozako (your question): which leg is next?\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098020"
+   },
+   "stdout": "all projects · board · 12-01 04:07 UTC · 5 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   35 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   3 min\n  beta/juted               4444444 1   220k   ███████ 7/7 ▶-                 4/7    74 min\n  beta/vogo-nohu           aaaaaaa 1   400k!  ███████████████░ 15/16 ▶f01    3/15   34 min\n\nWaits on you (2, the oldest first):\n  alpha/temuro-gozako lodu · 11 h · card (ledger lines after it: check with mission card): wonago lodu ha low voruru Lodu lusi 575jezo9: gejina (wonago, bur civ…\n  alpha/temuro-gozako civow-ratotes · 40 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep delta/recent\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/temuro-gozako",
+    "slow",
+    "a check that takes too long",
+    "--check",
+    "sleep 3"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1",
+    "FAKE_EPOCH": "1796098080"
+   },
+   "stdout": "ledger alpha/temuro-gozako: open slow (check: proxy, timed out now, so it is not sure it fails first)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "alpha/temuro-gozako",
+    "flip",
+    "a check that passes now and fails later",
+    "--check",
+    "test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md",
+    "--baseline-ok",
+    "the card is not there yet"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098080"
+   },
+   "stdout": "ledger alpha/temuro-gozako: open flip (check: proxy, passes now, baseline ok: the card is not there yet)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/temuro-gozako",
+    "--verify"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1",
+    "FAKE_EPOCH": "1796098140"
+   },
+   "stdout": "ledger alpha/temuro-gozako, open streams:\n- note (12-01T02:42 by paseo-fa6ed52): low duhug (7239-86-47, reh temos hizepus): tukane low cevokih wop ba wop fi Bobo cuha B5-B1: cubazir-horu topalu, zajago, deko ba noza darop, B7 ki-mabap ha lusi 8231 get 233 tu, nowamudu tu ~/mebe/zar/temuro-gozako/nowamudu/; wuca duno ci setog tu jaf/hede, wes low madil vipuj\n- slow (since 12-01T04:08, last 12-01T04:08 by human): a check that takes too long\n    check [proxy]: sleep 3\n- flip (since 12-01T04:08, last 12-01T04:08 by human): a check that passes now and fails later\n    check [proxy]: test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md\n- ask-lodu (since 12-01T04:04, last 12-01T04:04 by paseo-5555555): the lead read the answer and goes on with A\n- wonago.wuca (since 12-01T03:13, last 12-01T03:26 by paseo-fa6ed52): wuca raseca: coget vop F729 jenap cedubu; wonago+cipo+civow+wokihoh gawaf tomad ha ciwik noza. pisu: vuloruz ka dir wuca cuha F729 rineda\n    check [proxy]: true 7634447126\n- lodu.wonago (since 11-30T16:35, last 11-30T16:38 by paseo-fa6ed52): lusi 575jezo9; mecoc ha low duhug'z gejina\n    check [proxy]: true 5647977324 · last run: ok 12-01T02:42\n\nchecks:\n  slow: TIMEOUT [proxy] \n  flip: ok [proxy] \n  wonago.wuca: ok [proxy] \n  lodu.wonago: ok [proxy] \nproof: 4 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "alpha/temuro-gozako",
+    "zz",
+    "--new"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "env": {
+    "FAKE_EPOCH": "1796098200"
+   },
+   "stdout": "card frame: /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md\nFill each <...>. Then: mission card alpha/temuro-gozako zz --lint\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/temuro-gozako",
+    "--verify"
+   ],
+   "env": {
+    "MISSION_CHECK_TIMEOUT": "1",
+    "FAKE_EPOCH": "1796098260"
+   },
+   "stdout": "ledger alpha/temuro-gozako, open streams:\n- note (12-01T02:42 by paseo-fa6ed52): low duhug (7239-86-47, reh temos hizepus): tukane low cevokih wop ba wop fi Bobo cuha B5-B1: cubazir-horu topalu, zajago, deko ba noza darop, B7 ki-mabap ha lusi 8231 get 233 tu, nowamudu tu ~/mebe/zar/temuro-gozako/nowamudu/; wuca duno ci setog tu jaf/hede, wes low madil vipuj\n- slow (since 12-01T04:08, last 12-01T04:08 by human): a check that takes too long\n    check [proxy]: sleep 3 · last run: timeout 12-01T04:09\n- flip (since 12-01T04:08, last 12-01T04:08 by human): a check that passes now and fails later\n    check [proxy]: test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md · last run: ok 12-01T04:09\n- ask-lodu (since 12-01T04:04, last 12-01T04:04 by paseo-5555555): the lead read the answer and goes on with A\n- wonago.wuca (since 12-01T03:13, last 12-01T03:26 by paseo-fa6ed52): wuca raseca: coget vop F729 jenap cedubu; wonago+cipo+civow+wokihoh gawaf tomad ha ciwik noza. pisu: vuloruz ka dir wuca cuha F729 rineda\n    check [proxy]: true 7634447126 · last run: ok 12-01T04:09\n- lodu.wonago (since 11-30T16:35, last 11-30T16:38 by paseo-fa6ed52): lusi 575jezo9; mecoc ha low duhug'z gejina\n    check [proxy]: true 5647977324 · last run: ok 12-01T04:09\n\nchecks:\n  slow: TIMEOUT [proxy] \n  flip: FAIL(1) [proxy] \n  wonago.wuca: ok [proxy] \n  lodu.wonago: ok [proxy] \nproof: 4 proxy\nA proxy check shows that a file or a word exists, not that the work runs. Prefer a check that runs the tests or the app.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098320"
+   },
+   "stdout": "alpha · board · 12-01 04:12 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   40 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   4 min\n\nWaits on you (1, the oldest first):\n  alpha/temuro-gozako civow-ratotes · 45 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nAnswered by you, but the lead has not moved the leg yet (1). Read the line of the lead: it can wait on you for a step only you can do\n  alpha/temuro-gozako lodu: answered 04:02. The lead after it, 04:04: the lead read the answer and goes on with A\nChecks that passed before and fail now, or time out (2):\n  alpha/temuro-gozako slow: timeout [proxy]\n  alpha/temuro-gozako flip: fail [proxy]\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "alpha/temuro-gozako"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098320"
+   },
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "env": {
+    "MISSION_CTX_MAX": "200000",
+    "FAKE_EPOCH": "1796109600"
+   },
+   "stdout": "alpha · board · 12-01 07:20 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   3 h\n  alpha/muke-zamur         2222222 2   160k!  ████████ 8/8 ▶-                0/8    50 h\n  alpha/temuro-gozako      5555555 ?   250k!  ███████████████░░░░░░░ 15/22 … 0/15   3 h\n\nWaits on you (1, the oldest first):\n  alpha/temuro-gozako civow-ratotes · 3 h · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nAnswered by you, but the lead has not moved the leg yet (1). Read the line of the lead: it can wait on you for a step only you can do\n  alpha/temuro-gozako lodu: answered 04:02. The lead after it, 04:04: the lead read the answer and goes on with A\nChecks that passed before and fail now, or time out (2):\n  alpha/temuro-gozako slow: timeout [proxy]\n  alpha/temuro-gozako flip: fail [proxy]\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "_reporter/alpha/decisions/temuro-gozako.zz.md": "### alpha/temuro-gozako.zz\n**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n**Why now:** <what waits on it, with leg or task ids>\n**If no answer:** <what the lead does meanwhile, and what stays blocked>\n**Facts**\n- F1 <fact> [<source>]\n- F2 <fact> [<source>]\n**Not known**\n- <what nobody checked, and how to find out; or: none>\n**Options**\n| | A: <name> | B: <name> |\n|---|---|---|\n| Does | <what happens> | <what happens> |\n| Gain | <...> | <...> |\n| Cost | <...> | <...> |\n| Risk | <...> | <...> |\n| Undo | <...> | <...> |\n**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n**Against this view:** <the best reason for the other option>\n**Answer with:** `temuro-gozako.zz A` or `temuro-gozako.zz B`\n",
+  "alpha/reporter.jsonl": "+{\"t\":\"2026-12-01T04:01:00Z\",\"by\":\"paseo-3333333\",\"stream\":\"ask.temuro-gozako.lodu\",\"kind\":\"open\",\"text\":\"the question of the lead, as a card\"}\n{\"t\":\"2026-12-01T04:02:00Z\",\"by\":\"paseo-3333333\",\"stream\":\"ask.temuro-gozako.lodu\",\"kind\":\"close\",\"text\":\"answered: A\"}\n{\"t\":\"2026-12-01T04:06:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"sent\",\"to\":\"alpha/temuro-gozako\",\"text\":\"the human asks: when is it done?\"}\n{\"t\":\"2026-12-01T04:06:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"sent\",\"to\":\"alpha/temuro-gozako\",\"text\":\"which leg is next?\",\"ask\":true}\n",
+  "alpha/temuro-gozako.jsonl": "+{\"t\":\"2026-12-01T04:04:00Z\",\"by\":\"paseo-5555555\",\"stream\":\"ask-lodu\",\"kind\":\"open\",\"text\":\"the lead read the answer and goes on with A\"}\n{\"t\":\"2026-12-01T04:08:00Z\",\"by\":\"human\",\"stream\":\"slow\",\"kind\":\"open\",\"text\":\"a check that takes too long\",\"check\":\"sleep 3\",\"proof\":\"proxy\",\"baseline\":\"timeout\"}\n{\"t\":\"2026-12-01T04:08:00Z\",\"by\":\"human\",\"stream\":\"flip\",\"kind\":\"open\",\"text\":\"a check that passes now and fails later\",\"check\":\"test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md\",\"proof\":\"proxy\",\"baseline\":\"ok\",\"baseline_why\":\"the card is not there yet\"}\n{\"t\":\"2026-12-01T04:09:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"slow\",\"kind\":\"result\",\"res\":\"timeout\",\"rc\":124,\"proof\":\"proxy\",\"ran\":\"sleep 3\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:09:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"flip\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:09:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"wonago.wuca\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 7634447126\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:09:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"lodu.wonago\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 5647977324\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:11:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"slow\",\"kind\":\"result\",\"res\":\"timeout\",\"rc\":124,\"proof\":\"proxy\",\"ran\":\"sleep 3\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:11:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"flip\",\"kind\":\"result\",\"res\":\"fail\",\"rc\":1,\"proof\":\"proxy\",\"ran\":\"test ! -f /tmp/mission-golden/ledgers/_reporter/alpha/decisions/temuro-gozako.zz.md\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:11:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"wonago.wuca\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 7634447126\",\"when\":\"verify\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:11:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"lodu.wonago\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"true 5647977324\",\"when\":\"verify\",\"out\":\"\"}\n"
+ },
+ "paseo": [
+  {
+   "op": "send",
+   "to": "55555555-5555-4555-8555-555555555555",
+   "text": "From the reporter of alpha (the human's word): the human asks: when is it done?",
+   "steer": false,
+   "from": "33333333-3333-4333-8333-333333333333"
+  },
+  {
+   "op": "send",
+   "to": "55555555-5555-4555-8555-555555555555",
+   "text": "Question from the reporter of alpha (its own question, not the human's word; answer with: mission send alpha/reporter \"...\"): which leg is next?",
+   "steer": false,
+   "from": "33333333-3333-4333-8333-333333333333"
+  }
+ ]
+}

@@ -1,0 +1,51 @@
+{
+ "name": "board",
+ "steps": [
+  {
+   "argv": [
+    "board"
+   ],
+   "stdout": "all projects · board · 12-01 04:00 UTC · 5 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   28 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   33 min\n  beta/juted               4444444 1   220k   ███████ 7/7 ▶-                 4/7    67 min\n  beta/vogo-nohu           aaaaaaa 1   400k!  ███████████████░ 15/16 ▶f01    3/15   27 min\n\nWaits on you (2, the oldest first):\n  alpha/temuro-gozako lodu · 11 h · card ok: wonago lodu ha low voruru Lodu lusi 575jezo9: gejina (wonago, bur civ…\n  alpha/temuro-gozako civow-ratotes · 33 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep delta/recent\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "stdout": "alpha · board · 12-01 04:00 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   28 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   33 min\n\nWaits on you (2, the oldest first):\n  alpha/temuro-gozako lodu · 11 h · card ok: wonago lodu ha low voruru Lodu lusi 575jezo9: gejina (wonago, bur civ…\n  alpha/temuro-gozako civow-ratotes · 33 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "beta"
+   ],
+   "stdout": "beta · board · 12-01 04:00 UTC · 2 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  beta/juted               4444444 1   220k   ███████ 7/7 ▶-                 4/7    67 min\n  beta/vogo-nohu           aaaaaaa 1   400k!  ███████████████░ 15/16 ▶f01    3/15   27 min\n\nWaits on you: nothing\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "gamma"
+   ],
+   "stdout": "gamma · board · 12-01 04:00 UTC · 0 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n\nWaits on you: nothing\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "find: ‘./gamma’: No such file or directory\n",
+   "code": 0
+  },
+  {
+   "argv": [
+    "board",
+    "zeta"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: zeta\n",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

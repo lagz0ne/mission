@@ -1,0 +1,69 @@
+{
+ "name": "status",
+ "steps": [
+  {
+   "argv": [
+    "status"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\nalpha   muke-zamur               2222222  idle     2    160k   20     8/8 ▶-\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\nbeta    juted                    4444444  idle     1    220k   50     7/7 ▶-\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "alpha/levuh-r"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "alpha/temuro-gozako"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   temuro-gozako            5555555  idle     ?    250k   20     15/22 ▶wonago,cipo,civow,wokihoh\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "beta/vogo-nohu"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "gamma/solo"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "zeta/x"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: zeta\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "status",
+    "nokey"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": []
+}

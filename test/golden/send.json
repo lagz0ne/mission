@@ -1,0 +1,216 @@
+{
+ "name": "send",
+ "steps": [
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "a word from the human"
+   ],
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n11111111-1111-4111-8111-111111111111  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "from another lead"
+   ],
+   "agent": "22222222-2222-4222-8222-222222222222",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                              \n11111111-1111-4111-8111-111111111111  queued        Message queued: the agent reads it when its turn ends\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/muke-zamur",
+    "to a lead that is idle"
+   ],
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n22222222-2222-4222-8222-222222222222  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/muke-zamur",
+    "the human says: go on"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n22222222-2222-4222-8222-222222222222  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "which option do you pick?",
+    "--ask"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                              \n11111111-1111-4111-8111-111111111111  queued        Message queued: the agent reads it when its turn ends\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "--ask",
+    "send",
+    "alpha/levuh-r",
+    "wrong place for the flag"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "",
+   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "beta/juted",
+    "not my project"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "",
+   "stderr": "mission: you are the reporter of alpha. For beta, send to its reporter: mission send beta/reporter \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "beta/reporter",
+    "to a reporter that is not there"
+   ],
+   "agent": "33333333-3333-4333-8333-333333333333",
+   "stdout": "",
+   "stderr": "mission: no lead for beta/reporter\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/reporter",
+    "a worker answers"
+   ],
+   "agent": "66666666-6666-4666-8666-666666666666",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n33333333-3333-4333-8333-333333333333  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "gamma/solo",
+    "nobody leads it"
+   ],
+   "stdout": "",
+   "stderr": "mission: no lead for gamma/solo\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r"
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 358: a[0]: give the text\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    ""
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 358: a[0]: give the text\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "send",
+    "beta/vogo-nohu",
+    "to a closed lead"
+   ],
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                 \naaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "nokey",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "board",
+    "alpha"
+   ],
+   "stdout": "alpha · board · 12-01 04:00 UTC · 3 live leads\n  MISSION                  LEAD    GEN CTX    ROAD                           PROVEN LAST LINE\n  alpha/levuh-r            1111111 1   353k!  ████████████████░░░░░░░ 16/23… 0/16   28 min\n  alpha/muke-zamur         2222222 2   160k   ████████ 8/8 ▶-                0/8    47 h\n  alpha/temuro-gozako      5555555 ?   250k   ███████████████░░░░░░░ 15/22 … 0/15   33 min\n\nWaits on you (2, the oldest first):\n  alpha/temuro-gozako lodu · 11 h · card ok: wonago lodu ha low voruru Lodu lusi 575jezo9: gejina (wonago, bur civ…\n  alpha/temuro-gozako civow-ratotes · 33 min · card decided: ratotes nelag sogijol (1) hodoti woha BinujOladi: meze-fotutev get ha…\nSent, no ledger line from the lead after it (2):\n  04:00 to alpha/muke-zamur: the human says: go on\n  04:00 to alpha/levuh-r (your question): which option do you pick?\nOpen streams whose check does not pass yet: 1 (normal: the work is not done)\nLedger lines in 48 h, no live lead: alpha/voca-buhep\n! = context at 80% of the window\nPROVEN = done legs with a run of the app or tests, of all done legs.\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "alpha/reporter.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"sent\",\"to\":\"alpha/muke-zamur\",\"text\":\"the human says: go on\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"sent\",\"to\":\"alpha/levuh-r\",\"text\":\"which option do you pick?\",\"ask\":true}\n"
+ },
+ "paseo": [
+  {
+   "op": "send",
+   "to": "11111111-1111-4111-8111-111111111111",
+   "text": "a word from the human",
+   "steer": true,
+   "from": ""
+  },
+  {
+   "op": "send",
+   "to": "11111111-1111-4111-8111-111111111111",
+   "text": "from another lead",
+   "steer": false,
+   "from": "22222222-2222-4222-8222-222222222222"
+  },
+  {
+   "op": "send",
+   "to": "22222222-2222-4222-8222-222222222222",
+   "text": "to a lead that is idle",
+   "steer": true,
+   "from": ""
+  },
+  {
+   "op": "send",
+   "to": "22222222-2222-4222-8222-222222222222",
+   "text": "From the reporter of alpha (the human's word): the human says: go on",
+   "steer": false,
+   "from": "33333333-3333-4333-8333-333333333333"
+  },
+  {
+   "op": "send",
+   "to": "11111111-1111-4111-8111-111111111111",
+   "text": "Question from the reporter of alpha (its own question, not the human's word; answer with: mission send alpha/reporter \"...\"): which option do you pick?",
+   "steer": false,
+   "from": "33333333-3333-4333-8333-333333333333"
+  },
+  {
+   "op": "send",
+   "to": "33333333-3333-4333-8333-333333333333",
+   "text": "a worker answers",
+   "steer": false,
+   "from": "66666666-6666-4666-8666-666666666666"
+  },
+  {
+   "op": "send",
+   "to": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+   "text": "to a closed lead",
+   "steer": true,
+   "from": ""
+  }
+ ]
+}

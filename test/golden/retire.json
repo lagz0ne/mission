@@ -1,0 +1,129 @@
+{
+ "name": "retire",
+ "steps": [
+  {
+   "argv": [
+    "retire",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nAGENT ID                              STATUS    ARCHIVED AT             \n22222222-2222-4222-8222-222222222222  archived  2026-12-01T04:00:00.000Z\nWORKSPACE ID          STATUS      ARCHIVED AT               \nwks_2222222222222222  archived    2026-12-01T04:00:00.000Z  \n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "alpha/levuh-r"
+   ],
+   "stdout": "",
+   "stderr": "Error: Agent 1111111 is currently running\nUse --force to archive a running agent (it will interrupt the active run), or stop it first with: paseo agent stop. Use paseo agent delete to hard-delete it.\nmission: lead 1111111 is running. Stop it first: paseo stop 1111111\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire",
+    "gamma/solo"
+   ],
+   "stdout": "",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "beta/juted"
+   ],
+   "stdout": "AGENT ID                              STATUS    ARCHIVED AT             \n44444444-4444-4444-8444-444444444444  archived  2026-12-01T04:00:00.000Z\n",
+   "stderr": "mission: beta/juted has 2 workspaces: m: beta/juted (wks_4444444444444444), m: beta/juted (wks_dddddddddddddddd). Run: mission doctor\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire",
+    "alpha/temuro-gozako"
+   ],
+   "stdout": "AGENT ID                              STATUS    ARCHIVED AT             \n55555555-5555-4555-8555-555555555555  archived  2026-12-01T04:00:00.000Z\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status"
+   ],
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "doctor"
+   ],
+   "stdout": "CONFLICT beta/juted             2 workspaces: \"m: beta/juted\" (dddddd), \"m: beta/juted\" (444444)\n                                -> use \"m: beta/juted\" (dddddd); archive the others when empty: paseo workspace archive <id>\nWARN     alpha/levuh-r          chat 6666666 \"worker\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/levuh-r          chat eeeeeee \"\" sits in mission workspace \"m: alpha/levuh-r\" (111111)\n                                -> start chats from the project, not from \"m: alpha/levuh-r\"\nWARN     alpha/gone             \"m: alpha/gone\" (888888) is named like a mission but belongs to none\n                                -> rename it, or archive it when empty: paseo workspace archive wks_8888888888888888\n",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "retire"
+   ],
+   "stdout": "",
+   "stderr": "/tmp/mission-golden/bash/mission: line 385: $1: unbound variable\n",
+   "code": 1
+  }
+ ],
+ "wrote": {},
+ "paseo": [
+  {
+   "op": "pause",
+   "id": "sch_0001"
+  },
+  {
+   "op": "pause",
+   "id": "sch_0004"
+  },
+  {
+   "op": "update",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "archive",
+   "id": "22222222-2222-4222-8222-222222222222"
+  },
+  {
+   "op": "ws-archive",
+   "id": "wks_2222222222222222"
+  },
+  {
+   "op": "update",
+   "id": "11111111-1111-4111-8111-111111111111",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "update",
+   "id": "44444444-4444-4444-8444-444444444444",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "archive",
+   "id": "44444444-4444-4444-8444-444444444444"
+  },
+  {
+   "op": "update",
+   "id": "55555555-5555-4555-8555-555555555555",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "archive",
+   "id": "55555555-5555-4555-8555-555555555555"
+  }
+ ]
+}
