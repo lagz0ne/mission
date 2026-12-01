@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // The "paseo" that the bash CLI finds on its PATH when the golden files are recorded. It knows the calls the bash CLI
 // makes, answers from the made-up Paseo, and prints what the real paseo CLI prints (read from its source, 0.17.6).
-import { change, loadState, lsAgents, lsWorkspaces } from "./fake-paseo.ts";
+import { change, lsAgents, lsWorkspaces, readState } from "./fake-paseo.ts";
 
 const FILE = process.env.FAKE_PASEO ?? "", NOW = Number(process.env.FAKE_EPOCH) * 1000;
 const WITH_VALUE = ["--label", "--workspace", "--provider", "--mode", "--thinking", "--title", "--behavior", "--name"];
@@ -38,7 +38,7 @@ try {
   } else if (cmd === "workspace" && a[0] === "archive") {
     table([["WORKSPACE ID", "workspaceId", 20], ["STATUS", "status", 10], ["ARCHIVED AT", "archivedAt", 26]], { workspaceId: a[1], status: "archived", archivedAt: change(FILE, NOW, { op: "ws-archive", id: a[1] }) });
   } else if (cmd === "inspect") {
-    const x = loadState(FILE).agents.find((y) => y.id === a[0]) ?? fail(`Agent not found: ${a[0]}`);
+    const x = readState(FILE).agents.find((y) => y.id === a[0]) ?? fail(`Agent not found: ${a[0]}`);
     json({ Id: x.id, Name: x.title, Status: x.status, CreatedAt: x.createdAt });
   } else if (cmd === "run") {
     const w = opt["--workspace"]?.[0] ?? fail("the bash CLI always names the workspace");
@@ -54,11 +54,11 @@ try {
     change(FILE, NOW, { op: "update", id: a[0], ...(name ? { name } : {}), ...(Object.keys(l).length > 0 ? { labels: l } : {}) });
     say("AGENT ID  NAME  LABELS  THINKING  NOTICE");
   } else if (cmd === "archive") {
-    const x = loadState(FILE).agents.find((y) => y.id === a[0]) ?? fail(`Agent not found: ${a[0]}`, 'Use "paseo ls" to list available agents');
+    const x = readState(FILE).agents.find((y) => y.id === a[0]) ?? fail(`Agent not found: ${a[0]}`, 'Use "paseo ls" to list available agents');
     if (x.status === "running") fail(`Agent ${x.id.slice(0, 7)} is currently running`, "Use --force to archive a running agent (it will interrupt the active run), or stop it first with: paseo agent stop. Use paseo agent delete to hard-delete it.");
     table([["AGENT ID", "agentId"], ["STATUS", "status"], ["ARCHIVED AT", "archivedAt"]], { agentId: x.id, status: "archived", archivedAt: change(FILE, NOW, { op: "archive", id: x.id }) });
   } else if (cmd === "schedule" && a[0] === "ls") {
-    json(loadState(FILE).schedules);
+    json(readState(FILE).schedules);
   } else if (cmd === "schedule" && a[0] === "pause") {
     table([["ID", "id", 10], ["NAME", "name", 20], ["CADENCE", "cadence", 20], ["TARGET", "target", 20], ["STATUS", "status", 12], ["NEXT RUN", "nextRunAt", 24]], change(FILE, NOW, { op: "pause", id: a[1] }));
   } else fail(`the made-up paseo does not know: ${argv.join(" ")}`);

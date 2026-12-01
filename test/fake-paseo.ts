@@ -48,18 +48,20 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
   return out;
 }
 
+/** What a read of Paseo sees. With fail.read no read works: the daemon is not there. */
+export function readState(file: string): FakeState { const st = loadState(file); if (st.fail?.read) throw new Error(st.fail.read); return st; }
 const live = <T extends { archivedAt: string | null }>(xs: T[]): T[] => xs.filter((x) => !x.archivedAt);
 const newestFirst = (A: FakeAgent[]): FakeAgent[] => A.map((a, i) => ({ a, i })).sort((x, y) => Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i).map((e) => e.a);
 /** What "paseo ls -g" reads from the daemon: not archived, not in the background, the newest first. */
-export const lsAgents = (file: string): FakeAgent[] => newestFirst(live(loadState(file).agents).filter((a) => !a.background));
-export const lsWorkspaces = (file: string): FakeWorkspace[] => live(loadState(file).workspaces).filter((w) => !w.background);
+export const lsAgents = (file: string): FakeAgent[] => newestFirst(live(readState(file).agents).filter((a) => !a.background));
+export const lsWorkspaces = (file: string): FakeWorkspace[] => live(readState(file).workspaces).filter((w) => !w.background);
 
 /** The port of the new core. */
 export function fakePort(file: string, nowMs: number): PaseoPort {
   const ch = (call: Record<string, any>): any => change(file, nowMs, call);
   return {
-    agents: async (view) => (view === "ls" ? lsAgents(file) : live(loadState(file).agents)),
-    workspaces: async (view) => (view === "ls" ? lsWorkspaces(file) : live(loadState(file).workspaces)),
+    agents: async (view) => (view === "ls" ? lsAgents(file) : live(readState(file).agents)),
+    workspaces: async (view) => (view === "ls" ? lsWorkspaces(file) : live(readState(file).workspaces)),
     run: async (r) => ch({ op: "run", ...r, asHuman: true }),
     send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from }),
     updateAgent: async (id, c) => { ch({ op: "update", id, ...c }); },
@@ -69,7 +71,7 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     setWorkspaceMetadata: async (id, metadata) => { ch({ op: "ws-meta", id, metadata }); },
     setWorkspaceTitle: async (id, title) => { ch({ op: "ws-title", id, title }); },
     archiveWorkspace: async (id) => ch({ op: "ws-archive", id }),
-    schedules: async () => loadState(file).schedules,
+    schedules: async () => readState(file).schedules,
     pauseSchedule: async (id) => ch({ op: "pause", id }),
   };
 }
@@ -78,8 +80,8 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
 export function fakeClient(file: string, nowMs: number): Record<string, (...a: any[]) => Promise<any>> {
   const ch = (call: Record<string, any>): any => change(file, nowMs, call);
   return {
-    fetchWorkspaces: async () => ({ entries: live(loadState(file).workspaces).map((w) => ({ id: w.id, name: w.name, workspaceDirectory: w.dir, createdAt: w.createdAt, metadata: w.metadata })), pageInfo: {} }),
-    fetchAgents: async () => ({ entries: loadState(file).agents.map((agent) => ({ agent })), pageInfo: {} }),
+    fetchWorkspaces: async () => ({ entries: live(readState(file).workspaces).map((w) => ({ id: w.id, name: w.name, workspaceDirectory: w.dir, createdAt: w.createdAt, metadata: w.metadata })), pageInfo: {} }),
+    fetchAgents: async () => ({ entries: readState(file).agents.map((agent) => ({ agent })), pageInfo: {} }),
     setWorkspaceMetadata: async (id: string, metadata: any) => ch({ op: "ws-meta", id, metadata }),
     setWorkspaceTitle: async (id: string, title: string) => ch({ op: "ws-title", id, title }),
     setAgentMetadata: async (id: string, metadata: any) => ch({ op: "agent-meta", id, metadata }),

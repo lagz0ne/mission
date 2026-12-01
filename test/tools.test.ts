@@ -34,12 +34,19 @@ function inputOf(argv: string[]): Record<string, unknown> | null {
     case "open": case "log": case "close": return a.length < 3 ? null : withFlags({ mission: a[0], stream: a[1], text: a[2] }, flags(3, { "--check": "check", "--leg": "leg", "--baseline-ok": "baseline_ok" }));
     case "leg": return a.length < 3 ? null : withFlags({ mission: a[0], leg: a[1], state: a[2], ...(a[3] !== undefined ? { text: a[3] } : {}) }, flags(4, { "--after": "after" }));
     case "news": return a.length < 1 ? null : withFlags({ project: a[0] }, flags(1, { "--since": "since" }, { "--mark": "mark" }));
-    case "card": return a.length < 2 ? null : withFlags({ mission: a[0], leg: a[1] }, flags(2, {}, { "--new": "new", "--lint": "lint" }));
+    case "card": return a.length < 2 ? null : withFlags({ mission: a[0], leg: a[1] }, a.length === 2 ? {} : a.length === 3 && (a[2] === "--new" || a[2] === "--lint") ? { mode: a[2].slice(2) } : null);
     case "send": return a.length < 2 ? null : withFlags({ mission: a[0], text: a[1] }, flags(2, {}, { "--ask": "ask" }));
     case "new": return a.length === 2 ? { mission: a[0], goal: a[1] } : null;
     default: return null;
   }
 }
+
+test("a field with a wrong name is an error, and so is a text that is a flag", () => {
+  const open = TOOLS.find((t) => t.command === "open")!, send = TOOLS.find((t) => t.command === "send")!;
+  expect(open.input.safeParse({ mission: "a/b", stream: "s", text: "t", checks: "true" }).success).toBe(false);
+  expect(open.input.safeParse({ mission: "a/b", stream: "s", text: "t", check: "true" }).success).toBe(true);
+  expect(send.input.safeParse({ mission: "a/b", text: "--ask" }).success).toBe(false);
+});
 
 test("there is a tool for each command, and no other", () => {
   expect(TOOLS.map((t) => t.command).sort()).toEqual(Object.keys(COMMANDS).sort());

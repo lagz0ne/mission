@@ -8,7 +8,7 @@ import { actor, agentRecord, type Ctx, die, type Mission, split, title } from ".
 import { collate, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { legs, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
-import type { PaseoPort, PortAgent } from "./port.ts";
+import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
 import { REPORTER_README } from "./texts.ts";
@@ -25,8 +25,12 @@ export const nameOf = (a: PortAgent): string => a.title ?? "-";
 export const keyOf = (m: any): string => (m && m.project && m.slug ? `${m.project}/${m.slug}` : "");
 const leadsOf = async (P: PaseoPort, m: { p: string; s: string }): Promise<PortAgent[]> => lsRows(await P.agents("ls"), { project: m.p, mission: m.s, role: "lead" });
 
-async function lead(P: PaseoPort, m: Mission): Promise<string> {
-  const l = (await leadsOf(P, m)).map((a) => a.id);
+/** The leads of a mission where the bash CLI goes on when Paseo gives none: the line of the paseo CLI, and no lead. */
+async function leadsOrNone(c: Ctx, m: { p: string; s: string }): Promise<PortAgent[]> {
+  try { return await leadsOf(await c.paseo(), m); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); return []; }
+}
+async function lead(c: Ctx, m: Mission): Promise<string> {
+  const l = (await leadsOrNone(c, m)).map((a) => a.id);
   if (l.length === 0) die(`no lead for ${m.p}/${m.s}`);
   if (l.length !== 1) die(`more than one lead for ${m.p}/${m.s}: ${l.join("\n")}`);
   return l[0];
@@ -74,7 +78,7 @@ async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
     const ch = startProcess("flock", ["-n", f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
     ch.on("error", () => done("no flock"));
     // letting go is done only when the child is gone: the next start in this process must find the lock free
-    ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));
+    ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));
     ch.on("close", () => done("busy"));
   });
   if (got === "busy") return busy();
@@ -147,7 +151,7 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   let own = false; const rest: string[] = [];
   for (const x of a.slice(1)) { if (x === "--ask") own = true; else rest.push(x); }
   const text = rest[0] || die("give the text");
-  const P = await c.paseo(), to = await lead(P, m);
+  const to = await lead(c, m), P = await c.paseo();
   let me = "";
   if (c.agentId) { const r = agentRecord(c.cfg, c.agentId); if (r) me = `${r.labels?.project || ""}/${r.labels?.mission || ""}`; }
   let msg = text;
@@ -188,10 +192,12 @@ function handoffs(dir: string): string[] {
 }
 /** list: each handoff file and its lead */
 export async function cmdList(c: Ctx): Promise<void> {
-  const P = await c.paseo(), out: string[] = [];
+  const out: string[] = [];
   for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) {
-    const ids = (await leadsOf(P, { p, s })).map((x) => short(x.id)).join(",");
-    out.push(`${padBytes(p, 7)} ${padBytes(s, 28)} ${ids === "" ? "-" : ids}`);
+    // a read that fails leaves the place of the lead empty; no lead is "-"
+    let ids: string;
+    try { ids = (await leadsOf(await c.paseo(), { p, s })).map((x) => short(x.id)).join(",") || "-"; } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); ids = ""; }
+    out.push(`${padBytes(p, 7)} ${padBytes(s, 28)} ${ids}`);
   }
   for (const l of out.sort(collate)) c.w(l);
 }

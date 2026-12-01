@@ -57,6 +57,10 @@ export function paseoCases(fx: Fx): Case[] {
       s("start", "gamma/solo"), s("new", "alpha/gone", "a workspace from before metadata"), s("retire", a1), s("retire", a0), as(A.solo.id, "adopt", "gamma/solo"), s("doctor", "--fix"), s("status"), s("doctor"),
     ] },
     { name: "Paseo fails an archive", setup: (st) => { st.fail = { archive: "the agent is busy", "ws-archive": "the workspace is not empty" }; }, steps: [s("retire", a1), s("retire", b0), s("retire", "gamma/solo"), s("status")] },
+    { name: "Paseo cannot be read", setup: (st) => { st.fail = { read: "the daemon is not there" }; }, steps: [
+      s("status"), s("status", a0), s("list"), s("doctor"), s("doctor", "--fix"), s("board"), s("board", "alpha"), s("send", a0, "a word"), s("retire", a1), s("road", a0),
+      // not here: start, new and adopt. There the bash CLI goes on after a read that failed (see the handoff file, Differences).
+    ] },
     // a Paseo in disorder: what the doctor is for
     { name: "doctor of a mess", setup: (st) => {
       const find = (id: string) => st.agents.find((x) => x.id === id)!;

@@ -100,7 +100,9 @@ export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
     }
     c.w("after the fix:");
   }
-  const rows = await audit(P, false);
+  // the bash CLI reads through its helper here: a read that fails is one line of the helper, and its exit code
+  let rows: AuditRow[];
+  try { rows = await audit(P, false); } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
   for (const l of auditLines(rows)) c.w(l);
   return rows.some((r) => r.level === "conflict") ? 1 : 0;
 }

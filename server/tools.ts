@@ -19,7 +19,8 @@ const opt = (v: string | undefined): string[] => (v === undefined ? [] : [v]);
 const pair = (name: string, v: string | undefined): string[] => (v === undefined ? [] : [name, v]);
 const on = (name: string, v: boolean | undefined): string[] => (v ? [name] : []);
 const tool = (command: string, description: string, shape: Record<string, z.ZodType>, argv: (i: any) => string[]): ToolSpec =>
-  ({ name: `mission_${command}`, command, description, input: z.object(shape), argv });
+  // strict: a field with a wrong name ("checks", "baseline-ok") is an error, not a stream that opens with no check
+  ({ name: `mission_${command}`, command, description, input: z.object(shape).strict(), argv });
 
 const STREAM = {
   mission: M,
@@ -48,12 +49,13 @@ export const TOOLS: ToolSpec[] = [
   tool("news", "What happened in the missions of a project since the reporter last looked. mark: remember that it is read.",
     { project: P, since: z.string().optional().describe("From this time on, such as 2026-11-29T06:00:00Z"), mark: flag("Mark as read (the reporter only)") },
     (i) => [i.project, ...pair("--since", i.since), ...on("--mark", i.mark)]),
-  tool("card", "The ledger facts for a question to the human (a leg in state ask). new: write the frame of a decision card. lint: check the card.",
-    { mission: M, leg: z.string().describe("The leg or the stream of the question"), new: flag("Write the card frame"), lint: flag("Check the card") },
-    (i) => [i.mission, i.leg, ...on("--new", i.new), ...on("--lint", i.lint)]),
+  tool("card", "The ledger facts for a question to the human (a leg in state ask). mode new: write the frame of a decision card. mode lint: check the card.",
+    { mission: M, leg: z.string().describe("The leg or the stream of the question"), mode: z.enum(["new", "lint"]).optional().describe("new: write the card frame. lint: check the card. Left out: show the facts") },
+    (i) => [i.mission, i.leg, ...(i.mode ? [`--${i.mode}`] : [])]),
   tool("rules", "The rules of a mission, as a new lead gets them.", { mission: M }, (i) => [i.mission]),
   tool("send", "Send a message to the lead of another mission. This is the only way one lead talks to another.",
-    { mission: M, text: z.string().describe("The message"), ask: flag("The reporter's own question, not the human's word") }, (i) => [i.mission, i.text, ...on("--ask", i.ask)]),
+    { mission: M, text: z.string().refine((t) => t !== "--ask", "the text cannot be only --ask: set the field ask").describe("The message"), ask: flag("The reporter's own question, not the human's word") },
+    (i) => [i.mission, i.text, ...on("--ask", i.ask)]),
   tool("doctor", "Check that each mission has one lead and one workspace. A conflict names the thing to use. fix: write missing metadata and names.",
     { fix: flag("Write the missing metadata and names") }, (i) => on("--fix", i.fix)),
   tool("start", "Start a new lead for a mission from its handoff file. Refused when the mission has a lead.", { mission: M }, (i) => [i.mission]),

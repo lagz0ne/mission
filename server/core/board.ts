@@ -6,6 +6,7 @@ import { type Ctx, die, lfile, type Mission, split } from "./ctx.ts";
 import { cmp, collate, cut, fromdate, iso, mdhm, pad, rep, S, sl, sortBy, tsvRead, groupBy, last } from "./jq.ts";
 import { hasData, legs, type Line, lstate, proven, readLedger } from "./ledger.ts";
 import { lsRows, short } from "./lead-cmds.ts";
+import { PaseoFail, type PortAgent } from "./port.ts";
 
 interface Ask { leg: string; text: string; at: string; since: string; note: { t: any; text: any } | null }
 interface Row {
@@ -68,8 +69,11 @@ function cardState(root: string, p: string, slug: string, leg: string): string {
 export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
   const P = a[0] ?? "";
   if (P !== "" && !Object.hasOwn(c.cfg.projects, P)) die(`unknown project: ${P}`);
-  const port = await c.paseo(), rows: Row[] = [], seen = new Set<string>();
-  for (const r of lsRows(await port.agents("ls"), { role: "lead" })) {
+  const rows: Row[] = [], seen = new Set<string>();
+  // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
+  let leads: PortAgent[] = [];
+  try { leads = lsRows(await (await c.paseo()).agents("ls"), { role: "lead" }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  for (const r of leads) {
     const [id, pr, mi, gen, st] = tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
     if (id === "" || mi === "reporter" || (P !== "" && pr !== P)) continue;
     if (!Object.hasOwn(c.cfg.projects, pr)) continue;

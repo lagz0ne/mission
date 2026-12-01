@@ -54,16 +54,15 @@ export const cutChars = (s: string, n: number): string => cps(s).slice(0, n).joi
 /** The last line of a text, as tail -1 gives it. */
 export const lastLine = (s: string): string => { const a = s.split("\n"); return a[a.length - 1]; };
 
-// The order of bash globs and sort in an en_US.UTF-8 locale: letters and digits first (case does not count, signs do
-// not count); then the case breaks a tie (lower before upper); then the signs: a space before - before . before _
+// The order of bash globs and sort in an en_US.UTF-8 locale: letters and digits first (signs do not count), where an
+// accent and then the case break a tie (lower before upper); then the signs: a space before - before . before _
 // before a letter or a digit. (Found by tests against sort; 2 of 1500 sets of made-up words with signs inside still differ.)
 const rank = (c: string): number => (c === " " ? -1 : c === "-" ? 0 : c === "." ? 1 : c === "_" ? 2 : /[0-9]/.test(c) ? 3 : 4);
-const alnum = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const lettersOf = (s: string): string => s.replace(/[^\p{L}\p{N}]/gu, "");
+const LETTERS = new Intl.Collator("en-US", { sensitivity: "variant", caseFirst: "lower" });
 export function collate(a: string, b: string): number {
-  const x = alnum(a), y = alnum(b);
-  if (x !== y) return x < y ? -1 : 1;
-  const ca = a.replace(/[^a-zA-Z0-9]/g, ""), cb = b.replace(/[^a-zA-Z0-9]/g, "");
-  for (let i = 0; i < ca.length; i++) if (ca[i] !== cb[i]) return ca[i] === ca[i].toLowerCase() ? -1 : 1;
+  const d = LETTERS.compare(lettersOf(a), lettersOf(b));
+  if (d !== 0) return d;
   const la = a.toLowerCase(), lb = b.toLowerCase();
   for (let i = 0; i < la.length && i < lb.length; i++) {
     if (la[i] === lb[i]) continue;
