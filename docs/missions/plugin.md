@@ -35,11 +35,13 @@ get the same commands with the same output, much faster than the bash CLI, and a
 
 ## Design (what the reading and the first measurements give)
 - **One core, two shells.** The core is plain functions: ledger lines in, text out, the same text as bash. It reaches
-  Paseo through one small port (list agents and workspaces, create, send, tag, archive). The plugin gives the port its
-  own `paseo` API. The bin gives it a `@getpaseo/client` connection, opened only when a command needs Paseo.
-- **Config file**, one for each plugin id: projects and their folders, ledger folder, lead model, mode, thinking,
-  context window, check timeouts. No machine fact in the repo. The test id gets its own file: a sandbox project and a
-  ledger folder of its own, so the test install cannot reach a live lead.
+  Paseo through one small port (list agents and workspaces, create, send, tag, archive). The plugin and the bin
+  both give it a `@getpaseo/client` connection (the API a plugin gets from Paseo has no schedules, no label change and
+  no receipt for a message), opened only when a command needs Paseo.
+- **One config file** (`~/.config/mission/config.json`; a plugin cannot learn its own id, so there is not one for each
+  id): projects and their folders, ledger folder, lead model, mode, thinking, context window, check timeouts. No machine
+  fact in the repo. While the test id is in use the file names only a sandbox project and a ledger folder of its own,
+  so the test install cannot reach a live lead.
 - **Agent tools** are attached in `agent.open.before`, one tool for each command (`mission_road`, `mission_open`, ...),
   only for agents of a project in the config file.
 - **Hooks.** Road nudge (the Stop hook of today: it only blocks, once, a WAITING report with no road):
