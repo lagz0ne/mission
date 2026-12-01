@@ -31,21 +31,24 @@ A new machine needs `paseo plugin install <git url>` and one config file.
 - The setup (`bin/mission-setup`): launchers for `mission` and `mission-hook` in a folder on the PATH, and the two
   hooks merged into the settings of Claude Code after a copy of the file. Proved on a copy of the real settings file;
   the real file and `~/.local/bin` were not touched.
-- Five cross-reviews by a fresh Opus agent (codex has no login). All points fixed, except those under "Differences".
+- The tab (`index.client.tsx`, `client/panel.tsx`, `server/view.ts`, `shared/contracts.ts`): a workspace panel
+  "Mission" with the board of the project of the workspace and the road of the mission you pick. One RPC
+  (`mission.view`) gives it the text that `mission board` and `mission road` print; it reads again each 10 s. Seen in
+  the real Paseo web app (see "Traps" for how), with clicks on the chips.
+- The README: 5 steps, the config file filled in, what runs where. `test/readme.test.ts` keeps it true.
+- Six cross-reviews by a fresh Opus agent (codex has no login). All points fixed, except those under "Differences".
 
 ## In flight
-In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`, `bin`, `tools`, `socket` and
-`hooks` are done in code; they close when the human has answered leg `codex` (who reviews).
+In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`, `bin`, `tools`, `socket`, `hooks`,
+`tab` and `readme` are done in code; they close when the human has answered leg `codex` (who reviews).
 
 ## Next steps
-1. Legs in road order: `mission road mission/plugin`. Next in code: `tab`, `readme`, `proof`.
-2. Leg `tab`: a workspace panel with the board and the road, over a plugin RPC (`server.handle`). The client entry
-   `index.client.tsx` is empty now.
-3. Leg `readme`: 5 steps: install the plugin, write the config file, run `mission-setup`, (the Paseo setting for
-   agent tools, when the human has answered leg `inject`), check with `mission doctor`.
-4. Leg `proof`: a sandbox lead on the cheapest model; compare a real `send` and `retire` with bash; see the road
-   nudge and the rules arrive in a real session.
-5. `mission-health` is not ported yet.
+1. Legs in road order: `mission road mission/plugin`. Next in code: `proof`.
+2. Leg `proof`: a throwaway lead on the cheapest model; a real `new`, `send`, `status`, `board` and `retire`; see
+   the rules arrive at the open of its session, the road nudge after a turn, and an agent tool called by the lead.
+   Do it on a second daemon with a home of its own (see "Traps"): there the setting for agent tools can be on, and
+   no live lead, live ledger or live tool sees the throwaway lead.
+3. `mission-health` is not ported yet.
 
 ## Waiting on the human
 - Leg `codex`: codex is not logged in on the first machine, so no cross-review by a second model family.
@@ -101,6 +104,18 @@ the log of the road nudge stays `~/.cache/lead-budget/road-nudge.log`.
 - In the plugin process: no `import.meta.url`, the working folder is the home folder, the environment has only
   `PASEO_HOME`. The bundle is 10 MB (the client checks each message of the daemon), so the connection loads at the
   first call that needs Paseo.
+- A new Paseo home has plugins switched off as a whole: an installed plugin shows "disabled" (and "enabled: yes")
+  until `paseo daemon config set pluginsEnabled true`. With it set first, an install runs at once.
+- To see the tab with no person at the app: run a second daemon with a home of its own
+  (`PASEO_HOME=<dir> PASEO_LISTEN=127.0.0.1:<port> PASEO_RELAY_ENABLED=false PASEO_WEB_UI_ENABLED=true
+  MISSION_CONFIG=<file> paseo daemon run --home <dir>`), talk to it with `paseo --host 127.0.0.1:<port> ...`,
+  install the plugin there, make a workspace (`paseo workspace create --isolation local --path <folder>`), and open
+  `http://127.0.0.1:<port>/` with a headless browser: the workspace, then "Mission" in the list of new tabs. The
+  live daemon serves no web app and its settings are not ours to change. The second daemon starts a download of a
+  speech model into its home; delete the home after.
+- The panel test draws the panel with `react-test-renderer` (dev only) and `mock.module` for `react-native` and
+  `@getpaseo/plugin/client`. In bun a mocked module is mocked for every test file of the run: no other test may
+  import those two.
 - `agent.open.before` waits: Paseo opens no agent until it returns. It must never throw.
 - `agent.create.before` does not get the labels of the new agent, and no hook sees `paseo agent update`: the lead
   guard cannot be a plugin hook. Paseo has no hook for a compaction, and `agent.turn.after` cannot hold a turn back.

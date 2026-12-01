@@ -54,7 +54,9 @@ get the same commands with the same output, much faster than the bash CLI, and a
   ledger after a compaction and the lead guard are Claude hooks (`bin/mission-hook`); `bin/mission-setup` puts them
   into the settings. The Stop hook is not put there: with it and the plugin both, a lead would be told twice.
 - **UI.** A workspace panel (a tab beside agents and files) with the board, and the road of the mission you pick. It
-  reads the core through a plugin RPC.
+  reads the core through one plugin RPC (`mission.view`) and shows the text the commands print, so the tab, the
+  command line and a report of a lead never differ. The project is that of the folder of the workspace; chips pick
+  another project (or all) and the mission. It reads again each 10 seconds.
 
 ## Speed: what is measured (10 runs, medians, a loaded shared box, so rough)
 | | bash now | 5x means |
@@ -96,7 +98,8 @@ Where does the bin get its Paseo data?
   hooks end to end under the test id. It costs a few short turns.
 - The installer runs on a copy of a settings file in the tests, never on the live one.
 - The bench script is in the repo. Bash and new runs alternate, so load hits both alike.
-- The tab: a screenshot from the app. How to take it without a person: unknown, checked in leg `tab`.
+- The tab: a test draws the panel with the real view behind it, and a screenshot from the real web app of Paseo,
+  taken with a headless browser on a second daemon with a home of its own (the handoff file says how).
 - Each leg: the checks pass, then codex reviews the diff.
 
 ## Plan (the road)
