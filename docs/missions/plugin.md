@@ -47,10 +47,12 @@ get the same commands with the same output, much faster than the bash CLI, and a
 - **Hooks.** Road nudge (the Stop hook of today: it only blocks, once, a WAITING report with no road):
   `agent.turn.after` reads the last turn and sends the same nudge once (Paseo cannot block a turn, so "block once"
   becomes "one follow-up message"; it then works for every provider). No compaction count and no age limit is ported:
-  a lead keeps one session for its whole mission, and nothing starts a new lead by itself. Ledger at start:
-  `agent.open.before` adds the road and the open streams when a lead's session opens again. Lead guard:
-  `agent.create.before` refuses a hand-made lead. Paseo has no hook for a compaction or for `paseo agent update`,
-  so the compact hook and the Bash guard stay Claude hooks, and call the fast bin.
+  a lead keeps one session for its whole mission, and nothing starts a new lead by itself. At the open of a lead's
+  session, `agent.open.before` puts its rules into its system prompt. The road and the open streams are not put
+  there: a system prompt stays as it is for the whole session, and they change. Paseo has no hook for a compaction,
+  `agent.create.before` does not get the labels of the new agent, and no hook sees `paseo agent update`. So the
+  ledger after a compaction and the lead guard are Claude hooks (`bin/mission-hook`); `bin/mission-setup` puts them
+  into the settings. The Stop hook is not put there: with it and the plugin both, a lead would be told twice.
 - **UI.** A workspace panel (a tab beside agents and files) with the board, and the road of the mission you pick. It
   reads the core through a plugin RPC.
 
@@ -66,6 +68,18 @@ A bare process start: bun 6 ms, node 48 ms. So the bin runs on bun (node works, 
 The import of `@getpaseo/client`: 220-260 ms on bun, about 400 ms on node; one file from a bundler is not faster.
 Connect: about 30 ms. The two list calls: about 25 ms.
 So road, status and board reach 5x with the bin as written. **Doctor does not**: the client import alone takes 2x the time doctor may take.
+
+Measured at the end, with `scripts/bench.ts` (median of 10, the bin asks the running plugin, the same loaded box):
+| | bash | new | faster |
+|---|---|---|---|
+| status | 8211 ms | 53 ms | 156x |
+| board | 9281 ms | 62 ms | 151x |
+| doctor | 540 ms | 49 ms | 11x |
+| road | 36 ms | 33 ms | 1.1x |
+
+Road was measured too slow at the start (98-107 ms, through a shell wrapper). It is a read of one file, and takes
+bash 36 ms. An empty bun script alone starts in 5 ms, so no bin on bun or node gets to 7 ms. Inside the plugin, as
+an agent tool, road takes about 1 ms. The human decides (leg `bench`).
 
 ## Decided: bin-data = A (the human, 2026-12-01)
 Where does the bin get its Paseo data?
@@ -94,4 +108,4 @@ retire) -> `bin` -> `tools` (plugin, installs as `mission-test`) -> `socket` (bi
 Everything in this repo. Nothing outside it, except the test config file and the test install of the plugin.
 
 ## Now
-The road is in the ledger: `mission road mission/plugin`. Nothing waits on the human.
+The road is in the ledger: `mission road mission/plugin`. Legs `codex`, `inject`, `diffs` and `bench` wait on the human.

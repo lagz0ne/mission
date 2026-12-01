@@ -10,21 +10,42 @@ A new machine needs `paseo plugin install <git url>` and one config file.
 ## Done
 - Mission page agreed by the human 2026-12-01. bin-data = A: the bin asks the running plugin over a local socket;
   `@getpaseo/client` is the fallback.
-- The core (`server/core/`): all 19 commands, the same text as the bash CLI. 40 golden cases (`test/golden/`), recorded
+- The core (`server/core/`): all 19 commands, the same text as the bash CLI. 44 golden cases (`test/golden/`), recorded
   from the bash CLI on a made-up world (`test/world.ts`) with a made-up Paseo (`test/fake-paseo.ts`, `test/paseo-shim.ts`).
-- The bin (`bin/mission`, `bin/mission.ts`) and the connection to the daemon (`server/daemon-port.ts`). On the real
-  daemon, status, list, doctor and board print the same bytes as bash (`bun run live:compare`, read only).
-- The plugin (`index.server.ts`, `server/tools.ts`): one agent tool for each command. It is installed on the first
-  machine from the git URL under the test id `mission-test`; `paseo plugin logs mission-test` shows no error.
-- Two cross-reviews by a fresh Opus agent (codex has no login). All points fixed, except those under "Differences".
+- The bin (`bin/mission`, `bin/mission.ts`, `bin/run.ts`) and the connection to the daemon (`server/daemon-port.ts`).
+  On the real daemon, status, list, doctor and board print what bash prints (`bun run live:compare`, read only).
+- The plugin (`index.server.ts`, `server/plugin.ts`, `server/tools.ts`): one agent tool for each command. It is
+  installed on the first machine from the git URL under the test id `mission-test`; its log shows no error.
+- The socket (`server/socket.ts`): the running plugin gives the bin its Paseo data, and runs for it each command that
+  only reads (road, status, board, list, rules, doctor without --fix, ledger without --verify). A check and each
+  write stay in the bin. Both ends compare a mark of the core code (`server/stamp.ts`); when the marks differ, or no
+  plugin answers, or the plugin is busy or silent, the bin runs the command itself.
+- The bench (`scripts/bench.ts`), run on the real daemon, median of 10, a shared box so rough: status 8211 to 53 ms
+  (156x), board 9281 to 62 ms (151x), doctor 540 to 49 ms (11x), road 36 to 33 ms (1.1x). Road is under 5x: see
+  "Waiting on the human".
+- The lead hooks. As plugin hooks (`server/lead-hooks.ts`): the rules of a lead in its system prompt at each open of
+  its session, and the road nudge after a turn, as one message, for the leads of each provider. As Claude Code hooks
+  (`bin/mission-hook guard | session-start`): the lead guard and the ledger after a compaction, which Paseo has no
+  hook for. `mission-hook stop` is the road nudge the old way, inside the turn; the setup does not put it in, so a
+  lead is not told twice. 58 cases recorded from the three bash hooks (`test/golden-hooks.json`) pass.
+- The setup (`bin/mission-setup`): launchers for `mission` and `mission-hook` in a folder on the PATH, and the two
+  hooks merged into the settings of Claude Code after a copy of the file. Proved on a copy of the real settings file;
+  the real file and `~/.local/bin` were not touched.
+- Five cross-reviews by a fresh Opus agent (codex has no login). All points fixed, except those under "Differences".
 
 ## In flight
-In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`, `bin` and `tools` are done in
-code; they close when the human has answered leg `codex` (who reviews).
+In the ledger: `mission ledger mission/plugin --verify`. Streams `core`, `paseo`, `bin`, `tools`, `socket` and
+`hooks` are done in code; they close when the human has answered leg `codex` (who reviews).
 
 ## Next steps
-1. Legs in road order: `mission road mission/plugin`. Next in code: `socket`, `hooks`, `tab`, `bench`, `readme`, `proof`.
-2. Leg `hooks`: the Stop hook is the road nudge only. Do not port a compaction count or an age limit (see Decisions).
+1. Legs in road order: `mission road mission/plugin`. Next in code: `tab`, `readme`, `proof`.
+2. Leg `tab`: a workspace panel with the board and the road, over a plugin RPC (`server.handle`). The client entry
+   `index.client.tsx` is empty now.
+3. Leg `readme`: 5 steps: install the plugin, write the config file, run `mission-setup`, (the Paseo setting for
+   agent tools, when the human has answered leg `inject`), check with `mission doctor`.
+4. Leg `proof`: a sandbox lead on the cheapest model; compare a real `send` and `retire` with bash; see the road
+   nudge and the rules arrive in a real session.
+5. `mission-health` is not ported yet.
 
 ## Waiting on the human
 - Leg `codex`: codex is not logged in on the first machine, so no cross-review by a second model family.
@@ -33,16 +54,28 @@ code; they close when the human has answered leg `codex` (who reviews).
   (`create_agent`, `kill_agent`, `update_agent` ...), which pass by the lead guard unless they are switched off for
   the provider (`agents.providers.<id>.paseoTools.disabledTools`).
 - Leg `diffs`: the differences below.
+- Leg `bench`: road is 1.1x, not 5x. Bash road reads one file in about 36 ms and asks Paseo nothing. An empty bun
+  script alone starts in 5 ms, and the bin needs about 30 ms (start, load, one talk with the plugin). Inside the
+  plugin, as an agent tool, road takes about 1 ms. A lean client could reach about 20 ms; only a native client
+  (a compiled binary) could reach 5x.
 
-## Differences from the bash CLI (each needs the human's yes; none has it yet)
+## Differences from the bash tools (each needs the human's yes; none has it yet)
 1. A missing argument. Bash prints its own inner text (`<file>: line N: 1: give ...`). The new tools print `mission: give ...`.
 2. A project with no ledger folder. Bash lets a `find: ... No such file or directory` line through. The new tools print nothing.
 3. start, new or reporter for a mission with two workspaces that carry its key. Bash prints the error, goes on, puts
    the key on a third workspace found by name and starts the lead. The new tools stop after the error (exit 1).
 4. A live lead with no workspace id. In bash the jq of `taken` fails, so the mission counts as free and a second lead
    starts. The new tools say "has a lead" and stop.
+5. Paseo cannot be read (the daemon is down). Bash start and new go on and start a lead, and adopt changes the labels
+   before it stops. The new tools stop at the first read that fails.
+6. The road nudge is one message after the turn, where the Stop hook of the bash tools holds the turn back: Paseo
+   cannot hold a turn. So the human sees the turn end, and then the lead goes on. The words are the same.
+   `mission-hook stop` still does it the old way for a lead on Claude; with it and the plugin both, a lead that does
+   not mend its report is told twice, so the setup leaves it out.
+7. New, not in bash: a lead gets its rules in its system prompt when its session opens. The text is that of `mission rules`.
 Kept as in bash, on purpose: retire sets `role=retired` before the archive of a running lead fails; a lead with a
-missing label shifts the columns of status (`alpha/?`); `--verify` doubles a backslash; the example names in texts.
+missing label shifts the columns of status (`alpha/?`); `--verify` doubles a backslash; the example names in texts;
+the log of the road nudge stays `~/.cache/lead-budget/road-nudge.log`.
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-01: the repo is public (MIT). Nothing personal or machine-specific in any commit. Golden ledgers are scrubbed.
@@ -53,21 +86,35 @@ missing label shifts the columns of status (`alpha/?`); `--verify` doubles a bac
   report with no road, and nothing else.
 
 ## Traps
-- The bash CLI and its helpers are read only, and are not in this repo (they hold machine facts). Tests use recorded outputs.
+- The bash tools are read only, and are not in this repo (they hold machine facts). Tests use recorded outputs.
   A new golden case: add it to `test/cases.ts` or `test/paseo-cases.ts`, then `bun scripts/golden-record.ts "<name>"`.
+  A new hook case: `test/hook-cases.ts`, then `bun scripts/golden-record-hooks.ts`.
+- A change in `server/core/` needs `bun scripts/stamp.ts`; a test fails when the mark is old.
 - The test install: the one config file (`~/.config/mission/config.json`) names only a sandbox project while the id is
   `mission-test`. Never run `doctor --fix`, `send`, `retire` or `adopt` against a live lead from it.
-  Update it with `paseo plugin update mission-test`; it loads in about 8 s.
-- Paseo bundles only `index.server.ts`, `index.client.tsx` and the folders `client/`, `server/`, `shared/`. A git
-  install has no `node_modules`: the `build` step in `paseo-plugin.json` runs `npm install` for `@getpaseo/client`.
+  Update it with `paseo plugin update mission-test --yes`; it loads in about 8 s.
+- Paseo keeps an installed plugin in `<paseo home>/plugins/<id>/<some id>/checkout`, and `<some id>` is new after
+  each update. A link to `bin/mission` breaks; the launchers of `mission-setup` look for the folder at each call.
+- Paseo bundles only `index.server.ts`, `index.client.tsx` and the folders `client/`, `server/`, `shared/`, and runs
+  the bundle from memory: the plugin cannot learn its own folder or its own id. A git install has no `node_modules`:
+  the `build` step in `paseo-plugin.json` runs `npm install` for `@getpaseo/client`.
 - In the plugin process: no `import.meta.url`, the working folder is the home folder, the environment has only
   `PASEO_HOME`. The bundle is 10 MB (the client checks each message of the daemon), so the connection loads at the
-  first tool call that needs Paseo.
+  first call that needs Paseo.
 - `agent.open.before` waits: Paseo opens no agent until it returns. It must never throw.
+- `agent.create.before` does not get the labels of the new agent, and no hook sees `paseo agent update`: the lead
+  guard cannot be a plugin hook. Paseo has no hook for a compaction, and `agent.turn.after` cannot hold a turn back.
+- The road nudge is sent with `activeTurnBehavior: "steer"`: a message with no source agent cannot wait in line, and
+  without "steer" it would cut off a turn that the human started in the meantime.
+- A command that the plugin runs for the bin shares one thread with the agent tools: status and board hold it for
+  some ten ms. The plugin runs 4 at one time; one more runs in the bin.
+- The guard of the bash tools is live on the first machine: a shell command with the text `paseo run` and
+  `role=lead` in it is denied, also inside a test command line. Put such text in a file.
 - Time a command inside one process (`spawnSync` + `hrtime`). A shell wrapper adds about 90 ms to each run.
 - The import of `@getpaseo/client` costs about 260 ms on bun and 400 ms on node. One bundled file is not faster.
-- Paseo cannot block a turn (`agent.turn.after` does not wait) and has no hook for a compaction or `paseo agent update`.
-- The box is shared and loaded: speed numbers are rough. Alternate bash and new runs in a bench.
+- On bun, `process.stdin` as a stream costs about 15 ms; `Bun.stdin.text()` costs 1. The guard hook uses the second.
+- The box is shared and loaded: speed numbers are rough. The bench takes turns between bash and new. Status and board
+  show the context size of running leads, which moves between two calls: unequal pairs there are not a fault.
 - The sort order of `list` follows `sort` in an en_US.UTF-8 locale by rules found with tests (`collate` in
   `server/core/jq.ts`); 2 of 1500 sets of made-up words with signs inside still differ.
 
