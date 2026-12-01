@@ -14,7 +14,7 @@ try {
     cfg, agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", now: fixed ? () => fixed : undefined,
     check: runCheckProcess,
     // only a command that needs Paseo pays for the connection
-    paseo: async () => { const d = await (await import("./daemon-port.ts")).daemonPort(cfg, env); close = d.close; return d.port; },
+    paseo: async () => { const d = await (await import("../server/daemon-port.ts")).daemonPort(cfg, env); close = d.close; return d.port; },
     onOut: (t) => process.stdout.write(t), onErr: (t) => process.stderr.write(t),
   });
   code = r.code;

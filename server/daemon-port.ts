@@ -1,9 +1,10 @@
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
-// command that needs Paseo, and only once for a call.
+// command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
+// no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Config } from "../server/core/config.ts";
-import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "../server/core/port.ts";
+import type { Config } from "./core/config.ts";
+import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
   const parts: string[] = []; let rest = ms;
