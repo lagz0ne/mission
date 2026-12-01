@@ -22,7 +22,7 @@ describe("the plugin", () => {
     buildWorld();
     // no daemon of this machine is named here: a command that needs Paseo fails, it reaches nothing real
     const env = { HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: sock };
-    stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => { delete hooks[name]; }; }) as any }, env);
+    stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => { delete hooks[name]; }; }) as any, handle: (() => {}) as any }, env);
     for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((ok) => setTimeout(ok, 20));
   });
   test("an agent in a folder of a project gets the tools; another agent, and an open for the history, pass unchanged", async () => {

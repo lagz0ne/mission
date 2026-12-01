@@ -1,5 +1,5 @@
 // The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file,
-// the lead hooks that Paseo can run, and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
+// the lead hooks that Paseo can run, the view of the tab, and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { runCheckProcess } from "./core/check.ts";
 import { runCli } from "./core/cli.ts";
@@ -10,10 +10,12 @@ import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { runTool, TOOLS } from "./tools.ts";
+import { view } from "./view.ts";
+import { missionView } from "../shared/contracts.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
 
-export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: Record<string, string | undefined>): () => void {
+export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>): () => void {
   // read at each use: a change of the config file needs no reload of the plugin
   const config = (): Config => loadConfig(env);
 
@@ -71,6 +73,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook">, env: R
     // "steer": when the human started a new turn in the meantime, the words go into that turn; they never cut it off
     send: (id, text) => api.agents.ref(id).send(text, { activeTurnBehavior: "steer" }),
   }));
+
+  // The tab asks for the board and a road. It reads only, with the config as it is now.
+  server.handle(missionView, (input) => view(input, { cfg: config(), paseo }));
 
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
