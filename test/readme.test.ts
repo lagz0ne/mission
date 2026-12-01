@@ -36,6 +36,10 @@ test("the config file it shows is filled in, loads, and shows the defaults as th
 });
 test("each command, tool, file and flag it names is there", () => {
   for (const m of readme.matchAll(/`mission (start|new|adopt|doctor|status|road|board|[a-z]+) /g)) expect({ cmd: m[1], known: Object.hasOwn(COMMANDS, m[1]) }).toEqual({ cmd: m[1], known: true });
+  // also the commands in the blocks of shell lines
+  const inBlocks = [...readme.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((b) => b[1].split("\n")).map((l) => /^\s*mission ([a-z]+)\b/.exec(l)?.[1]).filter((c) => c !== undefined);
+  expect(inBlocks.length).toBeGreaterThanOrEqual(3);
+  for (const cmd of inBlocks) expect({ cmd, known: Object.hasOwn(COMMANDS, cmd) }).toEqual({ cmd, known: true });
   for (const m of readme.matchAll(/`(mission_[a-z]+)`/g)) expect({ tool: m[1], known: TOOLS.some((t) => t.name === m[1]) }).toEqual({ tool: m[1], known: true });
   for (const m of readme.matchAll(/`((?:bin|scripts|test|docs|server)\/[\w./-]*\w\/?)`/g)) expect({ path: m[1], there: existsSync(join(ROOT, m[1])) }).toEqual({ path: m[1], there: true });
   const setup = readFileSync(join(ROOT, "bin", "mission-setup.ts"), "utf8"), hook = readFileSync(join(ROOT, "bin", "mission-hook.ts"), "utf8");
