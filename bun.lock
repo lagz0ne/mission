@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "paseo-plugin-mission",
+      "dependencies": {
+        "@getpaseo/client": "0.17.6",
+      },
       "devDependencies": {
         "@getpaseo/plugin": "0.17.6",
         "@types/bun": "^1.2.0",

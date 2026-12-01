@@ -1,0 +1,7 @@
+#!/bin/sh
+# mission: the command line of the mission tools. It runs with bun, which starts fast; with node when there is no bun.
+self="$0"
+if [ -L "$self" ]; then self="$(readlink -f "$self" 2>/dev/null || readlink "$self")"; fi
+dir="$(cd "$(dirname "$self")" && pwd)"
+if command -v bun >/dev/null 2>&1; then exec bun "$dir/mission.ts" "$@"; fi
+exec node "$dir/mission.ts" "$@"
