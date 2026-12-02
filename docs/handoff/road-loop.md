@@ -19,9 +19,9 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   `ledger.legSpan`, by line order, not by time; the gate uses it. Bench: `--extra "<command words>"` times a new command.
 - The binary with note and leg show is installed (06:36, 6cb4957; way back: `bun scripts/switch.ts back`). No gate in it yet.
 
-- measure (8c011c0): `bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]` measures a lead session.
+- measure (8c011c0, 6a6df50): `bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]` measures a lead session.
   15 lead sessions, 5 heavy (4-13 compactions): average context per call 214k; about 1.6 legs a compaction;
-  few files read again after a compaction (62 in 47); tool output 3583k > scripts 1502k > thinking 738k > text 220k
+  few files read again after a compaction (37 in 47); tool output 3583k > scripts 1502k > thinking 738k > text 220k
   rough tokens; 156 images. Outputs over 5k tokens are 4-23% of output. (The earlier "half is my own scripts"
   was wrong: calls inside a code-mode script are isVirtual lines, not context.)
 
