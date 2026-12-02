@@ -6,7 +6,9 @@
 // Numbers on a shared box are rough. The commands only read.
 // Two more numbers explain the result: what an empty script costs to start (no command of a bin can be faster), and
 // what a command costs inside the running plugin, where no process starts (so it is for an agent tool).
-//   bun scripts/bench.ts <project>/<slug> [--runs N] [--check] [--no-socket] [--json <file>]
+//   bun scripts/bench.ts <project>/<slug> [--runs N] [--check] [--no-socket] [--json <file>] [--new <bin>]
+// --new: the new bin to time, such as the compiled dist/mission (bun run build); default bin/mission.
+// "cold" is the command with no argument: the usage line, so the start of the bin and little else.
 // <project>/<slug>: the mission for road. --check: exit 1 when a command is under 5 times faster.
 // --no-socket: the new bin makes its own connection to the daemon, as on a machine where the plugin does not run.
 // It needs the bash CLI (MISSION_BASH_BIN, default ~/.local/bin) and the config file of the new tools.
@@ -17,14 +19,14 @@ import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { type SocketClient, socketPort } from "../server/socket.ts";
 
-const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json"];
+const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json", "--new"];
 const flag = (n: string): boolean => args.includes(n), value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const mission = args.find((a, i) => !a.startsWith("-") && !WITH_VALUE.includes(args[i - 1] ?? "") && /^[^/]+\/.+/.test(a));
 if (!mission) { console.error("give the mission for road: bun scripts/bench.ts <project>/<slug>"); process.exit(2); }
 const RUNS = Number(value("--runs") ?? 10), WANT = 5;
 if (!Number.isInteger(RUNS) || RUNS < 1) { console.error("--runs takes a whole number, 1 or more"); process.exit(2); }
 const BASH = join(process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin"), "mission");
-const NEW = join(import.meta.dir, "..", "bin", "mission");
+const NEW = value("--new") ?? join(import.meta.dir, "..", "bin", "mission");
 const cfg = loadConfig(), noSocket = flag("--no-socket"), env = { ...process.env, ...(noSocket ? { MISSION_SOCKET: "off" } : {}) };
 
 // does the new bin really get its answers from a running plugin? A socket file alone does not say so.
@@ -43,7 +45,7 @@ const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - 
 console.log(`${RUNS} runs each, bash and new in turn; the new bin ${how}`);
 console.log("command   bash ms    new ms   faster   slowest new   equal output");
 const rows: { name: string; before: number; after: number; unit: string }[] = [];
-const CMDS = [["status"], ["road", mission], ["board"], ["doctor"]];
+const CMDS = [[], ["road", mission], ["who"], ["status"], ["board"]];
 let low = 0, differ = 0;
 for (const argv of CMDS) {
   const b: number[] = [], n: number[] = []; let same = 0;
@@ -56,8 +58,9 @@ for (const argv of CMDS) {
   const mb = median(b), mn = median(n), times = mb / mn;
   if (times < WANT) low++;
   if (same < RUNS) differ++;
-  rows.push({ name: argv[0], before: Math.round(mb), after: Math.round(mn), unit: "ms" });
-  console.log(`${argv[0].padEnd(8)} ${mb.toFixed(0).padStart(8)}  ${mn.toFixed(0).padStart(8)}  ${(times.toFixed(1) + "x").padStart(7)}  ${(Math.max(...n).toFixed(0) + " ms").padStart(12)}   ${same} of ${RUNS} pairs`);
+  const name = argv[0] ?? "cold";
+  rows.push({ name, before: Math.round(mb), after: Math.round(mn), unit: "ms" });
+  console.log(`${name.padEnd(8)} ${mb.toFixed(0).padStart(8)}  ${mn.toFixed(0).padStart(8)}  ${(times.toFixed(1) + "x").padStart(7)}  ${(Math.max(...n).toFixed(0) + " ms").padStart(12)}   ${same} of ${RUNS} pairs`);
 }
 if (differ > 0) console.log("Pairs that are not equal: leads at work change numbers (context, state) between the two calls of a pair. When no pair of a command is equal, compare its two outputs by hand.");
 const empty = median(Array.from({ length: RUNS }, () => run(process.execPath, ["-e", "0"]).ms));
@@ -70,7 +73,7 @@ if (plugin?.sameCode) {
       const t: number[] = [];
       for (let i = 0; i < RUNS; i++) { const a = performance.now(); await plugin.run({ argv, cfg, agentId: "", taskActor: "" }, () => {}, () => {}); t.push(performance.now() - a); }
       const m = median(t);
-      inside.push(`${argv[0]} ${m < 10 ? m.toFixed(1) : m.toFixed(0)} ms`);
+      inside.push(`${argv[0] ?? "cold"} ${m < 10 ? m.toFixed(1) : m.toFixed(0)} ms`);
     }
     console.log(`inside the running plugin (no process starts, as for an agent tool): ${inside.join(", ")}`);
   } catch (e) { console.log(`no number for a command inside the plugin: ${(e as Error).message}`); }
@@ -78,5 +81,5 @@ if (plugin?.sameCode) {
 await plugin?.close();
 const out = value("--json");
 if (out) writeFileSync(out, JSON.stringify(rows, null, 1) + "\n");
-console.log(low === 0 ? `each command is at least ${WANT} times faster` : `${low} of 4 commands are under ${WANT} times faster`);
+console.log(low === 0 ? `each command is at least ${WANT} times faster` : `${low} of ${CMDS.length} commands are under ${WANT} times faster`);
 process.exit(flag("--check") && low > 0 ? 1 : 0);

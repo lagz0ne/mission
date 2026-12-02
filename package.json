@@ -22,6 +22,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "bench": "bun scripts/bench.ts",
+    "build": "bun build --compile --bytecode --format esm --minify bin/mission.ts --outfile dist/mission",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.17.6",
+    "@tinkered/cli": "0.36.12",
     "@types/bun": "^1.2.0",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",
@@ -40,7 +42,8 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
-    "@getpaseo/client": "0.17.6"
+    "@getpaseo/client": "0.17.6",
+    "@tinkered/core": "0.36.12"
   },
   "bin": {
     "mission": "bin/mission",
