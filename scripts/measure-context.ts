@@ -33,7 +33,7 @@ export function readsOf(name: string, input: J): string[] {
   if (name === "Read" && typeof input.file_path === "string") return [input.file_path];
   const s = String(input.code ?? input.command ?? ""), out: string[] = [];
   for (const m of s.matchAll(/\b(?:file|Read)\(\s*(?:\{\s*file_path:\s*)?["'`]([^"'`\n]+)["'`]/g)) out.push(m[1]);
-  for (const m of s.matchAll(/\b(?:cat|head|tail)\s+(?:-\S+\s+(?:\d+\s+)?)*([^\s|;&<>()'"`]+)/g)) out.push(m[1]);
+  for (const m of s.matchAll(/(?:^|[;&|\n(`])[ \t]*(?:cat|head|tail)[ \t]+(?:-[^\s;|&]+[ \t]+(?:\d+[ \t]+)?)*([^\s|;&<>()'"`]+)/g)) if (!m[1].includes("$" + "{") && !m[1].startsWith("-")) out.push(m[1]);
   return out;
 }
 
@@ -46,30 +46,33 @@ export function measure(lines: J[], doneTimes: number[] = []): Report {
     segs.push(seg);
   };
   open(lines.find((l) => l.timestamp)?.timestamp ?? "", null, new Set());
-  let outTokens = 0;
+  let outTokens = 0, seen = "";
   const outs: number[] = [];
   const lastAt = Date.parse(lines.findLast((l) => l.timestamp)?.timestamp ?? "") || Infinity;
   for (const l of lines) {
     if (l.isSidechain || l.isVirtual) continue; // a subagent, or a tool call run inside a code-mode script: not in the context
-    if (l.type === "system" && l.subtype === "compact_boundary") { open(l.timestamp ?? "", l.compactMetadata?.preTokens ?? null, seg.readSet); continue; }
+    if (l.type === "system" && l.subtype === "compact_boundary") { open(l.timestamp ?? seen, l.compactMetadata?.preTokens ?? null, seg.readSet); continue; }
+    if (l.timestamp) seen = l.timestamp;
+    const here = (f: string) => (l.cwd && f.startsWith(l.cwd + "/") ? f.slice(l.cwd.length + 1) : f);
     const c = l.message?.content;
     if (l.type === "assistant" && l.message) {
       const u = l.message.usage, id = l.message.id ?? l.uuid;
-      if (u && l.message.model !== "<synthetic>" && !ids.has(id)) { ids.set(id, 1); seg.calls++; seg.ctx.push((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); outTokens += u.output_tokens ?? 0; }
+      if (u && l.message.model !== "<synthetic>" && (id === undefined || !ids.has(id))) { if (id !== undefined) ids.set(id, 1); seg.calls++; seg.ctx.push((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); outTokens += u.output_tokens ?? 0; }
       for (const p of Array.isArray(c) ? c : []) {
-        if (p.type === "text") seg.kinds.text += rough(p.text);
-        else if (p.type === "thinking") seg.kinds.thinking += rough(p.thinking);
-        else if (p.type === "tool_use") {
+        if (p?.type === "text") seg.kinds.text += rough(p.text);
+        else if (p?.type === "thinking") seg.kinds.thinking += rough(p.thinking);
+        else if (p?.type === "tool_use") {
           const n = rough(p.input); seg.kinds.toolIn += n; seg.byTool[p.name] = (seg.byTool[p.name] ?? 0) + n; seg.uses++;
-          for (const f of readsOf(p.name, p.input ?? {})) { seg.reads++; if (seg.uses <= REREAD_WINDOW && seg.prevReads.has(f) && !seg.readSet.has(f)) seg.reread++; seg.readSet.add(f); }
+          for (const f of readsOf(p.name, p.input ?? {}).map(here)) { seg.reads++; if (seg.uses <= REREAD_WINDOW && seg.prevReads.has(f) && !seg.readSet.has(f)) seg.reread++; seg.readSet.add(f); }
         }
       }
     } else if (l.type === "user" && l.message) {
       if (l.isCompactSummary) { seg.kinds.summary += rough(c); continue; }
       if (typeof c === "string") { if (!l.isMeta) seg.kinds.human += rough(c); continue; }
       for (const p of Array.isArray(c) ? c : []) {
-        if (p.type === "tool_result") { const [n, im] = outSize(p.content); seg.kinds.toolOut += n; seg.images += im; outs.push(n); }
-        else if (p.type === "text" && !l.isMeta) seg.kinds.human += rough(p.text);
+        if (p?.type === "tool_result") { const [n, im] = outSize(p.content); seg.kinds.toolOut += n; seg.images += im; outs.push(n); }
+        else if (p?.type === "text" && !l.isMeta) seg.kinds.human += rough(p.text);
+        else if (p?.type === "image") { seg.images++; seg.kinds.human += IMAGE; }
       }
     }
   }
@@ -77,16 +80,17 @@ export function measure(lines: J[], doneTimes: number[] = []): Report {
     const s = segs[i], end = segs[i + 1]?.at ?? lastAt + 1;
     s.legsDone = doneTimes.filter((t) => t >= s.at && t < end).length;
     s.ctxAvg = s.ctx.length ? Math.round(s.ctx.reduce((a, b) => a + b, 0) / s.ctx.length) : 0;
-    s.ctxMax = s.ctx.length ? Math.max(...s.ctx) : 0;
+    s.ctxMax = s.ctx.reduce((a, b) => Math.max(a, b), 0);
   }
   const all = segs.flatMap((s) => s.ctx), k = kinds(), byTool: Record<string, number> = {};
   for (const s of segs) { add(k as any, s.kinds as any); add(byTool, s.byTool); }
   const clean = segs.map(({ ctx, readSet, prevReads, uses, at, ...s }) => s);
   const so = [...outs].sort((a, b) => a - b), tot = so.reduce((a, b) => a + b, 0) || 1, big = (lo: number) => so.filter((n) => n > lo);
   const pct = (lo: number) => Math.round((100 * big(lo).reduce((a, b) => a + b, 0)) / tot);
-  const o: Outs = { n: so.length, p50: so[so.length >> 1] ?? 0, p90: so[Math.floor(so.length * 0.9)] ?? 0, max: so.at(-1) ?? 0,
+  const rank = (q: number) => so[Math.max(0, Math.ceil(so.length * q) - 1)] ?? 0; // nearest rank
+  const o: Outs = { n: so.length, p50: rank(0.5), p90: rank(0.9), max: so.at(-1) ?? 0,
     over2k: big(2000).length, over5k: big(5000).length, pctOver2k: pct(2000), pctOver5k: pct(5000) };
-  return { outs: o, images: clean.reduce((a, s) => a + s.images, 0), calls: all.length, ctxAvg: all.length ? Math.round(all.reduce((a, b) => a + b, 0) / all.length) : 0, ctxMax: all.length ? Math.max(...all) : 0,
+  return { outs: o, images: clean.reduce((a, s) => a + s.images, 0), calls: all.length, ctxAvg: all.length ? Math.round(all.reduce((a, b) => a + b, 0) / all.length) : 0, ctxMax: all.reduce((a, b) => Math.max(a, b), 0),
     outTokens, compactions: segs.length - 1, legsDone: clean.reduce((a, s) => a + s.legsDone, 0), kinds: k, byTool, segs: clean };
 }
 

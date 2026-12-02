@@ -20,7 +20,8 @@ const lines = [
   ask(3, "a2", 3000, [use("REPL", { code: "await file('src/c.ts').text()" }), { type: "text", text: "w".repeat(40) }]),
   { type: "system", subtype: "compact_boundary", timestamp: T(10), compactMetadata: { trigger: "auto", preTokens: 3100 } },
   { type: "user", timestamp: T(10), isCompactSummary: true, message: { content: "s".repeat(800) } },
-  ask(11, "a3", 500, [use("Read", { file_path: "src/a.ts" }), use("Read", { file_path: "src/a.ts" }), use("Read", { file_path: "src/new.ts" })]),
+  { ...ask(11, "a3", 500, []), cwd: "/w/repo", message: { id: "a3", content: [null, use("Read", { file_path: "/w/repo/src/a.ts" }), use("Read", { file_path: "src/a.ts" }), use("Read", { file_path: "src/new.ts" })], usage: { input_tokens: 10, cache_read_input_tokens: 490, output_tokens: 5 } } },
+  { type: "user", timestamp: T(12), message: { content: [{ type: "text", text: "a screenshot" }, { type: "image", source: { data: "B".repeat(5000) } }] } },
   { type: "user", timestamp: T(12), isSidechain: true, message: { content: "a subagent line, not counted" } },
   { type: "system", subtype: "compact_boundary", timestamp: T(20), compactMetadata: { trigger: "manual", preTokens: 900 } },
   ask(21, "a4", 700, [use("Bash", { command: "head -n 5 src/new.ts | wc -l" })]),
@@ -33,15 +34,19 @@ describe("measure-context", () => {
     expect(readsOf("Read", { file_path: "x.ts" })).toEqual(["x.ts"]);
     expect(readsOf("REPL", { code: "await Read({ file_path: \"y.md\" }); file(`z.json`).json()" })).toEqual(["y.md", "z.json"]);
     expect(readsOf("Bash", { command: "tail -n 20 log.txt; cat a b" })).toEqual(["log.txt", "a"]);
+    // from the cross-review: words that are no file
+    expect(readsOf("Bash", { command: "git log | head -20; echo done" })).toEqual([]);
+    expect(readsOf("Bash", { command: "ls | tail -5\nrg foo src" })).toEqual([]);
+    expect(readsOf("REPL", { code: "// read the head of the file\nawait $`cat -n ${p}`; await $`cat -n src/d.ts`" })).toEqual(["src/d.ts"]);
   });
   test("a transcript with two compactions", () => {
     const r = measure(lines, doneTimesOf(ledger));
     expect({ calls: r.calls, ctxAvg: r.ctxAvg, ctxMax: r.ctxMax, outTokens: r.outTokens, compactions: r.compactions, legsDone: r.legsDone })
       .toEqual({ calls: 4, ctxAvg: 1300, ctxMax: 3000, outTokens: 20, compactions: 2, legsDone: 2 });
     expect(r.segs.map((s) => [s.calls, s.preTokens, s.legsDone, s.reads, s.reread])).toEqual([[2, null, 1, 3, 0], [1, 3100, 1, 3, 1], [1, 900, 0, 1, 1]]);
-    expect(r.kinds).toEqual({ toolIn: r.kinds.toolIn, toolOut: 1703, thinking: 20, text: 10, human: 10, summary: 200 });
+    expect(r.kinds).toEqual({ toolIn: r.kinds.toolIn, toolOut: 1703, thinking: 20, text: 10, human: 1613, summary: 200 });
     expect(Object.keys(r.byTool).sort()).toEqual(["Bash", "REPL", "Read"]);
-    expect(r.images).toBe(1);
-    expect(r.outs).toEqual({ n: 2, p50: 1603, p90: 1603, max: 1603, over2k: 0, over5k: 0, pctOver2k: 0, pctOver5k: 0 });
+    expect(r.images).toBe(2);
+    expect(r.outs).toEqual({ n: 2, p50: 100, p90: 1603, max: 1603, over2k: 0, over5k: 0, pctOver2k: 0, pctOver5k: 0 });
   });
 });
