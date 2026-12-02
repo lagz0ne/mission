@@ -13,7 +13,9 @@ import { join, resolve } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 
 const args = process.argv.slice(2), value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
-const BASH = join(process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin"), "mission");
+// after the switch the bash CLI is kept as mission.bash beside the bin
+const BIN_DIR = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
+const BASH = existsSync(join(BIN_DIR, "mission.bash")) ? join(BIN_DIR, "mission.bash") : join(BIN_DIR, "mission");
 const NEW = resolve(value("--new") ?? join(import.meta.dir, "..", "bin", "mission"));
 const cfg = loadConfig();
 const env = { ...process.env, MISSION_SOCKET: "off" };

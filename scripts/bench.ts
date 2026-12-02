@@ -17,7 +17,7 @@
 // --no-socket: the new bin makes its own connection to the daemon, as on a machine where the plugin does not run.
 // It needs the bash CLI (MISSION_BASH_BIN, default ~/.local/bin) and the config file of the new tools.
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
@@ -29,7 +29,9 @@ const mission = args.find((a, i) => !a.startsWith("-") && !WITH_VALUE.includes(a
 if (!mission) { console.error("give the mission for road: bun scripts/bench.ts <project>/<slug>"); process.exit(2); }
 const RUNS = Number(value("--runs") ?? 10), WANT = 5;
 if (!Number.isInteger(RUNS) || RUNS < 1) { console.error("--runs takes a whole number, 1 or more"); process.exit(2); }
-const BASH = value("--old") ?? join(process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin"), "mission");
+// after the switch the bash CLI is kept as mission.bash beside the bin
+const BIN_DIR = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
+const BASH = value("--old") ?? (existsSync(join(BIN_DIR, "mission.bash")) ? join(BIN_DIR, "mission.bash") : join(BIN_DIR, "mission"));
 const envOf = (n: string): Record<string, string> => Object.fromEntries(args.flatMap((a, i) => (a === n && args[i + 1]?.includes("=") ? [[args[i + 1].slice(0, args[i + 1].indexOf("=")), args[i + 1].slice(args[i + 1].indexOf("=") + 1)]] : [])));
 const OLD_ENV = envOf("--old-env"), NEW_ENV = envOf("--new-env");
 const NEW = value("--new") ?? join(import.meta.dir, "..", "bin", "mission");
@@ -52,7 +54,7 @@ console.log(`${RUNS} runs each, ${value("--old") ? "old" : "bash"} and new in tu
 if (value("--old")) console.log("the column bash ms is the old bin: " + BASH + (Object.keys(OLD_ENV).length ? " with " + JSON.stringify(OLD_ENV) : "") + (Object.keys(NEW_ENV).length ? "; new with " + JSON.stringify(NEW_ENV) : ""));
 console.log("command   bash ms    new ms   faster   slowest new   equal output");
 const rows: { name: string; before: number; after: number; unit: string }[] = [];
-const CMDS = [[], ["road", mission], ["who"], ["status"], ["board"]];
+const CMDS = [[], ["road", mission], ["ledger", mission], ["who"], ["status"], ["board"]];
 let low = 0, differ = 0;
 for (const argv of CMDS) {
   const b: number[] = [], n: number[] = []; let same = 0;
