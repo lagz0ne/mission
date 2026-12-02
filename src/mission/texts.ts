@@ -10,6 +10,10 @@ export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only 
 
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> <leg> [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
+/** Two lines of the lead rules (the human's yes, 2026-12-02, road-loop): notes on legs, and small results. KEY is filled in. */
+export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a tool output goes on its leg, not only in the context: mission note KEY <leg> "<fact, file or commit>". mission leg show KEY <leg> gives the notes back after a compaction.\n' +
+  "Context: return the lines you need (a preview, a count), not whole files or outputs; run a long script from a file by its path; change a file with an edit, not a rewrite.\n";
+
 /** The rules of a lead of a mission. */
 export const rulesLead = operation({
   label: "texts.rulesLead",
@@ -43,6 +47,7 @@ export const rulesLead = operation({
     "Road: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n" +
     "  mission leg " + v.p + "/" + v.s + " <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n" +
     "  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\n" +
+    RULES_NOTES.replaceAll("KEY", v.p + "/" + v.s) +
     "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block. Then the news. Then the end line.\n" +
     "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +
     "Open a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\n" +

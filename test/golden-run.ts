@@ -31,5 +31,12 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     expect({ what, code: r.code }).toEqual({ what, code: g.code });
   }
   expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
-  expect(loadState(STATE).calls).toEqual(gold.paseo);
+  // the prompts and rules sent to Paseo change as the output does
+  const deep = (v: unknown): unknown => {
+    if (typeof v === "string") return delta(v);
+    if (Array.isArray(v)) return v.map((x: unknown) => deep(x));
+    if (v === null || typeof v !== "object") return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]): [string, unknown] => [k, deep(x)]));
+  };
+  expect(loadState(STATE).calls as unknown).toEqual(deep(gold.paseo));
 }
