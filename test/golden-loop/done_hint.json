@@ -254,12 +254,196 @@
   },
   {
    "argv": [
+    "leg",
+    "gamma/hint",
+    "h",
+    "next",
+    "plan A of h"
+   ],
+   "stdout": "road gamma/hint: h next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "h",
+    "a fact of plan A of h"
+   ],
+   "stdout": "note gamma/hint: h (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "h",
+    "cut"
+   ],
+   "stdout": "road gamma/hint: h cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "h",
+    "done",
+    "h done in a new life"
+   ],
+   "stdout": "road gamma/hint: h done\nhint: no note on leg h; the next session knows only what notes say: mission note gamma/hint h \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "i",
+    "next",
+    "i"
+   ],
+   "stdout": "road gamma/hint: i next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "i",
+    "an early fact of i"
+   ],
+   "stdout": "note gamma/hint: i (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "i",
+    "now"
+   ],
+   "stdout": "road gamma/hint: i now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "i",
+    "ask",
+    "i waits"
+   ],
+   "stdout": "road gamma/hint: i ask\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "i",
+    "done"
+   ],
+   "stdout": "road gamma/hint: i done\nhint: no note on leg i; the next session knows only what notes say: mission note gamma/hint i \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "d",
+    "done",
+    "d again: still no note since now"
+   ],
+   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "j",
+    "next",
+    "j"
+   ],
+   "stdout": "road gamma/hint: j next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "j",
+    "now"
+   ],
+   "stdout": "road gamma/hint: j now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "j",
+    "now",
+    "j now again"
+   ],
+   "stdout": "road gamma/hint: j now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "j",
+    "a fact of j"
+   ],
+   "stdout": "note gamma/hint: j (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "j",
+    "ask",
+    "j waits"
+   ],
+   "stdout": "road gamma/hint: j ask\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "j",
+    "done"
+   ],
+   "stdout": "road gamma/hint: j done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
     "road",
     "gamma/hint",
     "--all"
    ],
    "bash": true,
-   "stdout": "gamma/hint · road · 12-01 04:00 UTC\n██████  6 of 6 legs done · 0 proven by a run\n\n  ✔? a      no note at all\n  ✔? b      b again, its note still counts\n  ✔? c      a note while next, never now\n  ✔? d      a note before now only\n  ✔? e      straight to done\n  ✔? f      plan B\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/hint · road · 12-01 04:00 UTC\n█████████  9 of 9 legs done · 0 proven by a run\n\n  ✔? a      no note at all\n  ✔? b      b again, its note still counts\n  ✔? c      a note while next, never now\n  ✔? d      d again: still no note since now\n  ✔? e      straight to done\n  ✔? f      plan B\n  ✔? h      h done in a new life\n  ✔? i      i waits\n  ✔? j      j waits\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
@@ -276,7 +460,7 @@
   }
  ],
  "wrote": {
-  "gamma/hint.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"a fact of b\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b is done (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"c\",\"text\":\"a fact of c\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"done\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"d\",\"text\":\"an early fact of d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"now\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"done\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"e\",\"state\":\"done\",\"text\":\"straight to done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"f\",\"text\":\"a fact of plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"cut\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"done\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b again, its note still counts\"}\n"
+  "gamma/hint.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"a fact of b\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b is done (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"c\",\"text\":\"a fact of c\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"done\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"d\",\"text\":\"an early fact of d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"now\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"done\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"e\",\"state\":\"done\",\"text\":\"straight to done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"f\",\"text\":\"a fact of plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"cut\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"done\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b again, its note still counts\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"h\",\"state\":\"next\",\"text\":\"plan A of h\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"h\",\"text\":\"a fact of plan A of h\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"h\",\"state\":\"cut\",\"text\":\"plan A of h\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"h\",\"state\":\"done\",\"text\":\"h done in a new life\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"i\",\"state\":\"next\",\"text\":\"i\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"i\",\"text\":\"an early fact of i\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"i\",\"state\":\"now\",\"text\":\"i\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"i\",\"state\":\"ask\",\"text\":\"i waits\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"i\",\"state\":\"done\",\"text\":\"i waits\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"done\",\"text\":\"d again: still no note since now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"j\",\"state\":\"next\",\"text\":\"j\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"j\",\"state\":\"now\",\"text\":\"j\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"j\",\"state\":\"now\",\"text\":\"j now again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"j\",\"text\":\"a fact of j\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"j\",\"state\":\"ask\",\"text\":\"j waits\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"j\",\"state\":\"done\",\"text\":\"j waits\"}\n"
  },
  "paseo": []
 }

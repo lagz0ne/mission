@@ -128,30 +128,32 @@ export const proven = operation({
 
 /** One leg's present life in the ledger: a leg name used again after a cut starts a new life. seg: the index of the
  *  first line of this life; run: the index of the line where its state now began; notes: its notes, oldest first;
- *  fresh: the notes after the leg became now (when it is now), else the notes of this life. Line order, not time, so two
- *  lines of the same second keep their order. */
+ *  fresh: the notes after the leg became now (when it is now), else the notes of this life; sinceNow: the notes after it
+ *  last became now in this life, whatever its state is now (all its notes when it never was now): the done hint.
+ *  Line order, not time, so two lines of the same second keep their order. */
 export const legSpan = operation({
   label: "ledger.legSpan",
   depends: { text },
-  run: ({ text: t }, { input }: { input: { lines: readonly Line[]; leg: string } }): { seg: number; run: number; state: string; notes: Line[]; fresh: number } => {
+  run: ({ text: t }, { input }: { input: { lines: readonly Line[]; leg: string } }): { seg: number; run: number; state: string; notes: Line[]; fresh: number; sinceNow: number } => {
     const { lines, leg } = input;
-    let seg = -1, run = -1, state = "", cut = false;
+    let seg = -1, run = -1, state = "", cut = false, lastNow = -1;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       if (!l || l.kind !== "leg" || l.leg !== leg) continue;
       const s = t.S(l.state);
-      if (seg === -1 || (cut && s !== "cut")) seg = i;
-      if (s !== state || seg === i) run = i;
+      if (seg === -1 || (cut && s !== "cut")) { seg = i; lastNow = -1; }
+      if (s !== state || seg === i) { run = i; if (s === "now") lastNow = i; }
       state = s; cut = s === "cut";
     }
-    const from = state === "now" ? run : seg, notes: Line[] = [];
-    let fresh = 0;
+    const from = state === "now" ? run : seg, since = lastNow !== -1 ? lastNow : seg, notes: Line[] = [];
+    let fresh = 0, sinceNow = 0;
     for (let i = seg + 1; seg !== -1 && i < lines.length; i++) {
       const l = lines[i];
       if (!l || l.kind !== "note" || l.leg !== leg) continue;
       notes.push(l);
       if (i > from) fresh++;
+      if (i > since) sinceNow++;
     }
-    return { seg, run, state, notes, fresh };
+    return { seg, run, state, notes, fresh, sinceNow };
   },
 });

@@ -62,6 +62,11 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", H, "e", "done", "straight to done"),
     s("leg", H, "f", "next", "plan A"), s("note", H, "f", "a fact of plan A"), s("leg", H, "f", "cut"), s("leg", H, "f", "next", "plan B"), s("leg", H, "f", "done"),
     s("leg", H, "b", "done", "b again, its note still counts"), s("leg", H, "g", "done"),
+    // from the cross-review: done right after a cut, a leg that left now before done, done twice
+    s("leg", H, "h", "next", "plan A of h"), s("note", H, "h", "a fact of plan A of h"), s("leg", H, "h", "cut"), s("leg", H, "h", "done", "h done in a new life"),
+    s("leg", H, "i", "next", "i"), s("note", H, "i", "an early fact of i"), s("leg", H, "i", "now"), s("leg", H, "i", "ask", "i waits"), s("leg", H, "i", "done"),
+    s("leg", H, "d", "done", "d again: still no note since now"),
+    s("leg", H, "j", "next", "j"), s("leg", H, "j", "now"), s("leg", H, "j", "now", "j now again"), s("note", H, "j", "a fact of j"), s("leg", H, "j", "ask", "j waits"), s("leg", H, "j", "done"),
     b("road", H, "--all"), b("ledger", H, "--all"),
   ] });
   return cases;

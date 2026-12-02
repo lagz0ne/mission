@@ -182,9 +182,11 @@ export const cmdLeg = operation({
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
     d.scope.run({ input: m });
-    d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}) } } });
+    const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}) };
+    d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}\n`);
-    if (state === "done" && d.legSpan.run({ input: { lines, leg: id } }).fresh === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
+    // with the done line, so a done right after a cut starts a new life (whose notes are none)
+    if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
   },
 });
 
