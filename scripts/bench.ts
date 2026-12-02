@@ -6,8 +6,12 @@
 // Numbers on a shared box are rough. The commands only read.
 // Two more numbers explain the result: what an empty script costs to start (no command of a bin can be faster), and
 // what a command costs inside the running plugin, where no process starts (so it is for an agent tool).
-//   bun scripts/bench.ts <project>/<slug> [--runs N] [--check] [--no-socket] [--json <file>] [--new <bin>]
+//   bun scripts/bench.ts <project>/<slug> [--runs N] [--check] [--no-socket] [--json <file>] [--new <bin>] [--old <bin>]
+//                        [--old-env K=V]... [--new-env K=V]...
 // --new: the new bin to time, such as the compiled dist/mission (bun run build); default bin/mission.
+// --old: the bin to time it against, in place of the bash CLI (such as the bin of an earlier build).
+// --old-env / --new-env K=V (may repeat): a variable for that side only, such as --old-env MISSION_TELEMETRY=off to time
+// what telemetry costs with one bin.
 // "cold" is the command with no argument: the usage line, so the start of the bin and little else.
 // <project>/<slug>: the mission for road. --check: exit 1 when a command is under 5 times faster.
 // --no-socket: the new bin makes its own connection to the daemon, as on a machine where the plugin does not run.
@@ -19,13 +23,15 @@ import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { type SocketClient, socketPort } from "../server/socket.ts";
 
-const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json", "--new"];
+const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json", "--new", "--old", "--old-env", "--new-env"];
 const flag = (n: string): boolean => args.includes(n), value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const mission = args.find((a, i) => !a.startsWith("-") && !WITH_VALUE.includes(args[i - 1] ?? "") && /^[^/]+\/.+/.test(a));
 if (!mission) { console.error("give the mission for road: bun scripts/bench.ts <project>/<slug>"); process.exit(2); }
 const RUNS = Number(value("--runs") ?? 10), WANT = 5;
 if (!Number.isInteger(RUNS) || RUNS < 1) { console.error("--runs takes a whole number, 1 or more"); process.exit(2); }
-const BASH = join(process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin"), "mission");
+const BASH = value("--old") ?? join(process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin"), "mission");
+const envOf = (n: string): Record<string, string> => Object.fromEntries(args.flatMap((a, i) => (a === n && args[i + 1]?.includes("=") ? [[args[i + 1].slice(0, args[i + 1].indexOf("=")), args[i + 1].slice(args[i + 1].indexOf("=") + 1)]] : [])));
+const OLD_ENV = envOf("--old-env"), NEW_ENV = envOf("--new-env");
 const NEW = value("--new") ?? join(import.meta.dir, "..", "bin", "mission");
 const cfg = loadConfig(), noSocket = flag("--no-socket"), env = { ...process.env, ...(noSocket ? { MISSION_SOCKET: "off" } : {}) };
 
@@ -36,13 +42,14 @@ if (!noSocket) {
   catch (e) { how = `runs each command itself: no plugin answers (${(e as Error).message})`; }
 }
 
-function run(bin: string, argv: string[]): { ms: number; out: string; err: string; code: number | null } {
-  const t = process.hrtime.bigint(), r = spawnSync(bin, argv, { encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024 });
+function run(bin: string, argv: string[], extra: Record<string, string> = {}): { ms: number; out: string; err: string; code: number | null } {
+  const t = process.hrtime.bigint(), r = spawnSync(bin, argv, { encoding: "utf8", env: { ...env, ...extra }, maxBuffer: 64 * 1024 * 1024 });
   return { ms: Number(process.hrtime.bigint() - t) / 1e6, out: r.stdout, err: r.stderr, code: r.status };
 }
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 
-console.log(`${RUNS} runs each, bash and new in turn; the new bin ${how}`);
+console.log(`${RUNS} runs each, ${value("--old") ? "old" : "bash"} and new in turn; the new bin ${how}`);
+if (value("--old")) console.log("the column bash ms is the old bin: " + BASH + (Object.keys(OLD_ENV).length ? " with " + JSON.stringify(OLD_ENV) : "") + (Object.keys(NEW_ENV).length ? "; new with " + JSON.stringify(NEW_ENV) : ""));
 console.log("command   bash ms    new ms   faster   slowest new   equal output");
 const rows: { name: string; before: number; after: number; unit: string }[] = [];
 const CMDS = [[], ["road", mission], ["who"], ["status"], ["board"]];
@@ -50,7 +57,7 @@ let low = 0, differ = 0;
 for (const argv of CMDS) {
   const b: number[] = [], n: number[] = []; let same = 0;
   for (let i = 0; i < RUNS; i++) {
-    const bashFirst = i % 2 === 0, first = run(bashFirst ? BASH : NEW, argv), second = run(bashFirst ? NEW : BASH, argv);
+    const bashFirst = i % 2 === 0, first = run(bashFirst ? BASH : NEW, argv, bashFirst ? OLD_ENV : NEW_ENV), second = run(bashFirst ? NEW : BASH, argv, bashFirst ? NEW_ENV : OLD_ENV);
     const x = bashFirst ? first : second, y = bashFirst ? second : first;
     b.push(x.ms); n.push(y.ms);
     if (x.out === y.out && x.err === y.err && x.code === y.code) same++;
