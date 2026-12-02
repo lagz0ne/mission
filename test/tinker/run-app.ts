@@ -1,0 +1,27 @@
+// Runs one step of a golden case through a real scope of the Tinker app, as cmds/mission.ts runs a command: a test
+// clock, the disk of the test world and the made-up Paseo. Used by the golden tests and the recorder of new commands.
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { disk } from "../../cmds/host.ts";
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import type { Host, PaseoPort } from "../../src/mission/types.ts";
+import type { Step } from "../cases.ts";
+import { fakePort } from "../fake-paseo.ts";
+import type { Ran } from "../golden-run.ts";
+import { ROOT, STATE, worldConfig } from "../world.ts";
+
+export async function runApp(st: Step, now: number): Promise<Ran> {
+  const said = { out: "", err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
+  const port: PaseoPort = fakePort(STATE, now);
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
+  const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT } });
+  await live.close();
+  return { stdout: said.out, stderr: said.err, code };
+}

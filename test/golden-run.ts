@@ -8,8 +8,10 @@ import { buildWorld, changes, GOLDEN, NOW, ROOT, settle, snapshot, STATE } from 
 
 export interface Ran { stdout: string; stderr: string; code: number }
 
-export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>): Promise<void> {
-  const file = join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
+/** delta: the changes of output from the bash CLI that the human said yes to (golden-delta.ts); dir: the golden files. */
+export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>, o: { dir?: string; delta?: (s: string) => string } = {}): Promise<void> {
+  const delta = o.delta ?? ((s: string) => s), dir = o.dir ?? GOLDEN;
+  const file = join(dir, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
   const gold = JSON.parse(readFileSync(file, "utf8"));
   buildWorld();
@@ -21,10 +23,10 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     const r = await exec(st, now);
     settle();
     const what = `step ${i + 1}: mission ${st.argv.join(" ")}`;
-    expect({ what, stdout: r.stdout }).toEqual({ what, stdout: g.stdout });
+    expect({ what, stdout: r.stdout }).toEqual({ what, stdout: delta(g.stdout) });
     // bash says a missing argument in its own words ("<file>: line 12: 2: give ..."); the new tools say it as "mission: give ..."
     // and "find" says that a project has no ledger folder yet; the new tools say nothing there
-    const said = g.stderr.split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
+    const said = delta(g.stderr).split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
     if (!/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: said });
     expect({ what, code: r.code }).toEqual({ what, code: g.code });
   }

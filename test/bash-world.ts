@@ -1,6 +1,6 @@
 // The bash tools in the test world, for the scripts that record golden files: the bash CLI with the projects of the
 // world, a "date" and a "jq" with a fixed clock, and the made-up Paseo. The bash tools are not in this repo.
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareBashPaseo } from "./bash-paseo.ts";
 import { NOW, PROJECTS, ROOT } from "./world.ts";
@@ -25,8 +25,9 @@ exec $real "\${a[@]}"
 `;
 /** Puts the bash tools of the folder "bin" into the world. Call it after buildWorld(). */
 export function prepareBash(bin: string): void {
-  // one line of the CLI is changed in the copy that runs: the list of projects, which the plugin reads from its config file
-  const src = readFileSync(join(bin, "mission"), "utf8");
+  // one line of the CLI is changed in the copy that runs: the list of projects, which the plugin reads from its config file.
+  // After the switch to the binary, the bash CLI is kept as mission.bash.
+  const src = readFileSync(join(bin, existsSync(join(bin, "mission.bash")) ? "mission.bash" : "mission"), "utf8");
   const patched = src.replace(/declare -A DIR=\([^)]*\)/, `declare -A DIR=(${PROJECTS.map((p) => `[${p}]="${ROOT}/proj/${p}"`).join(" ")})`);
   if (patched === src) throw new Error("the list of projects was not found in the bash CLI");
   const put = (f: string, text: string) => { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, text); chmodSync(f, 0o755); };
