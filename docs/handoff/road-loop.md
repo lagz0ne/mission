@@ -7,7 +7,15 @@ Read `mission road mission/road-loop` and `mission ledger mission/road-loop --ve
 One leg per fresh session: every fact the next session needs lives in the leg (its notes), not in the context.
 
 ## Done
-- Nothing yet. Starts from the Tinker binary of mission/bin (`docs/handoff/bin.md`), installed as `mission`.
+- Starts from the Tinker binary of mission/bin (`docs/handoff/bin.md`), installed as `mission`.
+- note (fb1ebc5, e2dd520): `mission note <p/s> <leg> "<text>"`. At most 1000 signs; refused on a cut leg, an unknown leg,
+  a text of blanks or invisible signs, another mission's ledger. The bash CLI reads ledgers with notes the same.
+- Golden of new commands: `test/loop-cases.ts`, recorded from the app by `bun scripts/golden-record-loop.ts` into
+  `test/golden-loop/` (read by hand); steps marked bash: true also run with `mission.bash` and must print the same.
+  Approved output changes of old commands (the usage line) live in `test/golden-delta.ts`; the bash golden files stay.
+- show (e2dd520, in review): `mission leg show <p/s> <leg> [--all]`, 19 ms (bench, median of 10), at most 2000 rough
+  tokens (4 ASCII signs or 1 other sign a token). Bench: `--extra "<command words>"` times a new command.
+- The binary with note and leg show is installed (06:31; way back: `bun scripts/switch.ts back`). No gate in it yet.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -40,7 +48,13 @@ See the road.
   commits, a cross-review before done.
 
 ## Waiting on the human
-Nothing yet.
+- ask-gate: who gets the done gate. Pick: every mission at once (the refusal names the one command to run).
+  The other way: only missions that wrote a note. Note: the bash golden cases mark legs done with no note, so "all"
+  adds a delta for those steps; "noted only" leaves them as they are.
+- ask-hook: may the loop go into the live Stop hook (one line in lead-budget.mjs, opt-in per mission).
+- Small, from the cross-review of note (a yes each, low worth): news prints a note as `note null: <text>`, the bash
+  CLI the same; pick: print `note <leg>: <first line>`. The board counts a note on an answered ask leg as "The lead
+  after it"; pick: keep (a note is the lead acting).
 
 ## Traps
 - Hooks call `mission` with a 20 s timeout; keep read commands fast and quiet on stderr.
