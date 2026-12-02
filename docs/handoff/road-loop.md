@@ -35,6 +35,9 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
 - compact-test (12-02 14:46): the static text (on the leg's ask line in the ledger) sent as /compact to a Paseo fork of
   the lead session. Summary 20% smaller (12960 vs 16121 signs), no file contents, errors kept with their text; the plain
   compaction also kept the now leg, streams, the human's words and shas. One sample. Numbers in the leg's note.
+- compact and context: cut (the human's no, 12-02 ~17:00). They come back only if proof shows compactions lose facts.
+- proof tool (44c2445, e820f9d): measure-context gives $ a call (list prices; Opus 5.5 fast mode 2x; Haiku over 100k
+  unpriced) and `--since/--until <iso with Z>`. Checked against cost-state lines: 3.68 vs 3.83 $. Cross-reviewed (5 fixed).
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -58,7 +61,9 @@ Shapes:
   200k context inside one leg the hook blocks once with "write notes", then restarts the same way.
 
 ## In flight
-See the road.
+- proof (now): one day of create/zero-issues, 12-02 17:00 to 12-03 17:00 UTC, against its 400k day 12-01 05:00 to
+  12-02 05:00 (baseline numbers and the command in the note on leg proof). Stream proof.day; its check passes after
+  12-03 17:05. A session-only cron wakes this lead at 12-03 17:10 UTC; if the session restarted, run it by hand.
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: the mission and its page (Done when 1-6). New commands `note` and `leg show`, and the gate on
@@ -70,10 +75,10 @@ See the road.
   Next after gate: the small-scripts rule (its text needs a yes: leg rules is ask), then compact-test by hand.
 - 2026-12-02 10:45, rules: "Yes" to the two lines as written on the road (note and leg show; small results and scripts).
 - 2026-12-02 14:42, compact-test: "Can do compact via paseo, try after fork": the test runs on a fork, not the lead.
+- 2026-12-02 ~17:00, compact (via his helper): "A, no. Cut compact and context; go to proof." compact comes back only if
+  proof shows compactions lose facts.
 
 ## Waiting on the human
-- compact: build mission compact (PreCompact hook) or cut compact and context and go to proof? Pick: cut; the text is
-  on the road.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
