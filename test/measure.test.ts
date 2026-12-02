@@ -56,12 +56,15 @@ describe("measure-context", () => {
     expect(usdOf("claude-opus-5-5", u, 500)).toBeCloseTo((1000 * 4 + 500 * 20 + 100000 * 0.2 + 1000 * 5 + 2000 * 8) / 1e6, 9);
     expect(usdOf("claude-opus-5-5", { input_tokens: 0, cache_creation_input_tokens: 1000 }, 0)).toBeCloseTo(0.005, 9); // no split: 5 minutes
     expect(usdOf("no-such-model", u, 1)).toBeNull();
+    expect(usdOf("claude-haiku-5-5", u, 1)).toBeNull(); // over 100k: Haiku's second tier, not priced
+    expect(usdOf("claude-opus-5-5", { ...u, speed: "fast" }, 500)).toBeCloseTo(2 * (usdOf("claude-opus-5-5", u, 500) ?? 0), 9);
     const call = (m: number, id: string, model: string, out: number) => ({ type: "assistant", timestamp: T(m), message: { id, model, content: [], usage: { ...u, output_tokens: out } } });
-    const r = measure([call(1, "p1", "claude-opus-5-5", 10), call(1, "p1", "claude-opus-5-5", 500), { type: "cost-state", totalCostUSD: 9 }, call(2, "p2", "other", 5)]);
+    const r = measure([call(1, "p1", "claude-opus-5-5", 500), call(1, "p1", "claude-opus-5-5", 10), { type: "cost-state", totalCostUSD: 9 }, call(2, "p2", "other", 5)]);
     expect({ calls: r.calls, outTokens: r.outTokens, usd: r.usd, usdPerCall: r.usdPerCall, unpriced: r.unpriced, seg: r.segs[0].usd })
       .toEqual({ calls: 2, outTokens: 505, usd: 0.055, usdPerCall: 0.055, unpriced: 1, seg: 0.055 });
     const w = measure(inWindow(lines, Date.parse(T(10)), Date.parse(T(20))));
     expect({ calls: w.calls, compactions: w.compactions, ctxMax: w.ctxMax }).toEqual({ calls: 1, compactions: 1, ctxMax: 500 });
     expect(inWindow([{ timestamp: T(1) }, { type: "cost-state" }, { timestamp: T(5) }], Date.parse(T(0)), Date.parse(T(3))).length).toBe(2);
+    expect(inWindow([{ timestamp: T(1) }, { timestamp: "garbage" }, { type: "cost-state" }, { timestamp: T(2) }], Date.parse(T(0)), Date.parse(T(3))).length).toBe(4);
   });
 });

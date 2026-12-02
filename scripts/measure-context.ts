@@ -25,18 +25,20 @@ const IMAGE = 1600;
  *  Checked against the cost-state lines of a transcript (Opus 5.5 and Fable 5.2 within 0.1%). */
 const PRICE: Record<string, [number, number, number]> = {
   "claude-opus-5-5": [4, 20, 0.2], "claude-fable-5-2": [8, 40, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] };
-/** $ of one call from its usage and its output tokens; null for a model with no price. */
+/** $ of one call from its usage and its output tokens; null for a model with no price, or Haiku above 100k (its second tier).
+ *  Fast mode (usage.speed "fast") costs twice the list price on Opus 5.5. */
 export function usdOf(model: string | undefined, u: J, out: number): number | null {
   const p = PRICE[model ?? ""];
-  if (!p) return null;
-  const w = u.cache_creation ?? {}, w1h = w.ephemeral_1h_input_tokens ?? 0;
+  const prompt = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+  if (!p || (model === "claude-haiku-5-5" && prompt > 100000)) return null;
+  const fast = u.speed === "fast" ? 2 : 1, w = u.cache_creation ?? {}, w1h = w.ephemeral_1h_input_tokens ?? 0;
   const w5m = w.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - w1h);
-  return ((u.input_tokens ?? 0) * p[0] + out * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + w5m * p[0] * 1.25 + w1h * p[0] * 2) / 1e6;
+  return (fast * ((u.input_tokens ?? 0) * p[0] + out * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + w5m * p[0] * 1.25 + w1h * p[0] * 2)) / 1e6;
 }
-/** The lines from since (ms) up to until; a line with no time (cost-state) goes with the line before it. */
+/** The lines from since (ms) up to until; a line with no time (cost-state), or a time that does not parse, goes with the line before it. */
 export function inWindow(lines: J[], since = -Infinity, until = Infinity): J[] {
   let at = -Infinity;
-  return lines.filter((l) => { if (l.timestamp) at = Date.parse(l.timestamp); return at >= since && at < until; });
+  return lines.filter((l) => { const t = Date.parse(l.timestamp ?? ""); if (!Number.isNaN(t)) at = t; return at >= since && at < until; });
 }
 /** Rough tokens of a tool output, and how many images it holds (each counted as IMAGE). */
 const outSize = (c: unknown): [number, number] => {
@@ -133,17 +135,18 @@ export function doneTimesOf(ledger: string): number[] {
 if (import.meta.main) {
   const args = process.argv.slice(2), done: number[] = [], files: string[] = [];
   let since = -Infinity, until = Infinity;
+  const utc = (s = "") => (/(Z|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : NaN); // a time with no zone is refused
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--done") done.push(...doneTimesOf(readFileSync(args[++i], "utf8")));
-    else if (args[i] === "--since") since = Date.parse(args[++i]);
-    else if (args[i] === "--until") until = Date.parse(args[++i]);
+    else if (args[i] === "--since") since = utc(args[++i]);
+    else if (args[i] === "--until") until = utc(args[++i]);
     else files.push(args[i]);
   }
   if (!files.length || Number.isNaN(since) || Number.isNaN(until)) {
-    console.error("usage: bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]... [--since <iso>] [--until <iso>]"); process.exit(2);
+    console.error("usage: bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]... [--since <iso with Z>] [--until <iso with Z>]"); process.exit(2);
   }
   for (const f of files) {
     const lines = readFileSync(f, "utf8").split("\n").flatMap((s) => { try { return s ? [JSON.parse(s)] : []; } catch { return []; } });
-    console.log(JSON.stringify(measure(inWindow(lines, since, until), done)));
+    console.log(JSON.stringify(measure(inWindow(lines, since, until), done.filter((t) => t >= since && t < until))));
   }
 }
