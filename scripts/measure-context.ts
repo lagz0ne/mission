@@ -1,0 +1,106 @@
+// Measures lead sessions from Claude Code transcripts (JSONL): context per call, compactions, what fills the context,
+// files read again after a compaction, legs done between compactions. Read only. Usage:
+//   bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]...   (prints JSON)
+// Sizes of kinds are rough tokens (4 characters a token); context per call is the real count from the API usage
+// (messages Claude Code makes itself, model "<synthetic>", are no call).
+import { readFileSync } from "node:fs";
+
+type J = Record<string, any>;
+export interface Kinds { toolIn: number; toolOut: number; thinking: number; text: number; human: number; summary: number }
+export interface Seg { from: string; calls: number; ctxAvg: number; ctxMax: number; preTokens: number | null; kinds: Kinds;
+  byTool: Record<string, number>; legsDone: number; reads: number; reread: number; images: number }
+/** Tool outputs by size (rough tokens): how much of the output comes from big ones. */
+export interface Outs { n: number; p50: number; p90: number; max: number; over2k: number; over5k: number; pctOver2k: number; pctOver5k: number }
+export interface Report { outs: Outs; images: number; calls: number; ctxAvg: number; ctxMax: number; outTokens: number; compactions: number; legsDone: number;
+  kinds: Kinds; byTool: Record<string, number>; segs: Seg[] }
+
+const REREAD_WINDOW = 30;
+const rough = (v: unknown) => Math.ceil((typeof v === "string" ? v : JSON.stringify(v ?? "")).length / 4);
+const kinds = (): Kinds => ({ toolIn: 0, toolOut: 0, thinking: 0, text: 0, human: 0, summary: 0 });
+const add = (a: Record<string, number>, b: Record<string, number>) => { for (const k in b) a[k] = (a[k] ?? 0) + b[k]; };
+/** An image costs about (width x height) / 750 tokens, at most about 1600; its base64 text is not what the model reads. */
+const IMAGE = 1600;
+/** Rough tokens of a tool output, and how many images it holds (each counted as IMAGE). */
+const outSize = (c: unknown): [number, number] => {
+  if (!Array.isArray(c)) return [rough(c), 0];
+  let n = 0, im = 0;
+  for (const p of c) if (p?.type === "image") { n += IMAGE; im++; } else n += rough(p?.text ?? p);
+  return [n, im];
+};
+
+/** The paths a tool call reads: the Read tool, file()/Read() in a code-mode script, cat/head/tail in a shell line. */
+export function readsOf(name: string, input: J): string[] {
+  if (name === "Read" && typeof input.file_path === "string") return [input.file_path];
+  const s = String(input.code ?? input.command ?? ""), out: string[] = [];
+  for (const m of s.matchAll(/\b(?:file|Read)\(\s*(?:\{\s*file_path:\s*)?["'`]([^"'`\n]+)["'`]/g)) out.push(m[1]);
+  for (const m of s.matchAll(/\b(?:cat|head|tail)\s+(?:-\S+\s+(?:\d+\s+)?)*([^\s|;&<>()'"`]+)/g)) out.push(m[1]);
+  return out;
+}
+
+export function measure(lines: J[], doneTimes: number[] = []): Report {
+  const segs: Seg[] = [], ids = new Map<string, number>();
+  let seg!: Seg & { ctx: number[]; readSet: Set<string>; prevReads: Set<string>; uses: number; at: number };
+  const open = (from: string, preTokens: number | null, prevReads: Set<string>) => {
+    seg = { from, calls: 0, ctxAvg: 0, ctxMax: 0, preTokens, kinds: kinds(), byTool: {}, legsDone: 0, reads: 0, reread: 0, images: 0,
+      ctx: [], readSet: new Set(), prevReads, uses: 0, at: Date.parse(from) || 0 };
+    segs.push(seg);
+  };
+  open(lines.find((l) => l.timestamp)?.timestamp ?? "", null, new Set());
+  let outTokens = 0;
+  const outs: number[] = [];
+  const lastAt = Date.parse(lines.findLast((l) => l.timestamp)?.timestamp ?? "") || Infinity;
+  for (const l of lines) {
+    if (l.isSidechain || l.isVirtual) continue; // a subagent, or a tool call run inside a code-mode script: not in the context
+    if (l.type === "system" && l.subtype === "compact_boundary") { open(l.timestamp ?? "", l.compactMetadata?.preTokens ?? null, seg.readSet); continue; }
+    const c = l.message?.content;
+    if (l.type === "assistant" && l.message) {
+      const u = l.message.usage, id = l.message.id ?? l.uuid;
+      if (u && l.message.model !== "<synthetic>" && !ids.has(id)) { ids.set(id, 1); seg.calls++; seg.ctx.push((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); outTokens += u.output_tokens ?? 0; }
+      for (const p of Array.isArray(c) ? c : []) {
+        if (p.type === "text") seg.kinds.text += rough(p.text);
+        else if (p.type === "thinking") seg.kinds.thinking += rough(p.thinking);
+        else if (p.type === "tool_use") {
+          const n = rough(p.input); seg.kinds.toolIn += n; seg.byTool[p.name] = (seg.byTool[p.name] ?? 0) + n; seg.uses++;
+          for (const f of readsOf(p.name, p.input ?? {})) { seg.reads++; if (seg.uses <= REREAD_WINDOW && seg.prevReads.has(f) && !seg.readSet.has(f)) seg.reread++; seg.readSet.add(f); }
+        }
+      }
+    } else if (l.type === "user" && l.message) {
+      if (l.isCompactSummary) { seg.kinds.summary += rough(c); continue; }
+      if (typeof c === "string") { if (!l.isMeta) seg.kinds.human += rough(c); continue; }
+      for (const p of Array.isArray(c) ? c : []) {
+        if (p.type === "tool_result") { const [n, im] = outSize(p.content); seg.kinds.toolOut += n; seg.images += im; outs.push(n); }
+        else if (p.type === "text" && !l.isMeta) seg.kinds.human += rough(p.text);
+      }
+    }
+  }
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i], end = segs[i + 1]?.at ?? lastAt + 1;
+    s.legsDone = doneTimes.filter((t) => t >= s.at && t < end).length;
+    s.ctxAvg = s.ctx.length ? Math.round(s.ctx.reduce((a, b) => a + b, 0) / s.ctx.length) : 0;
+    s.ctxMax = s.ctx.length ? Math.max(...s.ctx) : 0;
+  }
+  const all = segs.flatMap((s) => s.ctx), k = kinds(), byTool: Record<string, number> = {};
+  for (const s of segs) { add(k as any, s.kinds as any); add(byTool, s.byTool); }
+  const clean = segs.map(({ ctx, readSet, prevReads, uses, at, ...s }) => s);
+  const so = [...outs].sort((a, b) => a - b), tot = so.reduce((a, b) => a + b, 0) || 1, big = (lo: number) => so.filter((n) => n > lo);
+  const pct = (lo: number) => Math.round((100 * big(lo).reduce((a, b) => a + b, 0)) / tot);
+  const o: Outs = { n: so.length, p50: so[so.length >> 1] ?? 0, p90: so[Math.floor(so.length * 0.9)] ?? 0, max: so.at(-1) ?? 0,
+    over2k: big(2000).length, over5k: big(5000).length, pctOver2k: pct(2000), pctOver5k: pct(5000) };
+  return { outs: o, images: clean.reduce((a, s) => a + s.images, 0), calls: all.length, ctxAvg: all.length ? Math.round(all.reduce((a, b) => a + b, 0) / all.length) : 0, ctxMax: all.length ? Math.max(...all) : 0,
+    outTokens, compactions: segs.length - 1, legsDone: clean.reduce((a, s) => a + s.legsDone, 0), kinds: k, byTool, segs: clean };
+}
+
+/** Times (ms) of the legs a ledger marked done. */
+export function doneTimesOf(ledger: string): number[] {
+  return ledger.split("\n").flatMap((s) => { try { const l = JSON.parse(s); return l.kind === "leg" && l.state === "done" ? [Date.parse(l.t) || l.t * 1000] : []; } catch { return []; } });
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2), done: number[] = [], files: string[] = [];
+  for (let i = 0; i < args.length; i++) if (args[i] === "--done") done.push(...doneTimesOf(readFileSync(args[++i], "utf8"))); else files.push(args[i]);
+  if (!files.length) { console.error("usage: bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]..."); process.exit(2); }
+  for (const f of files) {
+    const lines = readFileSync(f, "utf8").split("\n").flatMap((s) => { try { return s ? [JSON.parse(s)] : []; } catch { return []; } });
+    console.log(JSON.stringify(measure(lines, done)));
+  }
+}
