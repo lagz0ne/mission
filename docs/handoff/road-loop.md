@@ -60,7 +60,7 @@ See the road.
   Claude Code: PreCompact stdout (exit 0) becomes the instructions of the summary, has no 10k cap, and the hook gets
   transcript_path. ask-lite now asks for that: mission compact (PreCompact, leads only) and mission context (on demand);
   needs one PreCompact entry in ~/.claude/settings.json. Measured on this session (3 compactions): tool inputs (my own
-  scripts) about 470k rough tokens, tool output about 240k, thinking about 100k, text about 60k.
+  scripts) about 470k of 890k rough tokens, tool output about 240k, thinking about 100k, text about 60k.
 - Small, from the cross-review of note (a yes each, low worth): news prints a note as `note null: <text>`, the bash
   CLI the same; pick: print `note <leg>: <first line>`. The board counts a note on an answered ask leg as "The lead
   after it"; pick: keep (a note is the lead acting).
