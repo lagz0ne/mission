@@ -13,9 +13,11 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
 - Golden of new commands: `test/loop-cases.ts`, recorded from the app by `bun scripts/golden-record-loop.ts` into
   `test/golden-loop/` (read by hand); steps marked bash: true also run with `mission.bash` and must print the same.
   Approved output changes of old commands (the usage line) live in `test/golden-delta.ts`; the bash golden files stay.
-- show (e2dd520, in review): `mission leg show <p/s> <leg> [--all]`, 19 ms (bench, median of 10), at most 2000 rough
-  tokens (4 ASCII signs or 1 other sign a token). Bench: `--extra "<command words>"` times a new command.
-- The binary with note and leg show is installed (06:31; way back: `bun scripts/switch.ts back`). No gate in it yet.
+- show (e2dd520, 6cb4957): `mission leg show <p/s> <leg> [--all]`, 22 ms (bench, median of 10), at most 2000 rough
+  tokens (4 ASCII signs or 1 other sign a token): goal cut to 600 signs, streams give way, notes keep up to 1000 tokens.
+  The life of a leg (a name used again after a cut starts a new one) and "notes since now" come from the op
+  `ledger.legSpan`, by line order, not by time; the gate uses it. Bench: `--extra "<command words>"` times a new command.
+- The binary with note and leg show is installed (06:36, 6cb4957; way back: `bun scripts/switch.ts back`). No gate in it yet.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
