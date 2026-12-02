@@ -1,13 +1,15 @@
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
-import { spawn as startProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
-import { actor, agentRecord, type Ctx, die, type Mission, split, title } from "./ctx.ts";
-import { collate, iso, padBytes, S, tsvRead } from "./jq.ts";
-import { legs, readLedger } from "./ledger.ts";
+import { agentRecordsLike, activeClaims } from "./claims.ts";
+import { actor, agentRecord, type Ctx, die, lfile, type Mission, quit, split, title } from "./ctx.ts";
+import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
+import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
+import { flock } from "./lock.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
@@ -70,24 +72,9 @@ async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
 
 /** Only one start of a mission runs at a time. The lock is the one the bash CLI takes (flock on the same file). */
 async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
-  const dir = join(c.cfg.ledgerDir, m.p), f = join(dir, `.${m.s}.lock`);
+  const dir = join(c.cfg.ledgerDir, m.p);
   mkdirSync(dir, { recursive: true });
-  const busy = (): never => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`);
-  const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
-    // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
-    const ch = startProcess("flock", ["-n", f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
-    ch.on("error", () => done("no flock"));
-    // letting go is done only when the child is gone: the next start in this process must find the lock free
-    ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));
-    ch.on("close", () => done("busy"));
-  });
-  if (got === "busy") return busy();
-  if (got !== "no flock") return got;
-  // a box with no flock: a folder is the lock; one older than 10 minutes was left behind
-  const d = f + ".d";
-  try { if (Date.now() - statSync(d).mtimeMs > 600_000) rmdirSync(d); } catch { /* none */ }
-  try { mkdirSync(d); } catch { return busy(); }
-  return async () => { try { rmdirSync(d); } catch { /* gone */ } };
+  return flock(join(dir, `.${m.s}.lock`), 0, () => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`));
 }
 /** Says where the lead of this mission is, when another open lead holds it. */
 async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean> {
@@ -96,7 +83,7 @@ async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean
   const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
   for (const a of j) {
     c.w(`${m.p}/${m.s} has a lead: ${short(a.id)} (${a.status}) in workspace "${S((a.workspaceId != null ? names.get(a.workspaceId) : undefined) ?? a.workspaceId)}".`);
-    c.w(`Talk to it: mission send ${m.p}/${m.s} "...". Do not start or take over a second lead.`);
+    c.w(`Talk to it: mission send ${m.p}/${m.s} "...". Do not start a second lead.`);
   }
   return true;
 }
@@ -202,24 +189,63 @@ export async function cmdList(c: Ctx): Promise<void> {
   for (const l of out.sort(collate)) c.w(l);
 }
 
-/** retire <project/slug>: the mission is done or parked */
-export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
-  const m = split(c, a[0]), P = await c.paseo();
-  for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) c.w(table(SCHEDULE, await P.pauseSchedule(s.id)));
-  for (const l of await leadsOf(P, m)) {
-    await P.updateAgent(l.id, { labels: { role: "retired" } });
-    const stop = (): never => die(`lead ${short(l.id)} is running. Stop it first: paseo stop ${short(l.id)}`);
-    if (l.status === "running") {
-      c.e(`Error: Agent ${short(l.id)} is currently running`);
-      c.e("Use --force to archive a running agent (it will interrupt the active run), or stop it first with: paseo agent stop. Use paseo agent delete to hard-delete it.");
-      stop();
+/** The files the leads of a mission edited (Edit/Write only; Bash and REPL edits are not seen) and that are still
+ *  uncommitted, in the order of git status. */
+function dirtyOf(c: Ctx, m: Mission, ids: string[]): string[] {
+  const f = lfile(c, m);
+  if (m.dir === "" || !existsSync(join(m.dir, ".git")) || !hasData(f)) return [];
+  const bys = [...new Set(readLedger(f).map((l) => (typeof l.by === "string" && l.by.startsWith("paseo-") ? l.by.slice(6) : "")).filter((x) => x !== ""))].sort();
+  const ed: string[] = [];
+  for (const id of [...ids, ...bys]) {
+    const recs = agentRecordsLike(c.cfg, id);
+    // bash: an author with no agent record makes cat fail, and set -e ends retire there, before it writes (a bug, kept)
+    if (recs.length === 0) quit();
+    const st = recs[0].persistence?.sessionId;
+    if (st == null || st === false || st === "") continue;
+    let dirs: string[] = [];
+    try { dirs = readdirSync(join(c.cfg.claudeHome, "projects")).sort(collate); } catch { /* none */ }
+    for (const d of dirs) {
+      const w = join(c.cfg.claudeHome, "projects", d, `${st}.jsonl`);
+      if (!existsSync(w)) continue;
+      for (const hit of readFileSync(w, "utf8").matchAll(/"(file_path|notebook_path)":"[^"]+"/g)) ed.push(hit[0].split('"')[3]);
     }
-    let at = "";
-    try { at = await P.archiveAgent(l.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); stop(); }
-    c.w(table(ARCHIVE, { agentId: l.id, status: "archived", archivedAt: at }));
   }
-  const w = await wsFind(P, m);
-  if (w !== "") c.w(table(WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) }));
+  const want = new Set(ed.filter((x) => x.startsWith(m.dir + "/")).map((x) => x.slice(m.dir.length + 1)));
+  if (want.size === 0) return [];
+  const g = spawnSync("git", ["-C", m.dir, "status", "--porcelain"], { encoding: "utf8" });
+  return g.stdout.split("\n").filter((l) => l !== "").map((l) => l.slice(3).replace(/.* -> /, "")).filter((x) => want.has(x));
+}
+
+/** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
+export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
+  const k = a[0] ?? "", p0 = k.split("/")[0];
+  // a ledger with no checkout (all/reporter)
+  const m: Mission = k.includes("/") && !c.cfg.projects[p0] && existsSync(join(c.cfg.ledgerDir, p0))
+    ? { p: p0, s: k.slice(p0.length + 1), dir: "", hd: "" } : split(c, a[0] ?? die("give <project>/<slug>"));
+  const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
+  for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
+  const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
+  const held = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()].join(" ") : "";
+  if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: held.split(/\s+/).filter((x) => x !== "") });
+  let n = 0;
+  for (const x of lstate(readLedger(f)).filter((x) => x.open)) {
+    const [st, last] = tsvRead([x.stream, cps(S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
+    if (st === "") continue;
+    n++;
+    append(f, { t: now, by: actor(c), stream: st, kind: "step", text: `parked at retire. Last: ${last}` });
+  }
+  const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
+  append(f, { t: now, by: actor(c), stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` });
+  for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) c.w(table(SCHEDULE, await P.pauseSchedule(s.id)));
+  for (const id of ids) {
+    let at = "";
+    try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }
+    c.w(table(ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
+    try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  }
+  if (m.dir !== "") { const w = await wsFind(P, m); if (w !== "") c.w(table(WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); }
+  c.w(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
+  if (dirty.length > 0) { c.w(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) c.w(`  ${x}`); }
 }
 
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */

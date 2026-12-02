@@ -8,12 +8,18 @@ import type { PaseoPort } from "./port.ts";
 /** A command stops with a message, as "die" does in the bash CLI: "mission: <text>" on stderr, exit 1. */
 export class Die extends Error {
   code: number;
-  constructor(message: string, code = 1) { super(message); this.code = code; }
+  /** ends with no word, as bash does when set -e stops it */
+  silent: boolean;
+  constructor(message: string, code = 1, silent = false) { super(message); this.code = code; this.silent = silent; }
 }
 export const die = (message: string): never => { throw new Die(message); };
+/** The bash CLI stops here with no word (set -e and pipefail on a failed read). Kept, so the behavior is the same. */
+export const quit = (): never => { throw new Die("", 1, true); };
 
 export interface Ctx {
   cfg: Config;
+  /** the folder the command runs in ($PWD of the caller) */
+  cwd: string;
   /** PASEO_AGENT_ID of the caller, or "" for a person at a shell */
   agentId: string;
   /** TASK_ACTOR, or "" */

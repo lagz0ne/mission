@@ -3,6 +3,7 @@
 import type { Config } from "./config.ts";
 import { type Ctx, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
+import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus } from "./lead-cmds.ts";
 import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-cmds.ts";
@@ -15,6 +16,8 @@ export interface Deps {
   cfg: Config;
   agentId?: string;
   taskActor?: string;
+  /** the folder of the caller; default $PWD */
+  cwd?: string;
   now?: () => number;
   check: Ctx["check"];
   paseo: () => Promise<PaseoPort>;
@@ -27,6 +30,7 @@ type Cmd = (c: Ctx, a: string[]) => Promise<void | number>;
 
 export const COMMANDS: Record<string, Cmd> = {
   open: cmdOpen, log: cmdLog, close: cmdClose, ledger: cmdLedger, leg: cmdLeg, road: cmdRoad, news: cmdNews, card: cmdCard, rules: cmdRules,
+  claim: cmdClaim, free: cmdFree, who: cmdWho,
   // these talk to Paseo
   adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter,
 };
@@ -34,7 +38,7 @@ export const COMMANDS: Record<string, Cmd> = {
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {
   let stdout = "", stderr = "", port: PaseoPort | null = null;
   const c: Ctx = {
-    cfg: deps.cfg, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
+    cfg: deps.cfg, cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
@@ -45,6 +49,7 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     const code = await cmd(c, argv.slice(1));
     return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {
+    if (e instanceof Die && e.silent) return { stdout, stderr, code: e.code };
     if (e instanceof Die) { deps.onErr?.(`mission: ${e.message}\n`); return { stdout, stderr: `${stderr}mission: ${e.message}\n`, code: e.code }; }
     // a call to Paseo failed where the bash CLI has no word of its own: it ends there, with the line of the paseo CLI
     if (e instanceof PaseoFail) { c.e(`Error: ${e.message}`); return { stdout, stderr, code: 1 }; }

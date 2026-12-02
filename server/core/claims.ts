@@ -1,0 +1,167 @@
+// claim, free, who (2026-12-01 in the bash CLI): which mission changes which files in a shared checkout.
+// A claim holds only while its mission has a live lead (not archived). A mission with no lead holds nothing.
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Config } from "./config.ts";
+import { actor, callerMission, type Ctx, die, globLedgers, lfile, type Mission, quit, scope, split } from "./ctx.ts";
+import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
+import { type Line, parseLedger } from "./ledger.ts";
+import { append } from "./ledger-cmds.ts";
+import { flock } from "./lock.ts";
+
+/** The files a ledger claims now, and by whom, in jq key order. null: the ledger cannot be read (jq fails: no claims). */
+export function activeClaims(lines: readonly Line[]): Map<string, string> | null {
+  const held = new Map<string, string>();
+  for (const e of lines) {
+    if (e.kind !== "claim" && e.kind !== "free") continue;
+    if (!Array.isArray(e.files)) return null;
+    for (const f of e.files) { if (e.kind === "claim") held.set(String(f), e.by); else held.delete(String(f)); }
+  }
+  return new Map([...held].sort((a, b) => cmp(a[0], b[0])));
+}
+function readClaims(file: string): string[] {
+  try { return [...(activeClaims(parseLedger(readFileSync(file, "utf8"))) ?? new Map()).keys()]; } catch { return []; }
+}
+/** "<slug> <path>" for each claim held in the project's ledgers now (live lead or not), in glob order. */
+export function claimsOf(cfg: Config, p: string): [string, string][] {
+  const out: [string, string][] = [], dir = join(cfg.ledgerDir, p);
+  for (const s of globLedgers(dir)) for (const f of readClaims(join(dir, s + ".jsonl"))) out.push([s, f]);
+  return out;
+}
+/** {"<project>/<slug>": "<lead id>"} for each lead that is not archived, from the agent files (no daemon call). */
+export function liveLeads(cfg: Config): Map<string, string> {
+  const root = join(cfg.paseoHome, "agents"), out = new Map<string, string>();
+  let dirs: string[] = [];
+  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
+  const recs: Record<string, any>[] = [];
+  for (const d of dirs) {
+    let names: string[] = [];
+    try { names = readdirSync(join(root, d)).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort(collate); } catch { continue; }
+    for (const n of names) { try { recs.push(JSON.parse(readFileSync(join(root, d, n), "utf8"))); } catch { return new Map(); } }
+  }
+  for (const r of recs) if (r?.archivedAt == null && r?.labels?.role === "lead" && (r.labels.project ?? "") !== "") out.set(`${r.labels.project}/${S(r.labels.mission)}`, r.id);
+  return out;
+}
+/** realpath -m: a full path with the links of its existing part resolved; the missing part may not exist. */
+function canon(p: string): string {
+  let head = resolve(p), tail: string[] = [];
+  for (;;) {
+    try { return join(realpathSync(head), ...tail); } catch { /* go up */ }
+    const up = resolve(head, "..");
+    if (up === head) return resolve(p);
+    tail = [head.slice(up === sep ? 1 : up.length + 1), ...tail]; head = up;
+  }
+}
+/** The path as claims keep it, inside the checkout dir (no ./, no / at the end). */
+export function cpath(c: Ctx, dir: string, arg: string): string {
+  if (/[*?[]/.test(arg)) die(`no globs: give a file or a folder (${arg})`);
+  let x = arg.startsWith("~") ? c.cfg.home + arg.slice(1) : arg;
+  if (!isAbsolute(x)) x = `${dir}/${x}`;
+  const r = relative(canon(dir), canon(x)) || ".";
+  if (r.startsWith("..")) die(`${arg} is not in ${dir}`);
+  if (r === ".") die("the whole checkout is too wide: give a file or a folder");
+  return r;
+}
+const over = (a: string, b: string): boolean => a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+const short = (id: string): string => sl(id, 0, 7) ?? "";
+
+/** claim <project/slug> <file or folder>...: this mission changes these files now */
+export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
+  const m = split(c, a[0]), args = a.slice(1);
+  if (args.length === 0) die("give a file or a folder");
+  scope(c, m);
+  const dir = join(c.cfg.ledgerDir, m.p);
+  mkdirSync(dir, { recursive: true });
+  const free = await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`));
+  try {
+    const L = liveLeads(c.cfg), files: string[] = [], bad: string[] = [], took: string[] = [];
+    for (const arg of args) {
+      const x = cpath(c, m.dir, arg); files.push(x);
+      for (const [o, y] of claimsOf(c.cfg, m.p)) {
+        if (o === "" || o === m.s || !over(x, y)) continue;
+        const k = `${m.p}/${o}`;
+        if (L.has(k)) bad.push(`${x}: ${k} claims ${y} (lead ${short(L.get(k)!)}, live). Ask it: mission send ${k} "..."`);
+        else took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
+      }
+    }
+    if (bad.length > 0) { for (const b of bad) c.e(b); die("not claimed. Do other work until that lead answers."); }
+    append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "claim", files });
+    c.w(`claimed for ${m.p}/${m.s}: ${files.join(" ")}`);
+    for (const t of took) c.w(`free before, now yours: ${t}`);
+  } finally { await free(); }
+}
+
+/** free <project/slug> <file or folder>... | --all: this mission is done with these files */
+export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
+  const m = split(c, a[0]), args = a.slice(1);
+  if (args.length === 0) die("give a file or a folder, or --all");
+  scope(c, m);
+  const held = readClaims(lfile(c, m));
+  let files: string[] = [];
+  if (args[0] === "--all") {
+    if (held.length === 0) { c.w(`${m.p}/${m.s} holds no claim`); return; }
+    files = held;
+  } else for (const arg of args) {
+    const x = cpath(c, m.dir, arg);
+    if (!held.includes(x)) die(`${m.p}/${m.s} does not claim ${x}. It claims: ${held.join(" ")} `);
+    files.push(x);
+  }
+  append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "free", files });
+  c.w(`freed for ${m.p}/${m.s}: ${files.join(" ")}`);
+}
+
+/** The records of an agent whose id starts with id, in glob order. */
+export function agentRecordsLike(cfg: Config, id: string): Record<string, any>[] {
+  const root = join(cfg.paseoHome, "agents"), out: Record<string, any>[] = [];
+  let dirs: string[] = [];
+  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
+  for (const d of dirs) {
+    let names: string[] = [];
+    try { names = readdirSync(join(root, d)).filter((n) => n.startsWith(id) && n.endsWith(".json") && !n.startsWith(".")).sort(collate); } catch { continue; }
+    for (const n of names) { try { out.push(JSON.parse(readFileSync(join(root, d, n), "utf8"))); } catch { return []; } }
+  }
+  return out;
+}
+
+/** who [<file or folder>...] | who @paseo-<id>: which mission claims it, and if its lead is live. No argument: all claims here. */
+export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
+  const mine = callerMission(c), me = c.agentId && mine !== "/" ? mine : "";
+  const first = a[0] ?? "";
+  if (first.startsWith("@paseo-") || first.startsWith("paseo-")) {
+    const id = first.replace(/^@/, "").replace(/^paseo-/, ""), r = agentRecordsLike(c.cfg, id)[0];
+    // bash: cat of a glob that matches nothing fails, and set -e ends it before its "no such agent" line
+    if (!r) quit();
+    const name = (v: unknown): boolean => v != null && v !== false;
+    if (r.archivedAt == null) c.w(`${first}: live (${S(name(r.title) ? r.title : name(r.labels?.mission) ? r.labels.mission : "agent")}). Ask it before you take its work.`);
+    else c.w(`${first}: archived ${S(sl(r.archivedAt, 0, 16))}. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
+    return;
+  }
+  const at = canon(first.startsWith("/") ? first : c.cwd) + "/";
+  let p = "", dir = "";
+  const keys = bashKeys(Object.keys(c.cfg.projects));
+  for (const k of keys) { const d = c.cfg.projects[k]; if (at.startsWith(d + "/")) { p = k; dir = d; } }
+  if (p === "") die(`run it in a project checkout (${keys.map((k) => c.cfg.projects[k]).join(" ")}), or give a full path`);
+  const L = liveLeads(c.cfg);
+  if (a.length === 0) {
+    for (const [o, y] of claimsOf(c.cfg, p)) {
+      const k = `${p}/${o}`;
+      c.w(`${padBytes(y, 48)} ${k} ${L.has(k) ? `lead ${short(L.get(k)!)}, live` : "no lead: free"}`);
+    }
+    return;
+  }
+  for (const arg of a) {
+    const x = cpath(c, dir, arg);
+    let hit = false;
+    for (const [o, y] of claimsOf(c.cfg, p)) {
+      if (o === "" || !over(x, y)) continue;
+      hit = true;
+      const k = `${p}/${o}`;
+      if (k === me) c.w(`${x}: yours (${k} claims ${y})`);
+      else if (L.has(k)) c.w(`${x}: ${k} claims ${y} (lead ${short(L.get(k)!)}, live). Ask it: mission send ${k} "..."`);
+      else c.w(`${x}: free (${k} claims ${y}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
+    }
+    if (!hit) c.w(`${x}: free (no mission claims it)`);
+  }
+}
+const isoNow = (c: Ctx): string => iso(c.now());
+export type { Mission };
