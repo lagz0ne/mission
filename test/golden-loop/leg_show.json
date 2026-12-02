@@ -1,0 +1,542 @@
+{
+ "name": "leg show",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "a",
+    "next",
+    "the first leg, with a goal\non two lines"
+   ],
+   "stdout": "road gamma/show: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "b",
+    "next",
+    "the second leg"
+   ],
+   "stdout": "road gamma/show: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "c",
+    "next",
+    "a leg to cut"
+   ],
+   "stdout": "road gamma/show: c next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a"
+   ],
+   "stdout": "leg gamma/show a · next since 12-01 04:00 UTC · 1 of 3 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "a",
+    "now"
+   ],
+   "stdout": "road gamma/show: a now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a"
+   ],
+   "stdout": "leg gamma/show a · now since 12-01 04:00 UTC · 1 of 3 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "a fact: the cache key is mtime ctime size ino\na file: src/mission/ctx.ts\ncommit abc1234"
+   ],
+   "stdout": "note gamma/show: a (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/show",
+    "a.1",
+    "the first slice",
+    "--check",
+    "bun test test/x.test.ts; exit 1"
+   ],
+   "stdout": "ledger gamma/show: open a.1 (check: behavior, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/show",
+    "s2",
+    "on a by --leg",
+    "--leg",
+    "a",
+    "--check",
+    "exit 0",
+    "--baseline-ok",
+    "true already"
+   ],
+   "stdout": "ledger gamma/show: open s2 (check: proxy, passes now, baseline ok: true already)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/show",
+    "b.1",
+    "on leg b",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/show: open b.1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/show",
+    "a.3",
+    "a todo",
+    "--check",
+    "tool: look at the page"
+   ],
+   "stdout": "ledger gamma/show: open a.3 (check: todo, a step you do)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/show",
+    "a.4",
+    "no check"
+   ],
+   "stdout": "ledger gamma/show: open a.4\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/show",
+    "a.1",
+    "a step with a very long text: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+   ],
+   "stdout": "ledger gamma/show: step a.1\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "close",
+    "gamma/show",
+    "s2",
+    "done (def5678)"
+   ],
+   "stdout": "ledger gamma/show: close s2\ncheck at close [proxy]: ok\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a"
+   ],
+   "stdout": "leg gamma/show a · now since 12-01 04:00 UTC · 1 of 3 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nNotes (1, newest first):\n  12-01 04:00 a fact: the cache key is mtime ctime size ino\n      a file: src/mission/ctx.ts\n      commit abc1234\nStreams (4):\n  · a.4 open 12-01 04:00: no check\n  · a.3 open 12-01 04:00: a todo\n      check [todo]: tool: look at the page\n  · a.1 open 12-01 04:00: a step with a very long text: word word word word word word word word word word word word word word word word word word…\n      check [behavior, not run]: bun test test/x.test.ts; exit 1\n  · s2 closed 12-01 04:00: done (def5678)\n      check [ok proxy 12-01 04:00]: exit 0\nAdd a fact: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "b"
+   ],
+   "stdout": "leg gamma/show b · next since 12-01 04:00 UTC · 2 of 3 on the road\nbefore it: a (now) · after it: c (next)\nGoal: the second leg\nNotes (0, newest first):\n  none\nStreams (1):\n  · b.1 open 12-01 04:00: on leg b\n      check [proxy, not run]: exit 1\nAdd a fact: mission note gamma/show b \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 2: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (2 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 3: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (3 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 4: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (4 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 5: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (5 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 6: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (6 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 7: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (7 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 8: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (8 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 9: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (9 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 10: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (10 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 11: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (11 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 12: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (12 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "a",
+    "note 13: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word"
+   ],
+   "stdout": "note gamma/show: a (13 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a"
+   ],
+   "stdout": "leg gamma/show a · now since 12-01 04:00 UTC · 1 of 3 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nNotes (13, newest first; the newest 7 fit the card, all: mission leg show gamma/show a --all):\n  12-01 04:00 note 13: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 12: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 11: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 10: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 9: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 8: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 7: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\nStreams (4):\n  · a.4 open 12-01 04:00: no check\n  · a.3 open 12-01 04:00: a todo\n      check [todo]: tool: look at the page\n  · a.1 open 12-01 04:00: a step with a very long text: word word word word word word word word word word word word word word word word word word…\n      check [behavior, not run]: bun test test/x.test.ts; exit 1\n  · s2 closed 12-01 04:00: done (def5678)\n      check [ok proxy 12-01 04:00]: exit 0\nAdd a fact: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "a",
+    "done",
+    "the first leg is done (abc1234)"
+   ],
+   "stdout": "road gamma/show: a done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a"
+   ],
+   "stdout": "leg gamma/show a · done since 12-01 04:00 UTC · 1 of 3 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nLast word: the first leg is done (abc1234)\nNotes (13, newest first; the newest 7 fit the card, all: mission leg show gamma/show a --all):\n  12-01 04:00 note 13: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 12: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 11: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 10: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 9: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 8: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 7: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\nStreams (4):\n  · a.4 open 12-01 04:00: no check\n  · a.3 open 12-01 04:00: a todo\n      check [todo]: tool: look at the page\n  · a.1 open 12-01 04:00: a step with a very long text: word word word word word word word word word word word word word word word word word word…\n      check [behavior, not run]: bun test test/x.test.ts; exit 1\n  · s2 closed 12-01 04:00: done (def5678)\n      check [ok proxy 12-01 04:00]: exit 0\nAdd a fact: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/show",
+    "c",
+    "cut"
+   ],
+   "stdout": "road gamma/show: c cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "c"
+   ],
+   "stdout": "leg gamma/show c · cut since 12-01 04:00 UTC · off the road\nGoal: a leg to cut\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nThe leg is cut: it is off the road.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "c",
+    "a note on a cut leg"
+   ],
+   "stdout": "",
+   "stderr": "mission: leg c is cut: put the note on a leg of the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "b",
+    "中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实"
+   ],
+   "stdout": "note gamma/show: b (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "b",
+    "a short fact"
+   ],
+   "stdout": "note gamma/show: b (2 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/show",
+    "b",
+    "中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实"
+   ],
+   "stdout": "note gamma/show: b (3 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "b"
+   ],
+   "stdout": "leg gamma/show b · next since 12-01 04:00 UTC · 2 of 2 on the road\nbefore it: a (done)\nGoal: the second leg\nNotes (3, newest first; the newest 2 fit the card, all: mission leg show gamma/show b --all):\n  12-01 04:00 中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实\n  12-01 04:00 a short fact\nStreams (1):\n  · b.1 open 12-01 04:00: on leg b\n      check [proxy, not run]: exit 1\nAdd a fact: mission note gamma/show b \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a",
+    "--all"
+   ],
+   "stdout": "leg gamma/show a · done since 12-01 04:00 UTC · 1 of 2 on the road\nafter it: b (next)\nGoal: the first leg, with a goal\n      on two lines\nLast word: the first leg is done (abc1234)\nNotes (13, newest first):\n  12-01 04:00 note 13: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 12: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 11: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 10: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 9: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 8: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 7: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 6: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 5: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 4: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 3: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 note 2: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\n  12-01 04:00 a fact: the cache key is mtime ctime size ino\n      a file: src/mission/ctx.ts\n      commit abc1234\nStreams (4):\n  · a.4 open 12-01 04:00: no check\n  · a.3 open 12-01 04:00: a todo\n      check [todo]: tool: look at the page\n  · a.1 open 12-01 04:00: a step with a very long text: word word word word word word word word word word word word word word word word word word…\n      check [behavior, not run]: bun test test/x.test.ts; exit 1\n  · s2 closed 12-01 04:00: done (def5678)\n      check [ok proxy 12-01 04:00]: exit 0\nAdd a fact: mission note gamma/show a \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "zz"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg zz on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show"
+   ],
+   "stdout": "",
+   "stderr": "mission: give <leg>, such as p6\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "show"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a",
+    "more"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: more\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/show",
+    "a",
+    "--all",
+    "more"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: more\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/none",
+    "a"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg a on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/show"
+   ],
+   "bash": true,
+   "stdout": "gamma/show · road · 12-01 04:00 UTC\n█░  1 of 2 legs done · 0 proven by a run\n\n  ✔? a      the first leg is done (abc1234)\n            · a.4          no check                                  [no check]\n            · a.3          a todo                                    [todo]\n            · a.1          a step with a very long text: word word…  [behavior, not run]\n  ○  b      the second leg\n            · b.1          on leg b                                  [proxy, not run]\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/show",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/show, open streams:\n- b.1 (since 12-01T04:00, last 12-01T04:00 by human): on leg b\n    check [proxy]: exit 1\n- a.4 (since 12-01T04:00, last 12-01T04:00 by human): no check\n- a.3 (since 12-01T04:00, last 12-01T04:00 by human): a todo\n    check [todo]: tool: look at the page\n- a.1 (since 12-01T04:00, last 12-01T04:00 by human): a step with a very long text: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \n    check [behavior]: bun test test/x.test.ts; exit 1\n\nclosed (last 10):\n- s2 closed 12-01T04:00 by human: done (def5678)\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/show.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the first leg, with a goal\\non two lines\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"a leg to cut\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"the first leg, with a goal\\non two lines\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"a fact: the cache key is mtime ctime size ino\\na file: src/mission/ctx.ts\\ncommit abc1234\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"a.1\",\"kind\":\"open\",\"text\":\"the first slice\",\"check\":\"bun test test/x.test.ts; exit 1\",\"proof\":\"behavior\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s2\",\"kind\":\"open\",\"text\":\"on a by --leg\",\"check\":\"exit 0\",\"leg\":\"a\",\"proof\":\"proxy\",\"baseline\":\"ok\",\"baseline_why\":\"true already\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"b.1\",\"kind\":\"open\",\"text\":\"on leg b\",\"check\":\"exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"a.3\",\"kind\":\"open\",\"text\":\"a todo\",\"check\":\"tool: look at the page\",\"proof\":\"todo\",\"baseline\":\"todo\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"a.4\",\"kind\":\"open\",\"text\":\"no check\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"a.1\",\"kind\":\"step\",\"text\":\"a step with a very long text: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s2\",\"kind\":\"close\",\"text\":\"done (def5678)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"mission\",\"ran_by\":\"human\",\"stream\":\"s2\",\"kind\":\"result\",\"res\":\"ok\",\"rc\":0,\"proof\":\"proxy\",\"ran\":\"exit 0\",\"when\":\"close\",\"out\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 2: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 3: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 4: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 5: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 6: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 7: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 8: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 9: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 10: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 11: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 12: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"note 13: the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in words the fact in word\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"the first leg is done (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"cut\",\"text\":\"a leg to cut\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"a short fact\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实中文的事实\"}\n"
+ },
+ "paseo": []
+}

@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { bashEnv, prepareBash } from "../test/bash-world.ts";
+import { delta } from "../test/golden-delta.ts";
 import { loopCases } from "../test/loop-cases.ts";
 import { runApp } from "../test/tinker/run-app.ts";
 import { buildWorld, changes, fixtures, NOW, ROOT, settle, snapshot, STATE } from "../test/world.ts";
@@ -31,9 +32,11 @@ for (const c of loopCases(fixtures())) {
     settle(); n++;
     if (st.bash) {
       const env = bashEnv({ ...(st.agent ? { PASEO_AGENT_ID: st.agent } : {}), ...(st.env ?? {}) });
+      const pre = snapshot(ROOT + "/ledgers");
       const q = spawnSync("bash", [join(ROOT, "bash", "mission"), ...st.argv], { env, encoding: "utf8", cwd: st.cwd ?? ROOT });
       settle();
-      if (q.stdout !== r.stdout || q.status !== r.code) {
+      if (Object.keys(changes(pre, snapshot(ROOT + "/ledgers"))).length > 0) throw new Error(`${c.name}: mission ${st.argv.join(" ")}: bash wrote; a bash step may only read`);
+      if (delta(q.stdout) !== r.stdout || q.status !== r.code) {
         bad++;
         console.log(`${c.name}: mission ${st.argv.join(" ")}: bash prints something else\n--- bash (${q.status})\n${q.stdout}${q.stderr}--- app (${r.code})\n${r.stdout}${r.stderr}`);
       }

@@ -148,6 +148,17 @@
   {
    "argv": [
     "note",
+    "gamma/loop",
+    "a",
+    "​\n"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the note: a fact, a file path, a commit, or what an image or a binary shows\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
     "gamma"
    ],
    "stdout": "",

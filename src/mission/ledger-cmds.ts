@@ -195,12 +195,14 @@ export const cmdNote = operation({
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], txt = a[2] ?? "";
     if (id === undefined) throw new Die("give <leg>, such as p6");
-    if (txt.trim() === "") throw new Die("give the note: a fact, a file path, a commit, or what an image or a binary shows");
+    if (txt.replace(/[\s\p{Cf}]/gu, "") === "") throw new Die("give the note: a fact, a file path, a commit, or what an image or a binary shows");
     if (a.length > 3) throw new Die(`unknown: ${a[3]}`);
     if ([...txt].length > NOTE_MAX) throw new Die(`a note is at most ${NOTE_MAX} signs: put long output in a file and note its path`);
     d.scope.run({ input: m });
     const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f });
-    if (!d.legs.run({ input: lines }).some((l) => l.leg === id)) throw new Die(`no leg ${id} on the road`);
+    const g = d.legs.run({ input: lines }).find((l) => l.leg === id);
+    if (!g) throw new Die(`no leg ${id} on the road`);
+    if (g.state === "cut") throw new Die(`leg ${id} is cut: put the note on a leg of the road`);
     d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "note", leg: id, text: txt } } });
     const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
     d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
@@ -310,5 +312,56 @@ export const roadShort = operation({
     if (R.length === 0) return "-";
     const now = R.filter((l) => l.state === "now").map((l) => l.leg).join(",");
     return `${R.filter((l) => l.state === "done").length}/${R.length} ▶${now === "" ? "-" : now}`;
+  },
+});
+
+/** The most tokens of a leg card, counted rough: 4 ASCII signs or 1 other sign make a token. The notes fill what the
+ *  rest leaves, the newest first. */
+export const CARD_MAX = 2000;
+
+/** leg show <project/slug> <leg> [--all]: the leg card, what a fresh session needs to do the leg: its goal, state, notes and
+ *  streams with their checks. It only reads. */
+export const cmdLegShow = operation({
+  label: "cmd.legShow",
+  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, homeOf, legOf },
+  run: (d, { input: a }: Operation.Ctx<string[]>): void => {
+    const t = d.text, m = d.split.run({ input: a[0] }), id = a[1], all = a[2] === "--all";
+    if (id === undefined) throw new Die("give <leg>, such as p6");
+    if (a.length > (all ? 3 : 2)) throw new Die(`unknown: ${a[all ? 3 : 2]}`);
+    const ps = `${m.p}/${m.s}`, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
+    const every = d.legs.run({ input: lines }), g = every.find((l) => l.leg === id);
+    if (!g) throw new Die(`no leg ${id} on the road`);
+    const R = every.filter((l) => l.state !== "cut"), cur = R.find((l) => l.state === "now")?.leg ?? "", i = R.findIndex((l) => l.leg === id);
+    const out: string[] = [`leg ${ps} ${id} · ${g.state} since ${t.stamp(g.since)} UTC` + (i === -1 ? " · off the road" : ` · ${i + 1} of ${R.length} on the road`)];
+    const prev = i > 0 ? R[i - 1] : undefined, next = i !== -1 ? R[i + 1] : undefined;
+    if (prev || next) out.push([prev ? `before it: ${prev.leg} (${prev.state})` : "", next ? `after it: ${next.leg} (${next.state})` : ""].filter((x) => x !== "").join(" · "));
+    const first = lines.find((l) => l.kind === "leg" && l.leg === id);
+    out.push(`Goal: ${t.indent(first?.text ?? g.text)}`);
+    if (first && t.txt(first.text) !== t.txt(g.text)) out.push(`Last word: ${t.indent(g.text)}`);
+    const st = d.lstate.run({ input: lines });
+    const mine = st.filter((x) => (x.open ? d.homeOf.run({ input: { x, R, cur } }) === id : d.legOf.run({ input: { stream: x.stream, leg: id, by: "mine", streamLeg: x.leg } })));
+    const open = mine.filter((x) => x.open), shut = mine.filter((x) => !x.open).slice(0, 5);
+    const sl: string[] = [];
+    for (const x of [...open, ...shut]) {
+      sl.push(`  · ${x.stream} ${x.open ? "open" : "closed"} ${t.stamp(x.at)}: ${t.oneLine(x.last, 120)}`);
+      if (x.check !== "") sl.push(`      check [${x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof} ${t.stamp(x.res_at)}` : `${x.proof}, not run`}]: ${t.oneLine(x.check, 160)}`);
+    }
+    const more = mine.length - open.length - shut.length;
+    const tail = [`Streams (${mine.length}${more > 0 ? `, ${more} older closed not shown` : ""}):`, ...(sl.length > 0 ? sl : ["  none"])];
+    const notes = lines.filter((l) => l.kind === "note" && l.leg === id).reverse();
+    const nowAt = t.S(t.last(lines.filter((l) => l.kind === "leg" && l.leg === id && l.state === "now").map((l) => l.t)) ?? "");
+    const fresh = notes.filter((l) => t.S(l.t) >= nowAt).length;
+    const foot = [g.state === "cut" ? "The leg is cut: it is off the road." : fresh === 0 && g.state === "now" ? `No note since it became now: add what the next session needs before done: mission note ${ps} ${id} "<text>"` : `Add a fact: mission note ${ps} ${id} "<text>"`];
+    let room = all ? Infinity : CARD_MAX - t.tokens([...out, ...tail, ...foot].join("\n")) - 40;
+    const nl: string[] = [];
+    let shown = 0;
+    for (const l of notes) {
+      const body = t.txt(l.text).split("\n"), rows = [`  ${t.stamp(t.S(l.t))} ${body[0] ?? ""}`, ...body.slice(1).map((x) => `      ${x}`)];
+      const size = t.tokens(rows.join("\n")) + 1;
+      if (size > room) break;
+      room -= size; shown++; nl.push(...rows);
+    }
+    out.push(`Notes (${notes.length}, newest first${shown < notes.length ? `; the newest ${shown} fit the card, all: mission leg show ${ps} ${id} --all` : ""}):`, ...(nl.length > 0 ? nl : ["  none"]), ...tail, ...foot);
+    d.host.get().out(out.join("\n") + "\n");
   },
 });

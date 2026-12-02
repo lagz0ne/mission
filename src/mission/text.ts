@@ -57,6 +57,14 @@ export const text = resource({
         for (let i = 0; i < n; i++) out.push(i < n - 1 ? parts[i] ?? "" : parts.slice(i).join("\t"));
         return out;
       },
+      /** A rough token count: 4 ASCII signs make one token, each other sign is one (the leg card budget). */
+      tokens: (s: string): number => { let a = 0, o = 0; for (const c of s) { if (c.charCodeAt(0) < 128) a++; else o++; } return Math.ceil(a / 4) + o; },
+      /** An ISO time as "12-01 04:00". */
+      stamp: (iso: string): string => Array.from(iso).slice(5, 16).join("").replace("T", " "),
+      /** A text on one line ("a / b" for "a\nb"), cut to n signs. */
+      oneLine: (v: unknown, n: number): string => { const s = Array.from((v == null || v === false ? "" : typeof v === "string" ? v : JSON.stringify(v)).replace(/\s*\n\s*/g, " / ")); return s.length > n ? s.slice(0, n - 1).join("") + "…" : s.join(""); },
+      /** A text of several lines, the lines after the first set in by 6 spaces. */
+      indent: (v: unknown): string => (v == null || v === false ? "" : typeof v === "string" ? v : JSON.stringify(v)).replace(/\n+$/, "").replace(/\n/g, "\n      "),
       /** cut -c1-n */
       cutChars: (s: string, n: number): string => Array.from(s).slice(0, n).join(""),
       /** tail -1 */

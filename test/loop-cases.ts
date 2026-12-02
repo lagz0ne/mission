@@ -20,11 +20,25 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("note", K, "a", "commit abc1234; the card layout is in docs/x.md\na second line … ✔ 你好 🙂"),
     s("note", K, "b", "a note on a leg that is next"),
     s("note", K, "zz", "no such leg"), s("note", K, "a", ""), s("note", K, "a", "  "), s("note", K), s("note", K, "a", "x", "more"),
-    s("note", K, "a", "x".repeat(1001)), s("note", K, "a", "é".repeat(1000)), s("note", "gamma"), s("note", "zeta/x", "a", "x"),
+    s("note", K, "a", "x".repeat(1001)), s("note", K, "a", "é".repeat(1000)), s("note", K, "a", "\u{200b}\n"), s("note", "gamma"), s("note", "zeta/x", "a", "x"),
     as(A.l0.id, "note", "alpha/" + a1, "zz", "not its road"), as(A.l0.id, "note", "alpha/" + a0, "zz", "its road, no such leg"),
     b("road", K), b("road", K, "--all"), b("ledger", K), b("ledger", K, "--all"), b("ledger", K, "--verify"),
     s("open", K, "s1", "work on a", "--check", "exit 1"), s("log", K, "s1", "a step"), b("road", K), b("ledger", K), b("card", K, "a"), b("card", K, "s1"),
     b("news", "gamma", "--since", "2026-12-01T00:00:00Z"), b("status", K),
+  ] });
+  const S = "gamma/show", big = (n: number) => `note ${n}: ` + "the fact in words ".repeat(50).slice(0, 880);
+  cases.push({ name: "leg show", steps: [
+    s("leg", S, "a", "next", "the first leg, with a goal\non two lines"), s("leg", S, "b", "next", "the second leg"), s("leg", S, "c", "next", "a leg to cut"),
+    s("leg", "show", S, "a"), s("leg", S, "a", "now"), s("leg", "show", S, "a"),
+    s("note", S, "a", "a fact: the cache key is mtime ctime size ino\na file: src/mission/ctx.ts\ncommit abc1234"),
+    s("open", S, "a.1", "the first slice", "--check", "bun test test/x.test.ts; exit 1"), s("open", S, "s2", "on a by --leg", "--leg", "a", "--check", "exit 0", "--baseline-ok", "true already"),
+    s("open", S, "b.1", "on leg b", "--check", "exit 1"), s("open", S, "a.3", "a todo", "--check", "tool: look at the page"), s("open", S, "a.4", "no check"),
+    s("log", S, "a.1", "a step with a very long text: " + "word ".repeat(40)), s("close", S, "s2", "done (def5678)"), s("leg", "show", S, "a"), s("leg", "show", S, "b"),
+    ...Array.from({ length: 12 }, (_, i) => s("note", S, "a", big(i + 2))), s("leg", "show", S, "a"),
+    s("leg", S, "a", "done", "the first leg is done (abc1234)"), s("leg", "show", S, "a"), s("leg", S, "c", "cut"), s("leg", "show", S, "c"), s("note", S, "c", "a note on a cut leg"),
+    s("note", S, "b", "中文的事实".repeat(190)), s("note", S, "b", "a short fact"), s("note", S, "b", "中文的事实".repeat(190)), s("leg", "show", S, "b"), s("leg", "show", S, "a", "--all"),
+    s("leg", "show", S, "zz"), s("leg", "show", S), s("leg", "show"), s("leg", "show", S, "a", "more"), s("leg", "show", S, "a", "--all", "more"), s("leg", "show", "gamma/none", "a"),
+    b("road", S), b("ledger", S, "--all"),
   ] });
   return cases;
 }

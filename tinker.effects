@@ -28,6 +28,7 @@ cmd.doctor value writes{}
 cmd.free value writes{}
 cmd.ledger value writes{}
 cmd.leg value writes{}
+cmd.legShow value writes{}
 cmd.list value writes{}
 cmd.new value writes{}
 cmd.news value writes{}

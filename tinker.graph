@@ -28,6 +28,7 @@ cmd.doctor exits{value} faults{} reads{?} writes{} calls{agents.lsRows,doctor.au
 cmd.free exits{value} faults{} reads{?} writes{} calls{claims.cpath,claims.read,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text}
 cmd.ledger exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.hasData,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck,ledger.show} uses{?,mission.text}
 cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text}
+cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text}
 cmd.list exits{value} faults{} reads{?} writes{?} calls{agents.lsRows} uses{?,mission.text}
 cmd.new exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.spawn,lead.taken,rules.text} uses{}
 cmd.news exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.globLedgers,ctx.lfile,ctx.scope,ledger.append,ledger.read} uses{?,mission.text}
@@ -80,7 +81,7 @@ ledger.road exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.homeO
 ledger.roadShort exits{value} faults{} reads{} writes{} calls{} uses{}
 ledger.runCheck exits{value} faults{} reads{?} writes{?} calls{} uses{?}
 ledger.show exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.hasData,ledger.lstate,ledger.read} uses{mission.text}
-mission.main exits{value} faults{} reads{?} writes{mission.caller.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.free,cmd.ledger,cmd.leg,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.who,ledger.add} uses{?}
+mission.main exits{value} faults{} reads{?} writes{mission.caller.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.free,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.who,ledger.add} uses{?}
 rules.takeover exits{value} faults{} reads{} writes{} calls{ledger.road,ledger.show,rules.text} uses{}
 rules.text exits{value} faults{} reads{} writes{} calls{texts.rulesLead,texts.rulesReporter} uses{}
 telemetry.batch exits{value} faults{} reads{?} writes{} calls{} uses{?}
