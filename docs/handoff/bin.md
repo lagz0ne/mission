@@ -29,6 +29,10 @@ No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
   Run 2: `status` (no argument) differed on all 3 tries while leads worked (bash takes 7.5 s, context numbers move);
   run by hand twice after: the same.
 
+- Speed leg (after the switch): who 85 -> 45 ms (bench, median of 10; bash 348), from a cache of the agent-record facts
+  (`~/.cache/mission/agents.json`, keyed by stat). road 19-33, ledger 20, status 174, board 158 ms: every mark of
+  Done when 4 is met. Live compare against `mission.bash` after it: 194 the same.
+
 ## Design choices
 - Pure text helpers (jq order, padding, dates) are one resource `text` (a library, no spans); the jq order is its
   own resource `order`. Domain logic and IO are operations; the host, Paseo and the spool are slots the cmd fills.
@@ -36,6 +40,8 @@ No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
   sink `export` of the telemetry tap, which Core calls.
 - The plugin (`server/`) still runs the old `server/core`: two copies of the core until the plugin goes or moves to
   `src/mission`.
+- The agent-record cache lives in `cfg.cacheDir` (`~/.cache/mission`, or MISSION_CACHE_DIR), never in the ledger folder.
+  Deleting it is always safe. The bench and the live compare take `~/.local/bin/mission.bash` as bash once it exists.
 - The test world dates its old ledger from the test clock (`NOW - 3 days`), so board reads file times in process.
 
 ## Not fixed (from the reviews; small, odd inputs)
@@ -49,7 +55,7 @@ No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
   needs a golden re-record.
 
 ## In flight
-See the road. Next legs: switch, then speed (who <= 50 ms; status/board <= 500 ms are met).
+Nothing. Every leg of the road is done; the mission waits for the human to retire it.
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: differences 1-5 in `docs/handoff/plugin.md` ("Differences"): yes, keep the new behavior (it stops on
