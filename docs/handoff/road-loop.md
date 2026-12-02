@@ -56,6 +56,11 @@ See the road.
   prints road, ledger and rules after a compaction); a restart only at a leg boundary above 200k, opt-in; measure
   first (context at each leg done and $ per leg from transcripts; a cold-start test of a done leg's card).
   A yes changes Done when 2, 4 and 5 of the page.
+- 2026-12-02, later: the human asked for a custom compaction (instructions) and a tool that analyzes the context.
+  Claude Code: PreCompact stdout (exit 0) becomes the instructions of the summary, has no 10k cap, and the hook gets
+  transcript_path. ask-lite now asks for that: mission compact (PreCompact, leads only) and mission context (on demand);
+  needs one PreCompact entry in ~/.claude/settings.json. Measured on this session (3 compactions): tool inputs (my own
+  scripts) about 470k rough tokens, tool output about 240k, thinking about 100k, text about 60k.
 - Small, from the cross-review of note (a yes each, low worth): news prints a note as `note null: <text>`, the bash
   CLI the same; pick: print `note <leg>: <first line>`. The board counts a note on an answered ask leg as "The lead
   after it"; pick: keep (a note is the lead acting).
