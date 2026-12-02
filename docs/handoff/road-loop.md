@@ -50,10 +50,12 @@ See the road.
   commits, a cross-review before done.
 
 ## Waiting on the human
-- ask-gate: who gets the done gate. Pick: every mission at once (the refusal names the one command to run).
-  The other way: only missions that wrote a note. Note: the bash golden cases mark legs done with no note, so "all"
-  adds a delta for those steps; "noted only" leaves them as they are.
-- ask-hook: may the loop go into the live Stop hook (one line in lead-budget.mjs, opt-in per mission).
+- 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
+  and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
+  a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
+  prints road, ledger and rules after a compaction); a restart only at a leg boundary above 200k, opt-in; measure
+  first (context at each leg done and $ per leg from transcripts; a cold-start test of a done leg's card).
+  A yes changes Done when 2, 4 and 5 of the page.
 - Small, from the cross-review of note (a yes each, low worth): news prints a note as `note null: <text>`, the bash
   CLI the same; pick: print `note <leg>: <first line>`. The board counts a note on an answered ask leg as "The lead
   after it"; pick: keep (a note is the lead acting).
