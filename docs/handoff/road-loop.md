@@ -32,6 +32,9 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   show after a compaction; small results, scripts by path, edits. The golden delta adds them (stdout and the Paseo
   prompts). The plugin (server/core) keeps the old rules: it has no note. lead-ledger.sh prints the binary's rules after
   a compaction, so leads get them there too. Cross-reviewed (1 nit fixed in 8a61b23). Installed 8a61b23.
+- compact-test (12-02 14:46): the static text (on the leg's ask line in the ledger) sent as /compact to a Paseo fork of
+  the lead session. Summary 20% smaller (12960 vs 16121 signs), no file contents, errors kept with their text; the plain
+  compaction also kept the now leg, streams, the human's words and shas. One sample. Numbers in the leg's note.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -66,11 +69,11 @@ See the road.
 - 2026-12-02 09:39, ask-window: "400 is fine". Leads keep the 400k window: no env in spawnLead, no config key.
   Next after gate: the small-scripts rule (its text needs a yes: leg rules is ask), then compact-test by hand.
 - 2026-12-02 10:45, rules: "Yes" to the two lines as written on the road (note and leg show; small results and scripts).
+- 2026-12-02 14:42, compact-test: "Can do compact via paseo, try after fork": the test runs on a fork, not the lead.
 
 ## Waiting on the human
-- compact-test: only the human can type /compact. The ask on the road holds the static text; the pick is to run it once
-  on this session and compare its summary with the plain one (size; now leg, open streams, uncommitted files, decisions
-  kept; reads needed after it). No = cut compact and context, go to proof.
+- compact: build mission compact (PreCompact hook) or cut compact and context and go to proof? Pick: cut; the text is
+  on the road.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
@@ -90,6 +93,10 @@ See the road.
   after it"; pick: keep (a note is the lead acting).
 
 ## Traps
+- A fork of a session: copy its JSONL in the shell with sessionId replaced (not through REPL file()/write(): those calls
+  are saved in the transcript with their contents; the lead's grew from 64 MB to 272 MB), then `paseo import <uuid>
+  --provider claude --cwd <repo>`. Send a slash command with `env -u PASEO_AGENT_ID paseo send`: from an agent, Paseo
+  puts a sender line first and the command becomes a plain message.
 - Hooks call `mission` with a 20 s timeout; keep read commands fast and quiet on stderr.
 - Golden cases of the old commands come from the frozen bash; new commands have no bash, so their golden output is
   recorded from the binary and checked by hand.
