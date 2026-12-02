@@ -4,7 +4,7 @@ import { type Operation, operation } from "@tinkered/core";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
-import { hasData, type Leg, legOf, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
+import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { text } from "./text.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -316,43 +316,49 @@ export const roadShort = operation({
 });
 
 /** The most tokens of a leg card, counted rough: 4 ASCII signs or 1 other sign make a token. The notes fill what the
- *  rest leaves, the newest first. */
+ *  rest leaves, the newest first; then the streams give way. */
 export const CARD_MAX = 2000;
 
 /** leg show <project/slug> <leg> [--all]: the leg card, what a fresh session needs to do the leg: its goal, state, notes and
  *  streams with their checks. It only reads. */
 export const cmdLegShow = operation({
   label: "cmd.legShow",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, homeOf, legOf },
-  run: (d, { input: a }: Operation.Ctx<string[]>): void => {
-    const t = d.text, m = d.split.run({ input: a[0] }), id = a[1], all = a[2] === "--all";
+  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, homeOf, legOf, legSpan },
+  run: (d, { input: argv }: Operation.Ctx<string[]>): void => {
+    const all = argv.includes("--all"), a = argv.filter((x) => x !== "--all");
+    const t = d.text, m = d.split.run({ input: a[0] }), id = a[1];
     if (id === undefined) throw new Die("give <leg>, such as p6");
-    if (a.length > (all ? 3 : 2)) throw new Die(`unknown: ${a[all ? 3 : 2]}`);
+    if (a.length > 2) throw new Die(`unknown: ${a[2]}`);
     const ps = `${m.p}/${m.s}`, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const every = d.legs.run({ input: lines }), g = every.find((l) => l.leg === id);
     if (!g) throw new Die(`no leg ${id} on the road`);
     const R = every.filter((l) => l.state !== "cut"), cur = R.find((l) => l.state === "now")?.leg ?? "", i = R.findIndex((l) => l.leg === id);
-    const out: string[] = [`leg ${ps} ${id} · ${g.state} since ${t.stamp(g.since)} UTC` + (i === -1 ? " · off the road" : ` · ${i + 1} of ${R.length} on the road`)];
+    const span = d.legSpan.run({ input: { lines, leg: id } }), first = lines[span.seg];
+    const head: string[] = [`leg ${ps} ${id} · ${g.state} since ${t.stamp(g.since)} UTC` + (i === -1 ? " · off the road" : ` · ${i + 1} of ${R.length} on the road`)];
     const prev = i > 0 ? R[i - 1] : undefined, next = i !== -1 ? R[i + 1] : undefined;
-    if (prev || next) out.push([prev ? `before it: ${prev.leg} (${prev.state})` : "", next ? `after it: ${next.leg} (${next.state})` : ""].filter((x) => x !== "").join(" · "));
-    const first = lines.find((l) => l.kind === "leg" && l.leg === id);
-    out.push(`Goal: ${t.indent(first?.text ?? g.text)}`);
-    if (first && t.txt(first.text) !== t.txt(g.text)) out.push(`Last word: ${t.indent(g.text)}`);
-    const st = d.lstate.run({ input: lines });
-    const mine = st.filter((x) => (x.open ? d.homeOf.run({ input: { x, R, cur } }) === id : d.legOf.run({ input: { stream: x.stream, leg: id, by: "mine", streamLeg: x.leg } })));
-    const open = mine.filter((x) => x.open), shut = mine.filter((x) => !x.open).slice(0, 5);
-    const sl: string[] = [];
-    for (const x of [...open, ...shut]) {
-      sl.push(`  · ${x.stream} ${x.open ? "open" : "closed"} ${t.stamp(x.at)}: ${t.oneLine(x.last, 120)}`);
-      if (x.check !== "") sl.push(`      check [${x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof} ${t.stamp(x.res_at)}` : `${x.proof}, not run`}]: ${t.oneLine(x.check, 160)}`);
-    }
-    const more = mine.length - open.length - shut.length;
-    const tail = [`Streams (${mine.length}${more > 0 ? `, ${more} older closed not shown` : ""}):`, ...(sl.length > 0 ? sl : ["  none"])];
-    const notes = lines.filter((l) => l.kind === "note" && l.leg === id).reverse();
-    const nowAt = t.S(t.last(lines.filter((l) => l.kind === "leg" && l.leg === id && l.state === "now").map((l) => l.t)) ?? "");
-    const fresh = notes.filter((l) => t.S(l.t) >= nowAt).length;
-    const foot = [g.state === "cut" ? "The leg is cut: it is off the road." : fresh === 0 && g.state === "now" ? `No note since it became now: add what the next session needs before done: mission note ${ps} ${id} "<text>"` : `Add a fact: mission note ${ps} ${id} "<text>"`];
-    let room = all ? Infinity : CARD_MAX - t.tokens([...out, ...tail, ...foot].join("\n")) - 40;
+    if (prev || next) head.push([prev ? `before it: ${prev.leg} (${prev.state})` : "", next ? `after it: ${next.leg} (${next.state})` : ""].filter((x) => x !== "").join(" · "));
+    head.push(`Goal: ${t.indent(t.cut(t.txt(first?.text ?? g.text), 600))}`);
+    if (first && t.txt(first.text) !== t.txt(g.text)) head.push(`Last word: ${t.indent(t.cut(t.txt(g.text), 300))}`);
+    // the streams of this leg: by --leg, by name or word (as the road proves a leg); a closed one only of this life
+    const st = d.lstate.run({ input: lines }), born = span.seg > lines.findIndex((l) => l.kind === "leg" && l.leg === id) ? t.S(first?.t) : "";
+    const mine = st.filter((x) => d.legOf.run({ input: { stream: x.stream, leg: id, by: "mine", streamLeg: x.leg } }) && (x.open || x.opened >= born));
+    const loose = id === cur ? st.filter((x) => x.open && !mine.includes(x) && d.homeOf.run({ input: { x, R, cur } }) === cur && !R.some((l) => d.legOf.run({ input: { stream: x.stream, leg: l.leg, by: "mine", streamLeg: x.leg } }))) : [];
+    const units: string[][] = [...mine.filter((x) => x.open), ...mine.filter((x) => !x.open).slice(0, 5)].map((x) => [
+      `  · ${t.cut(x.stream, 30)} ${x.open ? "open" : "closed"} ${t.stamp(x.at)}: ${t.oneLine(x.last, 120)}`,
+      ...(x.check !== "" ? [`      check [${x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof} ${t.stamp(x.res_at)}` : `${x.proof}, not run`}]: ${t.oneLine(x.check, 160)}`] : []),
+    ]);
+    const foot = [
+      ...(loose.length > 0 ? [`Open, on no leg (the road shows them on the now leg): ${t.oneLine(loose.map((x) => x.stream).join(", "), 200)}`] : []),
+      g.state === "cut" ? "The leg is cut: it is off the road." : span.fresh === 0 && g.state === "now" ? `No note since it became now: add what the next session needs before done: mission note ${ps} ${id} "<text>"` : `Add a fact: mission note ${ps} ${id} "<text>"`,
+    ];
+    const notes = [...span.notes].reverse();
+    // the heads of the notes and the streams, measured in their longest form
+    const heads = [`Notes (${notes.length}, newest first; the newest ${notes.length} fit the card, all: mission leg show ${ps} ${id} --all):`, `Streams (${mine.length}, ${mine.length} shown; all open ones: mission road ${ps}):`];
+    // the streams give way when the card is too big: they leave the notes room for up to 1000 tokens
+    const keep = Math.min(1000, t.tokens(notes.map((l) => `  12-01 04:00 ${t.txt(l.text)}`).join("\n")));
+    let su = units;
+    while (!all && su.length > 0 && t.tokens([...head, ...heads, ...su.flat(), ...foot].join("\n")) > CARD_MAX - keep) su = su.slice(0, -1);
+    let room = all ? Infinity : CARD_MAX - t.tokens([...head, ...heads, ...su.flat(), ...foot].join("\n")) - 1;
     const nl: string[] = [];
     let shown = 0;
     for (const l of notes) {
@@ -361,7 +367,8 @@ export const cmdLegShow = operation({
       if (size > room) break;
       room -= size; shown++; nl.push(...rows);
     }
-    out.push(`Notes (${notes.length}, newest first${shown < notes.length ? `; the newest ${shown} fit the card, all: mission leg show ${ps} ${id} --all` : ""}):`, ...(nl.length > 0 ? nl : ["  none"]), ...tail, ...foot);
+    const out = [...head, `Notes (${notes.length}, newest first${shown < notes.length ? `; the newest ${shown} fit the card, all: mission leg show ${ps} ${id} --all` : ""}):`, ...(nl.length > 0 ? nl : ["  none"]),
+      `Streams (${mine.length}${mine.length > su.length ? `, ${su.length} shown; all open ones: mission road ${ps}` : ""}):`, ...(su.length > 0 ? su.flat() : ["  none"]), ...foot];
     d.host.get().out(out.join("\n") + "\n");
   },
 });

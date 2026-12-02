@@ -40,5 +40,17 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", "show", S, "zz"), s("leg", "show", S), s("leg", "show"), s("leg", "show", S, "a", "more"), s("leg", "show", S, "a", "--all", "more"), s("leg", "show", "gamma/none", "a"),
     b("road", S), b("ledger", S, "--all"),
   ] });
+  // what the cross-review of leg show found (2026-12-02)
+  const V = "gamma/review", wide = "中文的事实".repeat(600), late = { FAKE_EPOCH: "1796097700" };
+  cases.push({ name: "leg show review", steps: [
+    s("leg", V, "a", "next", wide), s("leg", V, "a", "now", wide + " now sharper"),
+    ...Array.from({ length: 30 }, (_, k) => s("open", V, `a.${k}-${"long-name-".repeat(3)}`, "汉字的流".repeat(40), "--leg", "a", "--check", "echo " + "检查".repeat(60) + "; exit 1")),
+    s("leg", "show", V, "a"),
+    s("note", V, "a", "a note in the now run"), s("leg", V, "a", "now", "the same leg set to now again"), s("leg", "show", V, "--all", "a"),
+    s("leg", V, "b", "next", "noted while next"), s("note", V, "b", "a note while b is next"), s("leg", V, "b", "now"), s("leg", "show", V, "b"),
+    s("leg", V, "c", "next", "plan A"), s("note", V, "c", "a note of plan A"), s("open", V, "c.1", "a stream of plan A", "--check", "exit 1"), s("close", V, "c.1", "closed in plan A"),
+    s("leg", V, "c", "cut"), { argv: ["leg", V, "c", "next", "plan B"], env: late }, { argv: ["leg", "show", V, "c"], env: late },
+    s("open", V, "fix-typo", "a stream on no leg", "--check", "exit 1"), s("leg", "show", V, "a"), s("leg", "show", V, "b"),
+  ] });
   return cases;
 }

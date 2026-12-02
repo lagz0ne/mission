@@ -28,7 +28,7 @@ cmd.doctor exits{value} faults{} reads{?} writes{} calls{agents.lsRows,doctor.au
 cmd.free exits{value} faults{} reads{?} writes{} calls{claims.cpath,claims.read,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text}
 cmd.ledger exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.hasData,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck,ledger.show} uses{?,mission.text}
 cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text}
-cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text}
+cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text}
 cmd.list exits{value} faults{} reads{?} writes{?} calls{agents.lsRows} uses{?,mission.text}
 cmd.new exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.spawn,lead.taken,rules.text} uses{}
 cmd.news exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.globLedgers,ctx.lfile,ctx.scope,ledger.append,ledger.read} uses{?,mission.text}
@@ -72,6 +72,7 @@ ledger.hasData exits{value} faults{} reads{?} writes{} calls{} uses{?}
 ledger.homeOf exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{}
 ledger.humanWord exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
 ledger.legOf exits{value} faults{} reads{} writes{} calls{} uses{}
+ledger.legSpan exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
 ledger.legs exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
 ledger.lstate exits{value} faults{} reads{?} writes{} calls{ledger.pkind} uses{mission.text}
 ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{}

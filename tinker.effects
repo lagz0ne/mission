@@ -72,6 +72,7 @@ ledger.hasData value writes{}
 ledger.homeOf value writes{}
 ledger.humanWord value writes{}
 ledger.legOf value writes{}
+ledger.legSpan value writes{}
 ledger.legs value writes{}
 ledger.lstate value writes{}
 ledger.pkind value writes{}

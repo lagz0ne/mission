@@ -125,3 +125,33 @@ export const proven = operation({
   run: ({ legOf }, { input }: { input: { st: readonly StreamState[]; leg: string } }): boolean =>
     input.st.some((x) => legOf.run({ input: { stream: x.stream, leg: input.leg, by: "mine", streamLeg: x.leg } }) && x.res === "ok" && x.res_proof === "behavior"),
 });
+
+/** One leg's present life in the ledger: a leg name used again after a cut starts a new life. seg: the index of the
+ *  first line of this life; run: the index of the line where its state now began; notes: its notes, oldest first;
+ *  fresh: the notes after the leg became now (when it is now), else the notes of this life. Line order, not time, so two
+ *  lines of the same second keep their order. */
+export const legSpan = operation({
+  label: "ledger.legSpan",
+  depends: { text },
+  run: ({ text: t }, { input }: { input: { lines: readonly Line[]; leg: string } }): { seg: number; run: number; state: string; notes: Line[]; fresh: number } => {
+    const { lines, leg } = input;
+    let seg = -1, run = -1, state = "", cut = false;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || l.kind !== "leg" || l.leg !== leg) continue;
+      const s = t.S(l.state);
+      if (seg === -1 || (cut && s !== "cut")) seg = i;
+      if (s !== state || seg === i) run = i;
+      state = s; cut = s === "cut";
+    }
+    const from = state === "now" ? run : seg, notes: Line[] = [];
+    let fresh = 0;
+    for (let i = seg + 1; seg !== -1 && i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || l.kind !== "note" || l.leg !== leg) continue;
+      notes.push(l);
+      if (i > from) fresh++;
+    }
+    return { seg, run, state, notes, fresh };
+  },
+});
