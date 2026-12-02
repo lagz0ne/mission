@@ -31,6 +31,7 @@ cmd.leg value writes{}
 cmd.list value writes{}
 cmd.new value writes{}
 cmd.news value writes{}
+cmd.note value writes{}
 cmd.reporter value writes{}
 cmd.retire value writes{}
 cmd.road value writes{}

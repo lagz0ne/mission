@@ -7,7 +7,7 @@ import { caller, cfg, host, paseo } from "./deps.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart } from "./lead-cmds.ts";
-import { cmdLedger, cmdLeg, cmdRoad, ladd } from "./ledger-cmds.ts";
+import { cmdLedger, cmdLeg, cmdNote, cmdRoad, ladd } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
@@ -18,7 +18,7 @@ export interface Call { argv: string[]; agentId: string; taskActor: string; cwd:
 const main = operation({
   label: "mission.main",
   depends: {
-    caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
+    caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
@@ -30,6 +30,7 @@ const main = operation({
         case "open": case "log": case "close": await d.ladd.run({ input: { kind: c === "log" ? "step" : c, argv: a } }); break;
         case "ledger": await d.cmdLedger.run({ input: a }); break;
         case "leg": d.cmdLeg.run({ input: a }); break;
+        case "note": d.cmdNote.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;
         case "rules": d.cmdRules.run({ input: a }); break;
         case "news": code = await d.cmdNews.run({ input: a }); break;

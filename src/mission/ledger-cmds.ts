@@ -186,6 +186,30 @@ export const cmdLeg = operation({
   },
 });
 
+/** note <project/slug> <leg> "<text>": a fact the next session needs (a fact, a file path, a commit, what an image or a
+ *  binary shows), kept on a leg of the road. A ledger line with no stream: stream and road readers pass over it. */
+export const cmdNote = operation({
+  label: "cmd.note",
+  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, append, actor },
+  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
+    const t = d.text, m = d.split.run({ input: a[0] });
+    const id = a[1], txt = a[2] ?? "";
+    if (id === undefined) throw new Die("give <leg>, such as p6");
+    if (txt.trim() === "") throw new Die("give the note: a fact, a file path, a commit, or what an image or a binary shows");
+    if (a.length > 3) throw new Die(`unknown: ${a[3]}`);
+    if ([...txt].length > NOTE_MAX) throw new Die(`a note is at most ${NOTE_MAX} signs: put long output in a file and note its path`);
+    d.scope.run({ input: m });
+    const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f });
+    if (!d.legs.run({ input: lines }).some((l) => l.leg === id)) throw new Die(`no leg ${id} on the road`);
+    d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "note", leg: id, text: txt } } });
+    const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
+    d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
+  },
+});
+
+/** The most signs one note may have; the leg card holds about 8000. */
+export const NOTE_MAX = 1000;
+
 const MARK: Record<string, string> = { now: "▶ ", next: "○ ", ask: "? " };
 // jq (Oniguruma): its word boundary knows letters that are not ASCII, and $ is also the place before a last newline
 const WORD = /(?<![\p{L}\p{N}_])(by|from) the (human|person)(,|:|(?=\n?$)| [0-9(]| on | in )|(?<![\p{L}\p{N}_])(the )?(human|person)( [0-9]|,|:| (picked|agreed|accepted|closed|said|chose|answered|decided)(?![\p{L}\p{N}_]))/iu;

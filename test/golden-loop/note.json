@@ -1,0 +1,338 @@
+{
+ "name": "note",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/loop",
+    "a",
+    "next",
+    "the first leg"
+   ],
+   "stdout": "road gamma/loop: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/loop",
+    "b",
+    "next",
+    "the second leg"
+   ],
+   "stdout": "road gamma/loop: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/loop",
+    "a",
+    "now"
+   ],
+   "stdout": "road gamma/loop: a now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "a fact: the cache lives in cfg.cacheDir, never in the ledger folder"
+   ],
+   "stdout": "note gamma/loop: a (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "commit abc1234; the card layout is in docs/x.md\na second line … ✔ 你好 🙂"
+   ],
+   "stdout": "note gamma/loop: a (2 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "b",
+    "a note on a leg that is next"
+   ],
+   "stdout": "note gamma/loop: b (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "zz",
+    "no such leg"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg zz on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    ""
+   ],
+   "stdout": "",
+   "stderr": "mission: give the note: a fact, a file path, a commit, or what an image or a binary shows\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "  "
+   ],
+   "stdout": "",
+   "stderr": "mission: give the note: a fact, a file path, a commit, or what an image or a binary shows\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop"
+   ],
+   "stdout": "",
+   "stderr": "mission: give <leg>, such as p6\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "x",
+    "more"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown: more\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "stdout": "",
+   "stderr": "mission: a note is at most 1000 signs: put long output in a file and note its path\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/loop",
+    "a",
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   ],
+   "stdout": "note gamma/loop: a (3 notes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma"
+   ],
+   "stdout": "",
+   "stderr": "mission: use <project>/<slug>, such as create/film-to-markets\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "zeta/x",
+    "a",
+    "x"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: zeta\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "alpha/muke-zamur",
+    "zz",
+    "not its road"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "",
+   "stderr": "mission: this ledger is alpha/muke-zamur. Your mission is alpha/levuh-r. Do not take its work. Ask its lead: mission send alpha/muke-zamur \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "note",
+    "alpha/levuh-r",
+    "zz",
+    "its road, no such leg"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "",
+   "stderr": "mission: no leg zz on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/loop"
+   ],
+   "bash": true,
+   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n  ○  b      the second leg\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/loop",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n  ○  b      the second leg\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/loop"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/loop, open streams:\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/loop",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/loop, open streams:\n\nclosed (last 10):\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/loop",
+    "--verify"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/loop, open streams:\n\nchecks:\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/loop",
+    "s1",
+    "work on a",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/loop: open s1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "log",
+    "gamma/loop",
+    "s1",
+    "a step"
+   ],
+   "stdout": "ledger gamma/loop: step s1\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/loop"
+   ],
+   "bash": true,
+   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n            · s1           a step                                    [proxy, not run]\n  ○  b      the second leg\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/loop"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/loop, open streams:\n- s1 (since 12-01T04:00, last 12-01T04:00 by human): a step\n    check [proxy]: exit 1\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/loop",
+    "a"
+   ],
+   "bash": true,
+   "stdout": "card gamma/loop a · ledger facts · 12-01 04:00 UTC\nState now: leg a is now since 12-01 04:00 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  12-01 04:00 human next: the first leg\n  12-01 04:00 human now: the first leg\nStreams on it: none.\nLegs after it on the road (1 of 1):\n  b next: the second leg\nOther missions that name it: none found (the search is for the words \"loop a\").\nCard file: none yet. Make it: mission card gamma/loop a --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "card",
+    "gamma/loop",
+    "s1"
+   ],
+   "bash": true,
+   "stdout": "card gamma/loop s1 · ledger facts · 12-01 04:00 UTC\nLeg: no leg named s1 on the road.\nStreams on it: s1 open\nLines on it (2 of 2, the oldest first):\n  12-01 04:00 human open s1: work on a  (check: exit 1)\n  12-01 04:00 human step s1: a step\nOther missions that name it: none found (the search is for the words \"loop s1\").\nCard file: none yet. Make it: mission card gamma/loop s1 --new\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "news",
+    "gamma",
+    "--since",
+    "2026-12-01T00:00:00Z"
+   ],
+   "bash": true,
+   "stdout": "news since 12-01T00:00 UTC:\ngamma/loop:\n  04:00 road a next: the first leg\n  04:00 road b next: the second leg\n  04:00 road a now: the first leg\n  04:00 note null: a fact: the cache lives in cfg.cacheDir, never in the ledger folder\n  04:00 note null: commit abc1234; the card layout is in docs/x.md\na second line … ✔ 你好 🙂\n  04:00 note null: a note on a leg that is next\n  04:00 note null: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\n  04:00 open s1: work on a\n  + 1 log lines (to read them: mission ledger gamma/loop --all)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "status",
+    "gamma/loop"
+   ],
+   "bash": true,
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/loop.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"a fact: the cache lives in cfg.cacheDir, never in the ledger folder\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"commit abc1234; the card layout is in docs/x.md\\na second line … ✔ 你好 🙂\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"a note on a leg that is next\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"open\",\"text\":\"work on a\",\"check\":\"exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"step\",\"text\":\"a step\"}\n"
+ },
+ "paseo": []
+}
