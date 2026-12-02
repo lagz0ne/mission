@@ -28,6 +28,10 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   this life (`legSpan.sinceNow`, counted with the done line; `DONE_HINT` in src/mission/texts.ts); it never refuses.
   Only the binary (src/mission); server/core (the plugin) has no notes at all. The golden delta adds the hint to the
   bash goldens of `leg ... done` (bash has no notes). Cross-reviewed (3 findings fixed in bcb5f81). Installed bcb5f81.
+- rules (2476592, 8a61b23): two lines in the lead rules (`RULES_NOTES` in src/mission/texts.ts): notes on the leg and leg
+  show after a compaction; small results, scripts by path, edits. The golden delta adds them (stdout and the Paseo
+  prompts). The plugin (server/core) keeps the old rules: it has no note. lead-ledger.sh prints the binary's rules after
+  a compaction, so leads get them there too. Cross-reviewed (1 nit fixed in 8a61b23). Installed 8a61b23.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -61,9 +65,12 @@ See the road.
 
 - 2026-12-02 09:39, ask-window: "400 is fine". Leads keep the 400k window: no env in spawnLead, no config key.
   Next after gate: the small-scripts rule (its text needs a yes: leg rules is ask), then compact-test by hand.
+- 2026-12-02 10:45, rules: "Yes" to the two lines as written on the road (note and leg show; small results and scripts).
 
 ## Waiting on the human
-- rules: two lines for the lead rules (note and leg show; small results and scripts). The text is on the road.
+- compact-test: only the human can type /compact. The ask on the road holds the static text; the pick is to run it once
+  on this session and compare its summary with the plain one (size; now leg, open streams, uncommitted files, decisions
+  kept; reads needed after it). No = cut compact and context, go to proof.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
