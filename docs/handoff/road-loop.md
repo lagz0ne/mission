@@ -19,6 +19,12 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   `ledger.legSpan`, by line order, not by time; the gate uses it. Bench: `--extra "<command words>"` times a new command.
 - The binary with note and leg show is installed (06:36, 6cb4957; way back: `bun scripts/switch.ts back`). No gate in it yet.
 
+- measure (8c011c0): `bun scripts/measure-context.ts <transcript.jsonl> [--done <ledger.jsonl>]` measures a lead session.
+  15 lead sessions, 5 heavy (4-13 compactions): average context per call 214k; about 1.6 legs a compaction;
+  few files read again after a compaction (62 in 47); tool output 3583k > scripts 1502k > thinking 738k > text 220k
+  rough tokens; 156 images. Outputs over 5k tokens are 4-23% of output. (The earlier "half is my own scripts"
+  was wrong: calls inside a code-mode script are isVirtual lines, not context.)
+
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
 - Ralph loop (G. Huntley, 2025): a new agent process with an empty context on every pass; state lives only in files
@@ -50,6 +56,8 @@ See the road.
   commits, a cross-review before done.
 
 ## Waiting on the human
+- ask-window: compact leads at 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW through `paseo run --env`, opt-in by config);
+  drop compact-test, compact and context. See the road for the why and the cost.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
