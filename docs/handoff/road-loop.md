@@ -24,6 +24,9 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   few files read again after a compaction (37 in 47); tool output 3583k > scripts 1502k > thinking 738k > text 220k
   rough tokens; 156 images. Outputs over 5k tokens are 4-23% of output. (The earlier "half is my own scripts"
   was wrong: calls inside a code-mode script are isVirtual lines, not context.)
+- gate (10bdc8c): `leg <leg> done` prints one hint line when the leg has no note since it went now (`DONE_HINT` in
+  src/mission/texts.ts); it never refuses. Only the binary (src/mission); server/core (the plugin) has no notes at all.
+  The golden delta adds the hint to the bash goldens of `leg ... done` (bash has no notes). Not installed yet.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -55,9 +58,10 @@ See the road.
 - Same rules as mission/bin: bench every change (median of 10), telemetry through the spool, golden cases, atomic
   commits, a cross-review before done.
 
+- 2026-12-02 09:39, ask-window: "400 is fine". Leads keep the 400k window: no env in spawnLead, no config key.
+  Next after gate: the small-scripts rule (rules output; covered by the ask-lite yes), then compact-test by hand.
+
 ## Waiting on the human
-- ask-window: compact leads at 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW through `paseo run --env`, opt-in by config);
-  drop compact-test, compact and context. See the road for the why and the cost.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
