@@ -4,6 +4,10 @@ import { operation } from "@tinkered/core";
 
 export interface TextVars { p: string; s: string; dir: string; hd: string; id: string }
 
+/** One line after `leg <leg> done` when the leg has no note since it went now (any note, when it never was now); KEY and
+ *  LEG are filled in. A hint: the leg goes done all the same. */
+export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only what notes say: mission note KEY LEG "<fact, file or commit>"\n';
+
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> <leg> [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
 /** The rules of a lead of a mission. */

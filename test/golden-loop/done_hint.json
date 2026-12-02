@@ -1,0 +1,282 @@
+{
+ "name": "done hint",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "a",
+    "next",
+    "no note at all"
+   ],
+   "stdout": "road gamma/hint: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "a",
+    "now"
+   ],
+   "stdout": "road gamma/hint: a now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "a",
+    "done"
+   ],
+   "stdout": "road gamma/hint: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/hint a \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "b",
+    "next",
+    "a note while now"
+   ],
+   "stdout": "road gamma/hint: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "b",
+    "now"
+   ],
+   "stdout": "road gamma/hint: b now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "b",
+    "a fact of b"
+   ],
+   "stdout": "note gamma/hint: b (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "b",
+    "done",
+    "b is done (abc1234)"
+   ],
+   "stdout": "road gamma/hint: b done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "c",
+    "next",
+    "a note while next, never now"
+   ],
+   "stdout": "road gamma/hint: c next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "c",
+    "a fact of c"
+   ],
+   "stdout": "note gamma/hint: c (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "c",
+    "done"
+   ],
+   "stdout": "road gamma/hint: c done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "d",
+    "next",
+    "a note before now only"
+   ],
+   "stdout": "road gamma/hint: d next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "d",
+    "an early fact of d"
+   ],
+   "stdout": "note gamma/hint: d (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "d",
+    "now"
+   ],
+   "stdout": "road gamma/hint: d now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "d",
+    "done"
+   ],
+   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "e",
+    "done",
+    "straight to done"
+   ],
+   "stdout": "road gamma/hint: e done\nhint: no note on leg e; the next session knows only what notes say: mission note gamma/hint e \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "f",
+    "next",
+    "plan A"
+   ],
+   "stdout": "road gamma/hint: f next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "note",
+    "gamma/hint",
+    "f",
+    "a fact of plan A"
+   ],
+   "stdout": "note gamma/hint: f (1 note)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "f",
+    "cut"
+   ],
+   "stdout": "road gamma/hint: f cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "f",
+    "next",
+    "plan B"
+   ],
+   "stdout": "road gamma/hint: f next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "f",
+    "done"
+   ],
+   "stdout": "road gamma/hint: f done\nhint: no note on leg f; the next session knows only what notes say: mission note gamma/hint f \"<fact, file or commit>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "b",
+    "done",
+    "b again, its note still counts"
+   ],
+   "stdout": "road gamma/hint: b done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/hint",
+    "g",
+    "done"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the text: what this leg is, short\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/hint",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "gamma/hint · road · 12-01 04:00 UTC\n██████  6 of 6 legs done · 0 proven by a run\n\n  ✔? a      no note at all\n  ✔? b      b again, its note still counts\n  ✔? c      a note while next, never now\n  ✔? d      a note before now only\n  ✔? e      straight to done\n  ✔? f      plan B\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/hint",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/hint, open streams:\n\nclosed (last 10):\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/hint.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"no note at all\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"a note while now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"b\",\"text\":\"a fact of b\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b is done (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"c\",\"text\":\"a fact of c\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"done\",\"text\":\"a note while next, never now\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"d\",\"text\":\"an early fact of d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"now\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"done\",\"text\":\"a note before now only\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"e\",\"state\":\"done\",\"text\":\"straight to done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"f\",\"text\":\"a fact of plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"cut\",\"text\":\"plan A\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"next\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"f\",\"state\":\"done\",\"text\":\"plan B\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b again, its note still counts\"}\n"
+ },
+ "paseo": []
+}

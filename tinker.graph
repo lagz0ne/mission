@@ -27,7 +27,7 @@ cmd.claim exits{value} faults{} reads{?} writes{?} calls{claims.cpath,claims.liv
 cmd.doctor exits{value} faults{} reads{?} writes{} calls{agents.lsRows,doctor.audit,doctor.lines} uses{?,mission.text}
 cmd.free exits{value} faults{} reads{?} writes{} calls{claims.cpath,claims.read,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text}
 cmd.ledger exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.hasData,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck,ledger.show} uses{?,mission.text}
-cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text}
+cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legSpan,ledger.legs,ledger.read} uses{?,mission.text}
 cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text}
 cmd.list exits{value} faults{} reads{?} writes{?} calls{agents.lsRows} uses{?,mission.text}
 cmd.new exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.spawn,lead.taken,rules.text} uses{}

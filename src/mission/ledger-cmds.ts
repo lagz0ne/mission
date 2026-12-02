@@ -6,6 +6,7 @@ import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { text } from "./text.ts";
+import { DONE_HINT } from "./texts.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
 export const append = operation({
@@ -160,7 +161,7 @@ export const cmdLedger = operation({
 /** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, append, actor },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, scope, append, actor },
   run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], state = a[2];
@@ -176,13 +177,14 @@ export const cmdLeg = operation({
       if (!v) throw new Die("give the leg");
       after = v;
     }
-    const f = d.lfile.run({ input: m }), all = d.legs.run({ input: d.readLedger.run({ input: f }) });
+    const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f }), all = d.legs.run({ input: lines });
     if (txt === "") txt = all.filter((l) => l.leg === id).map((l) => t.S(l.text)).join("\n").replace(/\n+$/, "");
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
     d.scope.run({ input: m });
     d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}) } } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}\n`);
+    if (state === "done" && d.legSpan.run({ input: { lines, leg: id } }).fresh === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
   },
 });
 

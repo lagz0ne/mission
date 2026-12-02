@@ -52,5 +52,17 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", V, "c", "cut"), { argv: ["leg", V, "c", "next", "plan B"], env: late }, { argv: ["leg", "show", V, "c"], env: late },
     s("open", V, "fix-typo", "a stream on no leg", "--check", "exit 1"), s("leg", "show", V, "a"), s("leg", "show", V, "b"),
   ] });
+  // the done hint (Done when 2): one line when the leg has no note since it went now; never a refusal
+  const H = "gamma/hint";
+  cases.push({ name: "done hint", steps: [
+    s("leg", H, "a", "next", "no note at all"), s("leg", H, "a", "now"), s("leg", H, "a", "done"),
+    s("leg", H, "b", "next", "a note while now"), s("leg", H, "b", "now"), s("note", H, "b", "a fact of b"), s("leg", H, "b", "done", "b is done (abc1234)"),
+    s("leg", H, "c", "next", "a note while next, never now"), s("note", H, "c", "a fact of c"), s("leg", H, "c", "done"),
+    s("leg", H, "d", "next", "a note before now only"), s("note", H, "d", "an early fact of d"), s("leg", H, "d", "now"), s("leg", H, "d", "done"),
+    s("leg", H, "e", "done", "straight to done"),
+    s("leg", H, "f", "next", "plan A"), s("note", H, "f", "a fact of plan A"), s("leg", H, "f", "cut"), s("leg", H, "f", "next", "plan B"), s("leg", H, "f", "done"),
+    s("leg", H, "b", "done", "b again, its note still counts"), s("leg", H, "g", "done"),
+    b("road", H, "--all"), b("ledger", H, "--all"),
+  ] });
   return cases;
 }
