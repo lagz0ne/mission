@@ -47,7 +47,7 @@ export const rulesLead = operation({
     "Road: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n" +
     "  mission leg " + v.p + "/" + v.s + " <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n" +
     "  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\n" +
-    RULES_NOTES.replaceAll("KEY", v.p + "/" + v.s) +
+    RULES_NOTES.replaceAll("KEY", () => v.p + "/" + v.s) +
     "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block. Then the news. Then the end line.\n" +
     "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +
     "Open a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\n" +

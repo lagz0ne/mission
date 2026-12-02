@@ -14,7 +14,7 @@ const hinted = (s: string, argv: readonly string[]): string => {
 
 /** The lead rules gain two lines (notes, small results) after the lines of the road (the human's yes, road-loop). */
 const ROAD_LINES = /(  mission leg (\S+) <leg> done\|now\|next\|ask\|cut [^\n]*\n  mission open \.\.\. --leg [^\n]*\n)/g;
-const ruled = (s: string): string => s.replace(ROAD_LINES, (_, head: string, key: string) => head + RULES_NOTES.replaceAll("KEY", key));
+const ruled = (s: string): string => s.replace(ROAD_LINES, (_, head: string, key: string) => head + RULES_NOTES.replaceAll("KEY", () => key));
 
 /** What the binary prints where the bash CLI printed `s` (on stdout, for the step `argv`). */
 export const delta = (s: string, argv: readonly string[] = []): string => hinted(ruled(s.split(BASH_USAGE).join(USAGE)), argv);
