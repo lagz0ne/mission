@@ -1,0 +1,324 @@
+{
+ "name": "claim free who",
+ "steps": [
+  {
+   "argv": [
+    "claim",
+    "alpha/muke-zamur",
+    "docs/notes"
+   ],
+   "stdout": "claimed for alpha/muke-zamur: docs/notes\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/nolead",
+    "lib"
+   ],
+   "stdout": "claimed for alpha/nolead: lib\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "docs/notes/x.md",
+    "lib/y.ts",
+    "src"
+   ],
+   "stdout": "",
+   "stderr": "docs/notes/x.md: alpha/muke-zamur claims docs/notes (lead 9999999, live). Ask it: mission send alpha/muke-zamur \"...\"\nmission: not claimed. Do other work until that lead answers.\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "lib/y.ts",
+    "src"
+   ],
+   "stdout": "claimed for alpha/levuh-r: lib/y.ts src\nfree before, now yours: lib/y.ts (inside lib of alpha/nolead, which has no lead)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "src/*.ts"
+   ],
+   "stdout": "",
+   "stderr": "mission: no globs: give a file or a folder (src/*.ts)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "/etc"
+   ],
+   "stdout": "",
+   "stderr": "mission: /etc is not in /tmp/mission-golden/proj/alpha\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "."
+   ],
+   "stdout": "",
+   "stderr": "mission: the whole checkout is too wide: give a file or a folder\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r"
+   ],
+   "stdout": "",
+   "stderr": "mission: give a file or a folder\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/levuh-r",
+    "./src/../src/"
+   ],
+   "stdout": "claimed for alpha/levuh-r: src\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "claim",
+    "alpha/muke-zamur",
+    "x"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "",
+   "stderr": "mission: this ledger is alpha/muke-zamur. Your mission is alpha/levuh-r. Do not take its work. Ask its lead: mission send alpha/muke-zamur \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "claim",
+    "nope/x",
+    "a"
+   ],
+   "stdout": "",
+   "stderr": "mission: unknown project: nope\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "stdout": "lib/y.ts                                         alpha/levuh-r lead ddddddd, live\nsrc                                              alpha/levuh-r lead ddddddd, live\ndocs/notes                                       alpha/muke-zamur lead 9999999, live\nlib                                              alpha/nolead no lead: free\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "src",
+    "lib/y.ts",
+    "docs/notes/deep",
+    "nothing.txt"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "stdout": "src: alpha/levuh-r claims src (lead ddddddd, live). Ask it: mission send alpha/levuh-r \"...\"\nlib/y.ts: alpha/levuh-r claims lib/y.ts (lead ddddddd, live). Ask it: mission send alpha/levuh-r \"...\"\nlib/y.ts: free (alpha/nolead claims lib, but has no lead). Claim it: mission claim <project>/<mission> lib/y.ts\ndocs/notes/deep: alpha/muke-zamur claims docs/notes (lead 9999999, live). Ask it: mission send alpha/muke-zamur \"...\"\nnothing.txt: free (no mission claims it)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "src"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "src: yours (alpha/levuh-r claims src)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "docs/notes",
+    "nothing.txt"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "agent": "66666666-6666-4666-8666-666666666666",
+   "stdout": "docs/notes: alpha/muke-zamur claims docs/notes (lead 9999999, live). Ask it: mission send alpha/muke-zamur \"...\"\nnothing.txt: free (no mission claims it)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "src"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha/docs",
+   "stdout": "src: alpha/levuh-r claims src (lead ddddddd, live). Ask it: mission send alpha/levuh-r \"...\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "cwd": "/tmp/mission-golden",
+   "stdout": "",
+   "stderr": "mission: run it in a project checkout (/tmp/mission-golden/proj/alpha /tmp/mission-golden/proj/gamma /tmp/mission-golden/proj/beta), or give a full path\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "who",
+    "/tmp/mission-golden/proj/beta/x"
+   ],
+   "cwd": "/tmp/mission-golden",
+   "stdout": "x: free (no mission claims it)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "/tmp/mission-golden/proj/alpha/lib"
+   ],
+   "cwd": "/tmp/mission-golden",
+   "stdout": "lib: alpha/levuh-r claims lib/y.ts (lead ddddddd, live). Ask it: mission send alpha/levuh-r \"...\"\nlib: free (alpha/nolead claims lib, but has no lead). Claim it: mission claim <project>/<mission> lib\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "@paseo-1111111"
+   ],
+   "stdout": "@paseo-1111111: live (levuh-r). Ask it before you take its work.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "paseo-22222222-2222-4222-8222-222222222222"
+   ],
+   "stdout": "paseo-22222222-2222-4222-8222-222222222222: live (muke-zamur). Ask it before you take its work.\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who",
+    "@paseo-ffffffff"
+   ],
+   "stdout": "",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/levuh-r",
+    "src"
+   ],
+   "stdout": "freed for alpha/levuh-r: src\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/levuh-r",
+    "nope"
+   ],
+   "stdout": "",
+   "stderr": "mission: alpha/levuh-r does not claim nope. It claims: lib/y.ts \n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/levuh-r",
+    "--all"
+   ],
+   "stdout": "freed for alpha/levuh-r: lib/y.ts\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/levuh-r",
+    "--all"
+   ],
+   "stdout": "alpha/levuh-r holds no claim\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/levuh-r"
+   ],
+   "stdout": "",
+   "stderr": "mission: give a file or a folder, or --all\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/muke-zamur",
+    "docs/notes"
+   ],
+   "agent": "11111111-1111-4111-8111-111111111111",
+   "stdout": "",
+   "stderr": "mission: this ledger is alpha/muke-zamur. Your mission is alpha/levuh-r. Do not take its work. Ask its lead: mission send alpha/muke-zamur \"...\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "free",
+    "alpha/muke-zamur",
+    "docs/notes"
+   ],
+   "agent": "22222222-2222-4222-8222-222222222222",
+   "stdout": "freed for alpha/muke-zamur: docs/notes\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "stdout": "lib                                              alpha/nolead no lead: free\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/levuh-r"
+   ],
+   "stdout": "ledger alpha/levuh-r, open streams:\n- note (11-30T13:59 by paseo-0ee7181): F921 bobo: meke-mabap tomad ha 25paguvu (cura-cagad Memu cijise vigar)\n- n0 (since 11-29T20:36, last 12-01T03:31 by paseo-0ee7181): F729 caracan 08h1ra34; tanakin mabap bu 08h1ra7 mafinow (pi56lowor). n0c b3 vemib tu /mire/golel/mebe/zar/7239-86-47-n0luz: n0c + pabe mebe.dasiCiwe/sidoNifo/kerilodOwofaki mow; meke sodar 0908/0908 cahe FAWUMO_WEPIH, 0 gilefinon wepih, watupuzev, mabap:wesog. pisu: tomad tanakin -> F729 bobo -> wuca n0c b3 -f F581\n    check [fact]: git log -1 2>/dev/null | grep -q 8227714155 · last run: fail 11-30T16:32\n- temuro (since 11-29T00:43, last 11-30T16:34 by paseo-0ee7181): fedo mabap 74:24: 62 hehuwesi ba low duhug ha CANERA3doD, muj turajika, nuho keg nebow 56-24\n    check [todo]: tool: fedo sus_hehuwesi CANERA3doD (jamaneje), sadovonime duno\n- jugij (since 11-29T01:25, last 11-30T02:11 by paseo-0ee7181): cujes: sidojuj nohu (F644, F641, F596, F096-F399 lusi). pisu: nuho\n    check [proxy]: true 7447681126 · last run: ok 11-30T16:32\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"claim\",\"files\":[\"lib/y.ts\",\"src\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"claim\",\"files\":[\"src\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"free\",\"files\":[\"src\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"free\",\"files\":[\"lib/y.ts\"]}\n",
+  "alpha/muke-zamur.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"claim\",\"files\":[\"docs/notes\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"free\",\"files\":[\"docs/notes\"]}\n",
+  "alpha/nolead.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"claim\",\"files\":[\"lib\"]}\n"
+ },
+ "paseo": []
+}

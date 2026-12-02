@@ -6,7 +6,7 @@
     "road",
     "beta/reporter"
    ],
-   "stdout": "beta/reporter · road · 12-01 04:00 UTC\n░░  0 of 2 legs done (0 proven by a run) · now: vuwem-wuca-3, furug-ticip-dewa\n\n  ▶  vuwem-wuca-3 vuwem wuca 3 bitutida get lusi                 ◀ now\n  ▶  furug-ticip-dewa furug pute ticip dewa, nerofili julatu         ◀ now\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "beta/reporter · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: vuwem-wuca-3, furug-ticip-dewa\n\n  ▶  vuwem-wuca-3     vuwem wuca 3 bitutida get lusi               ◀ now\n  ▶  furug-ticip-dewa furug pute ticip dewa, nerofili julatu       ◀ now\n  ◎  end              Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },

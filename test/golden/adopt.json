@@ -36,7 +36,7 @@
     "alpha/levuh-r"
    ],
    "agent": "77777777-7777-4777-8777-777777777777",
-   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\n",
+   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start a second lead.\n",
    "stderr": "",
    "code": 1
   },
@@ -76,7 +76,7 @@
     "beta/juted"
    ],
    "agent": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-   "stdout": "beta/juted has a lead: 4444444 (idle) in workspace \"m: beta/juted\".\nTalk to it: mission send beta/juted \"...\". Do not start or take over a second lead.\n",
+   "stdout": "beta/juted has a lead: 4444444 (idle) in workspace \"m: beta/juted\".\nTalk to it: mission send beta/juted \"...\". Do not start a second lead.\n",
    "stderr": "",
    "code": 1
   },
@@ -86,7 +86,7 @@
    ],
    "agent": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
    "stdout": "",
-   "stderr": "/tmp/mission-golden/bash/mission: line 605: 1: give <project>/<slug>\n",
+   "stderr": "/tmp/mission-golden/bash/mission: line 703: 1: give <project>/<slug>\n",
    "code": 1
   },
   {

@@ -42,7 +42,7 @@
     "road",
     "gamma/found"
    ],
-   "stdout": "gamma/found · road · 12-01 04:00 UTC\n  0 of 0 legs done (0 proven by a run)\n\n  ◎  end    Done when, in the mission page\n\nopen, on no leg: s1\n",
+   "stdout": "gamma/found · road · 12-01 04:00 UTC\n  0 of 0 legs done · 0 proven by a run\n\n  ◎  end    Done when, in the mission page\n\nopen, on no leg: s1\n",
    "stderr": "",
    "code": 0
   },

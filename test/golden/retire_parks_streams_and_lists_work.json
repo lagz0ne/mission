@@ -1,0 +1,46 @@
+{
+ "name": "retire parks streams and lists work",
+ "steps": [
+  {
+   "argv": [
+    "retire",
+    "gamma/work"
+   ],
+   "stdout": "retired gamma/work: 2 open streams parked, claims freed: a.ts docs\nuncommitted files its leads edited (still in /tmp/mission-golden/proj/gamma; ship them, or a lead takes them):\n  a.ts\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/work",
+    "--all"
+   ],
+   "stdout": "ledger gamma/work, open streams:\n- note (12-01T04:00 by human): retired: 2 open streams parked; claims freed: a.ts docs; uncommitted files its leads edited: 1 (a.ts ). Start again: mission start gamma/work\n- s3 (since 11-30T10:00, last 12-01T04:00 by human): parked at retire. Last: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n- s1 (since 11-30T10:00, last 12-01T04:00 by human): parked at retire. Last: a stream with a tab, a \\\\ backslash and a new line\n    check [proxy]: exit 1\n\nclosed (last 10):\n- s2 closed 11-30T10:00 by paseo-2222222: done\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/work"
+   ],
+   "stdout": "gamma/work · road · 12-01 04:00 UTC\n░  0 of 1 legs done · 0 proven by a run · now: one\n\n  ▶  one    the leg                                                ◀ now\n            · s3           parked at retire. Last: xxxxxxxxxxxxxxx…  [no check]\n            · s1           parked at retire. Last: a stream with a…  [proxy, not run]\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "cwd": "/tmp/mission-golden/proj/gamma",
+   "stdout": "",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/work.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"free\",\"files\":[\"a.ts\",\"docs\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s3\",\"kind\":\"step\",\"text\":\"parked at retire. Last: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"step\",\"text\":\"parked at retire. Last: a stream with a tab, a \\\\\\\\ backslash and a new line\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 2 open streams parked; claims freed: a.ts docs; uncommitted files its leads edited: 1 (a.ts ). Start again: mission start gamma/work\"}\n"
+ },
+ "paseo": []
+}

@@ -57,7 +57,7 @@
     "start",
     "alpha/levuh-r"
    ],
-   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\nalpha/levuh-r has a lead: fffffff (idle) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\n",
+   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start a second lead.\nalpha/levuh-r has a lead: fffffff (idle) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start a second lead.\n",
    "stderr": "",
    "code": 1
   },
@@ -101,7 +101,7 @@
     "alpha/levuh-r"
    ],
    "agent": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\nalpha/levuh-r has a lead: fffffff (idle) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start or take over a second lead.\n",
+   "stdout": "alpha/levuh-r has a lead: 1111111 (running) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start a second lead.\nalpha/levuh-r has a lead: fffffff (idle) in workspace \"m: alpha/levuh-r\".\nTalk to it: mission send alpha/levuh-r \"...\". Do not start a second lead.\n",
    "stderr": "",
    "code": 1
   }

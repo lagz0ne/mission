@@ -53,7 +53,7 @@ describe("whole commands through the socket, as the bin sends them", () => {
     test(c.name, () => checkCase(c, async (st, at) => {
       now = at;
       const cfg = worldConfig(st.env), agentId = st.agent ?? "", taskActor = st.env?.TASK_ACTOR ?? "";
-      if (!readsOnly(st.argv)) return runCli(st.argv, { cfg, agentId, taskActor, now: () => at, check: runCheckProcess, paseo: async () => fakePort(STATE, at) });
+      if (!readsOnly(st.argv)) return runCli(st.argv, { cfg, cwd: st.cwd ?? ROOT, agentId, taskActor, now: () => at, check: runCheckProcess, paseo: async () => fakePort(STATE, at) });
       const s = await socketPort(path);
       let stdout = "", stderr = "";
       try { return { code: await s.run({ argv: st.argv, cfg, agentId, taskActor }, (t) => { stdout += t; }, (t) => { stderr += t; }), stdout, stderr }; } finally { await s.close(); }

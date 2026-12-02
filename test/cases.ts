@@ -3,11 +3,13 @@
 import type { FakeState } from "./fake-paseo.ts";
 import { agents, askLegs, type Fx, streams, TWIN } from "./world.ts";
 
-export interface Step { argv: string[]; agent?: string; env?: Record<string, string> }
+export interface Step { argv: string[]; agent?: string; env?: Record<string, string>; /** the folder it runs in; default the world */ cwd?: string }
 export interface Case {
   name: string; steps: Step[];
   /** changes the made-up Paseo before the first step */
   setup?: (st: FakeState) => void;
+  /** changes the files of the world before the first step */
+  prep?: () => void;
 }
 const s = (...argv: string[]): Step => ({ argv });
 const as = (agent: string, ...argv: string[]): Step => ({ argv, agent });

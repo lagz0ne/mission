@@ -71,7 +71,7 @@
     "road",
     "gamma/fresh"
    ],
-   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done (0 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n  ○  b      second leg … ✔ 你好 🙂\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done · 0 proven by a run · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be cut at t… ◀ now\n  ○  b      second leg … ✔ 你好 🙂\n  ?  c      ◀ waits on you\n            A question to the human, with a pick and a reason that is long enough to\n            be cut\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -241,7 +241,7 @@
     "road",
     "gamma/fresh"
    ],
-   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done (0 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n            · s2           tracked                                   [proxy, not run]\n            · s1           a step. next: more                        [proxy, not run]\n  ○  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n            · b.1          on leg b by its name                      [behavior, not run]\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n            · s4           on leg c by --leg, with a long text so …  [proxy, not run]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done · 0 proven by a run · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be cut at t… ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n            · s2           tracked                                   [proxy, not run]\n            · s1           a step. next: more                        [proxy, not run]\n  ○  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n            · b.1          on leg b by its name                      [behavior, not run]\n  ?  c      ◀ waits on you\n            A question to the human, with a pick and a reason that is long enough to\n            be cut\n            · s4           on leg c by --leg, with a long text so …  [proxy, not run]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -337,7 +337,7 @@
     "road",
     "gamma/fresh"
    ],
-   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n█░░  1 of 3 legs done (1 proven by a run) · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be … ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ?  c      A question to the human, with a pick and a re… ◀ waits on you\n            · s4           on leg c by --leg, with a long text so …  [fail proxy]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n█░░  1 of 3 legs done · 1 proven by a run · now: a · waits on you: c\n\n  ▶  a      The first leg, with a text long enough to be cut at t… ◀ now\n            · s6           no check                                  [no check]\n            · s3           a tool step                               [todo]\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ?  c      ◀ waits on you\n            A question to the human, with a pick and a reason that is long enough to\n            be cut\n            · s4           on leg c by --leg, with a long text so …  [fail proxy]\n            · ask-c        the question itself                       [no check]\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
@@ -442,7 +442,7 @@
     "road",
     "gamma/fresh"
    ],
-   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n██░  2 of 3 legs done (1 proven by a run)\n\n  ✔? a      first leg done (abc1234)\n  ○  d      moved behind a\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ◎  end    Done when, in the mission page\n  ✔ = a run of the app or tests passed · ✔? = done, but no run proves it\n\nopen, on no leg: s6, s4, s3, ask-c\n",
+   "stdout": "gamma/fresh · road · 12-01 04:00 UTC\n██░  2 of 3 legs done · 1 proven by a run\n\n  ✔? a      first leg done (abc1234)\n  ○  d      moved behind a\n  ✔  b      second leg … ✔ 你好 🙂\n            · x.b          word.leg form                             [no check]\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n\nopen, on no leg: s6, s4, s3, ask-c\n",
    "stderr": "",
    "code": 0
   },

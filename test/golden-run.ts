@@ -13,6 +13,7 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
   const gold = JSON.parse(readFileSync(file, "utf8"));
   buildWorld();
+  c.prep?.();
   if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
   const before = snapshot(ROOT + "/ledgers");
   for (let i = 0; i < c.steps.length; i++) {

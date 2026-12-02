@@ -6,12 +6,12 @@ import { runCli } from "../server/core/cli.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { checkCase } from "./golden-run.ts";
-import { fixtures, STATE, worldConfig } from "./world.ts";
+import { fixtures, ROOT, STATE, worldConfig } from "./world.ts";
 
 describe("same output as the bash CLI", () => {
   for (const c of allCases(fixtures())) {
     test(c.name, () => checkCase(c, (st, now) => runCli(st.argv, {
-      cfg: worldConfig(st.env), agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", now: () => now, check: runCheckProcess,
+      cfg: worldConfig(st.env), cwd: st.cwd ?? ROOT, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", now: () => now, check: runCheckProcess,
       paseo: async () => fakePort(STATE, now),
     })), 60_000);
   }

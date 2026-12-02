@@ -6,7 +6,7 @@
     "retire",
     "alpha/muke-zamur"
    ],
-   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nAGENT ID                              STATUS    ARCHIVED AT             \n22222222-2222-4222-8222-222222222222  archived  2026-12-01T04:00:00.000Z\nWORKSPACE ID          STATUS      ARCHIVED AT               \nwks_2222222222222222  archived    2026-12-01T04:00:00.000Z  \n",
+   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nAGENT ID                              STATUS    ARCHIVED AT             \n22222222-2222-4222-8222-222222222222  archived  2026-12-01T04:00:00.000Z\nWORKSPACE ID          STATUS      ARCHIVED AT               \nwks_2222222222222222  archived    2026-12-01T04:00:00.000Z  \nretired alpha/muke-zamur: 0 open streams parked, claims freed: none\n",
    "stderr": "",
    "code": 0
   },
@@ -16,7 +16,7 @@
     "alpha/levuh-r"
    ],
    "stdout": "",
-   "stderr": "Error: Agent 1111111 is currently running\nUse --force to archive a running agent (it will interrupt the active run), or stop it first with: paseo agent stop. Use paseo agent delete to hard-delete it.\nmission: lead 1111111 is running. Stop it first: paseo stop 1111111\n",
+   "stderr": "mission: lead 1111111 is running. Let it end its turn, or stop it: paseo stop 1111111. Then retire.\n",
    "code": 1
   },
   {
@@ -24,7 +24,7 @@
     "retire",
     "gamma/solo"
    ],
-   "stdout": "",
+   "stdout": "retired gamma/solo: 0 open streams parked, claims freed: none\n",
    "stderr": "",
    "code": 0
   },
@@ -42,7 +42,7 @@
     "retire",
     "alpha/temuro-gozako"
    ],
-   "stdout": "AGENT ID                              STATUS    ARCHIVED AT             \n55555555-5555-4555-8555-555555555555  archived  2026-12-01T04:00:00.000Z\n",
+   "stdout": "AGENT ID                              STATUS    ARCHIVED AT             \n55555555-5555-4555-8555-555555555555  archived  2026-12-01T04:00:00.000Z\nretired alpha/temuro-gozako: 2 open streams parked, claims freed: none\n",
    "stderr": "",
    "code": 0
   },
@@ -50,7 +50,7 @@
    "argv": [
     "status"
    ],
-   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
+   "stdout": "PROJECT MISSION                  LEAD     STATUS   GEN  CTX    AGE-H  ROAD\nalpha   levuh-r                  1111111  running  1    353k   20     16/23 ▶n8,w5,n0h,n0b,n0c\nalpha   reporter                 3333333  idle     1    190k   20     0/6 ▶tab-nekanes,disa-vim,levuh-r,voca-buhep,ratotes,c7-koge-huti\nbeta    vogo-nohu                aaaaaaa  closed   1    400k   43     15/16 ▶f01\n",
    "stderr": "",
    "code": 0
   },
@@ -67,11 +67,16 @@
     "retire"
    ],
    "stdout": "",
-   "stderr": "/tmp/mission-golden/bash/mission: line 385: $1: unbound variable\n",
+   "stderr": "/tmp/mission-golden/bash/mission: line 470: 1: give <project>/<slug>\n",
    "code": 1
   }
  ],
- "wrote": {},
+ "wrote": {
+  "alpha/muke-zamur.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start alpha/muke-zamur\"}\n",
+  "alpha/temuro-gozako.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"wonago.wuca\",\"kind\":\"step\",\"text\":\"parked at retire. Last: wuca raseca: coget vop F729 jenap cedubu; wonago+cipo+civow+wokihoh gawaf tomad ha ciwik noza. pisu: vuloruz ka dir wuca cuha F729 rineda\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"lodu.wonago\",\"kind\":\"step\",\"text\":\"parked at retire. Last: lusi 575jezo9; mecoc ha low duhug'z gejina\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 2 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start alpha/temuro-gozako\"}\n",
+  "beta/juted.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start beta/juted\"}\n",
+  "gamma/solo.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start gamma/solo\"}\n"
+ },
  "paseo": [
   {
    "op": "pause",
@@ -82,6 +87,10 @@
    "id": "sch_0004"
   },
   {
+   "op": "archive",
+   "id": "22222222-2222-4222-8222-222222222222"
+  },
+  {
    "op": "update",
    "id": "22222222-2222-4222-8222-222222222222",
    "labels": {
@@ -89,19 +98,12 @@
    }
   },
   {
-   "op": "archive",
-   "id": "22222222-2222-4222-8222-222222222222"
-  },
-  {
    "op": "ws-archive",
    "id": "wks_2222222222222222"
   },
   {
-   "op": "update",
-   "id": "11111111-1111-4111-8111-111111111111",
-   "labels": {
-    "role": "retired"
-   }
+   "op": "archive",
+   "id": "44444444-4444-4444-8444-444444444444"
   },
   {
    "op": "update",
@@ -112,7 +114,7 @@
   },
   {
    "op": "archive",
-   "id": "44444444-4444-4444-8444-444444444444"
+   "id": "55555555-5555-4555-8555-555555555555"
   },
   {
    "op": "update",
@@ -120,10 +122,6 @@
    "labels": {
     "role": "retired"
    }
-  },
-  {
-   "op": "archive",
-   "id": "55555555-5555-4555-8555-555555555555"
   }
  ]
 }

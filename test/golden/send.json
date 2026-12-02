@@ -64,7 +64,7 @@
    ],
    "agent": "33333333-3333-4333-8333-333333333333",
    "stdout": "",
-   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>\n",
+   "stderr": "mission: usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]\n",
    "code": 1
   },
   {
@@ -116,7 +116,7 @@
     "alpha/levuh-r"
    ],
    "stdout": "",
-   "stderr": "/tmp/mission-golden/bash/mission: line 358: a[0]: give the text\n",
+   "stderr": "/tmp/mission-golden/bash/mission: line 442: a[0]: give the text\n",
    "code": 1
   },
   {
@@ -126,7 +126,7 @@
     ""
    ],
    "stdout": "",
-   "stderr": "/tmp/mission-golden/bash/mission: line 358: a[0]: give the text\n",
+   "stderr": "/tmp/mission-golden/bash/mission: line 442: a[0]: give the text\n",
    "code": 1
   },
   {

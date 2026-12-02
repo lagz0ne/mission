@@ -20,11 +20,12 @@ let n = 0;
 for (const c of allCases(fixtures())) {
   if (only && !c.name.includes(only)) continue;
   buildWorld(); prepareBash(BIN);
+  c.prep?.();
   if (c.setup) { const st = JSON.parse(readFileSync(STATE, "utf8")); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
   const before = snapshot(ROOT + "/ledgers");
   const steps = c.steps.map((st) => {
     const env = bashEnv({ ...(st.agent ? { PASEO_AGENT_ID: st.agent } : {}), ...(st.env ?? {}) });
-    const r = spawnSync("bash", [join(ROOT, "bash", "mission"), ...st.argv], { env, encoding: "utf8", cwd: ROOT });
+    const r = spawnSync("bash", [join(ROOT, "bash", "mission"), ...st.argv], { env, encoding: "utf8", cwd: st.cwd ?? ROOT });
     n++; settle();
     return { ...st, stdout: r.stdout, stderr: r.stderr, code: r.status };
   });

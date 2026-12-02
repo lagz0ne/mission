@@ -1,0 +1,77 @@
+{
+ "name": "retire with claims and work",
+ "steps": [
+  {
+   "argv": [
+    "claim",
+    "alpha/muke-zamur",
+    "a.ts",
+    "docs"
+   ],
+   "agent": "22222222-2222-4222-8222-222222222222",
+   "stdout": "claimed for alpha/muke-zamur: a.ts docs\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "",
+   "stderr": "",
+   "code": 1
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ledger alpha/muke-zamur, open streams:\n- note (11-29T04:54 by paseo-289ff80): duhug jebahiru 7239-56-70; F033 bobo; velazogi\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "alpha/muke-zamur · road · 12-01 04:00 UTC\n████████  8 of 8 legs done · 0 proven by a run\n\n  ✔  … 5 more done legs (mission road alpha/muke-zamur --all)\n  ✔? bobo           duhug jebahiru 7239-56-70\n  ✔? b7-lafadipo    lafadipo.vo piwic 61c889ma (juwoto dokap; Levuh R himo parize…\n  ✔? b7-tab-nekanes tab-nekanes-ki.vo 1r939cis\n  ◎  end            Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "cwd": "/tmp/mission-golden/proj/alpha",
+   "stdout": "a.ts                                             alpha/muke-zamur lead 9999999, live\ndocs                                             alpha/muke-zamur lead 9999999, live\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "all/x"
+   ],
+   "stdout": "retired all/x: 1 open streams parked, claims freed: none\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "all/none"
+   ],
+   "stdout": "retired all/none: 0 open streams parked, claims freed: none\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "all/none.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start all/none\"}\n",
+  "all/x.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"step\",\"text\":\"parked at retire. Last: a stream of a ledger with no checkout \\\\\\\\ here\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 1 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start all/x\"}\n",
+  "alpha/muke-zamur.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"claim\",\"files\":[\"a.ts\",\"docs\"]}\n"
+ },
+ "paseo": []
+}
