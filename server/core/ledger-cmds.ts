@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
-import { cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl } from "./jq.ts";
+import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -158,11 +158,27 @@ function missionPage(m: Mission): string {
   } catch { return "the mission page"; }
 }
 const MARK: Record<string, string> = { now: "▶ ", next: "○ ", ask: "? " };
-const TAG: Record<string, string> = { now: "◀ now", ask: "◀ waits on you" };
 const ptag = (x: StreamState): string => (x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`);
+/** jq: (.text // "") */
+const txt = (v: unknown): string => (v == null || v === false ? "" : S(v));
+/** The words of a text in lines of at most n signs (a word longer than n gets a line of its own). */
+export function wrap(s: string, n: number): string[] {
+  const out = [""];
+  for (const w of s.split(" ").filter((x) => x !== "")) {
+    const l = out[out.length - 1];
+    if (clen(l) === 0) out[out.length - 1] = w;
+    else if (clen(l) + 1 + clen(w) > n) out.push(w);
+    else out[out.length - 1] = l + " " + w;
+  }
+  return out.filter((x) => x !== "");
+}
+const WORD = /\b(by|from) the (human|person)(,|:|$| [0-9(]| on | in )|\b(the )?(human|person)( [0-9]|,|:| (picked|agreed|accepted|closed|said|chose|answered|decided)\b)/i;
+/** A done leg that is the human's word: an ask leg, or a text that says the human decided. */
+const word = (g: Leg): boolean => /^ask([-.]|$)/.test(g.leg) || WORD.test(txt(g.text));
 
-/** The road as text: the legs from the start to Done when, and the open streams on each leg. */
-export function roadLines(c: Ctx, m: Mission): string[] {
+/** The road as text: the legs from the start to Done when, and the open streams on each leg.
+ *  Without all, only the 3 last done legs show (and done legs with open streams). */
+export function roadLines(c: Ctx, m: Mission, all = false): string[] {
   const lines = readLedger(lfile(c, m)), every = legs(lines), R = every.filter((l) => l.state !== "cut");
   if (every.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
   const st = lstate(lines), O = st.filter((x) => x.open), cur = R.find((l) => l.state === "now")?.leg ?? "";
@@ -170,26 +186,39 @@ export function roadLines(c: Ctx, m: Mission): string[] {
     if (x.leg !== "" && R.some((l) => l.leg === x.leg)) return x.leg;
     return R.find((l) => namedFor(x.stream, l.leg))?.leg ?? R.find((l) => wordFor(x.stream, l.leg))?.leg ?? cur;
   };
-  const d = R.filter((l) => l.state === "done").length, n = R.length, pv = R.filter((l) => l.state === "done" && proven(st, l.leg)).length;
+  const done = (l: Leg): boolean => l.state === "done";
+  const d = R.filter(done).length, n = R.length, pv = R.filter((l) => done(l) && proven(st, l.leg)).length;
+  const hw = R.filter((l) => done(l) && !proven(st, l.leg) && word(l)).length;
   const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
+  const w = Math.min(20, Math.max(6, ...R.map((l) => clen(l.leg)))), ind = " ".repeat(6 + w);
+  const busy = O.map(home);
+  const old = sortBy(R.filter((l) => done(l) && !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
+  const hide = all || old.length < 2 ? [] : old;
+  const ps = `${m.p}/${m.s}`;
   const out: string[] = [
-    `${m.p}/${m.s} · road · ${mdhm(c.now())} UTC`,
-    `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done (${pv} proven by a run)` + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
+    `${ps} · road · ${mdhm(c.now())} UTC`,
+    `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done · ${pv} proven by a run` + (hw > 0 ? ` · ${hw} your word` : "")
+      + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
       + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
     "",
   ];
+  if (hide.length > 0) out.push(`  ✔  … ${hide.length} more done legs (mission road ${ps} --all)`);
   for (const g of R) {
-    const mark = g.state === "done" ? (proven(st, g.leg) ? "✔ " : "✔?") : S(MARK[g.state] ?? null), tag = TAG[g.state];
-    out.push(`  ${mark} ${pad(g.leg, 6)} ` + (tag ? pad(cut(S(g.text), 46), 47) + tag : cut(S(g.text), 62)));
-    for (const x of O) if (home(x) === g.leg) out.push(`            · ${pad(x.stream, 12)} ${pad(cut(S(x.last), 40), 41)} [${ptag(x)}]`);
+    if (hide.includes(g.leg)) continue;
+    const mark = done(g) ? (proven(st, g.leg) ? "✔ " : word(g) ? "✔☺" : "✔?") : S(MARK[g.state] ?? null);
+    out.push(`  ${mark} ${pad(cut(g.leg, w), w)} `
+      + (g.state === "ask" ? "◀ waits on you" : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
+    if (g.state === "ask") for (const l of wrap(txt(g.text), 78 - w)) out.push(ind + l);
+    for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(S(x.last), 40), 41)} [${ptag(x)}]`);
   }
-  out.push(`  ◎  end    Done when, in ${missionPage(m)}`);
-  if (R.some((l) => l.state === "done" && !proven(st, l.leg))) out.push("  ✔ = a run of the app or tests passed · ✔? = done, but no run proves it");
+  out.push(`  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);
+  if (R.some(done)) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
   const lost = O.filter((x) => home(x) === "").map((x) => x.stream);
   if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
   return out;
 }
-export async function cmdRoad(c: Ctx, a: string[]): Promise<void> { for (const l of roadLines(c, split(c, a[0]))) c.w(l); }
+/** road <project/slug> [--all] */
+export async function cmdRoad(c: Ctx, a: string[]): Promise<void> { for (const l of roadLines(c, split(c, a[0]), a[1] === "--all")) c.w(l); }
 
 /** "7/12 ▶p3,p4": the road in one word, for status. */
 export function roadShort(all: readonly Leg[]): string {

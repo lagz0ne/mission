@@ -49,6 +49,12 @@ export function tsvRead(fields: readonly unknown[], n: number): string[] {
   return out;
 }
 
+/** The order in which bash lists the keys of an associative array: by FNV-1 hash bucket (1024 buckets); in one bucket,
+ *  the key put in last comes first. */
+export function bashKeys(keys: readonly string[]): string[] {
+  const fnv = (s: string): number => { let h = 2166136261; for (const b of Buffer.from(s)) h = (Math.imul(h, 16777619) ^ b) >>> 0; return h & 1023; };
+  return keys.map((k, i) => ({ k, i, b: fnv(k) })).sort((x, y) => x.b - y.b || y.i - x.i).map((x) => x.k);
+}
 /** cut -c1-n: the first n characters (the cut of the box that made the golden files counts characters, not bytes). */
 export const cutChars = (s: string, n: number): string => cps(s).slice(0, n).join("");
 /** The last line of a text, as tail -1 gives it. */

@@ -16,7 +16,7 @@ export function takeover(c: Ctx, m: Mission): string {
   return `${m.s}: lead this mission. You start with empty context.
 Read ${hfile(m)} first. Then run: mission ledger ${m.p}/${m.s} --verify. Follow its "Start here" list. Read no other file until a step needs it.
 The road of this mission now (no road: write it before other work):
-${roadLines(c, m).join("\n")}
+${roadLines(c, m, true).join("\n")}
 Open streams in the ledger now (each one is yours until you close it or log it):
 ${open === null ? "(no ledger yet)" : open.join("\n")}
 Your first report to the human starts with: mission road ${m.p}/${m.s}.

@@ -2,11 +2,20 @@
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 export interface TextVars { p: string; s: string; dir: string; hd: string; id: string }
 
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
 export function rulesLead(v: TextVars): string {
-  return "Follow the lead rules of this repo (CLAUDE.md or AGENTS.md). You plan, do the work, check it and report.\n" +
+  return "These are your lead rules. The repo (CLAUDE.md or AGENTS.md) gives its facts: how to build, test, ship. Where the repo and these rules differ on leads, these rules win.\n" +
+    "You plan, do the work, check it and report.\n" +
     "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
+    "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n" +
+    "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
+    "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
+    "  mission who <file or folder>              (who claims it, and if that lead is live; no argument: all claims)\n" +
+    "  A file that another mission claims and its lead is live: ask it (mission send). Do other work until it answers.\n" +
+    "  A file of a mission with no lead (retired or archived) is free. Claim it, log one line, go on. A task owned by an archived agent is free too: mission who @paseo-<id>.\n" +
+    "  Never ask the human to start or wake a lead to free a file or a task.\n" +
+    "Stop: ship what is ready, log each open stream, tell the human in one line. The human runs: mission retire " + v.p + "/" + v.s + ".\n" +
     "A message that starts \"From the reporter\" carries the human's word (answers, order of work). Act on it as from the human; log it in the ledger.\n" +
     "A message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send " + v.p + "/reporter \"<answer>\".\n" +
     "A question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\n" +
