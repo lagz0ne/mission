@@ -19,6 +19,12 @@ Leads and hooks call it as they call bash today. No Paseo plugin is needed.
 5. Every read command (road, ledger, board, status, list, who, rules) of `mission-next` and bash, run on all live
    ledgers and missions (read only), shows 0 differences. (Was: one day beside bash; the human changed it 2026-12-02.)
 6. A switch with a way back: the bash file is kept as `mission.bash`; one command goes back to it.
+7. Before the switch (the human, 2026-12-02): the binary is written with Tinker (@tinkered/core 0.36.12, commands are
+   operations in one scope, `tinker check` says OK); each change is benched (median of 10: cold, road, who, status,
+   board) and a slower step has its reason in the ledger; telemetry goes to the Victoria stack through a local spool
+   shipped in the background (at most 2 ms per command; one log line and one span per command; mission_cmd_total and
+   mission_cmd_duration_ms by command and exit code; a count of the lines not shipped), with one VictoriaLogs and one
+   VictoriaMetrics query that return them.
 
 ## Out
 - The Paseo plugin, the agent tools, the socket and the tab. Leave their code. Change it only if the core needs it.
@@ -28,7 +34,7 @@ Leads and hooks call it as they call bash today. No Paseo plugin is needed.
 ## Ask first
 - The switch of `~/.local/bin/mission` has the human's yes (2026-12-02) once the golden cases, the live compare
   of 5 and the way back of 6 pass. Then the lead switches and logs it.
-- A new runtime dependency.
+- A new runtime dependency. (@tinkered/core has the human's yes, 2026-12-02.)
 - Each place where the binary prints or does something other than bash (list them in the handoff file).
 
 ## Must not
