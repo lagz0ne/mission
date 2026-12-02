@@ -7,9 +7,11 @@
 // Two more numbers explain the result: what an empty script costs to start (no command of a bin can be faster), and
 // what a command costs inside the running plugin, where no process starts (so it is for an agent tool).
 //   bun scripts/bench.ts <project>/<slug> [--runs N] [--check] [--no-socket] [--json <file>] [--new <bin>] [--old <bin>]
-//                        [--old-env K=V]... [--new-env K=V]...
+//                        [--old-env K=V]... [--new-env K=V]... [--extra "<command words>"]...
 // --new: the new bin to time, such as the compiled dist/mission (bun run build); default bin/mission.
 // --old: the bin to time it against, in place of the bash CLI (such as the bin of an earlier build).
+// --extra "<command words>" (may repeat): one more command to time, such as --extra "leg show p/s a" (a new command the
+// old bin does not have: then only its new column counts).
 // --old-env / --new-env K=V (may repeat): a variable for that side only, such as --old-env MISSION_TELEMETRY=off to time
 // what telemetry costs with one bin.
 // "cold" is the command with no argument: the usage line, so the start of the bin and little else.
@@ -23,7 +25,7 @@ import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { type SocketClient, socketPort } from "../server/socket.ts";
 
-const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json", "--new", "--old", "--old-env", "--new-env"];
+const args = process.argv.slice(2), WITH_VALUE = ["--runs", "--json", "--new", "--old", "--old-env", "--new-env", "--extra"];
 const flag = (n: string): boolean => args.includes(n), value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const mission = args.find((a, i) => !a.startsWith("-") && !WITH_VALUE.includes(args[i - 1] ?? "") && /^[^/]+\/.+/.test(a));
 if (!mission) { console.error("give the mission for road: bun scripts/bench.ts <project>/<slug>"); process.exit(2); }
@@ -54,7 +56,7 @@ console.log(`${RUNS} runs each, ${value("--old") ? "old" : "bash"} and new in tu
 if (value("--old")) console.log("the column bash ms is the old bin: " + BASH + (Object.keys(OLD_ENV).length ? " with " + JSON.stringify(OLD_ENV) : "") + (Object.keys(NEW_ENV).length ? "; new with " + JSON.stringify(NEW_ENV) : ""));
 console.log("command   bash ms    new ms   faster   slowest new   equal output");
 const rows: { name: string; before: number; after: number; unit: string }[] = [];
-const CMDS = [[], ["road", mission], ["ledger", mission], ["who"], ["status"], ["board"]];
+const CMDS = [[], ["road", mission], ["ledger", mission], ["who"], ["status"], ["board"], ...args.flatMap((a, i) => (a === "--extra" && args[i + 1] ? [args[i + 1].split(" ").filter((x) => x !== "")] : []))];
 let low = 0, differ = 0;
 for (const argv of CMDS) {
   const b: number[] = [], n: number[] = []; let same = 0;
