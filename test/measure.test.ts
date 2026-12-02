@@ -1,7 +1,7 @@
 // The measure script on a small made-up transcript: two compactions, a file read again after one, legs done.
 import { describe, expect, test } from "bun:test";
 
-import { doneTimesOf, measure, readsOf } from "../scripts/measure-context.ts";
+import { doneTimesOf, inWindow, measure, readsOf, usdOf } from "../scripts/measure-context.ts";
 
 const T = (m: number) => new Date(Date.UTC(2026, 11, 1, 10, m)).toISOString();
 const ask = (m: number, id: string, ctx: number, parts: object[]) => ({ type: "assistant", timestamp: T(m), message: { id, content: parts,
@@ -48,5 +48,20 @@ describe("measure-context", () => {
     expect(Object.keys(r.byTool).sort()).toEqual(["Bash", "REPL", "Read"]);
     expect(r.images).toBe(2);
     expect(r.outs).toEqual({ n: 2, p50: 100, p90: 1603, max: 1603, over2k: 0, over5k: 0, pctOver2k: 0, pctOver5k: 0 });
+    expect({ usd: r.usd, unpriced: r.unpriced }).toEqual({ usd: 0, unpriced: 4 }); // no model named: no price
+  });
+  test("usd of a call, and a time window", () => {
+    const u = { input_tokens: 1000, cache_read_input_tokens: 100000, cache_creation_input_tokens: 3000,
+      cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 2000 }, output_tokens: 10 };
+    expect(usdOf("claude-opus-5-5", u, 500)).toBeCloseTo((1000 * 4 + 500 * 20 + 100000 * 0.2 + 1000 * 5 + 2000 * 8) / 1e6, 9);
+    expect(usdOf("claude-opus-5-5", { input_tokens: 0, cache_creation_input_tokens: 1000 }, 0)).toBeCloseTo(0.005, 9); // no split: 5 minutes
+    expect(usdOf("no-such-model", u, 1)).toBeNull();
+    const call = (m: number, id: string, model: string, out: number) => ({ type: "assistant", timestamp: T(m), message: { id, model, content: [], usage: { ...u, output_tokens: out } } });
+    const r = measure([call(1, "p1", "claude-opus-5-5", 10), call(1, "p1", "claude-opus-5-5", 500), { type: "cost-state", totalCostUSD: 9 }, call(2, "p2", "other", 5)]);
+    expect({ calls: r.calls, outTokens: r.outTokens, usd: r.usd, usdPerCall: r.usdPerCall, unpriced: r.unpriced, seg: r.segs[0].usd })
+      .toEqual({ calls: 2, outTokens: 505, usd: 0.055, usdPerCall: 0.055, unpriced: 1, seg: 0.055 });
+    const w = measure(inWindow(lines, Date.parse(T(10)), Date.parse(T(20))));
+    expect({ calls: w.calls, compactions: w.compactions, ctxMax: w.ctxMax }).toEqual({ calls: 1, compactions: 1, ctxMax: 500 });
+    expect(inWindow([{ timestamp: T(1) }, { type: "cost-state" }, { timestamp: T(5) }], Date.parse(T(0)), Date.parse(T(3))).length).toBe(2);
   });
 });
