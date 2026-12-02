@@ -1,28 +1,55 @@
 # Handoff: bin
 
-Written 2026-12-02 by the human's helper (not a lead). Repo: this repo. Mission page: `docs/missions/bin.md`.
-Leads so far: none. The mission `mission/plugin` (lead paseo-4aac1d7, archived) built the core this mission starts from.
+Repo: this repo. Mission page: `docs/missions/bin.md`. Lead gen 1 (2026-12-02). The ledger `mission/bin` holds the
+streams and the road; read `mission road mission/bin` and `mission ledger mission/bin --verify` first.
 
 ## Goal
-One compiled `mission` binary replaces the bash `mission` CLI: same commands, same output, much faster. No plugin.
+One compiled `mission` binary replaces the bash `mission` CLI: same commands, same output, same ledgers, much faster.
+No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
 
 ## Done
-- From `mission/plugin` (read `docs/handoff/plugin.md`): the core `server/core/` (19 commands, same text as bash),
-  `bin/mission.ts`, 44 golden cases in `test/golden/`, the bench `scripts/bench.ts`.
-- Its speed came from the plugin socket: status 8211 to 53 ms, board 9281 to 62 ms. With no plugin, the binary must
-  get the Paseo data itself. How fast that is: unknown. Measure it first.
+- Catch-up with the frozen bash (claim/free/who, retire, rules, road --all); golden re-recorded from it: 45 cases.
+- The core on Tinker (@tinkered/core 0.36.12): `src/mission/*` (each command and helper is an operation of the
+  capsule `mission`), `cmds/mission.ts` (the seam), `cmds/host.ts` (disk, processes), `cmds/link.ts` (Paseo).
+  `bunx tinker check`: OK (types, lint, rules, graph, tests, exits, effects). Golden through a real scope
+  (`test/tinker/golden.test.ts`): 45/45. Full suite: 367/367 (offload).
+- Telemetry: `src/telemetry/index.ts`, `cmds/spool.ts`. One spool line per command, a detached sender at most every
+  30 s. Sinks in `~/.config/mission/config.json` ("telemetry": logs, metrics, traces URLs), never in the repo.
+  `MISSION_TELEMETRY=off` turns it off for one call.
+- Build: `bun run build` compiles `cmds/mission.ts` to `dist/mission` (bytecode).
+- Switch tool: `bun scripts/switch.ts to|back|which` (bash kept as `~/.local/bin/mission.bash`).
+
+## Numbers (rough: a shared box; scripts/bench.ts --no-socket, median of 10 unless said)
+- bash vs Tinker bin: status 8609 -> 164 ms (52x), board 9042 -> 193 (47x), road 43 -> 23, who 340 -> 105, cold 9 -> 18.
+- pre-Tinker bin vs Tinker bin: cold 15 -> 19, road 22 -> 23, who 99 -> 112, status 159 -> 150, board 181 -> 181.
+  cold +4: the scope start. who +13: claims read every agent record through ops. Both in the ledger.
+- telemetry off vs on, one bin, median of 30: cold 15 -> 17, road 25 -> 25, who 101 -> 103, status 162 -> 173,
+  board 190 -> 196. status and board vary by ~100 ms (the Paseo daemon), so their delta is in the noise.
+- Live compare (`bun scripts/live-compare.ts --new dist/mission`, read only): 194 commands. Run 1: all the same.
+  Run 2: `status` (no argument) differed on all 3 tries while leads worked (bash takes 7.5 s, context numbers move);
+  run by hand twice after: the same.
+
+## Design choices
+- Pure text helpers (jq order, padding, dates) are one resource `text` (a library, no spans); the jq order is its
+  own resource `order`. Domain logic and IO are operations; the host, Paseo and the spool are slots the cmd fills.
+- `tinker/plain` wants every named function to be an op; one exception in `tinker.json` (`plain.entries`): the span
+  sink `export` of the telemetry tap, which Core calls.
+- The plugin (`server/`) still runs the old `server/core`: two copies of the core until the plugin goes or moves to
+  `src/mission`.
+- The test world dates its old ledger from the test clock (`NOW - 3 days`), so board reads file times in process.
+
+## Not fixed (from the reviews; small, odd inputs)
+- `free` of a name that starts with `-`; a null last line at retire; a corrupt ledger line (bash road says "no road",
+  we fail with the JSON error, as the old core); the sed regex of the dir.
+- A ledger that cannot be read (EACCES) reads as empty (old core: an error).
+- `canon` of claims no longer resolves a relative project folder (all configured folders are absolute).
+- Telemetry: a crash between the state write and the batch removal counts that batch twice; a line appended in the
+  instant of the spool rename can be lost.
+- The name of the human is in `CLAUDE.md` and in one golden case text (`test/claim-cases.ts`); changing the case
+  needs a golden re-record.
 
 ## In flight
-Nothing in the ledger yet.
-
-## Next steps
-1. Commit `docs/missions/bin.md` and this file. Write the road from the mission page.
-2. Measure: `bin/mission.ts status` and `board` with no plugin, on the real daemon, read only (bench script).
-   Find where the time goes: the daemon connection, the reads of agent records, or the core.
-3. Catch up with the bash CLI. Diff the live `mission` against the copy the core was ported from (2026-12-01 08:20).
-   The new parts: `claim|free|who`, `retire` (parks streams, frees claims, lists uncommitted files),
-   the `rules` text, `road` (2026-12-02: whole ask text, ✔☺ marks, last 3 done legs, `--all`). Record new golden cases.
-4. Build with `bun build --compile`. Run it as `mission-next` beside bash.
+See the road. Next legs: switch, then speed (who <= 50 ms; status/board <= 500 ms are met).
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: differences 1-5 in `docs/handoff/plugin.md` ("Differences"): yes, keep the new behavior (it stops on
@@ -32,10 +59,20 @@ Nothing in the ledger yet.
   golden cases, the live compare and a one-command way back (bash kept as `mission.bash`) pass; then the lead switches
   and logs it. Speed: faster than bash on status and board is enough; 500 ms / 50 ms after the switch.
 - 2026-12-02: the bash `mission` is frozen. Nobody changes it.
+- 2026-12-02: write the binary with lagz0ne/tinkered (@tinkered/core 0.36.12); commands are operations in one scope;
+  `tinker check` must say OK. Bench each change (median of 10: cold, road, who, status, board); a step that makes a
+  command slower needs a reason in the ledger. Telemetry to the Victoria stack (logs 9428, metrics 8428, traces 10428)
+  through a local spool shipped in the background, at most 2 ms per command, one log line and one span per command,
+  metrics mission_cmd_duration_ms and mission_cmd_total by command and exit code, and a count of the lines not
+  shipped. The host comes from one line of a secrets file; the URLs live only in the config file. Tinker, the bench and
+  the telemetry are part of done, before the switch.
 
 ## Waiting on the human
 Nothing.
 
 ## Traps
-- `mission/plugin` notes: the bash CLI calls `paseo` many times; each call starts node, so status takes seconds.
 - Hooks call `mission` with a 20 s timeout. Keep each read command fast and quiet on stderr.
+- One request to the Victoria host takes about 420 ms: never on the path of a command.
+- VictoriaMetrics hides the last 30 s from an instant query (latency offset): wait before you check a new sample.
+- A script outside the repo that imports `@tinkered/core` gets a second copy of Core; import it from this repo's
+  node_modules.
