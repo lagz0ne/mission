@@ -61,6 +61,9 @@ See the road.
   transcript_path. ask-lite now asks for that: mission compact (PreCompact, leads only) and mission context (on demand);
   needs one PreCompact entry in ~/.claude/settings.json. Measured on this session (3 compactions): tool inputs (my own
   scripts) about 470k of 890k rough tokens, tool output about 240k, thinking about 100k, text about 60k.
+- 2026-12-02, Fable on that: steering keeps more but frees no room; static text is most of the value (plus git status,
+  now leg, open streams); "drop what git holds" can drop uncommitted work. Order: measure 3-5 lead sessions, a lead rule
+  for small scripts, a static text tried by hand with /compact, then mission compact via PreCompact, mission context last.
 - Small, from the cross-review of note (a yes each, low worth): news prints a note as `note null: <text>`, the bash
   CLI the same; pick: print `note <leg>: <first line>`. The board counts a note on an answered ask leg as "The lead
   after it"; pick: keep (a note is the lead acting).
