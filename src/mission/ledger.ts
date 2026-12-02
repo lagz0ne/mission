@@ -1,0 +1,127 @@
+// The ledger: one append-only JSONL file for each mission. These operations read it; none rewrites a line.
+import { operation } from "@tinkered/core";
+
+import { host } from "./deps.ts";
+import { text } from "./text.ts";
+import type { Line } from "./types.ts";
+
+export type Proof = "none" | "todo" | "behavior" | "fact" | "proxy";
+export interface StreamState {
+  stream: string; open: boolean; opened: string; by: unknown; kind: string; last: unknown; at: string; bys: string[];
+  check: string; proof: Proof; leg: string; res: string; res_at: string; res_proof: string;
+}
+export interface Leg { leg: string; state: string; text: unknown; at: string; after: string | null; since: string }
+
+/** [[ -s file ]] */
+export const hasData = operation({
+  label: "ledger.hasData",
+  depends: { host: host.required },
+  run: ({ host }, { input }: { input: string }): boolean => host.get().size(input) > 0,
+});
+
+/** The lines of a ledger; none when it has no data. A line that is not JSON throws, as jq fails. */
+export const readLedger = operation({
+  label: "ledger.read",
+  depends: { host: host.required, hasData },
+  run: ({ host, hasData }, { input }: { input: string }): Line[] => {
+    if (!hasData.run({ input })) return [];
+    const out: Line[] = [];
+    for (const l of (host.get().read(input) ?? "").split("\n")) {
+      if (l.trim() === "") continue;
+      const v: unknown = JSON.parse(l);
+      const o: Line = {};
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) o[k] = x;
+      out.push(o);
+    }
+    return out;
+  },
+});
+
+const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl|go test|cargo test|vp test|vp run test)([^a-z0-9]|$)|(bun|npm|pnpm|yarn)( run)? (test|smoke|e2e|ship|check:tests)|smoke|e2e|design[-:]proof|verify-[a-z0-9-]+\//;
+const FACT = /git (log|merge-base|cat-file|rev-parse|branch --contains|tag --contains)|(^|[^a-z0-9])gh /;
+/** The proof kind of a check: behavior (runs tests or the app), fact (git state), proxy (a file or a word exists), todo (tool: step). */
+export const pkind = operation({
+  label: "ledger.pkind",
+  run: (_, { input }: { input: string }): Proof => {
+    if (input === "") return "none";
+    if (input.startsWith("tool:")) return "todo";
+    if (BEHAVIOR.test(input)) return "behavior";
+    if (FACT.test(input)) return "fact";
+    return "proxy";
+  },
+});
+
+const NOT_STREAM = ["leg", "seen", "sent"];
+/** One row for each stream, the newest first. */
+export const lstate = operation({
+  label: "ledger.lstate",
+  depends: { text, pkind },
+  run: ({ text: t, pkind }, { input }: { input: readonly Line[] }): StreamState[] => {
+    const rows: StreamState[] = [];
+    const sel = input.filter((l) => l.stream !== "-" && l.stream != null && !NOT_STREAM.includes(t.S(l.kind)));
+    for (const g of t.groupBy(sel, (l) => l.stream)) {
+      const rs = g.filter((l) => l.kind === "result"), e = g.filter((l) => l.kind !== "result");
+      const l = e[e.length - 1];
+      if (!l) continue;
+      const o = t.last(e.filter((x) => x.kind === "open")), r = t.last(rs);
+      const c = t.last(e.filter((x) => x.check != null && x.check !== "").map((x) => t.S(x.check))) ?? "";
+      const same = r != null && r.ran === c;
+      const first = e[0];
+      rows.push({
+        stream: t.S(l.stream), open: l.kind !== "close", opened: t.S((o && o.t) || first?.t), by: l.by, kind: t.S(l.kind), last: l.text, at: t.S(l.t),
+        bys: t.unique(e.map((x) => t.S(x.by))), check: c, proof: pkind.run({ input: c }),
+        leg: t.S(t.last(e.map((x) => x.leg).filter((x) => x != null && x !== false)) ?? ""),
+        res: same ? t.S(r.res) : "", res_at: same ? t.S(r.t) : "", res_proof: same ? t.S(r.proof) : "",
+      });
+    }
+    return t.sortBy(rows, (r) => r.at).reverse();
+  },
+});
+
+/** The legs of the road in order: first use sets the place, --after moves a leg behind another. */
+export const legs = operation({
+  label: "ledger.legs",
+  depends: { text },
+  run: ({ text: t }, { input }: { input: readonly Line[] }): Leg[] => {
+    const L = input.filter((l) => l.kind === "leg");
+    const ids: string[] = [];
+    for (const l of L) { const id = t.S(l.leg); if (!ids.includes(id)) ids.push(id); }
+    const all: Leg[] = [];
+    for (const id of ids) {
+      const e = L.filter((l) => t.S(l.leg) === id), z = e[e.length - 1];
+      if (!z) continue;
+      let i = -1;
+      for (let k = 0; k < e.length; k++) if (e[k]?.state !== z.state) i = k;
+      const after = e.map((x) => x.after).find((x) => x != null && x !== false);
+      all.push({ leg: id, state: t.S(z.state), text: z.text, at: t.S(z.t), after: after == null ? null : t.S(after), since: t.S(i === -1 ? e[0]?.t : e[i + 1]?.t) });
+    }
+    let cur = all;
+    for (const m of all.filter((x) => x.after != null)) {
+      const r = cur.filter((x) => x.leg !== m.leg), i = r.findIndex((x) => x.leg === m.after);
+      if (i !== -1) cur = [...r.slice(0, i + 1), m, ...r.slice(i + 1)];
+    }
+    return cur;
+  },
+});
+
+/** A stream belongs to a leg by its --leg, or by its name: <leg>, <leg>.x, ask.<leg>.x, ask-<leg>, <word>.<leg>[.x]. */
+export const legOf = operation({
+  label: "ledger.legOf",
+  run: (_, { input }: { input: { stream: string; leg: string; by: "name" | "word" | "mine"; streamLeg?: string } }): boolean => {
+    const { stream, leg } = input;
+    const named = stream === leg || stream.startsWith(leg + ".") || stream.startsWith("ask." + leg + ".") || stream === "ask-" + leg;
+    const word = new RegExp("^[a-z]+\\." + leg.replace(/\./g, "\\.") + "(\\.|$)").test(stream);
+    if (input.by === "name") return named;
+    if (input.by === "word") return word;
+    const own = input.streamLeg ?? "";
+    return own === leg || (own === "" && (named || word));
+  },
+});
+
+/** A done leg is proven when a check that runs the tests or the app passed on one of its streams. */
+export const proven = operation({
+  label: "ledger.proven",
+  depends: { legOf },
+  run: ({ legOf }, { input }: { input: { st: readonly StreamState[]; leg: string } }): boolean =>
+    input.st.some((x) => legOf.run({ input: { stream: x.stream, leg: input.leg, by: "mine", streamLeg: x.leg } }) && x.res === "ok" && x.res_proof === "behavior"),
+});

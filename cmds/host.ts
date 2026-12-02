@@ -1,0 +1,71 @@
+// The host of the mission tools on this machine: the disk, processes and the terminal. The cmd gives it to the app.
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { resource } from "@tinkered/core";
+
+import type { Host } from "../src/mission/types.ts";
+
+export const disk = resource({
+  label: "host.disk",
+  factory: (): Host => ({
+    read: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
+    size: (p) => { try { return statSync(p).size; } catch { return -1; } },
+    mtime: (p) => { try { return statSync(p).mtimeMs; } catch { return null; } },
+    exists: (p) => existsSync(p),
+    isDir: (p) => { try { return statSync(p).isDirectory(); } catch { return false; } },
+    list: (p) => { try { return readdirSync(p); } catch { return null; } },
+    realpath: (p) => { try { return realpathSync(p); } catch { return null; } },
+    append: (p, text) => { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); },
+    write: (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
+    mkdir: (p) => { mkdirSync(p, { recursive: true }); },
+    sha256: (p) => { try { return statSync(p).isFile() ? new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex") : null; } catch { return null; } },
+    *linesFromEnd(p) {
+      const fd = openSync(p, "r"), chunk = 1 << 18;
+      try {
+        let pos = fstatSync(fd).size, rest: Buffer = Buffer.alloc(0);
+        while (pos > 0) {
+          const n = Math.min(chunk, pos); pos -= n;
+          const buf = Buffer.alloc(n + rest.length);
+          readSync(fd, buf, 0, n, pos); rest.copy(buf, n);
+          let end = buf.length;
+          for (;;) {
+            const i = end > 0 ? buf.lastIndexOf(10, end - 1) : -1;
+            if (i === -1) break;
+            yield buf.toString("utf8", i + 1, end);
+            end = i;
+          }
+          rest = buf.subarray(0, end);
+        }
+        yield rest.toString("utf8");
+      } finally { closeSync(fd); }
+    },
+    git: (dir, args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" }).stdout ?? "",
+    check: (dir, cmd, seconds) => new Promise((done) => {
+      const p = spawn("bash", ["-c", 'cd "$1" && timeout "$2" bash -c "$3" 2>&1 </dev/null', "mission", dir, String(seconds), cmd], { stdio: ["ignore", "pipe", "ignore"] });
+      const chunks: Buffer[] = [];
+      p.stdout.on("data", (b: Buffer) => chunks.push(b));
+      p.on("error", () => done({ rc: 127, out: "" }));
+      p.on("close", (code) => done({ rc: code ?? 1, out: Buffer.concat(chunks).toString("utf8").replace(/\n+$/, "") }));
+    }),
+    flock: async (f, wait) => {
+      const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
+        // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
+        const ch = spawn("flock", [...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+        ch.on("error", () => done("no flock"));
+        ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) { gone(); return; } ch.once("close", () => gone()); ch.stdin.end(); })));
+        ch.on("close", () => done("busy"));
+      });
+      if (got !== "no flock") return got;
+      // a box with no flock: a folder is the lock; one older than 10 minutes was left behind
+      const d = f + ".d";
+      try { if (Date.now() - statSync(d).mtimeMs > 600_000) rmdirSync(d); } catch { /* none */ }
+      try { mkdirSync(d); } catch { return "busy"; }
+      return async () => { try { rmdirSync(d); } catch { /* gone */ } };
+    },
+    out: (text) => { process.stdout.write(text); },
+    say: (line) => { process.stdout.write(line + "\n"); },
+    err: (text) => { process.stderr.write(text); },
+  }),
+});

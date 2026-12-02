@@ -1,0 +1,66 @@
+// The mission tools as one Tinker capsule: each command is an operation; main runs one command line.
+import { capsule, type Operation, operation } from "@tinkered/core";
+
+import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
+import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
+import { caller, cfg, host, paseo } from "./deps.ts";
+import { cmdDoctor } from "./doctor.ts";
+import { Die, PaseoFail } from "./fail.ts";
+import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart } from "./lead-cmds.ts";
+import { cmdLedger, cmdLeg, cmdRoad, ladd } from "./ledger-cmds.ts";
+import { cmdCard, cmdNews } from "./news-card.ts";
+import { cmdRules } from "./rules.ts";
+import { USAGE } from "./texts.ts";
+
+export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string }
+
+/** One command line: its output goes to the host as it comes; the answer is the exit code. */
+const main = operation({
+  label: "mission.main",
+  depends: {
+    caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter,
+  },
+  run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd });
+    const [c = "", ...a] = input.argv;
+    try {
+      let code: number | void = 0;
+      switch (c) {
+        case "open": case "log": case "close": await d.ladd.run({ input: { kind: c === "log" ? "step" : c, argv: a } }); break;
+        case "ledger": await d.cmdLedger.run({ input: a }); break;
+        case "leg": d.cmdLeg.run({ input: a }); break;
+        case "road": d.cmdRoad.run({ input: a }); break;
+        case "rules": d.cmdRules.run({ input: a }); break;
+        case "news": code = await d.cmdNews.run({ input: a }); break;
+        case "card": code = await d.cmdCard.run({ input: a }); break;
+        case "claim": code = await d.cmdClaim.run({ input: a }); break;
+        case "free": code = await d.cmdFree.run({ input: a }); break;
+        case "who": code = await d.cmdWho.run({ input: a }); break;
+        case "board": code = await d.cmdBoard.run({ input: a }); break;
+        case "status": code = await d.cmdStatus.run({ input: a }); break;
+        case "list": code = await d.cmdList.run({ input: a }); break;
+        case "doctor": code = await d.cmdDoctor.run({ input: a }); break;
+        case "start": code = await d.cmdStart.run({ input: a }); break;
+        case "new": code = await d.cmdNew.run({ input: a }); break;
+        case "send": code = await d.cmdSend.run({ input: a }); break;
+        case "retire": code = await d.cmdRetire.run({ input: a }); break;
+        case "adopt": code = await d.cmdAdopt.run({ input: a }); break;
+        case "reporter": code = await d.cmdReporter.run({ input: a }); break;
+        default: throw new Die(USAGE);
+      }
+      return typeof code === "number" ? code : 0;
+    } catch (e) {
+      if (e instanceof Die) { if (!e.silent) d.host.get().err(`mission: ${e.message}\n`); return e.code; }
+      // a call to Paseo failed where the bash CLI has no word of its own: it ends there, with the line of the paseo CLI
+      if (e instanceof PaseoFail) { d.host.get().err(`Error: ${e.message}\n`); return 1; }
+      throw e;
+    }
+  },
+});
+
+export const mission = capsule({
+  label: "mission",
+  config: { cfg, host: host.required, paseo: paseo.required },
+  exports: { main },
+});

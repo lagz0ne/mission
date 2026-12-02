@@ -178,7 +178,7 @@ export function buildWorld(): Config {
   }, null, 1));
   // ledgers of a folder that is no project: one with a line in the last 48 hours, one older (the board lists the first)
   put(join(ROOT, "ledgers", "delta", "recent.jsonl"), '{"t":"2026-12-01T03:00:00Z","by":"human","stream":"-","kind":"step","text":"a note"}\n');
-  put(join(ROOT, "ledgers", "delta", "old.jsonl"), '{"t":"2026-11-20T03:00:00Z","by":"human","stream":"-","kind":"step","text":"an old note"}\n', Date.now() - 3 * 86400_000);
+  put(join(ROOT, "ledgers", "delta", "old.jsonl"), '{"t":"2026-11-20T03:00:00Z","by":"human","stream":"-","kind":"step","text":"an old note"}\n', NOW - 3 * 86400_000);
   put(join(ROOT, "config.json"), JSON.stringify({ projects: Object.fromEntries(PROJECTS.map((p) => [p, join(ROOT, "proj", p)])), ledgerDir: join(ROOT, "ledgers") }, null, 2));
   return worldConfig();
 }

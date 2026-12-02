@@ -1,0 +1,88 @@
+// The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
+// Types only: the cmd gives the values.
+
+export interface Config {
+  /** project name -> its folder */
+  projects: Record<string, string>;
+  ledgerDir: string;
+  lead: string;
+  mode: string;
+  thinking: string;
+  reporterThinking: string;
+  ctxMax: number;
+  checkTimeout: string;
+  checkTimeoutRun: string;
+  home: string;
+  paseoHome: string;
+  claudeHome: string;
+}
+
+/** What the commands may do outside the process: read and write files, run a process, print. */
+export interface Host {
+  /** the text of a file, or null when it cannot be read */
+  read(path: string): string | null;
+  /** the size of a file in bytes, or -1 when there is none */
+  size(path: string): number;
+  /** the time of the last change, in ms, or null */
+  mtime(path: string): number | null;
+  exists(path: string): boolean;
+  isDir(path: string): boolean;
+  /** the names in a folder, or null when it is not one */
+  list(path: string): string[] | null;
+  /** realpath of an existing path, or null */
+  realpath(path: string): string | null;
+  /** adds text to a file; makes its folders */
+  append(path: string, text: string): void;
+  write(path: string, text: string): void;
+  mkdir(path: string): void;
+  /** sha256 of the bytes of a regular file, in hex; null when it is no regular file or cannot be read */
+  sha256(path: string): string | null;
+  /** the lines of a file, the last first */
+  linesFromEnd(path: string): Iterable<string>;
+  /** git -C dir <args>: stdout */
+  git(dir: string, args: string[]): string;
+  /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
+  check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
+  /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
+  flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
+  out(text: string): void;
+  /** one line to stdout */
+  say(line: string): void;
+  err(text: string): void;
+}
+
+export interface PortAgent {
+  id: string;
+  title: string | null;
+  status: string;
+  labels: Record<string, string>;
+  metadata: Record<string, unknown>;
+  workspaceId: string | null;
+  cwd: string;
+  createdAt: string;
+  background: boolean;
+}
+export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
+export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string }
+export type View = "ls" | "all";
+export interface PaseoPort {
+  agents(view: View): Promise<PortAgent[]>;
+  workspaces(view: View): Promise<PortWorkspace[]>;
+  run(req: RunRequest): Promise<string>;
+  send(agentId: string, text: string, how: { steer: boolean; from: string }): Promise<{ deliveryStatus?: string; guidance?: string }>;
+  updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
+  setAgentMetadata(agentId: string, metadata: Record<string, unknown>): Promise<void>;
+  archiveAgent(agentId: string): Promise<string>;
+  createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
+  setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
+  setWorkspaceTitle(id: string, title: string): Promise<void>;
+  archiveWorkspace(id: string): Promise<string>;
+  schedules(): Promise<PortSchedule[]>;
+  pauseSchedule(id: string): Promise<PortSchedule>;
+}
+/** The way to Paseo: opened on the first call that needs it, once for a command. */
+export interface PaseoLink { open(): Promise<PaseoPort> }
+
+/** One line of a ledger: a JSON object. */
+export type Line = Record<string, unknown>;

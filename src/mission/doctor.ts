@@ -1,0 +1,139 @@
+// doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
+import { type Operation, operation } from "@tinkered/core";
+
+import { keyOf, lsRows } from "./agents.ts";
+import { host, paseo } from "./deps.ts";
+import { text } from "./text.ts";
+import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
+
+export interface AuditRow { level: string; key: string; what: string; use: string }
+
+/** How a workspace shows in a line: its name and the end of its id, or "archived" when Paseo no longer has it. */
+export const wsName = operation({
+  label: "doctor.wsName",
+  run: (_, { input }: Operation.Ctx<{ byId: ReadonlyMap<string, PortWorkspace>; id: string | null }>): string => {
+    const w = input.id != null ? input.byId.get(input.id) : undefined, tail = (input.id || "").replace(/^wks_/, "").slice(-6);
+    return w ? `"${w.name}" (${tail})` : `(${tail}, archived)`;
+  },
+});
+
+/** Looks at every workspace and every open agent. With fix: writes the missing metadata and names. */
+export const audit = operation({
+  label: "doctor.audit",
+  depends: { text, keyOf, wsName },
+  run: async (d, { input }: Operation.Ctx<{ P: PaseoPort; fix: boolean }>): Promise<AuditRow[]> => {
+    const t = d.text, { P, fix } = input;
+    const W = await P.workspaces("all"), A = (await P.agents("all")).filter((a) => a.status !== "closed");
+    const byId = new Map<string, PortWorkspace>(W.map((w) => [w.id, w]));
+    const rows: AuditRow[] = [];
+    const leads = A.filter((a) => a.labels?.role === "lead" && a.labels?.project && a.labels?.mission);
+
+    // 1. Two leads for one mission: the oldest keeps the mission.
+    const leadsBy = new Map<string, PortAgent[]>();
+    for (const a of leads) { const k = `${a.labels.project}/${a.labels.mission}`; leadsBy.set(k, [...(leadsBy.get(k) || []), a]); }
+    for (const [k, L] of leadsBy) {
+      if (L.length <= 1) continue;
+      L.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+      const first = L[0];
+      rows.push({ level: "conflict", key: k, what: `${L.length} leads: ${L.map((a) => `${a.id.slice(0, 7)} (${a.status}, gen ${a.labels.gen ?? "?"})`).join(", ")}`,
+        use: `keep ${(first?.id ?? "").slice(0, 7)} in ${d.wsName.run({ input: { byId, id: first?.workspaceId ?? null } })}; stop the others: paseo stop <id>, then paseo agent update <id> --label role=retired` });
+    }
+
+    // 2. Two workspaces with one mission key: the one that holds the lead keeps it.
+    const wsBy = new Map<string, PortWorkspace[]>();
+    for (const w of W) { const k = d.keyOf.run({ input: t.get(w.metadata, "mission") }); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
+    for (const [k, L] of wsBy) {
+      if (L.length <= 1) continue;
+      const lead = (leadsBy.get(k) || [])[0];
+      const keep = L.find((w) => w.id === lead?.workspaceId) || L.sort((x, y) => x.createdAt.localeCompare(y.createdAt))[0];
+      rows.push({ level: "conflict", key: k, what: `${L.length} workspaces: ${L.map((w) => d.wsName.run({ input: { byId, id: w.id } })).join(", ")}`,
+        use: `use ${d.wsName.run({ input: { byId, id: keep?.id ?? null } })}; archive the others when empty: paseo workspace archive <id>` });
+    }
+
+    // 3. Each lead must sit in the workspace of its own mission.
+    for (const a of leads) {
+      const p = a.labels.project ?? "", s = a.labels.mission ?? "", k = `${p}/${s}`, w = a.workspaceId != null ? byId.get(a.workspaceId) : undefined;
+      const me = a.id.slice(0, 7), title = `m: ${p}/${s}`;
+      if (!w) { rows.push({ level: "conflict", key: k, what: `lead ${me} has no live workspace`, use: `mission retire ${k}, then mission start ${k}` }); continue; }
+      const wn = d.wsName.run({ input: { byId, id: w.id } }), m = d.keyOf.run({ input: t.get(w.metadata, "mission") });
+      if (m && m !== k) { rows.push({ level: "conflict", key: k, what: `lead ${me} sits in the workspace of ${m}: ${wn}`, use: `the next lead of ${k} gets its own workspace (mission start makes it); do not rename ${wn}` }); continue; }
+      const others = A.filter((x) => x.workspaceId === w.id && x.id !== a.id && `${x.labels?.project}/${x.labels?.mission}` !== k);
+      if (!m) {
+        const olds = [title, `m: ${s}`, `m: ${p} reporter`];
+        const named = s !== "reporter" ? olds.slice(0, 2).includes(w.name) : olds.includes(w.name);
+        if (others.length && !named) rows.push({ level: "warn", key: k, what: `lead ${me} shares ${wn} with ${others.map((x) => x.id.slice(0, 7)).join(", ")}`, use: `the next lead gets its own workspace "${title}"` });
+        else if (fix) {
+          await P.setWorkspaceMetadata(w.id, { mission: { key: k, project: p, slug: s } });
+          if (w.name !== title) await P.setWorkspaceTitle(w.id, title);
+          rows.push({ level: "fixed", key: k, what: `tagged ${wn} as ${k}`, use: `"${title}"` });
+        } else rows.push({ level: "fix", key: k, what: `${wn} holds the lead ${me} but has no mission metadata`, use: "mission doctor --fix" });
+      }
+      if (d.keyOf.run({ input: t.get(a.metadata, "mission") }) !== k) {
+        if (fix) {
+          await P.setAgentMetadata(a.id, { mission: { key: k, project: p, slug: s, gen: a.labels.gen ?? null, prev: a.labels.prev ?? null, workspace: w.id } });
+          rows.push({ level: "fixed", key: k, what: `tagged lead ${me}`, use: "" });
+        } else rows.push({ level: "fix", key: k, what: `lead ${me} has no mission metadata`, use: "mission doctor --fix" });
+      }
+    }
+
+    // 4. A mission workspace keeps the name of its mission.
+    for (const w of W) {
+      const mm = t.get(w.metadata, "mission"), k = d.keyOf.run({ input: mm });
+      if (!k) continue;
+      const mp = t.get(mm, "project"), ms = t.get(mm, "slug"), want = `m: ${String(mp)}/${String(ms)}`, wn = d.wsName.run({ input: { byId, id: w.id } });
+      if (w.name !== want) {
+        if (fix) { await P.setWorkspaceTitle(w.id, want); rows.push({ level: "fixed", key: k, what: `renamed ${wn} to "${want}"`, use: "" }); }
+        else rows.push({ level: "fix", key: k, what: `${wn} is the workspace of ${k} but is not named "${want}"`, use: "mission doctor --fix" });
+      }
+      // 5. Other chats in a mission workspace.
+      const chats = A.filter((x) => x.workspaceId === w.id && !(x.labels?.project === mp && x.labels?.mission === ms) && !x.labels?.parent);
+      for (const x of chats) rows.push({ level: "warn", key: k, what: `chat ${x.id.slice(0, 7)} "${(x.title || "").slice(0, 40)}" sits in mission workspace ${wn}`, use: `start chats from the project, not from "${want}"` });
+    }
+
+    // 6. A workspace named like a mission, with no mission metadata and no lead.
+    for (const w of W) {
+      if (t.get(w.metadata, "mission") || !/^m: /.test(w.name)) continue;
+      if (leads.some((a) => a.workspaceId === w.id)) continue;
+      rows.push({ level: "warn", key: w.name.slice(3), what: `${d.wsName.run({ input: { byId, id: w.id } })} is named like a mission but belongs to none`, use: `rename it, or archive it when empty: paseo workspace archive ${w.id}` });
+    }
+    return rows;
+  },
+});
+
+/** The lines of the audit, or the one line of a world with nothing wrong. */
+export const auditLines = operation({
+  label: "doctor.lines",
+  run: (_, { input: rows }: Operation.Ctx<readonly AuditRow[]>): string[] => {
+    if (rows.length === 0) return ["mission doctor: ok, each mission has one lead and one workspace"];
+    return rows.map((r) => `${r.level.toUpperCase().padEnd(8)} ${r.key.padEnd(22)} ${r.what}${r.use ? `\n         ${"".padEnd(22)} -> ${r.use}` : ""}`);
+  },
+});
+
+/** doctor [--fix] */
+export const cmdDoctor = operation({
+  label: "cmd.doctor",
+  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines },
+  run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
+    const t = d.text, h = d.host.get(), P = await d.paseo.get().open();
+    if (a[0] === "--fix") {
+      // the helper of the bash CLI prints its lines at the end: when a fix fails, it prints only its error, and the doctor goes on
+      try { for (const l of d.auditLines.run({ input: await d.audit.run({ input: { P, fix: true } }) })) h.say(l); }
+      catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); }
+      for (const r of d.lsRows.run({ input: { A: await P.agents("ls"), want: { role: "lead" } } })) {
+        if (r.labels.project == null || r.labels.mission == null) continue;
+        const want = `m: ${r.labels.project}/${r.labels.mission}`;
+        if ((r.title ?? "-") === want) continue;
+        const [id = "", n = ""] = t.tsvRead([r.id, want], 2);
+        try { await P.updateAgent(id, { name: n }); } catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); continue; }
+        h.say(`fixed    renamed lead ${id.slice(0, 7)} to "${n}"`);
+      }
+      h.say("after the fix:");
+    }
+    // the bash CLI reads through its helper here: a read that fails is one line of the helper, and its exit code
+    let rows: AuditRow[];
+    try { rows = await d.audit.run({ input: { P, fix: false } }); }
+    catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
+    for (const l of d.auditLines.run({ input: rows })) h.say(l);
+    return rows.some((r) => r.level === "conflict") ? 1 : 0;
+  },
+});
