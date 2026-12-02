@@ -22,7 +22,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "bench": "bun scripts/bench.ts",
-    "build": "bun build --compile --bytecode --format esm --minify bin/mission.ts --outfile dist/mission",
+    "build": "bun build --compile --bytecode --format esm --minify cmds/mission.ts --outfile dist/mission",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",

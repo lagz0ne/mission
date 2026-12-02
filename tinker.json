@@ -1,0 +1,10 @@
+{
+  "tests": "bun test test/tinker",
+  "plain": {
+    "entries": {
+      "src/telemetry/index.ts": {
+        "export": "the span sink of Observe.Config: Core calls it as each span ends (event.tap in the start hook)"
+      }
+    }
+  }
+}

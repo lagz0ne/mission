@@ -1,0 +1,103 @@
+#!/usr/bin/env bun
+// mission: the command line of the mission tools. This file is the seam: it reads the environment, the arguments and
+// the config file, gives the app its host and its way to Paseo, runs one command and exits with its code.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { hostOf } from "../src/mission/deps.ts";
+import { mission } from "../src/mission/index.ts";
+import type { Config } from "../src/mission/types.ts";
+import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
+import { disk } from "./host.ts";
+import { type Opener, paseoLink } from "./link.ts";
+import { spoolDisk } from "./spool.ts";
+
+const env = process.env, home = env.HOME || homedir();
+const file = env.MISSION_CONFIG || join(env.XDG_CONFIG_HOME || join(home, ".config"), "mission", "config.json");
+// The config file holds every machine fact. The MISSION_* variables of the bash CLI still win.
+const raw: Record<string, unknown> = {};
+let bad = "";
+if (existsSync(file)) {
+  try {
+    const v: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) raw[k] = x;
+  } catch (e) { bad = `config file ${file} is not JSON: ${e instanceof Error ? e.message : String(e)}`; }
+}
+// "~" at the start of a path is the home folder
+const tilde = /^~(?=\/|$)/;
+const words: Record<string, string> = {};
+for (const [k, v] of Object.entries(raw)) if (typeof v === "string" && v !== "") words[k] = v;
+const projects: Record<string, string> = {};
+if (raw.projects !== null && typeof raw.projects === "object") for (const [k, v] of Object.entries(raw.projects)) if (typeof v === "string") projects[k] = v.replace(tilde, home);
+const ctxMax = Number(env.MISSION_CTX_MAX ?? raw.ctxMax ?? 400000);
+const cfg: Config = {
+  projects,
+  ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
+  lead: env.MISSION_LEAD || (words.lead ?? "claude/claude-opus-5-5"),
+  mode: env.MISSION_MODE || (words.mode ?? "auto"),
+  thinking: env.MISSION_THINKING || (words.thinking ?? "high"),
+  reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
+  ctxMax: Number.isFinite(ctxMax) ? ctxMax : 400000,
+  checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),
+  checkTimeoutRun: String(env.MISSION_CHECK_TIMEOUT_RUN || raw.checkTimeoutRun || 90),
+  home,
+  paseoHome: (env.PASEO_HOME || (words.paseoHome ?? "~/.paseo")).replace(tilde, home),
+  claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
+};
+
+// Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.
+const tr: Record<string, unknown> = {};
+if (raw.telemetry !== null && typeof raw.telemetry === "object") for (const [k, v] of Object.entries(raw.telemetry)) tr[k] = v;
+const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || tr.metrics || tr.traces) ? null : {
+  spool: (typeof tr.spool === "string" && tr.spool !== "" ? tr.spool : join(env.XDG_STATE_HOME || join(home, ".local", "state"), "mission", "telemetry")).replace(tilde, home),
+  logs: typeof tr.logs === "string" ? tr.logs : "", metrics: typeof tr.metrics === "string" ? tr.metrics : "", traces: typeof tr.traces === "string" ? tr.traces : "",
+  service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
+  projects: Object.keys(projects),
+};
+// the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
+if (env.MISSION_SHIP === "1") {
+  if (tele !== null) {
+    const t = telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
+    const live = await createScope({ capsules: [t] }).ready;
+    try { await live.run(t.ship, {}); } catch { /* the next round ships it */ }
+    await live.close();
+  }
+  process.exit(0);
+}
+
+// The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo.
+const daemon = resource({
+  label: "host.daemon",
+  factory: (): Opener => ({
+    open: async () => {
+      const { daemonPort } = await import("../server/daemon-port.ts");
+      const d = await daemonPort({ ...cfg, socket: "" }, env);
+      return { port: d.port, close: d.close };
+    },
+  }),
+});
+
+let code = 1;
+const argv = process.argv.slice(2);
+if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
+else {
+  const app = mission({ cfg, host: hostOf({ backend: disk }), paseo: paseoLink({ opener: daemon }) });
+  // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
+  const t = tele === null ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
+  // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program
+  const clock = env.MISSION_NOW ? makeTestClock({ now: Number(env.MISSION_NOW) * 1000 }) : undefined;
+  const live = await createScope({ clock, capsules: t === null ? [app] : [t, app] }).ready;
+  try {
+    code = await live.run(app.main, { input: { argv, agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd() } });
+  } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
+  // one line to the spool (ms: since this process started). Telemetry never fails a command.
+  if (t !== null) {
+    try { await live.run(t.record, { input: { argv, code, ms: performance.now() } }); } catch (e) { if (env.MISSION_DEBUG) process.stderr.write(`mission: telemetry: ${String(e)}\n`); }
+  }
+  await live.close();
+}
+process.exit(code);
