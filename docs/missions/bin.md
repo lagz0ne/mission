@@ -1,6 +1,7 @@
 # m: bin
 
 Lead: `mission status mission/bin`. Agreed by the human: 2026-12-02 ("do not care about the Paseo plugin; make a binary that replaces the current mission"). State: open.
+The human, 2026-12-02: "switch from bash to the binary as fast as you can."
 
 ## Goal
 One compiled `mission` binary replaces the bash `mission` CLI. Same commands, same output, same ledgers, much faster.
@@ -12,10 +13,12 @@ Leads and hooks call it as they call bash today. No Paseo plugin is needed.
    `claim`, `free`, `who` (and `who @paseo-<id>`), the new `retire`, the new `rules` text, `road` and `road --all`.
 3. Golden cases recorded from the current bash CLI pass on the binary. Real ledgers (read only) give the same
    `road`, `ledger`, `board`, `status`, `who` text as bash.
-4. The bench script (median of 10, rough on a shared box) shows, with no plugin running:
-   status and board at most 500 ms, road, ledger and who at most 50 ms.
-5. It runs beside bash as `mission-next` for one day of live lead work with no difference found.
-6. A switch plan with a way back: one command switches, one command goes back to bash.
+4. The bench script (median of 10, rough on a shared box) shows, with no plugin running: faster than bash on
+   status and board (enough for the switch). After the switch: status and board at most 500 ms, road, ledger and
+   who at most 50 ms.
+5. Every read command (road, ledger, board, status, list, who, rules) of `mission-next` and bash, run on all live
+   ledgers and missions (read only), shows 0 differences. (Was: one day beside bash; the human changed it 2026-12-02.)
+6. A switch with a way back: the bash file is kept as `mission.bash`; one command goes back to it.
 
 ## Out
 - The Paseo plugin, the agent tools, the socket and the tab. Leave their code. Change it only if the core needs it.
@@ -23,7 +26,8 @@ Leads and hooks call it as they call bash today. No Paseo plugin is needed.
 - New commands or new output. They wait until the switch is done.
 
 ## Ask first
-- The switch of `~/.local/bin/mission` to the binary.
+- The switch of `~/.local/bin/mission` has the human's yes (2026-12-02) once the golden cases, the live compare
+  of 5 and the way back of 6 pass. Then the lead switches and logs it.
 - A new runtime dependency.
 - Each place where the binary prints or does something other than bash (list them in the handoff file).
 
@@ -31,4 +35,6 @@ Leads and hooks call it as they call bash today. No Paseo plugin is needed.
 - Write a secret, a token, a host name, a home path, a user name or an email in a file, a test, a fixture or a commit
   message. The repo is public.
 - Commit a real ledger. Fixtures are scrubbed copies.
-- Write a live ledger, message a live lead or change `~/.local/bin` or `~/.claude/settings.json` before the switch is agreed.
+- Write a live ledger, message a live lead or change `~/.claude/settings.json`. Change `~/.local/bin` only for
+  `mission-next` and the switch.
+- Change the bash `mission`. It is frozen from 2026-12-02: nobody changes it.

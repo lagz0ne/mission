@@ -24,9 +24,17 @@ Nothing in the ledger yet.
    the `rules` text, `road` (2026-12-02: whole ask text, ✔☺ marks, last 3 done legs, `--all`). Record new golden cases.
 4. Build with `bun build --compile`. Run it as `mission-next` beside bash.
 
+## Decisions of the human (a change needs a new yes here)
+- 2026-12-02: differences 1-5 in `docs/handoff/plugin.md` ("Differences"): yes, keep the new behavior (it stops on
+  errors where bash goes on). 6 and 7 are plugin-only: out.
+- 2026-12-02: switch as fast as you can. No day beside bash: a live compare of every read command (road, ledger,
+  board, status, list, who, rules) on all live ledgers and missions, 0 differences. The switch has the yes when the
+  golden cases, the live compare and a one-command way back (bash kept as `mission.bash`) pass; then the lead switches
+  and logs it. Speed: faster than bash on status and board is enough; 500 ms / 50 ms after the switch.
+- 2026-12-02: the bash `mission` is frozen. Nobody changes it.
+
 ## Waiting on the human
-- The 7 differences in `docs/handoff/plugin.md` ("Differences"). Pick for 1-5: keep the new behavior
-  (it stops on errors where bash goes on). 6 and 7 are plugin-only: out.
+Nothing.
 
 ## Traps
 - `mission/plugin` notes: the bash CLI calls `paseo` many times; each call starts node, so status takes seconds.
