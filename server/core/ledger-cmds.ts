@@ -153,7 +153,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
 /** The mission page named in the handoff file. */
 function missionPage(m: Mission): string {
   try {
-    const hit = /Mission page: `([^`]*)`/.exec(readFileSync(`${m.hd}/docs/handoff/${m.s}.md`, "utf8"));
+    const hit = /Mission page: `([^`\n]*)`/.exec(readFileSync(`${m.hd}/docs/handoff/${m.s}.md`, "utf8"));
     return hit && hit[1] !== "" ? hit[1] : "the mission page";
   } catch { return "the mission page"; }
 }
@@ -172,7 +172,8 @@ export function wrap(s: string, n: number): string[] {
   }
   return out.filter((x) => x !== "");
 }
-const WORD = /\b(by|from) the (human|person)(,|:|$| [0-9(]| on | in )|\b(the )?(human|person)( [0-9]|,|:| (picked|agreed|accepted|closed|said|chose|answered|decided)\b)/i;
+// jq (Oniguruma): \b knows letters that are not ASCII, and $ is also the place before a last newline
+const WORD = /(?<![\p{L}\p{N}_])(by|from) the (human|person)(,|:|(?=\n?$)| [0-9(]| on | in )|(?<![\p{L}\p{N}_])(the )?(human|person)( [0-9]|,|:| (picked|agreed|accepted|closed|said|chose|answered|decided)(?![\p{L}\p{N}_]))/iu;
 /** A done leg that is the human's word: an ask leg, or a text that says the human decided. */
 const word = (g: Leg): boolean => /^ask([-.]|$)/.test(g.leg) || WORD.test(txt(g.text));
 
@@ -209,7 +210,7 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
     out.push(`  ${mark} ${pad(cut(g.leg, w), w)} `
       + (g.state === "ask" ? "◀ waits on you" : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
     if (g.state === "ask") for (const l of wrap(txt(g.text), 78 - w)) out.push(ind + l);
-    for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(S(x.last), 40), 41)} [${ptag(x)}]`);
+    for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(txt(x.last), 40), 41)} [${ptag(x)}]`);
   }
   out.push(`  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);
   if (R.some(done)) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");

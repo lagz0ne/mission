@@ -65,15 +65,19 @@ export function split(c: Ctx, key: string | undefined): Mission {
 
 export const actor = (c: Ctx): string => (c.agentId ? `paseo-${c.agentId.slice(0, 7)}` : c.taskActor || "human");
 
+// The agent files that the glob $HOME/.paseo/agents/<folder>/<name> finds, in the order of the glob: the whole path in
+// the locale order, no hidden folder. keep picks the file names.
+export function agentFiles(cfg: Config, keep: (name: string) => boolean): string[] {
+  const root = join(cfg.paseoHome, "agents"), out: string[] = [];
+  let dirs: string[] = [];
+  try { dirs = readdirSync(root).filter((d) => !d.startsWith(".")); } catch { return out; }
+  for (const d of dirs) { try { for (const n of readdirSync(join(root, d))) if (!n.startsWith(".") && keep(n)) out.push(join(root, d, n)); } catch { /* not a folder */ } }
+  return out.sort(collate);
+}
 /** The records Paseo keeps of an agent on disk (labels, session). There is one, as a rule. */
 export function agentRecords(cfg: Config, id: string): Record<string, any>[] {
-  const root = join(cfg.paseoHome, "agents"), out: Record<string, any>[] = [];
-  let dirs: string[] = [];
-  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
-  for (const d of dirs) {
-    const f = join(root, d, id + ".json");
-    if (existsSync(f)) { try { out.push(JSON.parse(readFileSync(f, "utf8"))); } catch { /* a record that is not JSON counts as none */ } }
-  }
+  const out: Record<string, any>[] = [];
+  for (const f of agentFiles(cfg, (n) => n === id + ".json")) { try { out.push(JSON.parse(readFileSync(f, "utf8"))); } catch { /* a record that is not JSON counts as none */ } }
   return out;
 }
 export const agentRecord = (cfg: Config, id: string): Record<string, any> | null => agentRecords(cfg, id)[0] ?? null;

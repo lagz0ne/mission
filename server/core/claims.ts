@@ -1,9 +1,9 @@
 // claim, free, who (2026-12-01 in the bash CLI): which mission changes which files in a shared checkout.
 // A claim holds only while its mission has a live lead (not archived). A mission with no lead holds nothing.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Config } from "./config.ts";
-import { actor, callerMission, type Ctx, die, globLedgers, lfile, type Mission, quit, scope, split } from "./ctx.ts";
+import { actor, agentFiles, callerMission, type Ctx, die, globLedgers, lfile, type Mission, quit, scope, split } from "./ctx.ts";
 import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
 import { type Line, parseLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
@@ -30,27 +30,21 @@ export function claimsOf(cfg: Config, p: string): [string, string][] {
 }
 /** {"<project>/<slug>": "<lead id>"} for each lead that is not archived, from the agent files (no daemon call). */
 export function liveLeads(cfg: Config): Map<string, string> {
-  const root = join(cfg.paseoHome, "agents"), out = new Map<string, string>();
-  let dirs: string[] = [];
-  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
-  const recs: Record<string, any>[] = [];
-  for (const d of dirs) {
-    let names: string[] = [];
-    try { names = readdirSync(join(root, d)).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort(collate); } catch { continue; }
-    for (const n of names) { try { recs.push(JSON.parse(readFileSync(join(root, d, n), "utf8"))); } catch { return new Map(); } }
-  }
+  const out = new Map<string, string>(), recs: Record<string, any>[] = [];
+  for (const f of agentFiles(cfg, (n) => n.endsWith(".json"))) { try { recs.push(JSON.parse(readFileSync(f, "utf8"))); } catch { return new Map(); } }
   for (const r of recs) if (r?.archivedAt == null && r?.labels?.role === "lead" && (r.labels.project ?? "") !== "") out.set(`${r.labels.project}/${S(r.labels.mission)}`, r.id);
   return out;
 }
 /** realpath -m: a full path with the links of its existing part resolved; the missing part may not exist. */
 function canon(p: string): string {
-  let head = resolve(p), tail: string[] = [];
-  for (;;) {
-    try { return join(realpathSync(head), ...tail); } catch { /* go up */ }
-    const up = resolve(head, "..");
-    if (up === head) return resolve(p);
-    tail = [head.slice(up === sep ? 1 : up.length + 1), ...tail]; head = up;
+  let cur = "/";
+  for (const part of (isAbsolute(p) ? p : resolve(p)).split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") { cur = dirname(cur); continue; }
+    const next = join(cur, part);
+    try { cur = realpathSync(next); } catch { cur = next; }
   }
+  return cur;
 }
 /** The path as claims keep it, inside the checkout dir (no ./, no / at the end). */
 export function cpath(c: Ctx, dir: string, arg: string): string {
@@ -112,14 +106,8 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
 
 /** The records of an agent whose id starts with id, in glob order. */
 export function agentRecordsLike(cfg: Config, id: string): Record<string, any>[] {
-  const root = join(cfg.paseoHome, "agents"), out: Record<string, any>[] = [];
-  let dirs: string[] = [];
-  try { dirs = readdirSync(root).sort(collate); } catch { return out; }
-  for (const d of dirs) {
-    let names: string[] = [];
-    try { names = readdirSync(join(root, d)).filter((n) => n.startsWith(id) && n.endsWith(".json") && !n.startsWith(".")).sort(collate); } catch { continue; }
-    for (const n of names) { try { out.push(JSON.parse(readFileSync(join(root, d, n), "utf8"))); } catch { return []; } }
-  }
+  const out: Record<string, any>[] = [];
+  for (const f of agentFiles(cfg, (n) => n.startsWith(id) && n.endsWith(".json"))) { try { out.push(JSON.parse(readFileSync(f, "utf8"))); } catch { return []; } }
   return out;
 }
 

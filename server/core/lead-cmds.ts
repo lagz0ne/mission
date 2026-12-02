@@ -226,7 +226,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const held = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()].join(" ") : "";
-  if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: held.split(/\s+/).filter((x) => x !== "") });
+  if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: held.split(/[ \t\n]+/).filter((x) => x !== "") });
   let n = 0;
   for (const x of lstate(readLedger(f)).filter((x) => x.open)) {
     const [st, last] = tsvRead([x.stream, cps(S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
