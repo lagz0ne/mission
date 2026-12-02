@@ -38,8 +38,9 @@ export function readsOf(name: string, input: J): string[] {
 }
 
 export function measure(lines: J[], doneTimes: number[] = []): Report {
-  const segs: Seg[] = [], ids = new Map<string, number>();
-  let seg!: Seg & { ctx: number[]; readSet: Set<string>; prevReads: Set<string>; uses: number; at: number };
+  type Work = Seg & { ctx: number[]; readSet: Set<string>; prevReads: Set<string>; uses: number; at: number };
+  const segs: Work[] = [], ids = new Map<string, number>();
+  let seg!: Work;
   const open = (from: string, preTokens: number | null, prevReads: Set<string>) => {
     seg = { from, calls: 0, ctxAvg: 0, ctxMax: 0, preTokens, kinds: kinds(), byTool: {}, legsDone: 0, reads: 0, reread: 0, images: 0,
       ctx: [], readSet: new Set(), prevReads, uses: 0, at: Date.parse(from) || 0 };
@@ -84,7 +85,7 @@ export function measure(lines: J[], doneTimes: number[] = []): Report {
   }
   const all = segs.flatMap((s) => s.ctx), k = kinds(), byTool: Record<string, number> = {};
   for (const s of segs) { add(k as any, s.kinds as any); add(byTool, s.byTool); }
-  const clean = segs.map(({ ctx, readSet, prevReads, uses, at, ...s }) => s);
+  const clean: Seg[] = segs.map(({ ctx, readSet, prevReads, uses, at, ...s }) => s);
   const so = [...outs].sort((a, b) => a - b), tot = so.reduce((a, b) => a + b, 0) || 1, big = (lo: number) => so.filter((n) => n > lo);
   const pct = (lo: number) => Math.round((100 * big(lo).reduce((a, b) => a + b, 0)) / tot);
   const rank = (q: number) => so[Math.max(0, Math.ceil(so.length * q) - 1)] ?? 0; // nearest rank
