@@ -2,7 +2,7 @@
 // A claim holds only while its mission has a live lead (not archived). A mission with no lead holds nothing.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, agentFiles, agentRecords, callerMission, globLedgers, lfile, scope, split } from "./ctx.ts";
+import { actor, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLedger } from "./ledger.ts";
@@ -48,14 +48,12 @@ export const claimsOf = operation({
 /** "<project>/<slug>" -> the id of its lead, for each lead that is not archived, from the agent files (no daemon call). */
 export const liveLeads = operation({
   label: "claims.liveLeads",
-  depends: { host: host.required, text, agentFiles },
-  run: ({ host, text: t, agentFiles }): Map<string, string> => {
-    const out = new Map<string, string>(), recs: unknown[] = [];
-    for (const f of agentFiles.run({ input: { start: "", end: ".json" } })) { try { recs.push(JSON.parse(host.get().read(f) ?? "")); } catch { return new Map(); } }
-    for (const r of recs) {
-      const l = t.get(r, "labels"), p = t.get(l, "project");
-      if (t.get(r, "archivedAt") == null && t.get(l, "role") === "lead" && (p ?? "") !== "") out.set(`${t.S(p)}/${t.S(t.get(l, "mission"))}`, t.sl(t.str(t.get(r, "id")), 0, 7) ?? "");
-    }
+  depends: { agentIndex },
+  run: ({ agentIndex }): Map<string, string> => {
+    const out = new Map<string, string>(), all = agentIndex.run();
+    // one record that is not JSON: jq -s fails in bash, and no lead is live
+    if (all.some((a) => a.bad)) return out;
+    for (const a of all) if (a.live && a.role === "lead" && a.project !== "") out.set(`${a.project}/${a.mission}`, a.id7);
     return out;
   },
 });

@@ -47,6 +47,7 @@ const cfg: Config = {
   home,
   paseoHome: (env.PASEO_HOME || (words.paseoHome ?? "~/.paseo")).replace(tilde, home),
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
+  cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
 };
 
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.

@@ -24,7 +24,7 @@ export const text = resource({
   label: "mission.text",
   depends: { order },
   factory: ({ order }) => {
-    const letters = new Intl.Collator("en-US", { sensitivity: "variant", caseFirst: "lower" });
+    const letters = new Intl.Collator("en-US", { sensitivity: "variant", caseFirst: "lower" }), bare = new Map<string, string>();
     return {
       cps: (s: string): string[] => Array.from(s),
       clen: (s: string): number => { let n = 0; for (const _ of s) n++; return n; },
@@ -64,7 +64,11 @@ export const text = resource({
       /** The order of bash globs and sort in an en_US.UTF-8 locale: letters and digits first (signs do not count), where
        *  an accent and then the case break a tie (lower before upper); then the signs. */
       collate: (a: string, b: string): number => {
-        const d = letters.compare(a.replace(/[^\p{L}\p{N}]/gu, ""), b.replace(/[^\p{L}\p{N}]/gu, ""));
+        // the letters and digits of a name, kept for the length of a command: a sort asks for each name many times
+        let sa = bare.get(a), sb = bare.get(b);
+        if (sa === undefined) { sa = a.replace(/[^\p{L}\p{N}]/gu, ""); bare.set(a, sa); }
+        if (sb === undefined) { sb = b.replace(/[^\p{L}\p{N}]/gu, ""); bare.set(b, sb); }
+        const d = letters.compare(sa, sb);
         if (d !== 0) return d;
         const la = a.toLowerCase(), lb = b.toLowerCase();
         for (let i = 0; i < la.length && i < lb.length; i++) {

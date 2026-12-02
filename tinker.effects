@@ -41,6 +41,7 @@ cmd.status value writes{}
 cmd.who value writes{}
 ctx.actor value writes{}
 ctx.agentFiles value writes{}
+ctx.agentIndex value writes{}
 ctx.agentRecords value writes{}
 ctx.callerMission value writes{}
 ctx.globDirs value writes{}

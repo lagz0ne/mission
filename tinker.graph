@@ -17,7 +17,7 @@ card.sl exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
 claims.active exits{value} faults{} reads{} writes{} calls{} uses{mission.order}
 claims.canon exits{value} faults{} reads{?} writes{} calls{} uses{?}
 claims.cpath exits{value} faults{} reads{?} writes{?} calls{claims.canon} uses{}
-claims.liveLeads exits{value} faults{} reads{?} writes{} calls{ctx.agentFiles} uses{?,mission.text}
+claims.liveLeads exits{value} faults{} reads{} writes{} calls{ctx.agentIndex} uses{}
 claims.of exits{value} faults{} reads{?} writes{?} calls{claims.read,ctx.globLedgers} uses{}
 claims.read exits{value} faults{} reads{} writes{} calls{claims.active,ledger.read} uses{}
 cmd.adopt exits{value} faults{} reads{?,mission.caller.get} writes{} calls{agents.lsRows,agents.wsFind,ctx.split,lead.lock,lead.meta,lead.mtag,lead.taken} uses{?,mission.text}
@@ -41,6 +41,7 @@ cmd.status exits{value} faults{} reads{?} writes{?} calls{agents.contextTokens,a
 cmd.who exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{claims.canon,claims.cpath,claims.liveLeads,claims.of,ctx.agentRecords,ctx.callerMission} uses{?,mission.text}
 ctx.actor exits{value} faults{} reads{mission.caller.get} writes{} calls{} uses{}
 ctx.agentFiles exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text}
+ctx.agentIndex exits{value} faults{} reads{?} writes{?} calls{ctx.agentFiles} uses{?,mission.text}
 ctx.agentRecords exits{value} faults{} reads{?} writes{} calls{ctx.agentFiles} uses{?,mission.text}
 ctx.callerMission exits{value} faults{} reads{?,mission.caller.get} writes{} calls{ctx.agentRecords} uses{mission.text}
 ctx.globDirs exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text}

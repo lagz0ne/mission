@@ -1,6 +1,6 @@
 // The host of the mission tools on this machine: the disk, processes and the terminal. The cmd gives it to the app.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { resource } from "@tinkered/core";
@@ -20,6 +20,11 @@ export const disk = resource({
     append: (p, text) => { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); },
     write: (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     mkdir: (p) => { mkdirSync(p, { recursive: true }); },
+    stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, ino: s.ino }; } catch { return null; } },
+    replace: (p, text) => {
+      const tmp = `${p}.${process.pid}.tmp`;
+      try { mkdirSync(dirname(p), { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, p); } catch { try { unlinkSync(tmp); } catch { /* none */ } }
+    },
     sha256: (p) => { try { return statSync(p).isFile() ? new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex") : null; } catch { return null; } },
     *linesFromEnd(p) {
       const fd = openSync(p, "r"), chunk = 1 << 18;

@@ -15,6 +15,8 @@ export interface Config {
   home: string;
   paseoHome: string;
   claudeHome: string;
+  /** where the tools keep what they can read again (no ledger, nothing that must last) */
+  cacheDir: string;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -35,6 +37,11 @@ export interface Host {
   append(path: string, text: string): void;
   write(path: string, text: string): void;
   mkdir(path: string): void;
+  /** the times of the last change of the text (mtime) and of the file (ctime: also a chmod, a rename, a set time), in
+   *  ms with their fraction, its size and inode; null when there is none */
+  stat(path: string): { mtime: number; ctime: number; size: number; ino: number } | null;
+  /** writes a whole file by a new file and a rename: a reader sees the old text or the new, never half; best effort */
+  replace(path: string, text: string): void;
   /** sha256 of the bytes of a regular file, in hex; null when it is no regular file or cannot be read */
   sha256(path: string): string | null;
   /** the lines of a file, the last first */
