@@ -134,8 +134,8 @@ describe("the panel", () => {
     console.error = (...a: unknown[]) => { if (!String(a[0]).includes("react-test-renderer is deprecated")) say(...a); };
     // In bun a mocked module stays mocked for every test file of the run (mock.restore does not undo it): no other
     // test may import these two.
-    mock.module("react-native", () => ({ View: "View", Text: "Text", Pressable: "Pressable", ScrollView: "ScrollView" }));
-    mock.module("@getpaseo/plugin/client", () => ({
+    void mock.module("react-native", () => ({ View: "View", Text: "Text", Pressable: "Pressable", ScrollView: "ScrollView" }));
+    void mock.module("@getpaseo/plugin/client", () => ({
       useRpc: (contract: typeof missionView) => async (input: MissionViewInput) => {
         calls.push(input);
         if (hold !== null) await hold(input);
