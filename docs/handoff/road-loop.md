@@ -38,6 +38,11 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
 - compact and context: cut (the human's no, 12-02 ~17:00). They come back only if proof shows compactions lose facts.
 - proof tool (44c2445, e820f9d): measure-context gives $ a call (list prices; Opus 5.5 fast mode 2x; Haiku over 100k
   unpriced) and `--since/--until <iso with Z>`. Checked against cost-state lines: 3.68 vs 3.83 $. Cross-reviewed (5 fixed).
+- proof (12-03 17:10): create/zero-issues 12-02 17:00 to 12-03 17:00 UTC vs its 400k day 12-01 05:00 to 12-02 05:00:
+  $0.0797 vs $0.0768 a call, context avg 200k vs 205k, 5 vs 10 compactions, 10 vs 22 legs done, $3.67 vs $3.97 a leg,
+  11 notes vs 0 (8 of 10 legs done had a note). Half the activity of the base day; one mission, one day: no gain in $ a
+  call or context shown, notes used. The lead resumed at 04:04 into a new transcript that holds the whole window (measure
+  that one, not the old one). Notes are used by 6 other leads (61 notes by 12-03 02:47), leg show by 4.
 
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
@@ -61,9 +66,7 @@ Shapes:
   200k context inside one leg the hook blocks once with "write notes", then restarts the same way.
 
 ## In flight
-- proof (now): one day of create/zero-issues, 12-02 17:00 to 12-03 17:00 UTC, against its 400k day 12-01 05:00 to
-  12-02 05:00 (baseline numbers and the command in the note on leg proof). Stream proof.day; its check passes after
-  12-03 17:05. A session-only cron wakes this lead at 12-03 17:10 UTC; if the session restarted, run it by hand.
+- end (now): check Done when 1-6 of the page one by one; compact stays cut (proof did not test fact loss).
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: the mission and its page (Done when 1-6). New commands `note` and `leg show`, and the gate on
