@@ -38,6 +38,11 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
 - compact and context: cut (the human's no, 12-02 ~17:00). They come back only if proof shows compactions lose facts.
 - proof tool (44c2445, e820f9d): measure-context gives $ a call (list prices; Opus 5.5 fast mode 2x; Haiku over 100k
   unpriced) and `--since/--until <iso with Z>`. Checked against cost-state lines: 3.68 vs 3.83 $. Cross-reviewed (5 fixed).
+- note-kinds code (12-04): `leg <x> now` prints the 2 newest notes of the leg's life; `leg show <p/s>` with no leg is the card
+  of the leg that went now last; kind words (human:, decided:, dead end:, found:, evidence:) in the rules and the done
+  hint; telemetry logs leg-show and note with leg, state, reader (own, other-lead, reporter, agent, none) and via (cmd,
+  hook); `bun scripts/notes-read.ts <transcript>...` counts showings and used marks. A subagent of a lead counts as the
+  lead. Bench (rough): leg show 47 ms, same as the old bin.
 - proof (12-03 17:10): create/zero-issues 12-02 17:00 to 12-03 17:00 UTC vs its 400k day 12-01 05:00 to 12-02 05:00:
   $0.0797 vs $0.0768 a call, context avg 200k vs 205k, 5 vs 10 compactions, 10 vs 22 legs done, $3.67 vs $3.97 a leg,
   11 notes vs 0 (8 of 10 legs done had a note). Half the activity of the base day; one mission, one day: no gain in $ a
@@ -66,7 +71,15 @@ Shapes:
   200k context inside one leg the hook blocks once with "write notes", then restarts the same way.
 
 ## In flight
-- end (now): check Done when 1-6 of the page one by one; compact stays cut (proof did not test fact loss).
+- note-kinds (ask: install): code done and cross-reviewed (dac995b, b6d6ee1, 4560832, e3ad812), not installed: the
+  auto-mode classifier denied `bun scripts/switch.ts to`. The human runs, in the repo: `bun run build`, then
+  `bun scripts/switch.ts to`. Then in ~/.local/bin/lead-ledger.sh, in the leads' else branch, before the rules line:
+    card="$(MISSION_VIA=hook timeout 5 "$HOME/.local/bin/mission" leg show "$p/$s" 2>/dev/null)" || card=""
+    if [ -n "$card" ]; then printf '\nYour now leg, with its notes (what the summary may have dropped):\n%s\n' "$card"; fi
+  (leads only, 5 s: the hook's 60 s default limit holds ledger 20 + road 20 + rules 10; if-form, so an empty card
+  never makes the hook exit 1). After a day: `bun scripts/notes-read.ts <lead transcripts> --since <install time>`
+  against the baseline (note on leg note-kinds: 17 showings, all by leg show, 9 empty, 5 used, 2 fresh).
+- end (next): check Done when 1-6 of the page one by one; compact stays cut (proof did not test fact loss).
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: the mission and its page (Done when 1-6). New commands `note` and `leg show`, and the gate on
@@ -80,6 +93,9 @@ Shapes:
 - 2026-12-02 14:42, compact-test: "Can do compact via paseo, try after fork": the test runs on a fork, not the lead.
 - 2026-12-02 ~17:00, compact (via his helper): "A, no. Cut compact and context; go to proof." compact comes back only if
   proof shows compactions lose facts.
+- 2026-12-04 ~04:00, note-kinds: "1+2+3": push the notes (compact hook card, leg <x> now prints its notes), track
+  shown and used (telemetry leg/reader/via, scripts/notes-read.ts), kind words in the rules. The yes covers
+  lead-ledger.sh and the new output of leg <x> now, leg show with no leg, the rules and the done hint.
 - 2026-12-04, rules (Duke, from smith): "remove that from mission … that make the mission to be genui specific … advice to
   use visual tool if available". The binary's rules name no tool: the reporter's ui-block line becomes a visual-tool
   line, and a lead gains one visual-tool line after the Stop hook line. The plugin (server/core) keeps its rules.
