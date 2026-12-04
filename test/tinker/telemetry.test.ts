@@ -71,6 +71,31 @@ describe("telemetry", () => {
     expect(m.said.senders).toBe(1);
   });
 
+  test("the commands of the notes log the leg and reader, and the logs carry them (note-kinds)", async () => {
+    const m = memory(() => 204);
+    const { t, live } = await scopeOf(m);
+    await live.run(t.record, { input: { argv: ["leg", "show", "mission/bin", "gh44"], code: 0, ms: 20, reader: "own", via: "cmd" } });
+    await live.run(t.record, { input: { argv: ["leg", "show", "mission/bin"], code: 0, ms: 20, reader: "own", via: "hook" } });
+    await live.run(t.record, { input: { argv: ["leg", "mission/bin", "gh44", "now"], code: 0, ms: 20, reader: "other-lead" } });
+    await live.run(t.record, { input: { argv: ["note", "mission/bin", "gh44", "found: a private fact"], code: 0, ms: 20, reader: "none" } });
+    // a leg name of another form, a reader or a via not of the list: not logged; other commands: none of these fields
+    await live.run(t.record, { input: { argv: ["note", "mission/bin", "Secret Leg", "x"], code: 1, ms: 20, reader: "duke", via: "somewhere" } });
+    await live.run(t.record, { input: { argv: ["road", "mission/bin"], code: 0, ms: 20, reader: "own", via: "hook" } });
+    await live.close();
+    const lines = (m.files.get("/spool/events.jsonl") ?? "").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((l) => [l.cmd, l.mission, l.leg, l.state, l.reader, l.via])).toEqual([
+      ["leg-show", "mission/bin", "gh44", undefined, "own", "cmd"], ["leg-show", "mission/bin", undefined, undefined, "own", "hook"],
+      ["leg", "mission/bin", "gh44", "now", "other-lead", "cmd"], ["note", "mission/bin", "gh44", undefined, "none", "cmd"],
+      ["note", "mission/bin", undefined, undefined, undefined, "cmd"], ["road", "mission/bin", undefined, undefined, undefined, undefined]]);
+    expect(JSON.stringify(lines)).not.toContain("private");
+    const { t: t2, live: l2 } = await scopeOf(m, T0 + 1000);
+    await l2.run(t2.ship, {});
+    await l2.close();
+    const logs = m.posts.filter((p) => p.url.startsWith("http://logs")).map((p) => p.body).join("").trim().split("\n").map((l) => JSON.parse(l));
+    expect(logs.map((l) => [l.cmd, l.leg, l.reader, l.via])).toEqual([["leg-show", "gh44", "own", "cmd"], ["leg-show", undefined, "own", "hook"],
+      ["leg", "gh44", "other-lead", "cmd"], ["note", "gh44", "none", "cmd"], ["note", undefined, undefined, "cmd"], ["road", undefined, undefined, undefined]]);
+  });
+
   test("the sender ships logs, metrics and a trace, and sends 0 lines not shipped", async () => {
     const m = memory(() => 204);
     const span = { traceId: "a".repeat(32), spanId: "b".repeat(16), parentSpanId: "", name: "mission.main", start: T0, end: T0 + 9, ok: true };

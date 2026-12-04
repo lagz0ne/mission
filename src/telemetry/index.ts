@@ -31,7 +31,10 @@ export interface SpoolHost {
 /** A span the command kept: its W3C ids, name, times in ms and status. */
 export interface KeptSpan { traceId: string; spanId: string; parentSpanId: string; name: string; start: number; end: number; ok: boolean }
 /** One command, as the spool keeps it. */
-export interface Event { t: number; ms: number; cmd: string; mission: string; code: number; spans: KeptSpan[] }
+export interface Event { t: number; ms: number; cmd: string; mission: string; code: number; spans: KeptSpan[]; leg?: string; state?: string; reader?: string; via?: string }
+/** Who ran a command of the notes (note, leg show, leg): the mission's own lead, a lead of another mission, a reporter,
+ *  another agent, or no agent (a person or a script). The cmd finds it from the Paseo labels of the caller. */
+export const READERS = ["own", "other-lead", "reporter", "agent", "none"] as const;
 
 const conf = tag<TeleConfig>({ label: "telemetry.config" });
 const spoolBackend = tag<Resource.Handle<SpoolHost>>({ label: "telemetry.spoolBackend" });
@@ -40,9 +43,9 @@ export const spoolOf = resource({ label: "telemetry.spoolOf", config: { backend:
 const spoolHost = tag<Data.Built<SpoolHost>>({ label: "telemetry.host" });
 
 // the commands of the tool; any other first word is counted as "other", so a typo makes no new series
-const CMDS = new Set(["open", "log", "close", "ledger", "leg", "road", "rules", "news", "card", "claim", "free", "who", "board", "status", "list", "doctor", "start", "new", "send", "retire", "adopt", "reporter", "guard"]);
+const CMDS = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "news", "card", "claim", "free", "who", "board", "status", "list", "doctor", "start", "new", "send", "retire", "adopt", "reporter", "guard"]);
 // the commands whose first argument is a mission (<project>/<slug>), and those whose first argument is a project
-const KEYED = new Set(["open", "log", "close", "ledger", "leg", "road", "rules", "card", "claim", "free", "start", "new", "send", "retire", "adopt", "status"]);
+const KEYED = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "card", "claim", "free", "start", "new", "send", "retire", "adopt", "status"]);
 const PROJECT = new Set(["news", "board", "reporter"]);
 const SPOOL = "events.jsonl", STATE = "state.json", LOCK = ".ship.lock", STAMP = ".shipped";
 
@@ -55,11 +58,18 @@ const keptNote = { role: "state", explain: "The spans of this command that its t
 const record = operation({
   label: "telemetry.record",
   depends: { conf, spoolHost, kept },
-  run: ({ conf, spoolHost, kept }, { input, clock }: Operation.Ctx<{ argv: string[]; code: number; ms: number }>): void => {
+  run: ({ conf, spoolHost, kept }, { input, clock }: Operation.Ctx<{ argv: string[]; code: number; ms: number; reader?: string; via?: string }>): void => {
     const h = spoolHost.get(), now = clock.currentTimeMillis();
-    const [c = "", a = ""] = input.argv;
+    // leg show is a command of its own here: how often notes are read, apart from how often legs change
+    const show = input.argv[0] === "leg" && input.argv[1] === "show", av = show ? ["leg-show", ...input.argv.slice(2)] : input.argv;
+    const [c = "", a = ""] = av;
+    // of the commands of the notes: the leg (a name of the road's form, no other text), a leg's new state, who and how
+    const notes = c === "note" || c === "leg" || c === "leg-show", named = av[2] ?? "";
+    const leg = notes && /^[a-z0-9][a-z0-9._-]{0,23}$/.test(named) ? named : "", state = c === "leg" && /^(done|now|next|ask|cut)$/.test(av[3] ?? "") ? av[3] ?? "" : "";
+    const reader = notes ? READERS.find((r) => r === input.reader) ?? "" : "", via = notes && input.via === "hook" ? "hook" : notes ? "cmd" : "";
     const ev: Event = {
       t: now, ms: Math.round(input.ms * 100) / 100, cmd: c === "" ? "usage" : CMDS.has(c) ? c : "other",
+      ...(leg !== "" ? { leg } : {}), ...(state !== "" ? { state } : {}), ...(reader !== "" ? { reader } : {}), ...(via !== "" ? { via } : {}),
       // the mission (or the project) the command names, of a project of the config; no other text, so nothing private gets out
       mission: (KEYED.has(c) && /^[\w.-]+\/[\w.-]+$/.test(a)) || (PROJECT.has(c) && /^[\w.-]+$/.test(a)) ? (conf.projects.includes(a.split("/")[0] ?? "") ? a : "") : "",
       code: input.code,
@@ -93,6 +103,7 @@ const batch = operation({
         logs.push(JSON.stringify({
           _time: new Date(e.t).toISOString(), _msg: `mission ${e.cmd}${e.mission ? " " + e.mission : ""}: exit ${e.code} in ${e.ms} ms`,
           service: conf.service, cmd: e.cmd, mission: e.mission, code: String(e.code), ms: e.ms, trace_id: root?.traceId ?? "", span_id: root?.spanId ?? "",
+          ...(e.leg ? { leg: e.leg } : {}), ...(e.state ? { state: e.state } : {}), ...(e.reader ? { reader: e.reader } : {}), ...(e.via ? { via: e.via } : {}),
         }));
         const k = `${e.cmd}|${e.code}`, tot = (state.totals[k] ?? 0) + 1;
         state.totals[k] = tot;

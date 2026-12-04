@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // mission: the command line of the mission tools. This file is the seam: it reads the environment, the arguments and
 // the config file, gives the app its host and its way to Paseo, runs one command and exits with its code.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -97,7 +97,25 @@ else {
   } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.
   if (t !== null) {
-    try { await live.run(t.record, { input: { argv, code, ms: performance.now() } }); } catch (e) { if (env.MISSION_DEBUG) process.stderr.write(`mission: telemetry: ${String(e)}\n`); }
+    // who ran a command of the notes, from the Paseo labels of the caller (the files the compact hook reads too): the
+    // mission's own lead, a lead of another mission, a reporter, another agent, or none (a person or a script)
+    const key = argv[0] === "leg" && argv[1] === "show" ? argv[2] : argv[0] === "leg" || argv[0] === "note" ? argv[1] : undefined;
+    const id = env.PASEO_AGENT_ID ?? "";
+    let reader = key === undefined ? "" : id === "" || !/^[\w-]+$/.test(id) ? "none" : "agent";
+    if (reader === "agent") {
+      try {
+        const root = join(cfg.paseoHome, "agents");
+        for (const d of readdirSync(root)) {
+          const f = join(root, d, `${id}.json`);
+          if (!existsSync(f)) continue;
+          const v: unknown = JSON.parse(readFileSync(f, "utf8")), labels: unknown = v !== null && typeof v === "object" && "labels" in v ? v.labels : null;
+          const lab: Record<string, unknown> = labels !== null && typeof labels === "object" ? Object.fromEntries(Object.entries(labels)) : {};
+          reader = lab.mission === "reporter" || lab.role === "reporter" ? "reporter" : lab.role !== "lead" ? "agent" : `${String(lab.project)}/${String(lab.mission)}` === key ? "own" : "other-lead";
+          break;
+        }
+      } catch { /* no Paseo folder: an agent we cannot place */ }
+    }
+    try { await live.run(t.record, { input: { argv, code, ms: performance.now(), reader, via: env.MISSION_VIA ?? "" } }); } catch (e) { if (env.MISSION_DEBUG) process.stderr.write(`mission: telemetry: ${String(e)}\n`); }
   }
   await live.close();
 }
