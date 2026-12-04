@@ -6,12 +6,13 @@ export interface TextVars { p: string; s: string; dir: string; hd: string; id: s
 
 /** One line after `leg <leg> done` when the leg has no note since it went now (any note, when it never was now); KEY and
  *  LEG are filled in. A hint: the leg goes done all the same. */
-export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only what notes say: mission note KEY LEG "<fact, file or commit>"\n';
+export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only what notes say: mission note KEY LEG "<kind>: <fact>"\n';
 
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> <leg> [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
-/** Two lines of the lead rules (the human's yes, 2026-12-02, road-loop): notes on legs, and small results. KEY is filled in. */
-export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a tool output goes on its leg, not only in the context: mission note KEY <leg> "<fact, file or commit>". mission leg show KEY <leg> gives the notes back after a compaction.\n' +
+/** Two lines of the lead rules (the human's yes, 2026-12-02, road-loop): notes on legs, and small results. KEY is filled in.
+ *  The kind words and the notes that come by themselves after a compaction: the human's yes 12-04 (note-kinds 1+2+3). */
+export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a tool output goes on its leg, not only in the context: mission note KEY <leg> "<kind>: <fact>". Kinds: human: (their words, with the time), decided: (what, with whom), dead end: (what failed and why), found: (a measured fact and where), evidence: (a path that lasts). No ship receipts (close keeps the sha); no emails, hosts or where secrets live. mission leg show KEY gives the notes of the now leg; after a compaction they come by themselves.\n' +
   "Context: return the lines you need (a preview, a count), not whole files or outputs; run a long script from a file by its path; change a file with an edit, not a rewrite.\n";
 
 /** The road and the board go in a fence the chat closes: a lead once opened with four backticks and closed with three, so

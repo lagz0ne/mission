@@ -505,7 +505,7 @@
     "now",
     "the same leg set to now again"
    ],
-   "stdout": "road gamma/review: a now\n",
+   "stdout": "road gamma/review: a now\nnotes on a (1, newest first):\n  12-01 04:00 a note in the now run\n",
    "stderr": "",
    "code": 0
   },
@@ -551,7 +551,7 @@
     "b",
     "now"
    ],
-   "stdout": "road gamma/review: b now\n",
+   "stdout": "road gamma/review: b now\nnotes on b (1, newest first):\n  12-01 04:00 a note while b is next\n",
    "stderr": "",
    "code": 0
   },

@@ -69,5 +69,17 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", H, "j", "next", "j"), s("leg", H, "j", "now"), s("leg", H, "j", "now", "j now again"), s("note", H, "j", "a fact of j"), s("leg", H, "j", "ask", "j waits"), s("leg", H, "j", "done"),
     b("road", H, "--all"), b("ledger", H, "--all"),
   ] });
+  // note-kinds (the human's yes 12-04): leg <x> now prints its 2 newest notes; leg show with no leg is the now leg's card
+  const N = "gamma/push";
+  cases.push({ name: "notes push", steps: [
+    s("leg", N, "a", "next", "the first leg"), s("leg", N, "b", "next", "the second leg"),
+    s("leg", N, "b", "now"), s("leg", "show", N),
+    s("note", N, "a", "found: the cache key is T12 in src/cache.ts (abc1234)"), s("leg", N, "a", "now"),
+    s("note", N, "a", "dead end: a second cache in src/old.ts is not the cause\nit was never read"), s("note", N, "a", "human: keep the key short (09:05)"),
+    s("leg", N, "a", "next", "back to next"), s("leg", N, "a", "now", "now again"), s("leg", "show", N), s("leg", "show", N, "--all"),
+    s("leg", N, "a", "cut"), s("leg", N, "a", "now", "a new life: no notes"),
+    s("leg", N, "a", "done", "done"), s("leg", N, "b", "done", "done"), s("leg", "show", N), s("rules", N),
+    b("road", N, "--all"),
+  ] });
   return cases;
 }

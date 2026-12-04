@@ -465,7 +465,7 @@
     "gamma/show"
    ],
    "stdout": "",
-   "stderr": "mission: give <leg>, such as p6\n",
+   "stderr": "mission: no leg is now: give <leg>, such as p6\n",
    "code": 1
   },
   {

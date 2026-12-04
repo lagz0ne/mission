@@ -185,6 +185,12 @@ export const cmdLeg = operation({
     const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}) };
     d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}\n`);
+    // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
+    if (state === "now") {
+      const ns = d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).notes;
+      if (ns.length > 0) d.host.get().out([`notes on ${id} (${ns.length}, newest first${ns.length > 2 ? `; all: mission leg show ${m.p}/${m.s} ${id}` : ""}):`,
+        ...ns.slice(-2).reverse().map((l) => `  ${t.stamp(t.S(l.t))} ${t.oneLine(t.txt(l.text), 200)}`)].join("\n") + "\n");
+    }
     // with the done line, so a done right after a cut starts a new life (whose notes are none)
     if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
   },
@@ -330,11 +336,14 @@ export const cmdLegShow = operation({
   depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, homeOf, legOf, legSpan },
   run: (d, { input: argv }: Operation.Ctx<string[]>): void => {
     const all = argv.includes("--all"), a = argv.filter((x) => x !== "--all");
-    const t = d.text, m = d.split.run({ input: a[0] }), id = a[1];
-    if (id === undefined) throw new Die("give <leg>, such as p6");
+    const t = d.text, m = d.split.run({ input: a[0] });
     if (a.length > 2) throw new Die(`unknown: ${a[2]}`);
     const ps = `${m.p}/${m.s}`, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
-    const every = d.legs.run({ input: lines }), g = every.find((l) => l.leg === id);
+    const every = d.legs.run({ input: lines });
+    // no leg named: the now leg (the compact hook shows it, so a lead gets its notes back by itself)
+    const id = a[1] ?? every.find((l) => l.state === "now")?.leg;
+    if (id === undefined) throw new Die("no leg is now: give <leg>, such as p6");
+    const g = every.find((l) => l.leg === id);
     if (!g) throw new Die(`no leg ${id} on the road`);
     const R = every.filter((l) => l.state !== "cut"), cur = R.find((l) => l.state === "now")?.leg ?? "", i = R.findIndex((l) => l.leg === id);
     const span = d.legSpan.run({ input: { lines, leg: id } }), first = lines[span.seg];

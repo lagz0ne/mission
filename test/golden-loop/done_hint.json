@@ -31,7 +31,7 @@
     "a",
     "done"
    ],
-   "stdout": "road gamma/hint: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/hint a \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/hint a \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -145,7 +145,7 @@
     "d",
     "now"
    ],
-   "stdout": "road gamma/hint: d now\n",
+   "stdout": "road gamma/hint: d now\nnotes on d (1, newest first):\n  12-01 04:00 an early fact of d\n",
    "stderr": "",
    "code": 0
   },
@@ -156,7 +156,7 @@
     "d",
     "done"
    ],
-   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -168,7 +168,7 @@
     "done",
     "straight to done"
    ],
-   "stdout": "road gamma/hint: e done\nhint: no note on leg e; the next session knows only what notes say: mission note gamma/hint e \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: e done\nhint: no note on leg e; the next session knows only what notes say: mission note gamma/hint e \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -225,7 +225,7 @@
     "f",
     "done"
    ],
-   "stdout": "road gamma/hint: f done\nhint: no note on leg f; the next session knows only what notes say: mission note gamma/hint f \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: f done\nhint: no note on leg f; the next session knows only what notes say: mission note gamma/hint f \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -294,7 +294,7 @@
     "done",
     "h done in a new life"
    ],
-   "stdout": "road gamma/hint: h done\nhint: no note on leg h; the next session knows only what notes say: mission note gamma/hint h \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: h done\nhint: no note on leg h; the next session knows only what notes say: mission note gamma/hint h \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -328,7 +328,7 @@
     "i",
     "now"
    ],
-   "stdout": "road gamma/hint: i now\n",
+   "stdout": "road gamma/hint: i now\nnotes on i (1, newest first):\n  12-01 04:00 an early fact of i\n",
    "stderr": "",
    "code": 0
   },
@@ -351,7 +351,7 @@
     "i",
     "done"
    ],
-   "stdout": "road gamma/hint: i done\nhint: no note on leg i; the next session knows only what notes say: mission note gamma/hint i \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: i done\nhint: no note on leg i; the next session knows only what notes say: mission note gamma/hint i \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -363,7 +363,7 @@
     "done",
     "d again: still no note since now"
    ],
-   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<fact, file or commit>\"\n",
+   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<kind>: <fact>\"\n",
    "stderr": "",
    "code": 0
   },
