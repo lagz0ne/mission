@@ -14,11 +14,15 @@ export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <p
 export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a tool output goes on its leg, not only in the context: mission note KEY <leg> "<fact, file or commit>". mission leg show KEY <leg> gives the notes back after a compaction.\n' +
   "Context: return the lines you need (a preview, a count), not whole files or outputs; run a long script from a file by its path; change a file with an edit, not a rewrite.\n";
 
-/** The rules of a lead of a mission. */
+/** The road and the board go in a fence the chat closes: a lead once opened with four backticks and closed with three, so
+ *  the news, the visual blocks and the end line showed as code (the human's word 12-04). */
+export const FENCE = " that opens and closes with three backticks (```)";
+
 /** A lead or a reporter uses a visual tool when the chat has one; the rules name no tool (the human's yes 12-04). */
 export const VISUAL_REPORT = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the road and the news. It does not replace them.\n";
 export const VISUAL_CARD = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the full card. It does not replace the card.\n";
 
+/** The rules of a lead of a mission. */
 export const rulesLead = operation({
   label: "texts.rulesLead",
   run: (_, { input: v }: { input: TextVars }): string =>
@@ -52,7 +56,7 @@ export const rulesLead = operation({
     "  mission leg " + v.p + "/" + v.s + " <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n" +
     "  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\n" +
     RULES_NOTES.replaceAll("KEY", () => v.p + "/" + v.s) +
-    "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block. Then the news. Then the end line.\n" +
+    "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block" + FENCE + ". Then the news, outside the block. Then the end line.\n" +
     "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +
     VISUAL_REPORT +
     "Open a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\n" +
@@ -69,7 +73,7 @@ export const rulesReporter = operation({
     "Each turn starts with two commands: mission board " + v.p + ", then mission news " + v.p + " --mark (only the lines since your last read).\n" +
     "\n" +
     "The report to the human has 5 parts, in this order, with these titles:\n" +
-    "  1 Board      the output of mission board " + v.p + ", in a code block.\n" +
+    "  1 Board      the output of mission board " + v.p + ", in a code block" + FENCE + ".\n" +
     "  2 Your word  each answer of the human since the last report: card id, the answer, when you sent it, and if the lead logged it\n" +
     "               (the board lists each send with no ledger line from the lead after it). None: \"nothing in flight\".\n" +
     "  3 Changes    for each mission with news, 1 or 2 lines: the fact with its id (task, sha, test count) -> what it changes on that road.\n" +

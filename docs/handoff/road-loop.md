@@ -83,6 +83,8 @@ Shapes:
 - 2026-12-04, rules (Duke, from smith): "remove that from mission … that make the mission to be genui specific … advice to
   use visual tool if available". The binary's rules name no tool: the reporter's ui-block line becomes a visual-tool
   line, and a lead gains one visual-tool line after the Stop hook line. The plugin (server/core) keeps its rules.
+- 2026-12-04, rules (Duke): a report showed as escaped text (easel/embed 02:56: road opened with ````, closed with ```).
+  The road (lead) and the board (reporter) now go "in a code block that opens and closes with three backticks".
 
 ## Waiting on the human
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
