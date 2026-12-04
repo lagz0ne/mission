@@ -139,6 +139,40 @@
    "argv": [
     "leg",
     "gamma/push",
+    "b",
+    "now",
+    "b again"
+   ],
+   "stdout": "road gamma/push: b now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/push"
+   ],
+   "stdout": "leg gamma/push b · now since 12-01 04:00 UTC · 2 of 2 on the road\nbefore it: a (now)\nGoal: the second leg\nLast word: b again\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/push b \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/push",
+    "a",
+    "now",
+    "a again"
+   ],
+   "stdout": "road gamma/push: a now\nnotes on a (3, newest first; all: mission leg show gamma/push a):\n  12-01 04:00 human: keep the key short (09:05)\n  12-01 04:00 dead end: a second cache in src/old.ts is not the cause / it was never read\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/push",
     "a",
     "cut"
    ],
@@ -214,7 +248,7 @@
   }
  ],
  "wrote": {
-  "gamma/push.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"found: the cache key is T12 in src/cache.ts (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"dead end: a second cache in src/old.ts is not the cause\\nit was never read\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"human: keep the key short (09:05)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"back to next\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"now again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"cut\",\"text\":\"now again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"a new life: no notes\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"done\"}\n"
+  "gamma/push.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"the second leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"found: the cache key is T12 in src/cache.ts (abc1234)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"the first leg\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"dead end: a second cache in src/old.ts is not the cause\\nit was never read\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"note\",\"leg\":\"a\",\"text\":\"human: keep the key short (09:05)\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"back to next\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"now again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"now\",\"text\":\"b again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"a again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"cut\",\"text\":\"a again\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"a new life: no notes\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"done\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"done\"}\n"
  },
  "paseo": []
 }

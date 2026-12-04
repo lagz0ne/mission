@@ -65,7 +65,7 @@ const record = operation({
     const [c = "", a = ""] = av;
     // of the commands of the notes: the leg (a name of the road's form, no other text), a leg's new state, who and how
     const notes = c === "note" || c === "leg" || c === "leg-show", named = av[2] ?? "";
-    const leg = notes && /^[a-z0-9][a-z0-9._-]{0,23}$/.test(named) ? named : "", state = c === "leg" && /^(done|now|next|ask|cut)$/.test(av[3] ?? "") ? av[3] ?? "" : "";
+    const leg = notes && /^[a-z0-9][a-z0-9._-]{0,23}$/.test(named) && conf.projects.includes((a.split("/")[0] ?? "")) ? named : "", state = c === "leg" && /^(done|now|next|ask|cut)$/.test(av[3] ?? "") ? av[3] ?? "" : "";
     const reader = notes ? READERS.find((r) => r === input.reader) ?? "" : "", via = notes && input.via === "hook" ? "hook" : notes ? "cmd" : "";
     const ev: Event = {
       t: now, ms: Math.round(input.ms * 100) / 100, cmd: c === "" ? "usage" : CMDS.has(c) ? c : "other",

@@ -47,8 +47,9 @@ function notesOf(rows: string[]): string[] {
 /** The marks of a note that a later call could name again: shas, file paths, ids such as T957, GL9, W976b. */
 export function marksOf(text: string): string[] {
   const shas = text.match(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g) ?? [];
-  const paths = (text.match(/[\w~.-]*\/[\w./-]*\.[A-Za-z]{1,5}\b/g) ?? []).map((p) => p.replace(/^~?\/?(home\/[^/]+\/)?/, "")).filter((p) => p.length >= 6);
-  const ids = text.match(/\b[A-Z]{1,4}\d{1,5}[a-z]?\b/g) ?? [];
+  const paths = (text.match(/[\w~.-]*\/[\w./-]*\.[A-Za-z]{1,5}\b/g) ?? []).map((p) => p.replace(/^(\.\/)+|^~?\/?(home\/[^/]+\/)?/, "")).filter((p) => p.length >= 6);
+  // ids such as T957, GL9, W976b; not the common names of a standard (UTF8, ES2022, MD5, V8, S3, H264)
+  const ids = (text.match(/\b[A-Z]{1,4}\d{1,5}[a-z]?\b/g) ?? []).filter((x) => !/^(UTF\d+|ES\d+|MD\d|SHA\d+|V8|S3|H26\d|X11|IE\d+|HTTP\d|TLS\d+|IPV\d|A11Y|I18N|L10N|P\d\d)$/.test(x));
   return [...new Set([...shas, ...paths, ...ids])];
 }
 
@@ -89,7 +90,9 @@ export function notesRead(lines: J[], window = 20): { reads: Read[]; sum: Sum; b
   for (const s of showings(lines)) {
     const marks = marksOf(s.notes.join("\n")), i = cs.findIndex((c) => c.at >= s.at), k = i === -1 ? cs.length : i;
     const after = cs.slice(k, k + window).map((c) => c.text).join("\n"), prior = cs.slice(Math.max(0, k - window), k).map((c) => c.text).join("\n");
-    reads.push({ ...s, marks, used: marks.filter((m) => after.includes(m)), before: marks.filter((m) => prior.includes(m)) });
+    // a mark counts as a whole word: T9 is not named by T957, src/a.ts not by src/a.tsx
+    const named = (m: string, text: string): boolean => new RegExp(`(?<![\\w/.-])${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`).test(text);
+    reads.push({ ...s, marks, used: marks.filter((m) => named(m, after)), before: marks.filter((m) => named(m, prior)) });
   }
   const sum = (rs: Read[]): Sum => ({ shown: rs.length, withMarks: rs.filter((r) => r.marks.length > 0).length, used: rs.filter((r) => r.used.length > 0).length,
     fresh: rs.filter((r) => r.used.some((m) => !r.before.includes(m))).length });

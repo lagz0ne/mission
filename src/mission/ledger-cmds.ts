@@ -340,8 +340,11 @@ export const cmdLegShow = operation({
     if (a.length > 2) throw new Die(`unknown: ${a[2]}`);
     const ps = `${m.p}/${m.s}`, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const every = d.legs.run({ input: lines });
-    // no leg named: the now leg (the compact hook shows it, so a lead gets its notes back by itself)
-    const id = a[1] ?? every.find((l) => l.state === "now")?.leg;
+    // no leg named: the now leg (the compact hook shows it, so a lead gets its notes back by itself); of several, the one
+    // that went now last, by line order
+    const nows = new Set(every.filter((l) => l.state === "now").map((l) => l.leg));
+    const last = lines.findLast((l) => l.kind === "leg" && l.state === "now" && nows.has(t.S(l.leg)));
+    const id = a[1] ?? (last ? t.S(last.leg) : undefined);
     if (id === undefined) throw new Die("no leg is now: give <leg>, such as p6");
     const g = every.find((l) => l.leg === id);
     if (!g) throw new Die(`no leg ${id} on the road`);

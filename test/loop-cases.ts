@@ -77,6 +77,8 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("note", N, "a", "found: the cache key is T12 in src/cache.ts (abc1234)"), s("leg", N, "a", "now"),
     s("note", N, "a", "dead end: a second cache in src/old.ts is not the cause\nit was never read"), s("note", N, "a", "human: keep the key short (09:05)"),
     s("leg", N, "a", "next", "back to next"), s("leg", N, "a", "now", "now again"), s("leg", "show", N), s("leg", "show", N, "--all"),
+    // two legs now: the card of the one that went now last (from the cross-review)
+    s("leg", N, "b", "now", "b again"), s("leg", "show", N), s("leg", N, "a", "now", "a again"),
     s("leg", N, "a", "cut"), s("leg", N, "a", "now", "a new life: no notes"),
     s("leg", N, "a", "done", "done"), s("leg", N, "b", "done", "done"), s("leg", "show", N), s("rules", N),
     b("road", N, "--all"),

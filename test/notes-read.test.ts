@@ -14,6 +14,8 @@ describe("notes read", () => {
   test("marks of a note, and what a text shows", () => {
     expect(marksOf("found: T957 live f1ccf8ae; proof tests/runs/turns.test.ts R53; 1440 px, not a sha: deadbeef? no: 12345678")).toEqual(["f1ccf8ae", "tests/runs/turns.test.ts", "T957", "R53"]);
     expect(marksOf("evidence: /home/someone/work/tmp/a/shot.png and ~/work/tmp/b.md")).toEqual(["work/tmp/a/shot.png", "work/tmp/b.md"]);
+    // from the cross-review: ./ paths, and the names of standards are no marks
+    expect(marksOf("found: ./src/cache.ts in UTF8, ES2022, MD5, S3 and V8; GL9 not")).toEqual(["src/cache.ts", "GL9"]);
     const two = card("a", ["dead end: the cache key T12 is not the cause", "found: src/a.ts holds it\n      a second line"]) + "\n" + card("b", []);
     expect(shownIn(two, "card")).toEqual([{ key: "gamma/x", leg: "a", via: "card", notes: ["dead end: the cache key T12 is not the cause", "found: src/a.ts holds it\na second line"] }, { key: "gamma/x", leg: "b", via: "card", notes: [] }]);
     expect(shownIn("road gamma/x: a now\nnotes on a (3, newest first; all: mission leg show gamma/x a):\n  12-04 09:10 human: do X (09:05)\n  12-04 09:00 found: abc1234 ships it\nnext", "card"))
@@ -42,6 +44,9 @@ describe("notes read", () => {
       ["a", "card", ["f1ccf8ae", "src/old.ts", "T957"], [], []],
     ]);
     expect(r.sum).toEqual({ shown: 4, withMarks: 4, used: 2, fresh: 2 });
+    // a mark is named only as a whole word: T9 is not in T957, src/a.ts is not in src/a.tsx
+    const whole = notesRead([result(0, card("e", ["found: T9 and src/a.ts"])), call(1, "w1", "grep T957 src/a.tsx")], 3);
+    expect(whole.reads[0]?.used).toEqual([]);
     expect(r.byVia.hook).toEqual({ shown: 1, withMarks: 1, used: 0, fresh: 0 });
   });
 });
