@@ -80,6 +80,9 @@ Shapes:
 - 2026-12-02 14:42, compact-test: "Can do compact via paseo, try after fork": the test runs on a fork, not the lead.
 - 2026-12-02 ~17:00, compact (via his helper): "A, no. Cut compact and context; go to proof." compact comes back only if
   proof shows compactions lose facts.
+- 2026-12-04, rules (Duke, from smith): "remove that from mission … that make the mission to be genui specific … advice to
+  use visual tool if available". The binary's rules name no tool: the reporter's ui-block line becomes a visual-tool
+  line, and a lead gains one visual-tool line after the Stop hook line. The plugin (server/core) keeps its rules.
 
 ## Waiting on the human
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")

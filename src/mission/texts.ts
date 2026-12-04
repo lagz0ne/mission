@@ -15,6 +15,10 @@ export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a
   "Context: return the lines you need (a preview, a count), not whole files or outputs; run a long script from a file by its path; change a file with an edit, not a rewrite.\n";
 
 /** The rules of a lead of a mission. */
+/** A lead or a reporter uses a visual tool when the chat has one; the rules name no tool (the human's yes 12-04). */
+export const VISUAL_REPORT = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the road and the news. It does not replace them.\n";
+export const VISUAL_CARD = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the full card. It does not replace the card.\n";
+
 export const rulesLead = operation({
   label: "texts.rulesLead",
   run: (_, { input: v }: { input: TextVars }): string =>
@@ -50,6 +54,7 @@ export const rulesLead = operation({
     RULES_NOTES.replaceAll("KEY", () => v.p + "/" + v.s) +
     "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block. Then the news. Then the end line.\n" +
     "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +
+    VISUAL_REPORT +
     "Open a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\n" +
     "Keep docs/handoff/" + v.s + ".md current: mission start reads it when the human starts this mission again.",
 });
@@ -89,7 +94,7 @@ export const rulesReporter = operation({
     "  Cost, Gain and Risk carry a number with its unit where one exists (tasks, ships, files, messages, minutes, tokens). No number: \"not known\", not \"small\".\n" +
     "  Not known is for what you could not check. \"Ask the human\" is not a way to find out a fact.\n" +
     "  Show a card only in full, each line of the file, also in a short update between two reports. A short update holds only what changed.\n" +
-    "  A ui block with answer buttons can follow the full card. It does not replace the card.\n" +
+    VISUAL_CARD +
     "  A fact is about the question. \"The lead gave no pick\" is not a fact: it goes in Lead's pick. One source for each fact line.\n" +
     "  Facts hold only what a source shows. Each fact ends with its source: [ledger <mission> <stream> <hh:mm>] [file <path>:<line>] [run <command>]\n" +
     "  [gh <ref>] [doop <frame>] [lead <hh:mm>] [human <hh:mm>]. What nobody checked goes under Not known, with the way to find out.\n" +
