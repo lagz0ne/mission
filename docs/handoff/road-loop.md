@@ -71,14 +71,11 @@ Shapes:
   200k context inside one leg the hook blocks once with "write notes", then restarts the same way.
 
 ## In flight
-- note-kinds (ask: install): code done and cross-reviewed (dac995b, b6d6ee1, 4560832, e3ad812), not installed: the
-  auto-mode classifier denied `bun scripts/switch.ts to`. The human runs, in the repo: `bun run build`, then
-  `bun scripts/switch.ts to`. Then in ~/.local/bin/lead-ledger.sh, in the leads' else branch, before the rules line:
-    card="$(MISSION_VIA=hook timeout 5 "$HOME/.local/bin/mission" leg show "$p/$s" 2>/dev/null)" || card=""
-    if [ -n "$card" ]; then printf '\nYour now leg, with its notes (what the summary may have dropped):\n%s\n' "$card"; fi
-  (leads only, 5 s: the hook's 60 s default limit holds ledger 20 + road 20 + rules 10; if-form, so an empty card
-  never makes the hook exit 1). After a day: `bun scripts/notes-read.ts <lead transcripts> --since <install time>`
-  against the baseline (note on leg note-kinds: 17 showings, all by leg show, 9 empty, 5 used, 2 fresh).
+- note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
+  the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
+  Measure on 12-05 ~04:35 (a session-only cron; by hand if the session restarted): `bun scripts/notes-read.ts <lead
+  transcripts> --since 2026-12-04T04:29:00Z` and Victoria logs `_time:1d cmd:leg-show | stats by (via, reader) count()`,
+  against the baseline note on leg note-kinds (17 showings, 9 empty, 5 used, 2 fresh).
 - end (next): check Done when 1-6 of the page one by one; compact stays cut (proof did not test fact loss).
 
 ## Decisions of the human (a change needs a new yes here)
