@@ -73,9 +73,9 @@ Shapes:
 ## In flight
 - note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
   the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
-  Measure on 12-05 ~04:35 (a session-only cron; by hand if the session restarted): `bun scripts/notes-read.ts <lead
-  transcripts> --since 2026-12-04T04:29:00Z` and Victoria logs `_time:1d cmd:leg-show | stats by (via, reader) count()`,
-  against the baseline note on leg note-kinds (17 showings, 9 empty, 5 used, 2 fresh).
+  Measured 12-05 04:35 (notes-read on 12 lead transcripts, 24 h): 22 showings (hook 14, leg show 5, leg now 3) vs the
+  baseline's 17 in ~46 h; 6 empty (27%, was 53%); 9 of 16 with marks used in the next 20 calls (was 5 of 8), 5 fresh (was 2).
+  88 of 135 new notes start with a kind word. Open: Victoria counts 46 hook showings, the transcripts 14 (not explained).
 - end (now): Done when 1-6 checked 12-04 06:52 (tests 380 pass; 453 cards, none over 2k tokens, max 1903; leg show 35 ms
   median, slowest 48). Cold-start test 12-05 00:41 (the human's yes): 3 done legs of 3 missions, 5 questions each from what
   the lead used in the next 24 h, a fresh agent with only the card: 4 right, 2 part, 9 missing, 0 wrong. Every miss was
