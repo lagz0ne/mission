@@ -80,8 +80,8 @@ Shapes:
   median, slowest 48). Cold-start test 12-05 00:41 (the human's yes): 3 done legs of 3 missions, 5 questions each from what
   the lead used in the next 24 h, a fresh agent with only the card: 4 right, 2 part, 9 missing, 0 wrong. Every miss was
   known during the leg and not noted; misses are how-to commands (5 of 6) and ids or decisions (4 of 9). Raw files in the
-  work tmp folder (cold/). Ask retest: the same test on legs done after the kind words went live, with card + handoff as a
-  second arm.
+  work tmp folder (cold/). Retest (the human's "A", 12-05): 12-06 ~06:00 UTC (a session-only cron; by hand after a
+  restart) by cold/procedure.md: 3 legs done after the kind words, arms card and card + handoff.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
