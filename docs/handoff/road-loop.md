@@ -76,7 +76,13 @@ Shapes:
   Measure on 12-05 ~04:35 (a session-only cron; by hand if the session restarted): `bun scripts/notes-read.ts <lead
   transcripts> --since 2026-12-04T04:29:00Z` and Victoria logs `_time:1d cmd:leg-show | stats by (via, reader) count()`,
   against the baseline note on leg note-kinds (17 showings, 9 empty, 5 used, 2 fresh).
-- end (next): check Done when 1-6 of the page one by one; compact stays cut (proof did not test fact loss).
+- end (now): Done when 1-6 checked 12-04 06:52 (tests 380 pass; 453 cards, none over 2k tokens, max 1903; leg show 35 ms
+  median, slowest 48). Cold-start test 12-05 00:41 (the human's yes): 3 done legs of 3 missions, 5 questions each from what
+  the lead used in the next 24 h, a fresh agent with only the card: 4 right, 2 part, 9 missing, 0 wrong. Every miss was
+  known during the leg and not noted; misses are how-to commands (5 of 6) and ids or decisions (4 of 9). Raw files in the
+  work tmp folder (cold/). Ask retest: the same test on legs done after the kind words went live, with card + handoff as a
+  second arm.
+- 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
 - 2026-12-02: the mission and its page (Done when 1-6). New commands `note` and `leg show`, and the gate on
