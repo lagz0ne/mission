@@ -80,8 +80,12 @@ Shapes:
   median, slowest 48). Cold-start test 12-05 00:41 (the human's yes): 3 done legs of 3 missions, 5 questions each from what
   the lead used in the next 24 h, a fresh agent with only the card: 4 right, 2 part, 9 missing, 0 wrong. Every miss was
   known during the leg and not noted; misses are how-to commands (5 of 6) and ids or decisions (4 of 9). Raw files in the
-  work tmp folder (cold/). Retest (the human's "A", 12-05): 12-06 ~06:00 UTC (a session-only cron; by hand after a
-  restart) by cold/procedure.md: 3 legs done after the kind words, arms card and card + handoff.
+  work tmp folder (cold/). Retest (the human's "A"; the session-only cron was lost, run by hand 12-07 11:40) by
+  cold/procedure.md on 3 legs done after the kind words, nearly all notes with kind words: card only 1 right, 1 part,
+  13 missing of 15; card + handoff 2 right, 5 part, 8 missing; 9 of 15 never noted anywhere (3 are repo how-tos the
+  repo's CLAUDE.md holds). Kind words changed labels, not what gets noted. Raw files: cold/retest/.
+- what-to-note (ask, 12-07): pick A, one rule line at done naming ids, paths and commands for the next session, retest a
+  day later; B close road-loop, the goal recorded as not met; C next-session facts go to the handoff.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
