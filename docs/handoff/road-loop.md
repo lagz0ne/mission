@@ -107,12 +107,17 @@ Shapes:
   e0e874a; back: `bun scripts/switch.ts back`). Leg six built 12-08 (53cd35b): --waits, "shapes:" and
   "asked Nd ago" on the road, the question again when a waiting leg starts, the question rule, the Stop block asks for
   the road alone; both cores. Fable: design rework then ready, code fix first then all good; offload 418 pass. The live
-  Stop hook is ~/.local/bin/lead-budget.mjs, so the Stop text reaches leads only with six-live. Next: six-live (ask), end.
+  Stop hook is ~/.local/bin/lead-budget.mjs, so the Stop text reaches leads only with six-live. six-live done 12-08 11:27
+  (the human's yes): binary from 53cd35b switched in; lead-budget.mjs line 63 now asks for the road (or only the end
+  line) and says not to send the report again, as server/core/hooks.ts; backup in work tmp (lead-budget.mjs.bak-2026-12-08;
+  way back: copy it over). Tested in a fake home: both branches, and no block on a good report. Next: end.
   Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
   half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
+- 2026-12-08 11:1x, six-live: "yes, make leg six live": the binary from 53cd35b, and the road-only Stop text in the
+  live hook lead-budget.mjs (a live tool, outside the repo).
 - 2026-12-02: the mission and its page (Done when 1-6). New commands `note` and `leg show`, and the gate on
   `leg ... done`, have the yes: they change the commands and output of the frozen bash CLI on purpose.
 - Same rules as mission/bin: bench every change (median of 10), telemetry through the spool, golden cases, atomic
