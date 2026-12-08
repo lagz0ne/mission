@@ -19,19 +19,31 @@ describe("Done-when review", () => {
     const r = await run(["leg", "gamma/solo", "a", "done", "the first, shipped"]);
     expect(r.stdout).toContain("the road is at its end: review Done when in docs/missions/solo.md");
     expect(r.stdout).toContain('mission open gamma/solo dw.<n> "<the item>" --check');
-    expect(r.stdout).toContain("Done when: 0 of 2 items proven by their check\n  1. The first thing works  ·  no check yet\n  2. The second thing is live  ·  no check yet\n");
-    expect(r.stdout).toContain("mission ledger gamma/solo --verify");
+    expect(r.stdout).toContain("Done when: 0 of 2 items proven by a check that runs the tests or the app\n  1. The first thing works  ·  no stream dw.1\n  2. The second thing is live  ·  no stream dw.2\n");
+    expect(r.stdout).toContain("mission ledger gamma/solo --verify runs every dw check again");
   });
-  test("an item whose check passed shows it, one not yet verified shows that: code, not a judgement", async () => {
+  test("each item shows what its check says: code, not a judgement", async () => {
     buildWorld(); page("open");
     await run(["leg", "gamma/solo", "a", "now", "the first"]);
-    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "test -f docs/missions/solo.md", "--leg", "a", "--baseline-ok", "the page is there"]);
+    // dw.1 runs the app (behavior), dw.2 only finds a file (proxy), dw.3 has no item on the page
+    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "echo smoke", "--leg", "a", "--baseline-ok", "it runs"]);
     await run(["close", "gamma/solo", "dw.1", "it holds"]);
-    await run(["open", "gamma/solo", "dw.2", "the second thing is live", "--check", "test -f no-such-file", "--leg", "a"]);
+    await run(["open", "gamma/solo", "dw.2", "the second thing is live", "--check", "test -f docs/missions/solo.md", "--leg", "a", "--baseline-ok", "the page is there"]);
+    await run(["open", "gamma/solo", "dw.3", "a third", "--check", "test -f no-such-file", "--leg", "a"]);
+    const v = await run(["ledger", "gamma/solo", "--verify"]);
+    expect(v.stdout).toContain("  dw.1: ok [behavior]");  // closed, run again
     const r = await run(["leg", "gamma/solo", "a", "done", "shipped"]);
-    expect(r.stdout).toContain("Done when: 1 of 2 items proven by their check");
-    expect(r.stdout).toMatch(/1\. The first thing works  ✔  dw\.1 ok proxy/);
-    expect(r.stdout).toContain("2. The second thing is live  ·  dw.2 not verified yet\n");
+    expect(r.stdout).toContain("Done when: 1 of 2 items proven by a check that runs the tests or the app\n");
+    expect(r.stdout).toMatch(/  1\. The first thing works  ✔  dw\.1 ok behavior \S+ \S+, closed\n       dw\.1: the first thing works\n/);
+    expect(r.stdout).toMatch(/  2\. The second thing is live  ✔\? dw\.2 ok proxy .*: a file or a word exists, not proof\n/);
+    expect(r.stdout).toContain("  dw.3: no such item on the page (it has 2): renumbered?\n");
+  });
+  test("no page, or a page with no Done when: the road end says so, and no 'All proven'", async () => {
+    buildWorld();
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    const r = await run(["leg", "gamma/solo", "a", "done", "shipped"]);
+    expect(r.stdout).toContain("the road is at its end, but there is no Done when to review:");
+    expect(r.stdout).not.toContain("All proven");
   });
   test("a leg written as done when it is added asks for no review", async () => {
     buildWorld(); page("open");
@@ -48,6 +60,8 @@ describe("Done-when review", () => {
     buildWorld(); page("open");
     expect((await run(["retire", "gamma/solo"])).stdout).toContain("page docs/missions/solo.md still says State: open");
     buildWorld(); page("done 2026-12-08");
-    expect((await run(["retire", "gamma/solo"])).stdout).not.toContain("still says State: open");
+    const r = await run(["retire", "gamma/solo"]);
+    expect(r.stdout).not.toContain("still says State: open");
+    expect(r.stdout).not.toContain("has no State line");
   });
 });

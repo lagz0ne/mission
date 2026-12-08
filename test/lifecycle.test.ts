@@ -29,6 +29,17 @@ describe("lifecycle fixes", () => {
     const spawn = loadState(STATE).calls.filter((c) => c.op === "run").at(-1);
     expect(spawn?.labels).toEqual({ project: "alpha", mission: a1, role: "lead", gen: "3", prev: A.l1.id.slice(0, 7) });
   });
+  test("a gen stored as a JSON number counts; one that is no whole number (1e3, 2.5) does not", async () => {
+    buildWorld();
+    const fx = fixtures(), A = agents(fx), a1 = fx.missions.alpha[1] ?? "";
+    for (const [a, gen, at] of [[A.gone, 4, "2026-11-28T08:00:00.000Z"], [A.l1, "1e3", "2026-11-30T08:00:00Z"]] as const)
+      writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", a.id + ".json"), JSON.stringify({ id: a.id, labels: { ...a.labels, gen }, createdAt: at, archivedAt: a.archivedAt }));
+    expect((await run(["retire", `alpha/${a1}`])).code).toBe(0);
+    expect((await run(["start", `alpha/${a1}`])).code).toBe(0);
+    const spawn = loadState(STATE).calls.filter((c) => c.op === "run").at(-1);
+    expect(spawn?.labels?.gen).toBe("5");
+    expect(spawn?.labels?.prev).toBe(A.l1.id.slice(0, 7));
+  });
   test("a first start is gen 1 with no prev, as before", async () => {
     buildWorld();
     expect((await run(["start", "gamma/solo"])).code).toBe(0);

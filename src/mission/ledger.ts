@@ -65,7 +65,8 @@ export const lstate = operation({
       if (!l) continue;
       const o = t.last(e.filter((x) => x.kind === "open")), r = t.last(rs);
       const c = t.last(e.filter((x) => x.check != null && x.check !== "").map((x) => t.S(x.check))) ?? "";
-      const same = r != null && r.ran === c;
+      // verify runs the check as the bash CLI read it (a backslash doubled, a tab as \t): that result is of this check too
+      const same = r != null && (r.ran === c || r.ran === c.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r"));
       const first = e[0];
       rows.push({
         stream: t.S(l.stream), open: l.kind !== "close", opened: t.S((o && o.t) || first?.t), by: l.by, kind: t.S(l.kind), last: l.text, at: t.S(l.t),

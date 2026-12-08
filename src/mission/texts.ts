@@ -10,12 +10,15 @@ export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only 
 
 /** After `leg <leg> done` that leaves no leg now, next or ask, and after `leg end now`: the Done-when review, so the
  *  road goes back to the mission page before the mission is called done (the human's yes 12-08, what-to-note L-cut).
- *  KEY, LEG and PAGE are filled in; the items of the page follow. */
-export const REVIEW_HINT = "the road is at its end: review Done when in PAGE before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n" +
-  '  mission open KEY dw.<n> "<the item>" --check "<a command that fails until it holds>" --leg <the leg that makes it true>\n';
+ *  Item n of the page is proven by stream dw.<n>: its check, run by the tool, not the lead's judgement (the human 12-08).
+ *  KEY and PAGE are filled in; the items of the page and the result of each dw check follow. */
+export const REVIEW_HINT = "the road is at its end: review Done when in PAGE before the mission is done. Item n is proven by stream dw.n: its check, run by the tool, passes and runs the tests or the app (code, not a judgement):\n" +
+  '  mission open KEY dw.<n> "<the item>" --check "<a command that fails until it holds>" --leg <the leg that makes it true>\n' +
+  "  Best when that leg starts, while the check still fails; a check that passes already needs --baseline-ok \"<why>\".\n";
 /** The end of the review: KEY is filled in. */
-export const REVIEW_END = "  An item no command can prove: a note with its evidence (mission note KEY <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg KEY <leg> next \"...\").\n" +
-  "  Then: mission ledger KEY --verify. All proven: write State: done <date> on the page, then tell the human: mission retire KEY\n";
+export const REVIEW_END = "  mission ledger KEY --verify runs every dw check again, closed ones too. See this again: mission leg KEY end now\n" +
+  "  An item no command can prove: a note with its evidence (mission note KEY <leg> \"found: dw.<n>: ...\"), and tell the human which items rest on a note: the human decides. A missing one: a leg (mission leg KEY <leg> next \"...\").\n" +
+  "  All proven: write State: done <date> on the page, then tell the human: mission retire KEY\n";
 
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 

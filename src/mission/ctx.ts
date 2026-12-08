@@ -103,7 +103,7 @@ export const agentIndex = operation({
     const old: Record<string, [string, AgentFacts]> = {};
     try {
       const v: unknown = JSON.parse(h.read(cf) ?? "");
-      if (t.get(v, "v") === 3) {
+      if (t.get(v, "v") === 4) {
         for (const [k, e] of Object.entries(t.obj(t.get(v, "files")))) {
           const key = t.get(e, "0"), x = t.get(e, "1");
           if (typeof key === "string")
@@ -123,13 +123,13 @@ export const agentIndex = operation({
       try {
         const r: unknown = JSON.parse(h.read(f) ?? ""), l = t.get(r, "labels"), role = t.get(l, "role"), p = t.get(l, "project");
         facts = { bad: false, live: t.get(r, "archivedAt") == null, role: typeof role === "string" ? role : "", project: p == null ? "" : t.S(p),
-          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: t.str(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
+          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: ((g) => (typeof g === "number" ? String(g) : t.str(g)))(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
       } catch { /* bad stays true */ }
       out.push(facts);
       changed = true;
       keep[f] = [key, facts];
     }
-    if (changed || Object.keys(old).length !== Object.keys(keep).length) h.replace(cf, JSON.stringify({ v: 3, files: keep }));
+    if (changed || Object.keys(old).length !== Object.keys(keep).length) h.replace(cf, JSON.stringify({ v: 4, files: keep }));
     return out;
   },
 });

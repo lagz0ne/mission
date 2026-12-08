@@ -138,7 +138,8 @@ export const cmdLedger = operation({
       h.say(""); h.say("checks:");
       let mayWrite = true;
       try { d.scope.run({ input: m }); } catch { mayWrite = false; }
-      for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open && x.check !== "")) {
+      // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
+      for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
         // the bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, a tab as two signs
         const chk = x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
@@ -158,6 +159,9 @@ export const cmdLedger = operation({
   },
 });
 
+/** A stream that proves item n of Done when: dw.<n>, n from 1. */
+const DW = /^dw\.[1-9]\d*$/;
+
 /** The mission page that the handoff file names ("Mission page: `docs/missions/x.md`"), its text ("" when it cannot be
  *  read) and the first line of each item of its Done when, cut to 110 signs. */
 export const missionPage = operation({
@@ -168,7 +172,9 @@ export const missionPage = operation({
     const hit = /Mission page: `([^`\n]*)`/.exec(h.read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
     const path = hit?.[1] ?? "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
     const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
-    const items = [...sec.matchAll(/^(?:- |\d+\. )(.*)$/gm)].map((x) => t.cut(t.txt(x[1] ?? ""), 110));
+    // the list items at the start of a line (- * 1. 1)), none in a fenced block
+    const body = sec.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
+    const items = [...body.matchAll(/^(?:[-*] |\d+[.)] )(.*)$/gm)].map((x) => t.cut(t.txt(x[1] ?? ""), 110));
     return { path, text, items };
   },
 });
@@ -213,24 +219,37 @@ export const cmdLeg = operation({
     // work) asks for no review at each line
     const open = d.legs.run({ input: [...lines, line] }).filter((l) => l.state === "now" || l.state === "next" || l.state === "ask");
     const was = all.find((l) => l.leg === id)?.state ?? "";
-    if ((state === "done" && was !== "" && was !== "done" && open.length === 0) || (state === "now" && id === "end")) {
+    if (((state === "done" && was !== "" && was !== "done" && open.length === 0) || (state === "now" && id === "end")) && m.s !== "reporter") {
       const pg = d.missionPage.run({ input: m }), key = `${m.p}/${m.s}`, h = d.host.get();
-      h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path || "the mission page")));
-      // each item with the last result of its stream dw.<n>: what code says, before anyone judges
-      const dw = new Map(d.lstate.run({ input: [...lines, line] }).filter((x) => /^dw\.\d+$/.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
-      const mark = (n: number): string => {
-        const x = dw.get(n);
-        if (!x) return "·  no check yet";
-        if (x.res === "ok") return `✔  dw.${n} ok ${x.res_proof || x.proof} ${t.stamp(x.res_at)}`;
-        if (x.res !== "") return `✖  dw.${n} ${x.res} ${t.stamp(x.res_at)}`;
-        return `·  dw.${n} not verified yet`;
-      };
-      if (pg.items.length > 0) {
-        const ok = pg.items.filter((_, i) => dw.get(i + 1)?.res === "ok").length;
-        h.out([`Done when: ${ok} of ${pg.items.length} items proven by their check`, ...pg.items.slice(0, 20).map((x, i) => `  ${i + 1}. ${t.cut(x, 70)}  ${mark(i + 1)}`),
-          ...(pg.items.length > 20 ? [`  … ${pg.items.length - 20} more`] : [])].join("\n") + "\n");
+      if (pg.items.length === 0) {
+        const why = pg.path === "" ? `docs/handoff/${m.s}.md names no mission page (a line: Mission page: \`docs/missions/${m.s}.md\`)`
+          : pg.text === "" ? `${pg.path} cannot be read` : `${pg.path} has no items under ## Done when`;
+        h.out(`the road is at its end, but there is no Done when to review: ${why}. Write it, then: mission leg ${key} end now\n`);
+      } else {
+        h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path)));
+        // each item with the last result of its stream dw.<n>: what code says, before anyone judges
+        const all2 = [...lines, line], dw = new Map(d.lstate.run({ input: all2 }).filter((x) => DW.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
+        const good = (x: StreamState | undefined): boolean => x?.res === "ok" && (x.res_proof === "behavior" || x.res_proof === "fact");
+        const said = (s: string): string => t.S(t.last(lines.filter((l) => l.stream === s && l.kind === "open"))?.text ?? "");
+        const mark = (n: number): string => {
+          const x = dw.get(n);
+          if (!x) return `·  no stream dw.${n}`;
+          const at = `${t.stamp(x.res_at)}${x.open ? "" : ", closed"}`;
+          if (x.check === "") return `·  dw.${n} has no check`;
+          if (x.proof === "todo") return `·  dw.${n} is a step you do (tool:): no run proves it`;
+          if (x.res === "") return `·  dw.${n} not run since its check was set: --verify`;
+          if (good(x)) return `✔  dw.${n} ok ${x.res_proof} ${at}`;
+          if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: a file or a word exists, not proof`;
+          return `✖  dw.${n} ${x.res} ${at}`;
+        };
+        const n = pg.items.length, ok = pg.items.filter((_, i) => good(dw.get(i + 1))).length;
+        // the stream's own words under its item, so an item that moved on the page shows beside the wrong check
+        const rows = pg.items.slice(0, 20).flatMap((x, i) => [`  ${i + 1}. ${t.cut(x, 70)}  ${mark(i + 1)}`, ...(dw.has(i + 1) ? [`       dw.${i + 1}: ${t.oneLine(t.txt(said(`dw.${i + 1}`)), 70)}`] : [])]);
+        const stray = [...dw.keys()].filter((k) => k > n).sort((a, b) => a - b).map((k) => `dw.${k}`);
+        h.out([`Done when: ${ok} of ${n} items proven by a check that runs the tests or the app`, ...rows, ...(n > 20 ? [`  … ${n - 20} more`] : []),
+          ...(stray.length > 0 ? [`  ${stray.join(", ")}: no such item on the page (it has ${n}): renumbered?`] : [])].join("\n") + "\n");
+        h.out(REVIEW_END.replaceAll("KEY", key));
       }
-      h.out(REVIEW_END.replaceAll("KEY", key));
     }
   },
 });

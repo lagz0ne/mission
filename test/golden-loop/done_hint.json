@@ -31,7 +31,7 @@
     "a",
     "done"
    ],
-   "stdout": "road gamma/hint: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/hint a \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/hint a \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -77,7 +77,7 @@
     "done",
     "b is done (abc1234)"
    ],
-   "stdout": "road gamma/hint: b done\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: b done\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -111,7 +111,7 @@
     "c",
     "done"
    ],
-   "stdout": "road gamma/hint: c done\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: c done\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -156,7 +156,7 @@
     "d",
     "done"
    ],
-   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/hint d \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -225,7 +225,7 @@
     "f",
     "done"
    ],
-   "stdout": "road gamma/hint: f done\nhint: no note on leg f; the next session knows only what notes say: mission note gamma/hint f \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: f done\nhint: no note on leg f; the next session knows only what notes say: mission note gamma/hint f \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -294,7 +294,7 @@
     "done",
     "h done in a new life"
    ],
-   "stdout": "road gamma/hint: h done\nhint: no note on leg h; the next session knows only what notes say: mission note gamma/hint h \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: h done\nhint: no note on leg h; the next session knows only what notes say: mission note gamma/hint h \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -351,7 +351,7 @@
     "i",
     "done"
    ],
-   "stdout": "road gamma/hint: i done\nhint: no note on leg i; the next session knows only what notes say: mission note gamma/hint i \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: i done\nhint: no note on leg i; the next session knows only what notes say: mission note gamma/hint i \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },
@@ -432,7 +432,7 @@
     "j",
     "done"
    ],
-   "stdout": "road gamma/hint: j done\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/hint dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/hint <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/hint <leg> next \"...\").\n  Then: mission ledger gamma/hint --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/hint\n",
+   "stdout": "road gamma/hint: j done\nthe road is at its end, but there is no Done when to review: docs/handoff/hint.md names no mission page (a line: Mission page: `docs/missions/hint.md`). Write it, then: mission leg gamma/hint end now\n",
    "stderr": "",
    "code": 0
   },

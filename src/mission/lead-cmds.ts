@@ -148,15 +148,17 @@ export const nextGen = operation({
   label: "lead.nextGen",
   depends: { agentIndex, paseo: paseo.required, lsRows },
   run: async (d, { input: m }: Operation.Ctx<{ p: string; s: string }>): Promise<{ gen: string; prev: string }> => {
-    let g = 0, prev = "", at = "";
+    let g = 0, prev = "", at = -1;
+    const num = (s: string | undefined): number => (/^\d+$/.test(s ?? "") ? Number(s) : 0);  // "1e3", "0x10", "2.5" are no gen
     for (const f of d.agentIndex.run()) {
       if (f.bad || f.project !== m.p || f.mission !== m.s || (f.role !== "lead" && f.role !== "retired")) continue;
-      const n = Number(f.gen);
-      if (Number.isFinite(n) && n > g) g = n;
-      if (f.created !== "" && f.created >= at) { at = f.created; prev = f.id7; }
+      g = Math.max(g, num(f.gen));
+      // by time, not by text ("…:00Z" and "…:00.000Z"); a record with no createdAt cannot be called the newest: no prev
+      const ts = Date.parse(f.created);
+      if (!Number.isNaN(ts) && ts >= at) { at = ts; prev = f.id7; }
     }
     const P = await d.paseo.get().open();
-    for (const x of d.lsRows.run({ input: { A: await P.agents("ls"), want: { project: m.p, mission: m.s } } })) { const n = x.labels.gen ? Number(x.labels.gen) : 0; if (Number.isFinite(n) && n > g) g = n; }
+    for (const x of d.lsRows.run({ input: { A: await P.agents("ls"), want: { project: m.p, mission: m.s } } })) g = Math.max(g, num(x.labels.gen));
     return { gen: String(g + 1), prev };
   },
 });
@@ -316,7 +318,10 @@ export const cmdRetire = operation({
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }
     // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said open
     const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
-    if (pg && /^[^\n]*State: *open/im.test(pg.text)) h.say(`page ${pg.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
+    // the first State line of the page (State: open., **State:** open): a word "State: open" further down is prose
+    const st = pg && pg.text !== "" ? (/^[\s>*_-]*State:?[*_]*\s*([A-Za-z]+)/m.exec(pg.text)?.[1] ?? "").toLowerCase() : null;
+    if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
+    else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
   },
 });
 

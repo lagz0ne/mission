@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // lifecycle-check: the invariants of a mission's life, from its ledger and the Paseo agent records. Read-only.
-// The six questions of road-loop leg lifecycle (12-08): one lead at a time, gen rises with each lead, Paseo and the
+// The six questions of road-loop leg lifecycle (12-08): one lead at a time, each lead its own gen, Paseo and the
 // ledger agree that a mission is retired, a closed lead is retired or started again, no claims while no lead lives.
 // Usage: bun scripts/lifecycle-check.ts [--ledgers <dir>] [--agents <dir>] [--json]
 //   defaults: $HOME/.local/share/mission and $HOME/.paseo/agents. Exit 1 when a rule fails.
@@ -10,7 +10,7 @@ import { join } from "node:path";
 // biome-ignore lint/suspicious/noExplicitAny: ledger lines are loose JSON
 type J = any;
 export interface Rec { id: string; createdAt: string; updatedAt?: string; lastActivityAt?: string | null; archivedAt: string | null; lastStatus?: string; labels: Record<string, string> }
-export type Rule = "one-lead" | "gen-rises" | "retired-agree" | "closed-lead" | "claims";
+export type Rule = "one-lead" | "gen-unique" | "retired-agree" | "closed-lead" | "claims";
 export interface Finding { key: string; rule: Rule; level: "fail" | "warn" | "legacy"; text: string }
 
 const id7 = (r: Rec): string => r.id.slice(0, 7);
@@ -33,13 +33,18 @@ export function lifecycle(ledgers: Record<string, J[]>, recs: readonly Rec[], no
     // one lead at a time
     const leads = rs.filter((r) => isLead(r) && live(r));
     if (leads.length > 1) add("one-lead", "fail", `${leads.length} leads not archived: ${leads.map((r) => `${id7(r)} (gen ${r.labels.gen ?? "?"}, ${r.lastStatus ?? "?"})`).join(", ")}`);
-    // gen rises with each lead (a record with no gen is from before gens: skipped)
-    const gens = rs.map((r) => Number(r.labels.gen)).filter((g) => Number.isFinite(g) && g > 0);
-    if (gens.some((g, i) => i > 0 && g <= Math.max(...gens.slice(0, i)))) add("gen-rises", "fail", `gens in the order the leads were made: ${gens.join(", ")}`);
+    // each lead its own gen (a record with no gen is from before gens: skipped). Not "rises by createdAt": adopt
+    // makes a lead of an older chat, so the order of creation is not the order of the leads.
+    const gens = rs.map((r) => (/^\d+$/.test(String(r.labels.gen ?? "")) ? Number(r.labels.gen) : 0)).filter((g) => g > 0);
+    const twice = [...new Set(gens.filter((g, i) => gens.indexOf(g) !== i))];
+    if (twice.length > 0) add("gen-unique", "fail", `gen ${twice.join(", ")} taken by more than one lead (gens: ${gens.join(", ")})`);
     // retired: Paseo and the ledger agree
     const ret = lines.filter((l) => l?.kind === "step" && typeof l.text === "string" && l.text.startsWith("retired: ")).map((l) => String(l.t)).at(-1) ?? "";
     const newest = rs.at(-1);
-    const afterRet = (r: Rec): boolean => ret !== "" && Date.parse(ret) >= Date.parse(r.createdAt);
+    // a lead began after the retire when it was made after it, or wrote the ledger after it (adopt: an older chat)
+    const began = (r: Rec): boolean => Date.parse(r.createdAt) > Date.parse(ret)
+      || lines.some((l) => typeof l?.by === "string" && l.by.includes(id7(r)) && Date.parse(String(l.t)) > Date.parse(ret));
+    const afterRet = (r: Rec): boolean => ret !== "" && !began(r);
     if (newest && rs.every((r) => !live(r))) {
       if (!afterRet(newest)) {
         if (rs.every((r) => r.labels.role === "retired")) add("retired-agree", "legacy", "retired in Paseo, no retired line in the ledger (a retire from before that line)");
@@ -55,8 +60,9 @@ export function lifecycle(ledgers: Record<string, J[]>, recs: readonly Rec[], no
     if (!rs.some((r) => isLead(r) && live(r))) {
       const held = new Set<string>();
       for (const l of lines) {
-        if (l?.kind === "claim") for (const f of l.files ?? []) held.add(f);
-        if (l?.kind === "free") for (const f of l.files ?? []) held.delete(f);
+        const fs: unknown[] = Array.isArray(l?.files) ? l.files : [];
+        if (l?.kind === "claim") for (const f of fs) held.add(String(f));
+        if (l?.kind === "free") for (const f of fs) held.delete(String(f));
       }
       if (held.size > 0) add("claims", "fail", `no live lead, ${held.size} claims held: ${[...held].slice(0, 5).join(" ")}`);
     }
@@ -95,7 +101,12 @@ function readRecs(dir: string): Rec[] {
 
 if (import.meta.main) {
   const a = process.argv.slice(2), home = process.env.HOME ?? "";
-  const opt = (k: string, d: string): string => { const i = a.indexOf(k); return i === -1 ? d : (a[i + 1] ?? d); };
+  const opt = (k: string, d: string): string => {
+    const i = a.indexOf(k), v = a[i + 1];
+    if (i === -1) return d;
+    if (v === undefined || v.startsWith("--")) { console.error(`${k} needs a folder`); process.exit(2); }
+    return v;
+  };
   const ledgers = readLedgers(opt("--ledgers", join(home, ".local/share/mission"))), recs = readRecs(opt("--agents", join(home, ".paseo/agents")));
   const f = lifecycle(ledgers, recs, Date.now());
   if (a.includes("--json")) console.log(JSON.stringify(f, null, 1));

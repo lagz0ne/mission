@@ -212,7 +212,7 @@
     "done",
     "done"
    ],
-   "stdout": "road gamma/push: b done\nhint: no note on leg b; the next session knows only what notes say: mission note gamma/push b \"<kind>: <fact>\"\nthe road is at its end: review Done when in the mission page before the mission is done. Item n is proven by the check of stream dw.n, a check the tool runs (code, not a judgement):\n  mission open gamma/push dw.<n> \"<the item>\" --check \"<a command that fails until it holds>\" --leg <the leg that makes it true>\n  An item no command can prove: a note with its evidence (mission note gamma/push <leg> \"found: dw.<n>: ...\"). A missing one: a leg (mission leg gamma/push <leg> next \"...\").\n  Then: mission ledger gamma/push --verify. All proven: write State: done <date> on the page, then tell the human: mission retire gamma/push\n",
+   "stdout": "road gamma/push: b done\nhint: no note on leg b; the next session knows only what notes say: mission note gamma/push b \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/push.md names no mission page (a line: Mission page: `docs/missions/push.md`). Write it, then: mission leg gamma/push end now\n",
    "stderr": "",
    "code": 0
   },

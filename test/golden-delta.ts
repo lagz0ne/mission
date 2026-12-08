@@ -35,7 +35,15 @@ const fenced = (s: string): string => s
  *    (new beta/vogo-nohu) and after a retire (reporter alpha) that is gen 2, in the calls to Paseo and in mission status. */
 const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
-export const lifecycleFix = (name: string, gold: Gold): Gold => {
+/** A check with a backslash: verify runs it as the bash CLI read it (the backslash doubled) and the bash CLI then never
+ *  matched that result to the check, so the stream showed no last run after any --verify. The binary matches it (Fable
+ *  review round 1 of road-loop, 12-08: a dw check with a backslash could never be proven). */
+const BS_CHECK = "    check [proxy]: test -f 'a\\.b'\n";
+const bsRun = (name: string, gold: Gold): Gold => name !== "evidence and odd checks" ? gold : {
+  ...gold, steps: gold.steps.map((st, i) => (i > 7 && st.argv[0] === "ledger" ? { ...st, stdout: st.stdout.split(BS_CHECK).join(BS_CHECK.slice(0, -1) + " · last run: fail 12-01T04:00\n") } : st)),
+};
+export const lifecycleFix = (name: string, gold0: Gold): Gold => {
+  const gold = bsRun(name, gold0);
   const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)));
   const key = GEN2[name];
   if (!key) return { ...gold, wrote };

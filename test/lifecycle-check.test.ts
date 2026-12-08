@@ -24,12 +24,18 @@ describe("lifecycle check", () => {
   test("gen goes back to 1 after a start", () => {
     const recs = [rec("aaaaaaa1", "p/g", { role: "retired", archived: "2026-12-02T00:00:00Z" }), rec("aaaaaaa2", "p/g", { created: "2026-12-03T00:00:00Z" })];
     const f = lifecycle({ "p/g": [retired("2026-12-02T00:00:00Z")] }, recs, NOW);
-    expect(rules(f)).toEqual(["p/g gen-rises fail"]);
-    expect(f[0]?.text).toContain("1, 1");
+    expect(rules(f)).toEqual(["p/g gen-unique fail"]);
+    expect(f[0]?.text).toContain("gen 1 taken by more than one lead");
   });
   test("a record with no gen is skipped, not counted as a repeat", () => {
     const recs = [rec("aaaaaaa1", "p/n", { gen: "", role: "retired", archived: "2026-12-02T00:00:00Z" }), rec("aaaaaaa2", "p/n", { created: "2026-12-03T00:00:00Z" })];
     expect(rules(lifecycle({ "p/n": [retired("2026-12-02T00:00:00Z")] }, recs, NOW))).toEqual([]);
+  });
+  test("adopt: an older chat that became gen 3 after two retires is no fail", () => {
+    const recs = [rec("aaaaaaa1", "p/ad", { role: "retired", archived: "2026-12-01T10:00:00Z" }), rec("aaaaaaa3", "p/ad", { gen: "3", created: "2026-12-02T00:00:00Z" }),
+      rec("aaaaaaa2", "p/ad", { gen: "2", role: "retired", created: "2026-12-03T00:00:00Z", archived: "2026-12-04T00:00:00Z" })];
+    const lines = [retired("2026-12-04T00:00:00Z"), { t: "2026-12-05T00:00:00Z", by: "paseo-aaaaaaa3", stream: "-", kind: "step", text: "adopted" }];
+    expect(rules(lifecycle({ "p/ad": lines }, recs, NOW))).toEqual([]);
   });
   test("retired in Paseo only: legacy; archived outside retire: fail", () => {
     const recs = [rec("aaaaaaa1", "p/legacy", { role: "retired", archived: "2026-11-29T00:00:00Z" }), rec("bbbbbbb1", "p/hand", { archived: "2026-12-02T00:00:00Z" })];
