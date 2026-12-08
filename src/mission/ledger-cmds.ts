@@ -6,7 +6,7 @@ import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { text } from "./text.ts";
-import { DONE_HINT } from "./texts.ts";
+import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
 export const append = operation({
@@ -158,10 +158,25 @@ export const cmdLedger = operation({
   },
 });
 
+/** The mission page that the handoff file names ("Mission page: `docs/missions/x.md`"), its text ("" when it cannot be
+ *  read) and the first line of each item of its Done when, cut to 110 signs. */
+export const missionPage = operation({
+  label: "ledger.missionPage",
+  depends: { host: host.required, text },
+  run: (d, { input: m }: Operation.Ctx<Mission>): { path: string; text: string; items: string[] } => {
+    const h = d.host.get(), t = d.text;
+    const hit = /Mission page: `([^`\n]*)`/.exec(h.read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
+    const path = hit?.[1] ?? "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
+    const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
+    const items = [...sec.matchAll(/^(?:- |\d+\. )(.*)$/gm)].map((x) => t.cut(t.txt(x[1] ?? ""), 110));
+    return { path, text, items };
+  },
+});
+
 /** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, scope, append, actor },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, append, actor, missionPage },
   run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], state = a[2];
@@ -193,6 +208,30 @@ export const cmdLeg = operation({
     }
     // with the done line, so a done right after a cut starts a new life (whose notes are none)
     if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
+    // the road is at its end: back to the mission page (the Done-when review)
+    // only a leg that was on the road goes done here: a leg written as done when it is added (a road written after the
+    // work) asks for no review at each line
+    const open = d.legs.run({ input: [...lines, line] }).filter((l) => l.state === "now" || l.state === "next" || l.state === "ask");
+    const was = all.find((l) => l.leg === id)?.state ?? "";
+    if ((state === "done" && was !== "" && was !== "done" && open.length === 0) || (state === "now" && id === "end")) {
+      const pg = d.missionPage.run({ input: m }), key = `${m.p}/${m.s}`, h = d.host.get();
+      h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path || "the mission page")));
+      // each item with the last result of its stream dw.<n>: what code says, before anyone judges
+      const dw = new Map(d.lstate.run({ input: [...lines, line] }).filter((x) => /^dw\.\d+$/.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
+      const mark = (n: number): string => {
+        const x = dw.get(n);
+        if (!x) return "·  no check yet";
+        if (x.res === "ok") return `✔  dw.${n} ok ${x.res_proof || x.proof} ${t.stamp(x.res_at)}`;
+        if (x.res !== "") return `✖  dw.${n} ${x.res} ${t.stamp(x.res_at)}`;
+        return `·  dw.${n} not verified yet`;
+      };
+      if (pg.items.length > 0) {
+        const ok = pg.items.filter((_, i) => dw.get(i + 1)?.res === "ok").length;
+        h.out([`Done when: ${ok} of ${pg.items.length} items proven by their check`, ...pg.items.slice(0, 20).map((x, i) => `  ${i + 1}. ${t.cut(x, 70)}  ${mark(i + 1)}`),
+          ...(pg.items.length > 20 ? [`  … ${pg.items.length - 20} more`] : [])].join("\n") + "\n");
+      }
+      h.out(REVIEW_END.replaceAll("KEY", key));
+    }
   },
 });
 

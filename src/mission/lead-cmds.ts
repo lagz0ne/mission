@@ -8,7 +8,7 @@ import { actor, agentIndex, agentRecords, lfile, type Mission, split } from "./c
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger } from "./ledger.ts";
-import { append } from "./ledger-cmds.ts";
+import { append, missionPage } from "./ledger-cmds.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
@@ -277,7 +277,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -314,6 +314,9 @@ export const cmdRetire = operation({
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }
+    // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said open
+    const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
+    if (pg && /^[^\n]*State: *open/im.test(pg.text)) h.say(`page ${pg.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
   },
 });
 
