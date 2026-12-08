@@ -142,9 +142,9 @@ Shapes:
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
-- 2026-12-08, six (ask): fold the six parts into the road and the lead rules: an ask leg names the legs it shapes and
-  when it is asked again; a start-of-turn reminder for the road, so the Stop hook no longer makes a lead send a report
-  twice (create/policy-service, 07:39). Pick: yes, a design round with Fable first.
+- 2026-12-08, six (ask): design v2 (work tmp six-design-v2.md, Fable ready for the human). Three asks, pick yes to all:
+  the Stop block asks for the road alone (frozen core text); --waits <ask> on legs and the road's "shapes:" and
+  "asked Nd ago" lines; the six as two clauses in the ask text (Transitions, Liveness), no six note.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
