@@ -49,7 +49,7 @@ export function lstate(lines: readonly Line[]): StreamState[] {
   return sortBy(rows, (r) => r.at).reverse();
 }
 
-export interface Leg { leg: string; state: string; text: string; at: string; after: string | null; since: string }
+export interface Leg { leg: string; state: string; text: string; at: string; after: string | null; since: string; waits: string | null }
 /** The legs of the road in order: first use sets the place, --after moves a leg behind another. */
 export function legs(lines: readonly Line[]): Leg[] {
   const L = lines.filter((l) => l.kind === "leg");
@@ -59,7 +59,9 @@ export function legs(lines: readonly Line[]): Leg[] {
     const e = L.filter((l) => l.leg === id), z = e[e.length - 1];
     let i = -1;
     for (let k = 0; k < e.length; k++) if (e[k].state !== z.state) i = k;
-    return { leg: id, state: z.state, text: z.text, at: z.t, after: e.map((x) => x.after).filter((x) => x != null && x !== false)[0] ?? null, since: i === -1 ? e[0].t : e[i + 1].t };
+    return { leg: id, state: z.state, text: z.text, at: z.t, after: e.map((x) => x.after).filter((x) => x != null && x !== false)[0] ?? null, since: i === -1 ? e[0].t : e[i + 1].t,
+      // the ask this leg waits on (leg six, 12-08): the last --waits wins, --waits "" clears it
+      waits: ((w) => (typeof w === "string" && w !== "" ? w : null))([...e].reverse().find((x) => typeof x.waits === "string")?.waits) };
   });
   let cur = all;
   for (const m of all.filter((x) => x.after != null)) {

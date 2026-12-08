@@ -18,9 +18,10 @@ export function rulesLead(v: TextVars): string {
     "Stop: ship what is ready, log each open stream, tell the human in one line. The human runs: mission retire " + v.p + "/" + v.s + ".\n" +
     "A message that starts \"From the reporter\" carries the human's word (answers, order of work). Act on it as from the human; log it in the ledger.\n" +
     "A message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send " + v.p + "/reporter \"<answer>\".\n" +
-    "A question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\n" +
+    "A question to the human: put it on the road (leg state ask) with your pick, one reason, what each answer does to which legs with its cost, and by when (what you do until then). The reporter makes a decision card from it.\n" +
+    "  The legs its answer moves wait on it: mission leg " + v.p + "/" + v.s + " <leg> next \"<what>\" --waits <ask leg>; the road shows them under the ask. When such a leg starts (mission leg ... now), it prints the question: ask it again in full.\n" +
     "End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.\n" +
-    "  WAITING: human while any leg on your road is ask, even while jobs run. A leg that does not wait on the human now: set it to next.\n" +
+    "  WAITING: human while any leg on your road is ask, even while jobs run. Name in it the asks that block your now or next leg; the road shows the rest. A leg that does not wait on the human now: set it to next.\n" +
     "Ledger: each line of work in this mission is a stream in the ledger. Keep it current as you go:\n" +
     "  mission open " + v.p + "/" + v.s + " <stream> \"<what>\" --check \"<shell command that fails now and passes when the work is done>\"   (a new task, slice, ship or design round)\n" +
     "  mission log " + v.p + "/" + v.s + " <stream> \"<state> next: <step>\"   (job started, ship queued, waiting on the human)\n" +

@@ -62,4 +62,23 @@ const smokeWord = (s: string, argv: readonly string[]): string => {
     .join("\n").replace("proof: 1 behavior, 3 proxy, 1 todo", "proof: 4 proxy, 1 todo")
     .replace(/ · 1 proven by a run( · |$)/m, " · 0 proven by a run$1").replace(/^  ✔  b( +)second leg/m, (_, sp: string) => `  ✔? b${sp}second leg`);
 };
-export const delta = (s: string, argv: readonly string[] = []): string => smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv);
+// leg six (the human's yes 12-08): the question rule names the legs an answer moves (--waits), and the end line the asks
+// that block the now or next leg
+const OLD_Q = "A question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\n";
+const OLD_W = "  WAITING: human while any leg on your road is ask, even while jobs run. A leg that does not wait on the human now: set it to next.\n";
+export const questioned = (s: string): string => {
+  if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
+  const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";
+  return s.split(OLD_Q).join("A question to the human: put it on the road (leg state ask) with your pick, one reason, what each answer does to which legs with its cost, and by when (what you do until then). The reporter makes a decision card from it.\n"
+    + `  The legs its answer moves wait on it: mission leg ${key} <leg> next "<what>" --waits <ask leg>; the road shows them under the ask. When such a leg starts (mission leg ... now), it prints the question: ask it again in full.\n`)
+    .split(OLD_W).join("  WAITING: human while any leg on your road is ask, even while jobs run. Name in it the asks that block your now or next leg; the road shows the rest. A leg that does not wait on the human now: set it to next.\n");
+};
+/** The age of an ask on the road (" · asked 3d ago"): the bash CLI had none, so it is left out of what the new code said
+ *  when the golden has none; test/six.test.ts checks the age itself, and the two roads against each other. */
+export const noAge = (s: string): string => s.replace(/ · asked \d+[mhd] ago/g, "");
+/** The Stop block asks for the road alone, not the report again (leg six, the human's yes 12-08). */
+export const stopDelta = (s: string): string => s.replace(/Then send the report again: the output of (mission (?:road|board) [^ ]+) first, in a code block, then the news, then the end line\./g,
+  (all, cmd: string, at: number, whole: string) => (/has no road|has no board|no road yet/.test(whole.slice(0, at))
+    ? `Then send only the output of ${cmd}, in a code block, and the end line. Do not send the report again: the human has read the news.`
+    : "Then send only the end line. Do not send the report again: the human has read the news."));
+export const delta = (s: string, argv: readonly string[] = []): string => questioned(smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv));

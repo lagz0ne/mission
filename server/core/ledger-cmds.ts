@@ -136,18 +136,42 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
 export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   const m = split(c, a[0]);
   const id = a[1] ?? die("give <leg>, such as p6"), state = a[2] ?? die("give done, now, next, ask or cut");
-  let text = a[3] ?? "", after = "";
+  let text = a[3] ?? "", after = "", waits: string | undefined;
   if (!/^[a-z0-9][a-z0-9._-]{0,23}$/.test(id)) die("leg name: a-z 0-9 . _ - (such as p6, slice-6, s1)");
   if (!/^(done|now|next|ask|cut)$/.test(state)) die("state: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road)");
   const rest = a.slice(4);
-  for (let i = 0; i < rest.length; i += 2) { if (rest[i] === "--after") after = rest[i + 1] || die("give the leg"); else die(`unknown: ${rest[i]}`); }
+  for (let i = 0; i < rest.length; i += 2) {
+    if (rest[i] === "--after") after = rest[i + 1] || die("give the leg");
+    else if (rest[i] === "--waits") waits = rest[i + 1] ?? die('give the ask leg it waits on ("" to clear)');
+    else die(`unknown: ${rest[i]}`);
+  }
   const f = lfile(c, m), all = legs(readLedger(f));
   if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, "");
   if (text === "") die("give the text: what this leg is, short");
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
+  if (waits !== undefined && waits !== "") { if (waits === id) die("a leg cannot wait on itself"); if (!all.some((l) => l.leg === waits)) die(`no leg ${waits} on the road`); }
   scope(c, m);
-  append(f, { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}) });
+  const line = { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
+  append(f, line);
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
+  // leg six (12-08): a --waits on a leg that is no ask moves nothing; a leg that starts while its ask is open brings it back
+  const wk = waits ? all.find((l) => l.leg === waits) : undefined;
+  if (wk && wk.state !== "ask") c.w(`note: ${wk.leg} is ${wk.state}, not ask: the road shows what an answer moves only under an ask`);
+  if (state === "now") {
+    const me = legs([...readLedger(f)]).find((l) => l.leg === id), ak = me?.waits ? all.find((l) => l.leg === me.waits) : undefined;
+    if (ak?.state === "ask") {
+      const ago = askedAgo(ak.since, c.now()), q = Array.from(txt(ak.text).replace(/\s*\n\s*/g, " / "));
+      c.w(`${id} waits on ${ak.leg} (ask${ago === "" ? "" : `, asked ${ago} ago`}): ask the human again now, in full. The question:\n  ${q.length > 400 ? q.slice(0, 399).join("") + "…" : q.join("")}`);
+    }
+  }
+}
+
+/** How long ago a time was, short: 5m, 3h, 2d; "" under a minute, for no time or one in the future (leg six, 12-08). */
+export function askedAgo(since: string, now: number): string {
+  const ms = now - Date.parse(since);
+  if (Number.isNaN(ms) || ms < 0) return "";
+  const m = Math.floor(ms / 60000);
+  return m < 1 ? "" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
 /** The mission page named in the handoff file. */
@@ -196,6 +220,8 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
   const old = sortBy(R.filter((l) => done(l) && !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
   const hide = all || old.length < 2 ? [] : old;
   const ps = `${m.p}/${m.s}`;
+  // how long an ask has waited, from when the leg became ask (leg six, 12-08)
+  const asked = (g: Leg): string => { const a = askedAgo(g.since, c.now()); return a === "" ? "" : ` · asked ${a} ago`; };
   const out: string[] = [
     `${ps} · road · ${mdhm(c.now())} UTC`,
     `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done · ${pv} proven by a run` + (hw > 0 ? ` · ${hw} your word` : "")
@@ -208,8 +234,13 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
     if (hide.includes(g.leg)) continue;
     const mark = done(g) ? (proven(st, g.leg) ? "✔ " : word(g) ? "✔☺" : "✔?") : S(MARK[g.state] ?? null);
     out.push(`  ${mark} ${pad(cut(g.leg, w), w)} `
-      + (g.state === "ask" ? "◀ waits on you" : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
-    if (g.state === "ask") for (const l of wrap(txt(g.text), 78 - w)) out.push(ind + l);
+      + (g.state === "ask" ? "◀ waits on you" + asked(g) : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
+    if (g.state === "ask") {
+      for (const l of wrap(txt(g.text), 78 - w)) out.push(ind + l);
+      // the legs its answer moves (--waits; leg six, 12-08)
+      const sh = R.filter((l) => l.waits === g.leg && !done(l));
+      if (sh.length > 0) for (const l of wrap(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
+    }
     for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(txt(x.last), 40), 41)} [${ptag(x)}]`);
   }
   out.push(`  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);

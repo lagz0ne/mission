@@ -10,6 +10,7 @@ import { startPlugin } from "../server/plugin.ts";
 import { socketPort } from "../server/socket.ts";
 import { TOOLS } from "../server/tools.ts";
 import { lastText } from "../server/lead-hooks.ts";
+import { stopDelta } from "./golden-delta.ts";
 import { agents, buildWorld, fixtures, ROOT, worldConfig } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-plugin-"));
@@ -59,7 +60,7 @@ describe("the plugin", () => {
   });
   test("the road nudge: a lead whose turn ends with a report that has no road gets the words of the Stop hook as one message", async () => {
     const A = agents(fixtures()), gold: { name: string; stdout: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
-    const reason = (name: string): string => JSON.parse(gold.find((g) => g.name === name)!.stdout).reason;
+    const reason = (name: string): string => JSON.parse(stopDelta(gold.find((g) => g.name === name)!.stdout)).reason;
     const sent: [string, string][] = [], how: unknown[] = []; let reads = 0, failSend = false;
     const paseo = (labels: Record<string, string>, text: string, turnId = "t1") => ({ agents: { ref: (id: string) => ({
       timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent: { labels }, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },

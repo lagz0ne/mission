@@ -163,6 +163,22 @@ export const cmdLedger = operation({
 
 /** A stream that proves item n of Done when: dw.<n>, n from 1. */
 const DW = /^dw\.[1-9]\d*$/;
+/** How long ago a time was, short: 5m, 3h, 2d; "" for no time or one in the future. */
+export const askedAgo = (since: string, now: number): string => {
+  const ms = now - Date.parse(since);
+  if (Number.isNaN(ms) || ms < 0) return "";
+  const m = Math.floor(ms / 60000);
+  return m < 1 ? "" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+};
+/** The words of a text in lines of at most n signs, as the road wraps an ask. */
+const wrapWords = (t: { clen: (s: string) => number }, s: string, n: number): string[] => {
+  const out = [""];
+  for (const x of s.split(" ").filter((y) => y !== "")) {
+    const l = out[out.length - 1] ?? "";
+    if (t.clen(l) === 0) out[out.length - 1] = x; else if (t.clen(l) + 1 + t.clen(x) > n) out.push(x); else out[out.length - 1] = l + " " + x;
+  }
+  return out.filter((y) => y !== "");
+};
 
 /** The mission page that the handoff file names ("Mission page: `docs/missions/x.md`"), its text ("" when it cannot be
  *  read) and the first line of each item of its Done when, cut to 110 signs. */
@@ -190,13 +206,14 @@ export const cmdLeg = operation({
     const id = a[1], state = a[2];
     if (id === undefined) throw new Die("give <leg>, such as p6");
     if (state === undefined) throw new Die("give done, now, next, ask or cut");
-    let txt = a[3] ?? "", after = "";
+    let txt = a[3] ?? "", after = "", waits: string | undefined;
     if (!/^[a-z0-9][a-z0-9._-]{0,23}$/.test(id)) throw new Die("leg name: a-z 0-9 . _ - (such as p6, slice-6, s1)");
     if (!/^(done|now|next|ask|cut)$/.test(state)) throw new Die("state: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road)");
     const rest = a.slice(4);
     for (let i = 0; i < rest.length; i += 2) {
-      if (rest[i] !== "--after") throw new Die(`unknown: ${rest[i]}`);
+      if (rest[i] !== "--after" && rest[i] !== "--waits") throw new Die(`unknown: ${rest[i]}`);
       const v = rest[i + 1];
+      if (rest[i] === "--waits") { if (v === undefined) throw new Die("give the ask leg it waits on (\"\" to clear)"); waits = v; continue; }
       if (!v) throw new Die("give the leg");
       after = v;
     }
@@ -204,8 +221,9 @@ export const cmdLeg = operation({
     if (txt === "") txt = all.filter((l) => l.leg === id).map((l) => t.S(l.text)).join("\n").replace(/\n+$/, "");
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
+    if (waits !== undefined && waits !== "" && (waits === id || !all.some((l) => l.leg === waits))) throw new Die(waits === id ? "a leg cannot wait on itself" : `no leg ${waits} on the road`);
     d.scope.run({ input: m });
-    const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}) };
+    const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
     d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
@@ -213,6 +231,16 @@ export const cmdLeg = operation({
       const ns = d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).notes;
       if (ns.length > 0) d.host.get().out([`notes on ${id} (${ns.length}, newest first${ns.length > 2 ? `; all: mission leg show ${m.p}/${m.s} ${id}` : ""}):`,
         ...ns.slice(-2).reverse().map((l) => `  ${t.stamp(t.S(l.t))} ${t.oneLine(t.txt(l.text), 200)}`)].join("\n") + "\n");
+    }
+    const wk = waits ? all.find((l) => l.leg === waits) : undefined;
+    if (wk && wk.state !== "ask") d.host.get().out(`note: ${wk.leg} is ${wk.state}, not ask: the road shows what an answer moves only under an ask\n`);
+    // a leg that starts while the ask it waits on is open: the last responsible moment to ask again (leg six, 12-08)
+    if (state === "now") {
+      const me = d.legs.run({ input: [...lines, line] }).find((l) => l.leg === id), ak = me?.waits ? all.find((l) => l.leg === me.waits) : undefined;
+      if (ak?.state === "ask") {
+        const a = askedAgo(ak.since, clock.currentTimeMillis());
+        d.host.get().out(`${id} waits on ${ak.leg} (ask${a === "" ? "" : `, asked ${a} ago`}): ask the human again now, in full. The question:\n  ${t.oneLine(t.txt(ak.text), 400)}\n`);
+      }
     }
     // with the done line, so a done right after a cut starts a new life (whose notes are none)
     if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
@@ -348,6 +376,8 @@ export const roadLines = operation({
     const old = t.sortBy(done.filter((l) => !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
     const hide = all || old.length < 2 ? [] : old;
     const ps = `${m.p}/${m.s}`;
+    // how long an ask has waited, from when the leg became ask (leg six, 12-08)
+    const asked = (g: Leg): string => { const a = askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
     const hit = /Mission page: `([^`\n]*)`/.exec(d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
     const mp = hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
@@ -362,7 +392,7 @@ export const roadLines = operation({
       if (hide.includes(g.leg)) continue;
       const mark = g.state === "done" ? (pv.has(g.leg) ? "✔ " : d.humanWord.run({ input: g }) ? "✔☺" : "✔?") : t.S(MARK[g.state] ?? null);
       out.push(`  ${mark} ${t.pad(t.cut(g.leg, w), w)} `
-        + (g.state === "ask" ? "◀ waits on you" : g.state === "now" ? t.pad(t.cut(t.txt(g.text), 60 - w), 61 - w) + "◀ now" : t.cut(t.txt(g.text), 76 - w)));
+        + (g.state === "ask" ? "◀ waits on you" + asked(g) : g.state === "now" ? t.pad(t.cut(t.txt(g.text), 60 - w), 61 - w) + "◀ now" : t.cut(t.txt(g.text), 76 - w)));
       if (g.state === "ask") {
         // the words in lines of at most 78 - w signs
         const wrapped = [""];
@@ -373,6 +403,9 @@ export const roadLines = operation({
           else wrapped[wrapped.length - 1] = l + " " + x;
         }
         for (const l of wrapped.filter((y) => y !== "")) out.push(ind + l);
+        // the legs its answer moves (--waits; leg six, 12-08)
+        const sh = R.filter((l) => l.waits === g.leg && l.state !== "done");
+        if (sh.length > 0) for (const l of wrapWords(t, `shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
       }
       for (const x of O) {
         if (homes.get(x.stream) !== g.leg) continue;

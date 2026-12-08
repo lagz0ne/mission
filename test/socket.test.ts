@@ -12,6 +12,7 @@ import { MAX_RUNS, readsOnly, serveSocket, socketPort, VERSION } from "../server
 import { STAMP } from "../server/stamp.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort } from "./fake-paseo.ts";
+import { questioned } from "./golden-delta.ts";
 import { checkCase } from "./golden-run.ts";
 import { paseoCases } from "./paseo-cases.ts";
 import { buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
@@ -34,7 +35,7 @@ describe("through the socket, the same output as the bash CLI", () => {
           paseo: async () => { const s = await socketPort(path); close = s.close; return s.port; },
         });
       } finally { await close(); }
-    }), 60_000);
+    }, { delta: questioned }), 60_000);
   }
 });
 
@@ -57,7 +58,7 @@ describe("whole commands through the socket, as the bin sends them", () => {
       const s = await socketPort(path);
       let stdout = "", stderr = "";
       try { return { code: await s.run({ argv: st.argv, cfg, agentId, taskActor }, (t) => { stdout += t; }, (t) => { stderr += t; }), stdout, stderr }; } finally { await s.close(); }
-    }), 60_000);
+    }, { delta: questioned }), 60_000);
   }
   test("many commands went through the plugin; a command that writes or runs a check is refused there", async () => {
     expect(ran).toBeGreaterThan(60);

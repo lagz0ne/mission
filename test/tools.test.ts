@@ -8,7 +8,11 @@ import { COMMANDS, runCli } from "../server/core/cli.ts";
 import { runTool, TOOLS } from "../server/tools.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
+import { noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, STATE, worldConfig } from "./world.ts";
+
+// the question rule of leg six (the human's yes 12-08), in the output and in the prompts sent to Paseo
+const deepQ = (v: unknown): unknown => (typeof v === "string" ? questioned(v) : Array.isArray(v) ? v.map(deepQ) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepQ(x)])) : v);
 
 /** The fields of a tool for the arguments of a command line. null: the tool has no way to say this. */
 function inputOf(argv: string[]): Record<string, unknown> | null {
@@ -32,7 +36,7 @@ function inputOf(argv: string[]): Record<string, unknown> | null {
     case "reporter": return a.length === 1 ? { project: a[0] } : null;
     case "ledger": return withFlags({ mission: a[0] }, flags(1, {}, { "--verify": "verify", "--all": "all" }));
     case "open": case "log": case "close": return a.length < 3 ? null : withFlags({ mission: a[0], stream: a[1], text: a[2] }, flags(3, { "--check": "check", "--leg": "leg", "--baseline-ok": "baseline_ok" }));
-    case "leg": return a.length < 3 ? null : withFlags({ mission: a[0], leg: a[1], state: a[2], ...(a[3] !== undefined ? { text: a[3] } : {}) }, flags(4, { "--after": "after" }));
+    case "leg": return a.length < 3 ? null : withFlags({ mission: a[0], leg: a[1], state: a[2], ...(a[3] !== undefined ? { text: a[3] } : {}) }, flags(4, { "--after": "after", "--waits": "waits" }));
     case "news": return a.length < 1 ? null : withFlags({ project: a[0] }, flags(1, { "--since": "since" }, { "--mark": "mark" }));
     case "card": return a.length < 2 ? null : withFlags({ mission: a[0], leg: a[1] }, a.length === 2 ? {} : a.length === 3 && (a[2] === "--new" || a[2] === "--lint") ? { mode: a[2].slice(2) } : null);
     case "send": return a.length < 2 ? null : withFlags({ mission: a[0], text: a[1] }, flags(2, {}, { "--ask": "ask" }));
@@ -75,12 +79,13 @@ describe("a tool gives the text of the command line", () => {
         const what = `step ${i + 1}: ${spec.name} ${JSON.stringify(parsed.data)}`;
         const said = g.stderr.split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
         // bash says a missing argument in its own words ("<file>: line 12: 2: give ..."); the tools say it as "mission: give ..."
-        if (/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, text: r.text }).toEqual({ what, text: g.stdout + r.text.slice(g.stdout.length) });
-        else expect({ what, text: r.text }).toEqual({ what, text: g.stdout + said });
+        const text = noAge(r.text), out = questioned(g.stdout);
+        if (/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, text }).toEqual({ what, text: out + text.slice(out.length) });
+        else expect({ what, text }).toEqual({ what, text: out + said });
         expect({ what, isError: r.isError }).toEqual({ what, isError: g.code !== 0 });
       }
       expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
-      expect(loadState(STATE).calls).toEqual(gold.paseo);
+      expect(loadState(STATE).calls as unknown).toEqual(deepQ(gold.paseo));
     }, 60_000);
   }
   test("most steps ran through a tool", () => { expect(ran).toBeGreaterThan(250); expect(direct).toBeLessThan(50); });

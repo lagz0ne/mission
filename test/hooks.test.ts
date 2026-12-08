@@ -9,12 +9,15 @@ import { runCli } from "../server/core/cli.ts";
 import { guardHook, makesLead } from "../server/core/guard.ts";
 import { leadOf, sessionStartHook, stopHook } from "../server/core/hooks.ts";
 import { fakePort } from "./fake-paseo.ts";
+import { noAge, questioned, stopDelta } from "./golden-delta.ts";
 import { hookCases } from "./hook-cases.ts";
 import { agents, buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
 
 const GOLD: { name: string; stdout: string; code: number; log?: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
 const LOG = join(ROOT, "home", ".cache", "lead-budget", "road-nudge.log");
 const cases = hookCases(fixtures());
+// what the bash hooks said, with the changes the human said yes to (leg six, 12-08: the Stop block, the question rule)
+const said = (s: string): string => noAge(questioned(stopDelta(s)));
 
 describe("the lead hooks say what the bash hooks said", () => {
   test("each case has its golden record, and some cases do say something", () => {
@@ -31,7 +34,10 @@ describe("the lead hooks say what the bash hooks said", () => {
       if (c.hook === "guard") stdout = guardHook(c.stdin);
       else if (c.hook === "stop") stdout = stopHook(cfg, id, c.stdin, () => NOW);
       else stdout = await sessionStartHook(cfg, id, async (argv) => runCli(argv, { cfg, agentId: id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
-      expect({ name: c.name, stdout }).toEqual({ name: c.name, stdout: g.stdout });
+      expect({ name: c.name, stdout: noAge(stdout) }).toEqual({ name: c.name, stdout: said(g.stdout) });
+      // the new words of the Stop block, as they are (not only through stopDelta)
+      if (c.name === "stop: a report with no road") expect(stdout).toContain("Then send only the output of mission road alpha/");
+      if (c.name === "stop: jobs, while legs wait on the human") expect(stdout).toContain("Then send only the end line. Do not send the report again: the human has read the news.");
       expect(g.code).toBe(0);
       if (c.hook === "stop") {
         let log = "";
@@ -51,7 +57,7 @@ describe("the hook bin, as Claude Code starts it", () => {
     test(name, () => {
       buildWorld();
       const { c, g } = pick(name), r = spawnSync(BIN, [c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: env(c.agent) });
-      expect({ stdout: r.stdout, code: r.status }).toEqual({ stdout: g.stdout, code: 0 });
+      expect({ stdout: noAge(r.stdout), code: r.status }).toEqual({ stdout: said(g.stdout), code: 0 });
     }, 30_000);
   }
   // the starter takes node when a machine has no bun; node runs TypeScript from version 22.18 on
@@ -60,7 +66,7 @@ describe("the hook bin, as Claude Code starts it", () => {
     buildWorld();
     for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "session-start: a lead that runs"]) {
       const { c, g } = pick(name), r = spawnSync("node", [BIN + ".ts", c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: { ...env(c.agent), NODE_NO_WARNINGS: "1" } });
-      expect({ name, stdout: r.stdout, code: r.status }).toEqual({ name, stdout: g.stdout, code: 0 });
+      expect({ name, stdout: noAge(r.stdout), code: r.status }).toEqual({ name, stdout: said(g.stdout), code: 0 });
     }
   }, 60_000);
   test("a fault of the hook itself never stops a session: no output, exit 0", () => {
@@ -80,7 +86,7 @@ describe("a command of the hook that takes too long", () => {
   const run = (slow: string) => async (argv: string[]) => (argv[0] === slow ? new Promise<never>(() => {}) : runCli(argv, { cfg: worldConfig(), agentId: A.l0.id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
   test("the road hangs: the lead still gets its ledger and its rules; the ledger hangs: nothing, as in bash", async () => {
     buildWorld();
-    const whole = GOLD[cases.findIndex((c) => c.name === "session-start: a lead that runs")].stdout, first = "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n";
+    const whole = said(GOLD[cases.findIndex((c) => c.name === "session-start: a lead that runs")].stdout), first = "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n";
     const noRoad = await sessionStartHook(worldConfig(), A.l0.id, run("road"), fast);
     expect(noRoad.startsWith(first + "\n\n")).toBe(true);
     expect(whole.endsWith(noRoad.slice(first.length))).toBe(true);

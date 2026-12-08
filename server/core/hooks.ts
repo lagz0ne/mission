@@ -42,7 +42,11 @@ export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: st
   if (!hasRoad) parts.push(`Your mission has no road yet. Write it from the mission page and plan, from the start to the end, in order: mission leg ${ps} <leg> done|now|next|ask "<what>".`);
   else if (noRoad) parts.push(rep ? `Your report to the human has no board. Run: mission board ${L.project}.` : `Your report to the human has no road. Run: mission road ${ps}.`);
   if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${m[1]}, so the human does not see it. End with: WAITING: human - <question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
-  parts.push(`Then send the report again: the output of ${rep ? `mission board ${L.project}` : `mission road ${ps}`} first, in a code block, then the news, then the end line.`);
+  // not the whole report again: the human has read its news; a second copy made each miss a doubled report (leg six,
+  // the human's yes 12-08: 47 of them since 12-01 in road-nudge.log)
+  parts.push(!hasRoad || noRoad
+    ? `Then send only the output of ${rep ? `mission board ${L.project}` : `mission road ${ps}`}, in a code block, and the end line. Do not send the report again: the human has read the news.`
+    : "Then send only the end line. Do not send the report again: the human has read the news.");
   return parts.join(" ");
 }
 

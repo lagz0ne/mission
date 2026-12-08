@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { coreCases } from "./cases.ts";
+import { noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot } from "./world.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "mission");
@@ -24,7 +25,8 @@ describe("the bin gives the same output as the bash CLI", () => {
         } });
         settle();
         const what = `step ${i + 1}: mission ${st.argv.join(" ")}`;
-        expect({ what, stdout: r.stdout }).toEqual({ what, stdout: g.stdout });
+        // leg six (the human's yes 12-08): the question rule, and the age of an ask that the bash CLI did not print
+        expect({ what, stdout: noAge(r.stdout) }).toEqual({ what, stdout: questioned(g.stdout) });
         if (g.stderr.startsWith("mission: ")) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: g.stderr });
         expect({ what, code: r.status === 0 ? 0 : 1 }).toEqual({ what, code: g.code === 0 ? 0 : 1 });
       });
