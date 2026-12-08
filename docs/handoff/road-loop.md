@@ -49,6 +49,23 @@ One leg per fresh session: every fact the next session needs lives in the leg (i
   call or context shown, notes used. The lead resumed at 04:04 into a new transcript that holds the whole window (measure
   that one, not the old one). Notes are used by 6 other leads (61 notes by 12-03 02:47), leg show by 4.
 
+- lifecycle (12-08, 5b54d98 0cfb45c): `bun scripts/lifecycle-check.ts [--json]`, read-only, exit 1 on a fail: one
+  live lead, each lead its own gen, Paseo and the ledger agree on retired (a lead that wrote the ledger after a retire,
+  ran_by too, began after it), closed leads, no claims with no lead. Fixes: start, new, reporter and adopt take gen =
+  highest gen of any lead (archived too, whole numbers only) + 1, prev = the newest by createdAt; retire archives every
+  lead first and writes the ledger last (a failed archive writes nothing). Goldens: `lifecycleFix` in test/golden-delta.ts.
+- what-to-note L-cut (12-08, cb010e7): the rules add the how: kind. When the last open leg goes done (or `leg end now`),
+  leg prints the Done-when review: each item of the page with the last result of its stream dw.<n>; only a behavior run
+  counts as proven (proxy and git state show ✔?); `ledger --verify` runs closed dw checks too, as written (no bash
+  escaping). retire warns when the head of the page says State: open, or has no State line. No review for a reporter.
+- Fable (12-08): round 1 15 findings, round 2 8, then a confirm pass: all good (1988d5e a90266c b8216db). Its files:
+  fable-r1.md, fable-r2.md, fable-r2b.md in the work tmp folder 2026-12-08-100x-skill. Tests: 404 pass (offload).
+
+## How
+- Lifecycle check: `bun scripts/lifecycle-check.ts` (defaults to the live ledgers and agent records; read-only).
+- Golden of a new command: `bun scripts/golden-record-loop.ts "<case name>"`, then read the diff by hand.
+- One golden case: `GOLDEN_ONLY="<case name>" bun test test/tinker/golden.test.ts`. Full suite: `offload -- bun test`.
+
 ## Design (leg design, 2026-12-02)
 Prior art, and what this mission takes from each:
 - Ralph loop (G. Huntley, 2025): a new agent process with an empty context on every pass; state lives only in files
@@ -84,21 +101,9 @@ Shapes:
   cold/procedure.md on 3 legs done after the kind words, nearly all notes with kind words: card only 1 right, 1 part,
   13 missing of 15; card + handoff 2 right, 5 part, 8 missing; 9 of 15 never noted anywhere (3 are repo how-tos the
   repo's CLAUDE.md holds). Kind words changed labels, not what gets noted. Raw files: cold/retest/.
-- what-to-note (ask, 12-07; pick D since 12-08, the human's idea): the routine asks the six questions (100x skill) at the
-  moment each fits, only when the leg's notes lack that kind: leg now asks state + preconditions; open keeps transitions
-  (the check) plus a new kind how: for commands; leg done asks postconditions + invariants; retire and the handoff ask
-  liveness. The 30 cold-start questions sort into state 10, transitions 10, pre 3, post 3, invariants 4. Output change:
-  Duke's yes. Older options: A one rule line at done; B close road-loop; C facts to the handoff.
-  12-08 the human's three layers (abstract = the page, plan = legs, task = streams) widen D to pick L: each layer asks its
-  questions when the routine crosses into it; a Done-when review closes the loop. Measured: 10 of 13 retired pages still
-  say open; on 4 live missions 52 of 118 legs serve no Done-when item, 24 of 30 items met by a done leg (trace.json).
-  Fable review 12-08 (fable-review.md in work tmp): lifecycle A first, then a cut L (how: kind + handoff How block, a
-  read-only trace script, the Done-when review); defer --serves; cut questions at leg now and Needs / Waits on.
-- lifecycle (ask, 12-08): the six questions of the 100x skill on the mission lifecycle, from lead-cmds.ts, measured on
-  the ledgers and the Paseo agent records (lifecycle-six.md in the work tmp folder 2026-12-08-100x-skill). Broken: start
-  always writes gen 1 (CLAUDE.md says it rises); retire writes the ledger before it archives (a failed archive leaves a
-  "retired" mission with a lead); one mission has two leads. Pick A: a read-only lifecycle check script first, then the
-  fixes (behavior change: Duke's yes).
+- what-to-note and lifecycle: done 12-08 (see Done). Next: install (ask: switch.ts, so live leads get them), then end.
+  Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
+  half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
@@ -122,7 +127,14 @@ Shapes:
 - 2026-12-04, rules (Duke): a report showed as escaped text (easel/embed 02:56: road opened with ````, closed with ```).
   The road (lead) and the board (reporter) now go "in a code block that opens and closes with three backticks".
 
+- 2026-12-08 ~05:35, lifecycle and what-to-note: "go for 2 rounds with fable till we got all good": the yes for the text
+  and behavior changes of lifecycle A and the L-cut (gen, retire order, how:, the Done-when review, the State warning).
+- 2026-12-08 ~05:50: "even way better if those check can turn onto code so that won't be judgement per turn": a
+  Done-when item is proven by the check of stream dw.<n>, run by the tool, not by the lead's word.
+
 ## Waiting on the human
+- 2026-12-08, install (ask): install the binary with switch.ts (`bun scripts/switch.ts`; back: `bun scripts/switch.ts back`).
+  Pick: yes now. My try was stopped by the safety check, so it waits on the human's yes or the human runs it.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
