@@ -92,6 +92,8 @@ Shapes:
   12-08 the human's three layers (abstract = the page, plan = legs, task = streams) widen D to pick L: each layer asks its
   questions when the routine crosses into it; a Done-when review closes the loop. Measured: 10 of 13 retired pages still
   say open; on 4 live missions 52 of 118 legs serve no Done-when item, 24 of 30 items met by a done leg (trace.json).
+  Fable review 12-08 (fable-review.md in work tmp): lifecycle A first, then a cut L (how: kind + handoff How block, a
+  read-only trace script, the Done-when review); defer --serves; cut questions at leg now and Needs / Waits on.
 - lifecycle (ask, 12-08): the six questions of the 100x skill on the mission lifecycle, from lead-cmds.ts, measured on
   the ledgers and the Paseo agent records (lifecycle-six.md in the work tmp folder 2026-12-08-100x-skill). Broken: start
   always writes gen 1 (CLAUDE.md says it rises); retire writes the ledger before it archives (a failed archive leaves a
