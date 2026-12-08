@@ -140,12 +140,14 @@ export const cmdLedger = operation({
       try { d.scope.run({ input: m }); } catch { mayWrite = false; }
       // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
       for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
-        // the bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, a tab as two signs
-        const chk = x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+        // the bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, a tab as two signs.
+        // A dw.<n> stream (no bash CLI had one) runs its check as written, so its result is of that check.
+        const dwx = DW.test(x.stream), chk = dwx ? x.check : x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
         if (mayWrite) d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } });
-        h.say(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
+        h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
+        if (dwx && !mayWrite) h.say(`    not written: this ledger is not yours, so the review of ${m.p}/${m.s} keeps its last result`);
       }
       const open = d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open);
       const kinds = t.groupBy(open.filter((x) => x.check !== "").map((x) => x.proof), (x) => x).map((g) => `${g.length} ${g[0] ?? ""}`).join(", ");
@@ -174,7 +176,7 @@ export const missionPage = operation({
     const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
     // the list items at the start of a line (- * 1. 1)), none in a fenced block
     const body = sec.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
-    const items = [...body.matchAll(/^(?:[-*] |\d+[.)] )(.*)$/gm)].map((x) => t.cut(t.txt(x[1] ?? ""), 110));
+    const items = [...body.matchAll(/^(?:[-*] |\d+[.)] )(.*)$/gm)].filter((x) => !/^[-*_\s]*$/.test(x[1] ?? "")).map((x) => t.cut(t.txt(x[1] ?? ""), 110));
     return { path, text, items };
   },
 });
@@ -229,7 +231,7 @@ export const cmdLeg = operation({
         h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path)));
         // each item with the last result of its stream dw.<n>: what code says, before anyone judges
         const all2 = [...lines, line], dw = new Map(d.lstate.run({ input: all2 }).filter((x) => DW.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
-        const good = (x: StreamState | undefined): boolean => x?.res === "ok" && (x.res_proof === "behavior" || x.res_proof === "fact");
+        const good = (x: StreamState | undefined): boolean => x?.res === "ok" && x.res_proof === "behavior";  // as proven on the road
         const said = (s: string): string => t.S(t.last(lines.filter((l) => l.stream === s && l.kind === "open"))?.text ?? "");
         const mark = (n: number): string => {
           const x = dw.get(n);
@@ -239,7 +241,7 @@ export const cmdLeg = operation({
           if (x.proof === "todo") return `·  dw.${n} is a step you do (tool:): no run proves it`;
           if (x.res === "") return `·  dw.${n} not run since its check was set: --verify`;
           if (good(x)) return `✔  dw.${n} ok ${x.res_proof} ${at}`;
-          if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: a file or a word exists, not proof`;
+          if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: ${x.res_proof === "fact" ? "git state" : "a file or a word exists"}, not a run of the tests or the app`;
           return `✖  dw.${n} ${x.res} ${at}`;
         };
         const n = pg.items.length, ok = pg.items.filter((_, i) => good(dw.get(i + 1))).length;

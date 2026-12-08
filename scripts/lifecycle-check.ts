@@ -40,15 +40,16 @@ export function lifecycle(ledgers: Record<string, J[]>, recs: readonly Rec[], no
     if (twice.length > 0) add("gen-unique", "fail", `gen ${twice.join(", ")} taken by more than one lead (gens: ${gens.join(", ")})`);
     // retired: Paseo and the ledger agree
     const ret = lines.filter((l) => l?.kind === "step" && typeof l.text === "string" && l.text.startsWith("retired: ")).map((l) => String(l.t)).at(-1) ?? "";
-    const newest = rs.at(-1);
     // a lead began after the retire when it was made after it, or wrote the ledger after it (adopt: an older chat)
     const began = (r: Rec): boolean => Date.parse(r.createdAt) > Date.parse(ret)
-      || lines.some((l) => typeof l?.by === "string" && l.by.includes(id7(r)) && Date.parse(String(l.t)) > Date.parse(ret));
+      || lines.some((l) => [l?.by, l?.ran_by].some((w) => typeof w === "string" && w.includes(id7(r))) && Date.parse(String(l.t)) > Date.parse(ret));
     const afterRet = (r: Rec): boolean => ret !== "" && !began(r);
-    if (newest && rs.every((r) => !live(r))) {
-      if (!afterRet(newest)) {
-        if (rs.every((r) => r.labels.role === "retired")) add("retired-agree", "legacy", "retired in Paseo, no retired line in the ledger (a retire from before that line)");
-        else add("retired-agree", "fail", `every lead archived, but no retire: ${rs.filter((r) => r.labels.role !== "retired").map(id7).join(", ")} kept role lead and the ledger has no retired line after it`);
+    if (rs.length > 0 && rs.every((r) => !live(r))) {
+      // the leads with no retired line after them (each lead, not the newest made: adopt makes a lead of an older chat)
+      const late = rs.filter((r) => !afterRet(r));
+      if (late.length > 0) {
+        if (late.every((r) => r.labels.role === "retired")) add("retired-agree", "legacy", "retired in Paseo, no retired line in the ledger (a retire from before that line)");
+        else add("retired-agree", "fail", `every lead archived, but no retire: ${late.filter((r) => r.labels.role !== "retired").map(id7).join(", ")} kept role lead and the ledger has no retired line after it`);
       }
     } else for (const r of rs.filter((x) => live(x) && afterRet(x))) add("retired-agree", "fail", `the ledger says retired (${ret}) but lead ${id7(r)} is not archived (${r.lastStatus ?? "?"}): a retire that stopped half way`);
     // a closed lead is retired or started again

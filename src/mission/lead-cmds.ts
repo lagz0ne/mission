@@ -318,8 +318,10 @@ export const cmdRetire = operation({
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }
     // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said open
     const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
-    // the first State line of the page (State: open., **State:** open): a word "State: open" further down is prose
-    const st = pg && pg.text !== "" ? (/^[\s>*_-]*State:?[*_]*\s*([A-Za-z]+)/m.exec(pg.text)?.[1] ?? "").toLowerCase() : null;
+    // the first "State:" in the head of the page, before its first ## (the pages say "... Agreed by the human: <date>.
+    // State: open."; **State**: open and State: **done** too); one further down is prose
+    const head = pg ? (pg.text.split(/^## /m)[0] ?? "") : "";
+    const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
   },

@@ -37,6 +37,18 @@ describe("lifecycle check", () => {
     const lines = [retired("2026-12-04T00:00:00Z"), { t: "2026-12-05T00:00:00Z", by: "paseo-aaaaaaa3", stream: "-", kind: "step", text: "adopted" }];
     expect(rules(lifecycle({ "p/ad": lines }, recs, NOW))).toEqual([]);
   });
+  test("adopt that only ran a verify after the retire (ran_by) began after it: no half retire", () => {
+    const recs = [rec("aaaaaaa1", "p/v", { role: "retired", archived: "2026-12-02T00:00:00Z" }), rec("aaaaaaa2", "p/v", { gen: "2", created: "2026-11-30T00:00:00Z" })];
+    const lines = [retired("2026-12-02T00:00:00Z"), { t: "2026-12-03T00:00:00Z", by: "mission", ran_by: "paseo-aaaaaaa2", stream: "x", kind: "result", res: "ok" }];
+    expect(rules(lifecycle({ "p/v": lines }, recs, NOW))).toEqual([]);
+  });
+  test("an older chat that adopted after the retire, then archived by hand with role lead: fail", () => {
+    const recs = [rec("aaaaaaa2", "p/h", { gen: "2", created: "2026-11-30T00:00:00Z", archived: "2026-12-04T00:00:00Z" }), rec("aaaaaaa1", "p/h", { role: "retired", created: "2026-12-01T00:00:00Z", archived: "2026-12-02T00:00:00Z" })];
+    const lines = [retired("2026-12-02T00:00:00Z"), { t: "2026-12-03T00:00:00Z", by: "paseo-aaaaaaa2", stream: "-", kind: "step", text: "took over" }];
+    const f = lifecycle({ "p/h": lines }, recs, NOW);
+    expect(rules(f)).toEqual(["p/h retired-agree fail"]);
+    expect(f[0]?.text).toContain("aaaaaaa");
+  });
   test("retired in Paseo only: legacy; archived outside retire: fail", () => {
     const recs = [rec("aaaaaaa1", "p/legacy", { role: "retired", archived: "2026-11-29T00:00:00Z" }), rec("bbbbbbb1", "p/hand", { archived: "2026-12-02T00:00:00Z" })];
     expect(rules(lifecycle({ "p/legacy": [], "p/hand": [] }, recs, NOW))).toEqual(["p/legacy retired-agree legacy", "p/hand retired-agree fail"]);

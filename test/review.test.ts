@@ -31,11 +31,11 @@ describe("Done-when review", () => {
     await run(["open", "gamma/solo", "dw.2", "the second thing is live", "--check", "test -f docs/missions/solo.md", "--leg", "a", "--baseline-ok", "the page is there"]);
     await run(["open", "gamma/solo", "dw.3", "a third", "--check", "test -f no-such-file", "--leg", "a"]);
     const v = await run(["ledger", "gamma/solo", "--verify"]);
-    expect(v.stdout).toContain("  dw.1: ok [behavior]");  // closed, run again
+    expect(v.stdout).toContain("  dw.1 (closed): ok [behavior]");  // closed, run again
     const r = await run(["leg", "gamma/solo", "a", "done", "shipped"]);
     expect(r.stdout).toContain("Done when: 1 of 2 items proven by a check that runs the tests or the app\n");
     expect(r.stdout).toMatch(/  1\. The first thing works  ✔  dw\.1 ok behavior \S+ \S+, closed\n       dw\.1: the first thing works\n/);
-    expect(r.stdout).toMatch(/  2\. The second thing is live  ✔\? dw\.2 ok proxy .*: a file or a word exists, not proof\n/);
+    expect(r.stdout).toMatch(/  2\. The second thing is live  ✔\? dw\.2 ok proxy .*: a file or a word exists, not a run of the tests or the app\n/);
     expect(r.stdout).toContain("  dw.3: no such item on the page (it has 2): renumbered?\n");
   });
   test("no page, or a page with no Done when: the road end says so, and no 'All proven'", async () => {
@@ -55,6 +55,34 @@ describe("Done-when review", () => {
     await run(["leg", "gamma/solo", "a", "now", "the first"]);
     expect((await run(["leg", "gamma/solo", "a", "done", "shipped"])).stdout).not.toContain("review Done when");
     expect((await run(["leg", "gamma/solo", "end", "now", "Done when 1-2"])).stdout).toContain("review Done when in docs/missions/solo.md");
+  });
+  test("a dw check with a backslash: verify runs it as written, so a check that passes stays proven", async () => {
+    buildWorld(); page("open");
+    writeFileSync(join(ROOT, "proj", "gamma", "a.b"), "x");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "echo smoke; test -f 'a\\.b' || test -f a.b", "--leg", "a", "--baseline-ok", "there"]);
+    expect((await run(["ledger", "gamma/solo", "--verify"])).stdout).toContain("  dw.1: ok [behavior]");
+    expect((await run(["leg", "gamma/solo", "a", "done", "shipped"])).stdout).toMatch(/1\. The first thing works  ✔  dw\.1 ok behavior/);
+  });
+  test("a rule in Done when is no item", async () => {
+    buildWorld();
+    mkdirSync(join(ROOT, "proj", "gamma", "docs", "missions"), { recursive: true });
+    writeFileSync(join(ROOT, "proj", "gamma", "docs", "missions", "solo.md"), "# m: solo\n\nState: open.\n\n## Done when\n1. One\n\n* * *\n\n2) Two\n```\n- not an item\n```\n");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    const r = await run(["leg", "gamma/solo", "a", "done", "shipped"]);
+    expect(r.stdout).toContain("Done when: 0 of 2 items");
+    expect(r.stdout).toContain("  2. Two  ·  no stream dw.2\n");
+  });
+  test("retire reads State at the end of the header line, as the pages of this repo write it", async () => {
+    buildWorld();
+    const write1 = (head: string) => mkdirSync(join(ROOT, "proj", "gamma", "docs", "missions"), { recursive: true }) && writeFileSync(join(ROOT, "proj", "gamma", "docs", "missions", "solo.md"), `# m: solo\n\n${head}\n\n## Done when\n1. One\n\n## Notes\nState: open is what a page says first.\n`);
+    write1("Lead: the lead of solo. Agreed by the human: 2026-12-01. State: open.");
+    let r = await run(["retire", "gamma/solo"]);
+    expect(r.stdout).toContain("still says State: open");
+    buildWorld(); write1("**State**: **done** 2026-12-08");
+    r = await run(["retire", "gamma/solo"]);
+    expect(r.stdout).not.toContain("still says State: open");
+    expect(r.stdout).not.toContain("has no State line");
   });
   test("retire says when the page still says open, and not when it says done", async () => {
     buildWorld(); page("open");
