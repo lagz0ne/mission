@@ -1,7 +1,7 @@
 // The lifecycle fixes of road-loop (the human's yes 12-08): a start takes the next gen, a retire writes the ledger only
 // after its leads are archived.
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadState } from "./fake-paseo.ts";
@@ -55,5 +55,50 @@ describe("lifecycle fixes", () => {
     setState((st) => { st.fail = {}; });
     expect((await run(["retire", `alpha/${a1}`])).code).toBe(0);
     expect(ledger("alpha", a1).slice(before.length)).toContain('"text":"retired: ');
+  });
+  test("a retire run again after an archive failed half way still lists the files the archived lead edited", async () => {
+    buildWorld();
+    const fx = fixtures(), A = agents(fx), a1 = fx.missions.alpha[1] ?? "", dir = join(ROOT, "proj", "alpha");
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(0);
+    writeFileSync(join(dir, "half.txt"), "not shipped\n");
+    appendFileSync(join(ROOT, "home", ".claude", "projects", "p1", A.l1.sessionId + ".jsonl"), JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: join(dir, "half.txt") } }] } }) + "\n");
+    // the first run archived l1 and made it retired, then stopped before the ledger
+    const labels = { ...A.l1.labels, role: "retired" };
+    setState((st) => { for (const a of st.agents) if (a.id === A.l1.id) { a.archivedAt = "2026-12-01T03:00:00.000Z"; a.labels = labels; } });
+    writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", A.l1.id + ".json"), JSON.stringify({ id: A.l1.id, labels, createdAt: A.l1.createdAt, archivedAt: "2026-12-01T03:00:00.000Z", persistence: { sessionId: A.l1.sessionId } }));
+    // every author of the ledger needs an agent record, or retire stops with no word (a bash bug, kept)
+    for (const by of new Set(ledger("alpha", a1).match(/"by":"paseo-[0-9a-f]+"/g) ?? [])) {
+      const id = `${by.slice(12, -1)}-0000-4000-8000-000000000000`;
+      writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", id + ".json"), JSON.stringify({ id, labels: {} }));
+    }
+    const r = await run(["retire", `alpha/${a1}`]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("  half.txt\n");
+    expect(ledger("alpha", a1)).toContain("uncommitted files its leads edited: 1 (half.txt )");
+  });
+  test("the files of this generation only: a lead from before the last retire is left out, a stream's own 'retired:' step moves nothing", async () => {
+    buildWorld();
+    const fx = fixtures(), A = agents(fx), a1 = fx.missions.alpha[1] ?? "", dir = join(ROOT, "proj", "alpha");
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(0);
+    const edits = (a: { sessionId: string }, f: string) => {
+      writeFileSync(join(dir, f), "not shipped\n");
+      appendFileSync(join(ROOT, "home", ".claude", "projects", "p1", a.sessionId + ".jsonl"), JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: join(dir, f) } }] } }) + "\n");
+    };
+    edits(A.l1, "half.txt"); edits(A.gone, "old.txt");
+    for (const by of new Set(ledger("alpha", a1).match(/"by":"paseo-[0-9a-f]+"/g) ?? [])) {
+      const id = `${by.slice(12, -1)}-0000-4000-8000-000000000000`;
+      writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", id + ".json"), JSON.stringify({ id, labels: {} }));
+    }
+    // the last retire of the mission was on 11-29 (gone, made 11-28, was of that generation); a stream step at 11-30 12:00 says "retired: " too
+    appendFileSync(join(ROOT, "ledgers", "alpha", a1 + ".jsonl"), [{ t: "2026-11-29T00:00:00Z", by: "human", stream: "-", kind: "step", text: "retired: 0 open streams parked; claims freed: none" },
+      { t: "2026-11-30T12:00:00Z", by: "human", stream: "x", kind: "step", text: "retired: the old flag" }].map((l) => JSON.stringify(l) + "\n").join(""));
+    const labels = { ...A.l1.labels, role: "retired" };
+    setState((st) => { for (const a of st.agents) if (a.id === A.l1.id) { a.archivedAt = "2026-12-01T03:00:00.000Z"; a.labels = labels; } });
+    writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", A.l1.id + ".json"), JSON.stringify({ id: A.l1.id, labels, createdAt: "2026-11-30T08:00:00.000Z", persistence: { sessionId: A.l1.sessionId } }));
+    writeFileSync(join(ROOT, "home", ".paseo", "agents", "d1", A.gone.id + ".json"), JSON.stringify({ id: A.gone.id, labels: { ...A.gone.labels, role: "retired" }, createdAt: "2026-11-28T08:00:00.000Z", persistence: { sessionId: A.gone.sessionId } }));
+    const r = await run(["retire", `alpha/${a1}`]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("  half.txt\n");
+    expect(r.stdout).not.toContain("old.txt");
   });
 });

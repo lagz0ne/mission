@@ -279,7 +279,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -288,7 +288,14 @@ export const cmdRetire = operation({
     else { if (a[0] === undefined) throw new Die("give <project>/<slug>"); m = d.split.run({ input: a[0] }); }
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
-    const dirty = d.dirtyOf.run({ input: { m, ids } }), f = d.lfile.run({ input: m }), by = d.actor.run();
+    const f = d.lfile.run({ input: m }), by = d.actor.run();
+    // a retire run again after an archive failed half way: paseo ls no longer lists the leads it archived, but their
+    // edits are this generation's too. Add every lead record of the mission made after the last retired line (one
+    // with no createdAt too: better a file listed once more than a file lost) (Fable 12-08).
+    const lastRet = d.hasData.run({ input: f }) ? Date.parse(t.S(t.last(d.readLedger.run({ input: f }).filter((l) => l.kind === "step" && l.stream === "-" && t.S(l.text).startsWith("retired: ")))?.t ?? "")) : Number.NaN;
+    const gone = d.agentIndex.run().filter((x) => !x.bad && x.project === m.p && x.mission === m.s && (x.role === "lead" || x.role === "retired") && x.id7 !== ""
+      && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
+    const dirty = d.dirtyOf.run({ input: { m, ids: [...ids, ...new Set(gone)] } });
     const held = d.hasData.run({ input: f }) ? (d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? []).join(" ") : "";
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
