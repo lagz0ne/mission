@@ -101,7 +101,9 @@ Shapes:
   cold/procedure.md on 3 legs done after the kind words, nearly all notes with kind words: card only 1 right, 1 part,
   13 missing of 15; card + handoff 2 right, 5 part, 8 missing; 9 of 15 never noted anywhere (3 are repo how-tos the
   repo's CLAUDE.md holds). Kind words changed labels, not what gets noted. Raw files: cold/retest/.
-- what-to-note and lifecycle: done 12-08 (see Done). Next: install (ask: switch.ts, so live leads get them), then end.
+- what-to-note and lifecycle: done 12-08 (see Done). Fable round 3 (12-08 07:5x): the 2 deferred findings and 10 more
+  fixed (smoke/e2e parsed as a command; retire run again keeps the files of leads already archived; dw by words),
+  confirm pass all good (work tmp fable-r3.md, fable-r3b.md). Next: install (ask), six (ask), then end.
   Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
   half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
@@ -131,8 +133,17 @@ Shapes:
   and behavior changes of lifecycle A and the L-cut (gen, retire order, how:, the Done-when review, the State warning).
 - 2026-12-08 ~05:50: "even way better if those check can turn onto code so that won't be judgement per turn": a
   Done-when item is proven by the check of stream dw.<n>, run by the tool, not by the lead's word.
+- 2026-12-08 ~07:42: "Fix all 7 open findings" (of the Fable card): the yes for these output changes: smoke and e2e
+  count as behavior only as the command that runs (a check "echo smoke; ..." is a proxy now; test/golden-delta.ts
+  smokeWord and proxied record it); the review matches item and dw stream by words ("? dw.n names another item",
+  "(the item moved: its stream is dw.k)", "matches no item on the page"); one more line in REVIEW_HINT.
+- 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
+  Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
+- 2026-12-08, six (ask): fold the six parts into the road and the lead rules: an ask leg names the legs it shapes and
+  when it is asked again; a start-of-turn reminder for the road, so the Stop hook no longer makes a lead send a report
+  twice (create/policy-service, 07:39). Pick: yes, a design round with Fable first.
 - 2026-12-08, install (ask): install the binary with switch.ts (`bun scripts/switch.ts`; back: `bun scripts/switch.ts back`).
   Pick: yes now. My try was stopped by the safety check, so it waits on the human's yes or the human runs it.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
