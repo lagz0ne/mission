@@ -86,6 +86,11 @@ Shapes:
   repo's CLAUDE.md holds). Kind words changed labels, not what gets noted. Raw files: cold/retest/.
 - what-to-note (ask, 12-07): pick A, one rule line at done naming ids, paths and commands for the next session, retest a
   day later; B close road-loop, the goal recorded as not met; C next-session facts go to the handoff.
+- lifecycle (ask, 12-08): the six questions of the 100x skill on the mission lifecycle, from lead-cmds.ts, measured on
+  the ledgers and the Paseo agent records (lifecycle-six.md in the work tmp folder 2026-12-08-100x-skill). Broken: start
+  always writes gen 1 (CLAUDE.md says it rises); retire writes the ledger before it archives (a failed archive leaves a
+  "retired" mission with a lead); one mission has two leads. Pick A: a read-only lifecycle check script first, then the
+  fixes (behavior change: Duke's yes).
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
