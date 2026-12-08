@@ -84,8 +84,11 @@ Shapes:
   cold/procedure.md on 3 legs done after the kind words, nearly all notes with kind words: card only 1 right, 1 part,
   13 missing of 15; card + handoff 2 right, 5 part, 8 missing; 9 of 15 never noted anywhere (3 are repo how-tos the
   repo's CLAUDE.md holds). Kind words changed labels, not what gets noted. Raw files: cold/retest/.
-- what-to-note (ask, 12-07): pick A, one rule line at done naming ids, paths and commands for the next session, retest a
-  day later; B close road-loop, the goal recorded as not met; C next-session facts go to the handoff.
+- what-to-note (ask, 12-07; pick D since 12-08, the human's idea): the routine asks the six questions (100x skill) at the
+  moment each fits, only when the leg's notes lack that kind: leg now asks state + preconditions; open keeps transitions
+  (the check) plus a new kind how: for commands; leg done asks postconditions + invariants; retire and the handoff ask
+  liveness. The 30 cold-start questions sort into state 10, transitions 10, pre 3, post 3, invariants 4. Output change:
+  Duke's yes. Older options: A one rule line at done; B close road-loop; C facts to the handoff.
 - lifecycle (ask, 12-08): the six questions of the 100x skill on the mission lifecycle, from lead-cmds.ts, measured on
   the ledgers and the Paseo agent records (lifecycle-six.md in the work tmp folder 2026-12-08-100x-skill). Broken: start
   always writes gen 1 (CLAUDE.md says it rises); retire writes the ledger before it archives (a failed archive leaves a
