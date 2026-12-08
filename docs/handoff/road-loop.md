@@ -104,7 +104,10 @@ Shapes:
 - what-to-note and lifecycle: done 12-08 (see Done). Fable round 3 (12-08 07:5x): the 2 deferred findings and 10 more
   fixed (smoke/e2e parsed as a command; retire run again keeps the files of leads already archived; dw by words),
   confirm pass all good (work tmp fable-r3.md, fable-r3b.md). Installed 12-08 08:13 (the human's yes; binary from
-  e0e874a; back: `bun scripts/switch.ts back`). Next: six (ask), then end.
+  e0e874a; back: `bun scripts/switch.ts back`). Leg six built 12-08 (53cd35b): --waits, "shapes:" and
+  "asked Nd ago" on the road, the question again when a waiting leg starts, the question rule, the Stop block asks for
+  the road alone; both cores. Fable: design rework then ready, code fix first then all good; offload 418 pass. The live
+  Stop hook is ~/.local/bin/lead-budget.mjs, so the Stop text reaches leads only with six-live. Next: six-live (ask), end.
   Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
   half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
@@ -138,13 +141,14 @@ Shapes:
   count as behavior only as the command that runs (a check "echo smoke; ..." is a proxy now; test/golden-delta.ts
   smokeWord and proxied record it); the review matches item and dw stream by words ("? dw.n names another item",
   "(the item moved: its stream is dw.k)", "matches no item on the page"); one more line in REVIEW_HINT.
+- 2026-12-08 08:24: "yes to all three: build leg six": the Stop block text in the core, --waits with the road's
+  "shapes:" and "asked Nd ago", the question rule (two clauses, no six note).
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
-- 2026-12-08, six (ask): design v2 (work tmp six-design-v2.md, Fable ready for the human). Three asks, pick yes to all:
-  the Stop block asks for the road alone (frozen core text); --waits <ask> on legs and the road's "shapes:" and
-  "asked Nd ago" lines; the six as two clauses in the ask text (Transitions, Liveness), no six note.
+- 2026-12-08, six-live (ask): build and switch the binary (53cd35b), and change line 63 of the live Stop hook
+  ~/.local/bin/lead-budget.mjs (bash era, not in a repo; backup kept in work tmp) to ask for the road alone. Pick: yes now.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
