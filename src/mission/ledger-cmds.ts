@@ -143,7 +143,7 @@ export const cmdLedger = operation({
         // the bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, a tab as two signs.
         // A dw.<n> stream (no bash CLI had one) runs its check as written, so its result is of that check.
         const dwx = DW.test(x.stream), chk = dwx ? x.check : x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
-        if (chk.startsWith("tool:")) { h.say(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
+        if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
         if (mayWrite) d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } });
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
