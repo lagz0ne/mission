@@ -89,6 +89,9 @@ Shapes:
   (the check) plus a new kind how: for commands; leg done asks postconditions + invariants; retire and the handoff ask
   liveness. The 30 cold-start questions sort into state 10, transitions 10, pre 3, post 3, invariants 4. Output change:
   Duke's yes. Older options: A one rule line at done; B close road-loop; C facts to the handoff.
+  12-08 the human's three layers (abstract = the page, plan = legs, task = streams) widen D to pick L: each layer asks its
+  questions when the routine crosses into it; a Done-when review closes the loop. Measured: 10 of 13 retired pages still
+  say open; on 4 live missions 52 of 118 legs serve no Done-when item, 24 of 30 items met by a done leg (trace.json).
 - lifecycle (ask, 12-08): the six questions of the 100x skill on the mission lifecycle, from lead-cmds.ts, measured on
   the ledgers and the Paseo agent records (lifecycle-six.md in the work tmp folder 2026-12-08-100x-skill). Broken: start
   always writes gen 1 (CLAUDE.md says it rises); retire writes the ledger before it archives (a failed archive leaves a
