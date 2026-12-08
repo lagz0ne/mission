@@ -244,12 +244,35 @@ export const cmdLeg = operation({
           if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: ${x.res_proof === "fact" ? "git state" : "a file or a word exists"}, not a run of the tests or the app`;
           return `✖  dw.${n} ${x.res} ${at}`;
         };
-        const n = pg.items.length, ok = pg.items.filter((_, i) => good(dw.get(i + 1))).length;
-        // the stream's own words under its item, so an item that moved on the page shows beside the wrong check
-        const rows = pg.items.slice(0, 20).flatMap((x, i) => [`  ${i + 1}. ${t.cut(x, 70)}  ${mark(i + 1)}`, ...(dw.has(i + 1) ? [`       dw.${i + 1}: ${t.oneLine(t.txt(said(`dw.${i + 1}`)), 70)}`] : [])]);
-        const stray = [...dw.keys()].filter((k) => k > n).sort((a, b) => a - b).map((k) => `dw.${k}`);
+        // an item and its stream by their words, not only by place (Fable 12-08): the same text first, then the most words
+        // shared both ways (more than half of each side's words), the place breaking a tie. An item with no words to
+        // compare (CI ok) keeps its place. A stream that names another item does not count for this one.
+        const STOP = new Set(["the", "and", "for", "with", "are", "its", "that", "this", "from", "has", "have", "not", "all", "any", "one", "can", "when", "into", "each",
+          "should", "must", "does", "then", "there", "will", "was", "were", "been", "also", "only", "just", "more", "than", "them", "they", "our", "your", "you"]);
+        const n = pg.items.length, norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        const words = (s: string): string[] => [...new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])].filter((w) => !STOP.has(w));
+        const score = (item: string, i: number, k: number): number => {
+          const s = said(`dw.${k}`), place = k === i + 1 ? 0.001 : 0;
+          if (norm(item) !== "" && norm(item) === norm(s)) return 2 + place;
+          const wi = words(item), ws = words(s);
+          if (wi.length === 0 || ws.length === 0) return place > 0 ? place : 0;
+          const both = wi.filter((x) => ws.includes(x)).length;
+          return both * 2 > wi.length && both * 2 > ws.length ? both / new Set([...wi, ...ws]).size + place : 0;
+        };
+        const pairs = pg.items.flatMap((x, i) => [...dw.keys()].map((k) => ({ i, k, s: score(x, i, k) }))).filter((p) => p.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
+        const of: (number | undefined)[] = pg.items.map(() => undefined), used = new Set<number>();
+        for (const p of pairs) if (of[p.i] === undefined && !used.has(p.k)) { of[p.i] = p.k; used.add(p.k); }
+        const ok = of.filter((k) => k !== undefined && good(dw.get(k))).length;
+        const row = (x: string, i: number): string[] => {
+          const k = of[i], at = `  ${i + 1}. ${t.cut(x, 70)}  `;
+          if (k === undefined) return dw.has(i + 1) ? [`${at}?  dw.${i + 1} names another item: close it and open it again with this item's words (the check can stay)`, `       dw.${i + 1}: ${t.oneLine(t.txt(said(`dw.${i + 1}`)), 70)}`] : [`${at}${mark(i + 1)}`];
+          return [`${at}${mark(k)}${k === i + 1 ? "" : ` (the item moved: its stream is dw.${k})`}`, `       dw.${k}: ${t.oneLine(t.txt(said(`dw.${k}`)), 70)}`];
+        };
+        // the stream's own words under its item
+        const rows = pg.items.slice(0, 20).flatMap(row);
+        const stray = [...dw.keys()].filter((k) => !used.has(k) && (k > n || of[k - 1] !== undefined)).sort((a, b) => a - b).map((k) => `dw.${k}`);
         h.out([`Done when: ${ok} of ${n} items proven by a check that runs the tests or the app`, ...rows, ...(n > 20 ? [`  … ${n - 20} more`] : []),
-          ...(stray.length > 0 ? [`  ${stray.join(", ")}: no such item on the page (it has ${n}): renumbered?`] : [])].join("\n") + "\n");
+          ...(stray.length > 0 ? [`  ${stray.join(", ")}: matches no item on the page (it has ${n}): renumbered?`] : [])].join("\n") + "\n");
         h.out(REVIEW_END.replaceAll("KEY", key));
       }
     }

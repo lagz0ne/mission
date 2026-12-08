@@ -14,7 +14,8 @@ export const DONE_HINT = 'hint: no note on leg LEG; the next session knows only 
  *  KEY and PAGE are filled in; the items of the page and the result of each dw check follow. */
 export const REVIEW_HINT = "the road is at its end: review Done when in PAGE before the mission is done. Item n is proven by stream dw.n: its check, run by the tool, passes and runs the tests or the app (code, not a judgement):\n" +
   '  mission open KEY dw.<n> "<the item>" --check "<a command that fails until it holds>" --leg <the leg that makes it true>\n' +
-  "  Best when that leg starts, while the check still fails; a check that passes already needs --baseline-ok \"<why>\".\n";
+  "  Best when that leg starts, while the check still fails; a check that passes already needs --baseline-ok \"<why>\".\n" +
+  "  Give the stream the item's own words: the review finds an item's stream by them when the page is renumbered.\n";
 /** The end of the review: KEY is filled in. */
 export const REVIEW_END = "  mission ledger KEY --verify runs every dw check again, closed ones too. See this again: mission leg KEY end now\n" +
   "  An item no command can prove: a note with its evidence (mission note KEY <leg> \"found: dw.<n>: ...\"), and tell the human which items rest on a note: the human decides. A missing one: a leg (mission leg KEY <leg> next \"...\").\n" +

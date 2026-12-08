@@ -36,7 +36,9 @@ const fenced = (s: string): string => s
 const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
-  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)));
+  // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
+  const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
+  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? proxied(v) : v]));
   const key = GEN2[name];
   if (!key) return { ...gold, wrote };
   const [p = "", s = ""] = key.split("/");
@@ -49,4 +51,15 @@ export const lifecycleFix = (name: string, gold: Gold): Gold => {
 };
 
 /** What the binary prints where the bash CLI printed `s` (on stdout, for the step `argv`). */
-export const delta = (s: string, argv: readonly string[] = []): string => hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv);
+// smoke and e2e count as behavior only as the command that runs (Fable 12-08); the bash CLI took the bare word, so
+// its "echo smoke; exit 1" was behavior, and is a proxy now
+// (the stream b.1 of gamma/fresh, "write a road and streams": each line about it, and the count of proof kinds)
+const smokeWord = (s: string, argv: readonly string[]): string => {
+  const c = argv[argv.indexOf("--check") + 1] ?? "", a = argv.join(" ");
+  if (argv.includes("--check") && /^echo (smoke|e2e)[;\s]/.test(c)) return s.replaceAll("[behavior]", "[proxy]").replace("(check: behavior,", "(check: proxy,");
+  if (!a.includes("gamma/fresh") && !(argv[0] === "news" && argv[1] === "gamma")) return s;
+  return s.split("\n").map((l) => (/\bb\.1\b|echo smoke/.test(l) ? l.replace(/\bbehavior\b/, "proxy") : l))
+    .join("\n").replace("proof: 1 behavior, 3 proxy, 1 todo", "proof: 4 proxy, 1 todo")
+    .replace(/ · 1 proven by a run( · |$)/m, " · 0 proven by a run$1").replace(/^  ✔  b( +)second leg/m, (_, sp: string) => `  ✔? b${sp}second leg`);
+};
+export const delta = (s: string, argv: readonly string[] = []): string => smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv);

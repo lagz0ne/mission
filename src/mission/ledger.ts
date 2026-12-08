@@ -37,7 +37,30 @@ export const readLedger = operation({
   },
 });
 
-const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl|go test|cargo test|vp test|vp run test)([^a-z0-9]|$)|(bun|npm|pnpm|yarn)( run)? (test|smoke|e2e|ship|check:tests)|smoke|e2e|design[-:]proof|verify-[a-z0-9-]+\//;
+const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl|go test|cargo test|vp test|vp run test)([^a-z0-9]|$)|(bun|npm|pnpm|yarn)( run)? (test|smoke|e2e|ship|check:tests)|design[-:]proof|verify-[a-z0-9-]+\//;
+// smoke and e2e count only as the command that runs, not as a word anywhere: grep -q smoke package.json and
+// test -f test/e2e/a.ts only show that a word or a file exists (Fable 12-08). A check is cut into its commands (quoted
+// text dropped first); a command runs smoke when its program, or the script a runner is given, has the word.
+const LEAD = new Set(["if", "then", "do", "else", "elif", "while", "until", "!", "time", "env", "exec", "nohup", "{"]);
+const RUNNER = new Set(["bash", "sh", "zsh", "node", "bun", "deno", "tsx", "python", "python3", "make", "just", "npx", "bunx", "npm", "pnpm", "yarn", "docker", "podman"]);
+const SUB = new Set(["run", "exec", "compose", "x", "dlx"]);
+const runsSmoke = (check: string): boolean => check.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, " ")
+  .split(/\n|\\n|;|&&|\|\||\||\(|\)|`|\$\(/).some((cmd) => {
+    const w = cmd.trim().split(/\s+/).filter((x) => x !== "");
+    let i = 0;
+    for (;;) {
+      const x = w[i] ?? "";
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || LEAD.has(x)) i++;
+      else if (x === "timeout") i += /^\d/.test(w[i + 1] ?? "") ? 2 : 1;
+      else break;
+    }
+    const prog = w[i] ?? "", isWord = (x: string): boolean => /smoke|e2e/.test(x) && !x.includes("=");
+    if (isWord(prog)) return true;
+    if (!RUNNER.has(prog.replace(/.*\//, ""))) return false;
+    let j = i + 1;
+    while (j < w.length && ((w[j] ?? "").startsWith("-") || SUB.has(w[j] ?? ""))) j++;
+    return isWord(w[j] ?? "");
+  });
 const FACT = /git (log|merge-base|cat-file|rev-parse|branch --contains|tag --contains)|(^|[^a-z0-9])gh /;
 /** The proof kind of a check: behavior (runs tests or the app), fact (git state), proxy (a file or a word exists), todo (tool: step). */
 export const pkind = operation({
@@ -45,7 +68,7 @@ export const pkind = operation({
   run: (_, { input }: { input: string }): Proof => {
     if (input === "") return "none";
     if (input.startsWith("tool:")) return "todo";
-    if (BEHAVIOR.test(input)) return "behavior";
+    if (BEHAVIOR.test(input) || runsSmoke(input)) return "behavior";
     if (FACT.test(input)) return "fact";
     return "proxy";
   },

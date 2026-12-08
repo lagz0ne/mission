@@ -9,6 +9,7 @@ import { buildWorld, NOW, ROOT, settle } from "./world.ts";
 const run = async (argv: string[]) => { const r = await runApp({ argv }, NOW); settle(); return r; };
 const page = (state: string) => {
   mkdirSync(join(ROOT, "proj", "gamma", "docs", "missions"), { recursive: true });
+  writeFileSync(join(ROOT, "proj", "gamma", "smoke.sh"), "exit 0\n");  // a check that runs the app
   writeFileSync(join(ROOT, "proj", "gamma", "docs", "missions", "solo.md"), `# m: solo\n\nState: ${state}.\n\n## Goal\nA goal.\n\n## Done when\n1. The first thing works\n   on two lines\n- The second thing is live\n\n## Out\n- Not this\n`);
 };
 
@@ -26,7 +27,7 @@ describe("Done-when review", () => {
     buildWorld(); page("open");
     await run(["leg", "gamma/solo", "a", "now", "the first"]);
     // dw.1 runs the app (behavior), dw.2 only finds a file (proxy), dw.3 has no item on the page
-    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "echo smoke", "--leg", "a", "--baseline-ok", "it runs"]);
+    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "bash smoke.sh", "--leg", "a", "--baseline-ok", "it runs"]);
     await run(["close", "gamma/solo", "dw.1", "it holds"]);
     await run(["open", "gamma/solo", "dw.2", "the second thing is live", "--check", "test -f docs/missions/solo.md", "--leg", "a", "--baseline-ok", "the page is there"]);
     await run(["open", "gamma/solo", "dw.3", "a third", "--check", "test -f no-such-file", "--leg", "a"]);
@@ -36,7 +37,7 @@ describe("Done-when review", () => {
     expect(r.stdout).toContain("Done when: 1 of 2 items proven by a check that runs the tests or the app\n");
     expect(r.stdout).toMatch(/  1\. The first thing works  ✔  dw\.1 ok behavior \S+ \S+, closed\n       dw\.1: the first thing works\n/);
     expect(r.stdout).toMatch(/  2\. The second thing is live  ✔\? dw\.2 ok proxy .*: a file or a word exists, not a run of the tests or the app\n/);
-    expect(r.stdout).toContain("  dw.3: no such item on the page (it has 2): renumbered?\n");
+    expect(r.stdout).toContain("  dw.3: matches no item on the page (it has 2): renumbered?\n");
   });
   test("no page, or a page with no Done when: the road end says so, and no 'All proven'", async () => {
     buildWorld();
@@ -60,7 +61,7 @@ describe("Done-when review", () => {
     buildWorld(); page("open");
     writeFileSync(join(ROOT, "proj", "gamma", "a.b"), "x");
     await run(["leg", "gamma/solo", "a", "now", "the first"]);
-    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "echo smoke; test -f 'a\\.b' || test -f a.b", "--leg", "a", "--baseline-ok", "there"]);
+    await run(["open", "gamma/solo", "dw.1", "the first thing works", "--check", "bash smoke.sh; test -f 'a\\.b' || test -f a.b", "--leg", "a", "--baseline-ok", "there"]);
     expect((await run(["ledger", "gamma/solo", "--verify"])).stdout).toContain("  dw.1: ok [behavior]");
     expect((await run(["leg", "gamma/solo", "a", "done", "shipped"])).stdout).toMatch(/1\. The first thing works  ✔  dw\.1 ok behavior/);
   });
@@ -91,5 +92,44 @@ describe("Done-when review", () => {
     const r = await run(["retire", "gamma/solo"]);
     expect(r.stdout).not.toContain("still says State: open");
     expect(r.stdout).not.toContain("has no State line");
+  });
+  test("smoke and e2e count only as the command that runs, not as a word in it", async () => {
+    buildWorld(); page("open");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    const cases: [string, "proxy" | "behavior"][] = [
+      ["grep -q smoke docs/missions/solo.md || true", "proxy"], ["test -f test/e2e/a.ts || true", "proxy"], ["grep -Eq 'smoke|e2e' docs/missions/solo.md || true", "proxy"],
+      ["grep -q 'a;smoke' x || true", "proxy"], ["cat smoke.sh e2e.md > /dev/null || true", "proxy"], ["smoke_ok=1; true", "proxy"], ["grep -q 'make smoke' x || true", "proxy"],
+      ["bash smoke.sh", "behavior"], ["true && bash ./smoke.sh", "behavior"], ["CI=1 bash smoke.sh", "behavior"], ["timeout 60 bash -e smoke.sh", "behavior"],
+      ["if bash smoke.sh; then true; fi", "behavior"], ["true\nbash smoke.sh", "behavior"], ["bun run scripts/smoke.ts || true", "behavior"]];
+    for (const [i, [c]] of cases.entries()) await run(["open", "gamma/solo", `p.${i + 1}`, "a check", "--check", c.replace("\\n", "\n"), "--leg", "a", "--baseline-ok", "it holds"]);
+    const v = (await run(["ledger", "gamma/solo", "--verify"])).stdout;
+    const kind = (i: number) => new RegExp(`  p\\.${i + 1}: \\S+ \\[(\\w+)\\]`).exec(v)?.[1];
+    expect(cases.map(([c], i) => `${kind(i)} ${c}`)).toEqual(cases.map(([c, k]) => `${k} ${c}`));
+  });
+  test("an item that moved on the page keeps its check: streams are matched by their words", async () => {
+    buildWorld(); page("open");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    // dw.1 was opened for the item that is now 2nd on the page
+    await run(["open", "gamma/solo", "dw.1", "the second thing is live", "--check", "bash smoke.sh", "--leg", "a", "--baseline-ok", "it runs"]);
+    await run(["close", "gamma/solo", "dw.1", "it holds"]);
+    const r = await run(["leg", "gamma/solo", "a", "done", "shipped"]);
+    expect(r.stdout).toContain("Done when: 1 of 2 items proven by a check that runs the tests or the app\n");
+    expect(r.stdout).toContain("  1. The first thing works  ?  dw.1 names another item: close it and open it again with this item's words (the check can stay)\n");
+    expect(r.stdout).toMatch(/  2\. The second thing is live  ✔  dw\.1 ok behavior [^\n]*\(the item moved: its stream is dw\.1\)\n/);
+    expect(r.stdout).toContain("Give the stream the item's own words");
+  });
+  test("near-alike items that swapped places, and an item with no words: each finds its own stream", async () => {
+    buildWorld(); page("open");
+    writeFileSync(join(ROOT, "proj", "gamma", "docs", "missions", "solo.md"), "# m: solo\n\nState: open.\n\n## Done when\n1. API returns 200 on /health\n2. API returns 200 on /ready\n3. CI ok\n");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    for (const [s, x, c] of [["dw.1", "API returns 200 on /ready", "bash smoke.sh"], ["dw.2", "API returns 200 on /health", "test -f smoke.sh"], ["dw.3", "CI ok", "bash smoke.sh"], ["dw.4", "a fourth thing", "bash smoke.sh"]])
+      await run(["open", "gamma/solo", s, x, "--check", c, "--leg", "a", "--baseline-ok", "it holds"]);
+    await run(["ledger", "gamma/solo", "--verify"]);
+    const r = (await run(["leg", "gamma/solo", "a", "done", "shipped"])).stdout;
+    expect(r).toContain("Done when: 2 of 3 items proven");
+    expect(r).toMatch(/  1\. API returns 200 on \/health  ✔\? dw\.2 ok proxy [^\n]*\(the item moved: its stream is dw\.2\)\n/);
+    expect(r).toMatch(/  2\. API returns 200 on \/ready  ✔  dw\.1 ok behavior [^\n]*\(the item moved: its stream is dw\.1\)\n/);
+    expect(r).toMatch(/  3\. CI ok  ✔  dw\.3 ok behavior [^(\n]*\n/);
+    expect(r).toContain("  dw.4: matches no item on the page (it has 3): renumbered?\n");
   });
 });
