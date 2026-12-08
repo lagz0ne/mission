@@ -4,7 +4,7 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { actor, agentRecords, lfile, type Mission, split } from "./ctx.ts";
+import { actor, agentIndex, agentRecords, lfile, type Mission, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger } from "./ledger.ts";
@@ -141,6 +141,26 @@ export const mtag = operation({
   },
 });
 
+/** The gen and prev of the next lead of a mission: one more than the highest gen any of its leads had, archived ones
+ *  too (the agent records, as "paseo ls" hides them), and the id of the newest of them. 1 and "" for a first lead.
+ *  The bash CLI wrote gen 1 at each start (road-loop lifecycle, the human's yes 12-08). */
+export const nextGen = operation({
+  label: "lead.nextGen",
+  depends: { agentIndex, paseo: paseo.required, lsRows },
+  run: async (d, { input: m }: Operation.Ctx<{ p: string; s: string }>): Promise<{ gen: string; prev: string }> => {
+    let g = 0, prev = "", at = "";
+    for (const f of d.agentIndex.run()) {
+      if (f.bad || f.project !== m.p || f.mission !== m.s || (f.role !== "lead" && f.role !== "retired")) continue;
+      const n = Number(f.gen);
+      if (Number.isFinite(n) && n > g) g = n;
+      if (f.created !== "" && f.created >= at) { at = f.created; prev = f.id7; }
+    }
+    const P = await d.paseo.get().open();
+    for (const x of d.lsRows.run({ input: { A: await P.agents("ls"), want: { project: m.p, mission: m.s } } })) { const n = x.labels.gen ? Number(x.labels.gen) : 0; if (Number.isFinite(n) && n > g) g = n; }
+    return { gen: String(g + 1), prev };
+  },
+});
+
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
@@ -163,14 +183,15 @@ export const spawnLead = operation({
 /** start <project/slug>: a new lead from the handoff file */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, split, lock, taken, spawnLead, takeover },
+  depends: { host: host.required, split, lock, taken, spawnLead, takeover, nextGen },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] });
     if (!d.host.get().exists(`${m.hd}/docs/handoff/${m.s}.md`)) throw new Die(`no ${m.hd}/docs/handoff/${m.s}.md`);
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      await d.spawnLead.run({ input: { m, gen: "1", prev: "", prompt: d.takeover.run({ input: m }) } });
+      const { gen, prev } = await d.nextGen.run({ input: m });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
       return 0;
     } finally { await free(); }
   },
@@ -179,14 +200,15 @@ export const cmdStart = operation({
 /** new <project/slug> "<goal>": a mission with no handoff file yet */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { split, lock, taken, spawnLead, rules },
+  depends: { split, lock, taken, spawnLead, rules, nextGen },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] });
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (!a[1]) throw new Die("give the goal");
-      await d.spawnLead.run({ input: { m, gen: "1", prev: "", prompt: `${m.s}: ${a[1]}.
+      const { gen, prev } = await d.nextGen.run({ input: m });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: `${m.s}: ${a[1]}.
 Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
 ${d.rules.run({ input: m })}` } });
       return 0;
@@ -266,6 +288,16 @@ export const cmdRetire = operation({
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
     const dirty = d.dirtyOf.run({ input: { m, ids } }), f = d.lfile.run({ input: m }), by = d.actor.run();
     const held = d.hasData.run({ input: f }) ? (d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? []).join(" ") : "";
+    for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
+    for (const id of ids) {
+      let at = "";
+      try { at = await P.archiveAgent(id); } catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not archive lead ${id.slice(0, 7)}`); }
+      h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
+      try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
+    }
+    // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
+    // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
+    // archives the rest and writes it then.
     if (held !== "") d.append.run({ input: { file: f, line: { t: now, by, kind: "free", files: held.split(/[ \t\n]+/).filter((x) => x !== "") } } });
     let n = 0;
     for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open)) {
@@ -276,13 +308,6 @@ export const cmdRetire = operation({
     }
     const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
     d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` } } });
-    for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
-    for (const id of ids) {
-      let at = "";
-      try { at = await P.archiveAgent(id); } catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not archive lead ${id.slice(0, 7)}`); }
-      h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
-      try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
-    }
     if (m.dir !== "") {
       const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
       if (w !== "") h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) }));
@@ -295,7 +320,7 @@ export const cmdRetire = operation({
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */
 export const cmdAdopt = operation({
   label: "cmd.adopt",
-  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, lsRows, wsFind, meta, mtag },
+  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get();
     if (a[0] === undefined) throw new Die("give <project>/<slug>");
@@ -305,9 +330,7 @@ export const cmdAdopt = operation({
     try {
       const P = await d.paseo.get().open();
       if (await d.taken.run({ input: { m, me } })) return 1;
-      let g = 0;
-      for (const x of d.lsRows.run({ input: { A: await P.agents("ls"), want: { project: m.p, mission: m.s } } })) { const n = x.labels.gen ? Number(x.labels.gen) : 0; if (Number.isFinite(n) && n > g) g = n; }
-      const gen = String(g + 1);
+      const { gen } = await d.nextGen.run({ input: m });
       await P.updateAgent(me, { name: title, labels: { project: m.p, mission: m.s, role: "lead", gen } });
       const row = (await P.agents("ls")).find((x) => x.id === me), w = row ? t.S(row.workspaceId) : "";
       let mine = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
@@ -327,7 +350,7 @@ export const cmdAdopt = operation({
 /** reporter <project>: start the reporter of a project, or show its lead */
 export const cmdReporter = operation({
   label: "cmd.reporter",
-  depends: { cfg, host: host.required, text, split, leadsOf, spawnLead, takeover, rules },
+  depends: { cfg, host: host.required, text, split, leadsOf, spawnLead, takeover, rules, nextGen },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get();
     if (!a[0]) throw new Die("give the project: mission reporter <project>");
@@ -336,8 +359,9 @@ export const cmdReporter = operation({
     if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
     const have = await d.leadsOf.run({ input: m });
     if (have.length > 0) { h.say(`reporter: lead ${have.map((x) => x.id.slice(0, 7)).join("\n")}. Talk to it in Paseo, or: mission send ${m.p}/reporter "..."`); return; }
-    if (h.exists(`${hand}/reporter.md`)) { await d.spawnLead.run({ input: { m, gen: "1", prev: "", prompt: d.takeover.run({ input: m }) } }); return; }
-    await d.spawnLead.run({ input: { m, gen: "1", prev: "", prompt: `reporter of ${m.p}: start. You are its first reporter, with empty context.
+    const { gen, prev } = await d.nextGen.run({ input: m });
+    if (h.exists(`${hand}/reporter.md`)) { await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } }); return; }
+    await d.spawnLead.run({ input: { m, gen, prev, prompt: `reporter of ${m.p}: start. You are its first reporter, with empty context.
 1. Run: mission board ${m.p}. Then: mission news ${m.p} --mark --since ${d.text.iso(clock.currentTimeMillis() - 24 * 3600_000)}.
 2. Write your road: one leg for each live mission of ${m.p}, in the order of the board. Ask the human for the right order in your first report.
 3. Create ${m.hd}/docs/handoff/reporter.md from ${m.hd}/docs/handoff/README.md. Keep it current.

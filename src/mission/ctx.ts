@@ -88,7 +88,8 @@ export const agentRecords = operation({
 });
 
 /** What the claims read of one agent record: is it live, and the labels of a lead. bad: the file is not JSON. */
-export interface AgentFacts { bad: boolean; live: boolean; role: string; project: string; mission: string; id7: string }
+/** gen and created: for the gen of the next lead (cache v3; v2 had neither). */
+export interface AgentFacts { bad: boolean; live: boolean; role: string; project: string; mission: string; id7: string; gen: string; created: string }
 /** The facts of every agent record, in glob order. Reading and parsing all records costs about 60 ms (hundreds of
  *  files, megabytes of JSON), so each file's facts are kept in a cache file (cfg.cacheDir) under its stat: mtime, ctime,
  *  size and inode; a file whose stat changed is read again. As git does with its index, an entry is trusted only when
@@ -102,18 +103,18 @@ export const agentIndex = operation({
     const old: Record<string, [string, AgentFacts]> = {};
     try {
       const v: unknown = JSON.parse(h.read(cf) ?? "");
-      if (t.get(v, "v") === 2) {
+      if (t.get(v, "v") === 3) {
         for (const [k, e] of Object.entries(t.obj(t.get(v, "files")))) {
           const key = t.get(e, "0"), x = t.get(e, "1");
           if (typeof key === "string")
-            old[k] = [key, { bad: t.get(x, "bad") === true, live: t.get(x, "live") === true, role: t.str(t.get(x, "role")), project: t.str(t.get(x, "project")), mission: t.str(t.get(x, "mission")), id7: t.str(t.get(x, "id7")) }];
+            old[k] = [key, { bad: t.get(x, "bad") === true, live: t.get(x, "live") === true, role: t.str(t.get(x, "role")), project: t.str(t.get(x, "project")), mission: t.str(t.get(x, "mission")), id7: t.str(t.get(x, "id7")), gen: t.str(t.get(x, "gen")), created: t.str(t.get(x, "created")) }];
         }
       }
     } catch { /* no cache yet */ }
     const keep: Record<string, [string, AgentFacts]> = {}, out: AgentFacts[] = [];
     let changed = false;
     for (const f of agentFiles.run({ input: { start: "", end: ".json" } })) {
-      let facts: AgentFacts = { bad: true, live: false, role: "", project: "", mission: "", id7: "" };
+      let facts: AgentFacts = { bad: true, live: false, role: "", project: "", mission: "", id7: "", gen: "", created: "" };
       const st = h.stat(f);
       // a file gone since the list: bash (jq -s) fails on it, and no lead is live
       if (st === null) { out.push(facts); changed = true; continue; }
@@ -122,13 +123,13 @@ export const agentIndex = operation({
       try {
         const r: unknown = JSON.parse(h.read(f) ?? ""), l = t.get(r, "labels"), role = t.get(l, "role"), p = t.get(l, "project");
         facts = { bad: false, live: t.get(r, "archivedAt") == null, role: typeof role === "string" ? role : "", project: p == null ? "" : t.S(p),
-          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "" };
+          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: t.str(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
       } catch { /* bad stays true */ }
       out.push(facts);
       changed = true;
       keep[f] = [key, facts];
     }
-    if (changed || Object.keys(old).length !== Object.keys(keep).length) h.replace(cf, JSON.stringify({ v: 2, files: keep }));
+    if (changed || Object.keys(old).length !== Object.keys(keep).length) h.replace(cf, JSON.stringify({ v: 3, files: keep }));
     return out;
   },
 });

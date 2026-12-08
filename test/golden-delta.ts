@@ -1,6 +1,7 @@
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
 import { DONE_HINT, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
+import type { Gold } from "./golden-run.ts";
 
 /** The usage line of the bash CLI; the binary adds the commands of road-loop (note). */
 const BASH_USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
@@ -26,6 +27,26 @@ export const visual = (s: string): string => s.split(BASH_CARD).join(VISUAL_CARD
 const fenced = (s: string): string => s
   .split(", in a code block. Then the news. Then the end line.\n").join(", in a code block" + FENCE + ". Then the news, outside the block. Then the end line.\n")
   .replace(/(  1 Board      the output of mission board \S+), in a code block\.\n/g, (_, head: string) => head + ", in a code block" + FENCE + ".\n");
+
+/** The lifecycle fixes (the human's yes 12-08, road-loop lifecycle), applied to a whole golden case:
+ *  - a retire writes the ledger only after its leads are archived: where the bash CLI's pause or archive failed, it had
+ *    already written its retired line; the binary writes nothing there;
+ *  - a new lead takes the gen after the highest any lead of its mission had (the bash CLI wrote 1): after a closed lead
+ *    (new beta/vogo-nohu) and after a retire (reporter alpha) that is gen 2, in the calls to Paseo and in mission status. */
+const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
+const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
+export const lifecycleFix = (name: string, gold: Gold): Gold => {
+  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)));
+  const key = GEN2[name];
+  if (!key) return { ...gold, wrote };
+  const [p = "", s = ""] = key.split("/");
+  // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+  const paseo = gold.paseo.map((c: any) => c.op === "run" && c.labels?.project === p && c.labels?.mission === s ? { ...c, labels: { ...c.labels, gen: "2" } }
+    : c.op === "agent-meta" && c.metadata?.mission?.key === key ? { ...c, metadata: { ...c.metadata, mission: { ...c.metadata.mission, gen: "2" } } } : c);
+  const row = new RegExp(`^(${p} +${s} +\\S+ +\\S+ +)1 `, "m");
+  const steps = gold.steps.map((st) => (st.argv[0] === "status" ? { ...st, stdout: st.stdout.replace(row, "$12 ") } : st));
+  return { ...gold, wrote, paseo, steps };
+};
 
 /** What the binary prints where the bash CLI printed `s` (on stdout, for the step `argv`). */
 export const delta = (s: string, argv: readonly string[] = []): string => hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv);

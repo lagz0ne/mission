@@ -7,13 +7,16 @@ import { loadState } from "./fake-paseo.ts";
 import { buildWorld, changes, GOLDEN, NOW, ROOT, settle, snapshot, STATE } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
+/** A golden file: each step as the bash CLI ran it, the ledger lines it wrote, the calls it made to Paseo. */
+// biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+export interface Gold { steps: { argv: string[]; stdout: string; stderr: string; code: number }[]; wrote: Record<string, string>; paseo: any[] }
 
 /** delta: the changes of output from the bash CLI that the human said yes to (golden-delta.ts); dir: the golden files. */
-export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>, o: { dir?: string; delta?: (s: string, argv?: readonly string[]) => string } = {}): Promise<void> {
+export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>, o: { dir?: string; delta?: (s: string, argv?: readonly string[]) => string; fix?: (name: string, gold: Gold) => Gold } = {}): Promise<void> {
   const delta = o.delta ?? ((s: string) => s), dir = o.dir ?? GOLDEN;
   const file = join(dir, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
-  const gold = JSON.parse(readFileSync(file, "utf8"));
+  const read: Gold = JSON.parse(readFileSync(file, "utf8")), gold = o.fix ? o.fix(c.name, read) : read;
   buildWorld();
   c.prep?.();
   if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
