@@ -113,6 +113,13 @@ Shapes:
   way back: copy it over). Tested in a fake home: both branches, and no block on a good report. Next: end.
   Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
   half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
+- observe: done 12-09 12:05 (24.6 h of leg six live, scan-observe.cjs in work tmp, stream observe.scan closed).
+  --waits on 13 legs in 3 missions (create/mcp 10, create/policy-service 1, easel/site 2); 7 waiting legs started, 6
+  after their ask was answered, 1 while open (create/mcp d7-run-card: the lead set the ask again 1 s before, the
+  human said yes 9 min later). Asks set again 10 of 28 legs (45% in the 6 days before). Notes with a kind word 90%
+  (42%). 10 Stop blocks, all no road; all 10 replies were the road and the end line only. design-from-app still joins
+  two end lines (old habit). Weak and not touched by leg six: asks with a cost 41% -> 34%, behavior checks 41% -> 32%.
+  Figures by compare-windows2.cjs (ledgers) and VictoriaLogs service=mission; peek-stop2.cjs reads big transcripts.
 - 2026-12-04 ~06:35, inbox: cut by the human ("if we are doing the queue already, then not need"): a lead's send queues.
 
 ## Decisions of the human (a change needs a new yes here)
@@ -152,8 +159,11 @@ Shapes:
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
-- 2026-12-08, six-live (ask): build and switch the binary (53cd35b), and change line 63 of the live Stop hook
-  ~/.local/bin/lead-budget.mjs (bash era, not in a repo; backup kept in work tmp) to ask for the road alone. Pick: yes now.
+- 2026-12-09 12:05, tell-policy (ask): tell create/policy-service that leg six is live? Pick: no, cut: it already uses
+  --waits on its own (door -> chat-yes), and the rules text gives --waits to every lead.
+- 2026-12-09 12:05, page-six (ask): an 'Assumes:' line under Goal in the page form (create docs/missions/README.md)?
+  Pick: yes, new pages only (Liveness is the one part no page holds; 1 of 27 pages says it); ~5 min via the create
+  lead that holds the file.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
