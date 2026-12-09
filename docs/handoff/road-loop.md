@@ -113,6 +113,8 @@ Shapes:
   way back: copy it over). Tested in a fake home: both branches, and no block on a good report. Next: end.
   Deferred, known: dw.<n> by position on the page (the stream's text shows under its item); a retire run again after a
   half archive loses lead 1's dirty files; BEHAVIOR (src/mission/ledger.ts) takes the bare words smoke and e2e.
+- recall: built 12-09 (fe2c1ec), the human's word 12-09; Fable 5 findings fixed, confirm all good; 422 pass. Not live:
+  recall-live waits on ask-recall-live. Known nit: mission card shows the last 6 notes of a leg.
 - observe: done 12-09 12:05 (24.6 h of leg six live, scan-observe.cjs in work tmp, stream observe.scan closed).
   --waits on 13 legs in 3 missions (create/mcp 10, create/policy-service 1, easel/site 2); 7 waiting legs started, 6
   after their ask was answered, 1 while open (create/mcp d7-run-card: the lead set the ask again 1 s before, the
@@ -155,15 +157,19 @@ Shapes:
   "(the item moved: its stream is dw.k)", "matches no item on the page"); one more line in REVIEW_HINT.
 - 2026-12-08 08:24: "yes to all three: build leg six": the Stop block text in the core, --waits with the road's
   "shapes:" and "asked Nd ago", the question rule (two clauses, no six note).
+- 2026-12-09 12:5x: "tell-policy: cut. page-six: yes, new pages only." (page-six: how it ships is ask-page-ship.)
+- 2026-12-09 ~13:2x, recall: "when putting for human feedback, some contexts would be good, brief but recallable, and with
+  corresponding supplementary unit like code, design, visual": the yes for the recall line in the lead rules, Context and
+  See in the card frame, the notes of the leg in mission card, and the reporter line (fe2c1ec).
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
-- 2026-12-09 12:05, tell-policy (ask): tell create/policy-service that leg six is live? Pick: no, cut: it already uses
-  --waits on its own (door -> chat-yes), and the rules text gives --waits to every lead.
-- 2026-12-09 12:05, page-six (ask): an 'Assumes:' line under Goal in the page form (create docs/missions/README.md)?
-  Pick: yes, new pages only (Liveness is the one part no page holds; 1 of 27 pages says it); ~5 min via the create
-  lead that holds the file.
+- 2026-12-09 13:12, ask-page-ship: no create lead holds create's docs/missions/README.md, and it has 1 uncommitted line
+  of retired leads (ads-case, design-system, 11-27). Pick: I ship it through create's scripts/ship.sh with a create task,
+  the Assumes line plus that old line, named in the message.
+- 2026-12-09 13:58, ask-recall-live: switch the binary from fe2c1ec in (bun scripts/switch.ts; back: switch.ts back).
+  Pick: yes now.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
