@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
-import { noAge } from "./golden-delta.ts";
+import { noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, GOLDEN, NOW, ROOT, settle, snapshot, STATE } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
@@ -35,7 +35,8 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     if (!/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: said });
     expect({ what, code: r.code }).toEqual({ what, code: g.code });
   }
-  expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
+  // a card file the tool wrote has the frame of now (Context and See, the human's word 12-09)
+  expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(Object.fromEntries(Object.entries(gold.wrote).map(([k, v]) => [k, questioned(v)])));
   // the prompts and rules sent to Paseo change as the output does
   const deep = (v: unknown): unknown => {
     if (typeof v === "string") return delta(v);

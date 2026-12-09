@@ -303,8 +303,7 @@
     "gamma/loop",
     "a"
    ],
-   "bash": true,
-   "stdout": "card gamma/loop a · ledger facts · 12-01 04:00 UTC\nState now: leg a is now since 12-01 04:00 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  12-01 04:00 human next: the first leg\n  12-01 04:00 human now: the first leg\nStreams on it: none.\nLegs after it on the road (1 of 1):\n  b next: the second leg\nOther missions that name it: none found (the search is for the words \"loop a\").\nCard file: none yet. Make it: mission card gamma/loop a --new\n",
+   "stdout": "card gamma/loop a · ledger facts · 12-01 04:00 UTC\nState now: leg a is now since 12-01 04:00 UTC. It is NOT a question now: do not ask again.\nLeg lines (the question, as the lead wrote it):\n  12-01 04:00 human next: the first leg\n  12-01 04:00 human now: the first leg\nNotes on it (3 of 3, the oldest first; Context and See come from here):\n  12-01 04:00 human: a fact: the cache lives in cfg.cacheDir, never in the ledger folder\n  12-01 04:00 human: commit abc1234; the card layout is in docs/x.md a second line … ✔ 你好 🙂\n  12-01 04:00 human: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\nStreams on it: none.\nLegs after it on the road (1 of 1):\n  b next: the second leg\nOther missions that name it: none found (the search is for the words \"loop a\").\nCard file: none yet. Make it: mission card gamma/loop a --new\n",
    "stderr": "",
    "code": 0
   },

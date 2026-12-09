@@ -66,7 +66,19 @@ const smokeWord = (s: string, argv: readonly string[]): string => {
 // that block the now or next leg
 const OLD_Q = "A question to the human: put it on the road (leg state ask) with your pick, one reason, and what each option costs. The reporter makes a decision card from it.\n";
 const OLD_W = "  WAITING: human while any leg on your road is ask, even while jobs run. A leg that does not wait on the human now: set it to next.\n";
-export const questioned = (s: string): string => {
+// recall (the human's word 12-09): a question to the human opens with what to recall it by and shows the one thing that
+// makes it plain; the card frame has room for both
+const RECALL = (key: string): string => `  The human has been away and reads it cold. Start the question in your report with two or three short sentences they can recall it by: what you were doing, what you found, why it is theirs to decide. Show the one thing that makes it plain: the code (file:line, a diff), the design, a screenshot, a diagram. Note where it is on the ask leg: mission note ${key} <ask leg> "evidence: <path>".\n`;
+const FRAME_DECISION = "**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n";
+const FRAME_CONTEXT = "**Context:** <2-3 short sentences the human can recall it by: what the lead was doing, what it found>\n**See:** <where to look, not the thing itself: file:line, a diff, a design, a screenshot; or: none>\n";
+const PUT = "     Put the card in the report as it is in the file.\n";
+const REPORTER_CONTEXT = "     Context and See come from the lead's question and the notes on its leg (mission card shows them). None there: write See: none, and ask the lead (--ask).\n";
+const recalled = (s: string): string => s
+  .replace(/(  The legs its answer moves wait on it: mission leg (\S+) <leg> next [^\n]*ask it again in full\.\n)(?!  The human has been away)/g, (_, line: string, key: string) => line + RECALL(key))
+  .replace(new RegExp(FRAME_DECISION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\*\\*Context:)", "g"), () => FRAME_DECISION + FRAME_CONTEXT)
+  .split(PUT + REPORTER_CONTEXT).join(PUT).split(PUT).join(PUT + REPORTER_CONTEXT);
+export const questioned = (s: string): string => recalled(sixed(s));
+const sixed = (s: string): string => {
   if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
   const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";
   return s.split(OLD_Q).join("A question to the human: put it on the road (leg state ask) with your pick, one reason, what each answer does to which legs with its cost, and by when (what you do until then). The reporter makes a decision card from it.\n"

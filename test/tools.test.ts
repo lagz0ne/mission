@@ -84,7 +84,7 @@ describe("a tool gives the text of the command line", () => {
         else expect({ what, text }).toEqual({ what, text: out + said });
         expect({ what, isError: r.isError }).toEqual({ what, isError: g.code !== 0 });
       }
-      expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
+      expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(deepQ(gold.wrote) as Record<string, string>);
       expect(loadState(STATE).calls as unknown).toEqual(deepQ(gold.paseo));
     }, 60_000);
   }

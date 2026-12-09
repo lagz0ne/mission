@@ -23,7 +23,7 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("note", K, "a", "x".repeat(1001)), s("note", K, "a", "é".repeat(1000)), s("note", K, "a", "\u{200b}\n"), s("note", "gamma"), s("note", "zeta/x", "a", "x"),
     as(A.l0.id, "note", "alpha/" + a1, "zz", "not its road"), as(A.l0.id, "note", "alpha/" + a0, "zz", "its road, no such leg"),
     b("road", K), b("road", K, "--all"), b("ledger", K), b("ledger", K, "--all"), b("ledger", K, "--verify"),
-    s("open", K, "s1", "work on a", "--check", "exit 1"), s("log", K, "s1", "a step"), b("road", K), b("ledger", K), b("card", K, "a"), b("card", K, "s1"),
+    s("open", K, "s1", "work on a", "--check", "exit 1"), s("log", K, "s1", "a step"), b("road", K), b("ledger", K), s("card", K, "a"), b("card", K, "s1"),  // the card of a shows its notes (recall, the human's word 12-09); bash does not
     b("news", "gamma", "--since", "2026-12-01T00:00:00Z"), b("status", K),
   ] });
   const S = "gamma/show", big = (n: number) => `note ${n}: ` + "the fact in words ".repeat(50).slice(0, 880);

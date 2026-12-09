@@ -30,7 +30,7 @@ describe("the bin gives the same output as the bash CLI", () => {
         if (g.stderr.startsWith("mission: ")) expect({ what, stderr: r.stderr }).toEqual({ what, stderr: g.stderr });
         expect({ what, code: r.status === 0 ? 0 : 1 }).toEqual({ what, code: g.code === 0 ? 0 : 1 });
       });
-      expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(gold.wrote);
+      expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(Object.fromEntries(Object.entries(gold.wrote).map(([k, v]) => [k, questioned(v as string)])));
     }, 120_000);
   }
 });

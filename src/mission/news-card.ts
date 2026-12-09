@@ -202,6 +202,11 @@ export const cmdCard = operation({
         else h.say(`State now: leg ${id} is ${t.S(z.state)} since ${d.hm.run({ input: z.t })} UTC. It is NOT a question now: do not ask again.`);
         h.say("Leg lines (the question, as the lead wrote it):");
         for (const l of H.slice(-5)) h.say(`  ${d.hm.run({ input: l.t })} ${t.S(l.by)} ${t.S(l.state)}: ${t.S(l.text)}`);
+        const N = A.filter((l) => l.kind === "note" && l.leg === id);
+        if (N.length > 0) {
+          h.say(`Notes on it (${Math.min(N.length, 6)} of ${N.length}, the oldest first; Context and See come from here):`);
+          for (const l of N.slice(-6)) h.say(`  ${d.hm.run({ input: l.t })} ${t.S(l.by)}: ${t.cut(t.S(l.text).replace(/\s*\n\s*/g, " "), 420)}`);
+        }
       }
       if (M.length === 0) h.say("Streams on it: none.");
       else {

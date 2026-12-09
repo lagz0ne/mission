@@ -149,6 +149,11 @@ export async function cmdCard(c: Ctx, a: string[]): Promise<number> {
       else c.w(`State now: leg ${id} is ${S(z.state)} since ${hm(z.t)} UTC. It is NOT a question now: do not ask again.`);
       c.w("Leg lines (the question, as the lead wrote it):");
       for (const l of H.slice(-5)) c.w(`  ${hm(l.t)} ${S(l.by)} ${S(l.state)}: ${S(l.text)}`);
+      const N = A.filter((l) => l.kind === "note" && l.leg === id);
+      if (N.length > 0) {
+        c.w(`Notes on it (${Math.min(N.length, 6)} of ${N.length}, the oldest first; Context and See come from here):`);
+        for (const l of N.slice(-6)) c.w(`  ${hm(l.t)} ${S(l.by)}: ${cut(S(l.text).replace(/\s*\n\s*/g, " "), 420)}`);
+      }
     }
     if (M.length === 0) c.w("Streams on it: none.");
     else {

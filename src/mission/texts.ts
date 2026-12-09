@@ -56,6 +56,7 @@ export const rulesLead = operation({
     "A message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send " + v.p + "/reporter \"<answer>\".\n" +
     "A question to the human: put it on the road (leg state ask) with your pick, one reason, what each answer does to which legs with its cost, and by when (what you do until then). The reporter makes a decision card from it.\n" +
     "  The legs its answer moves wait on it: mission leg " + v.p + "/" + v.s + " <leg> next \"<what>\" --waits <ask leg>; the road shows them under the ask. When such a leg starts (mission leg ... now), it prints the question: ask it again in full.\n" +
+    "  The human has been away and reads it cold. Start the question in your report with two or three short sentences they can recall it by: what you were doing, what you found, why it is theirs to decide. Show the one thing that makes it plain: the code (file:line, a diff), the design, a screenshot, a diagram. Note where it is on the ask leg: mission note " + v.p + "/" + v.s + " <ask leg> \"evidence: <path>\".\n" +
     "End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.\n" +
     "  WAITING: human while any leg on your road is ask, even while jobs run. Name in it the asks that block your now or next leg; the road shows the rest. A leg that does not wait on the human now: set it to next.\n" +
     "Ledger: each line of work in this mission is a stream in the ledger. Keep it current as you go:\n" +
@@ -109,6 +110,7 @@ export const rulesReporter = operation({
     "     Each fact gets file:line or the command as its source. Note what you could not check.\n" +
     "  d. mission card " + v.p + "/<mission> <leg> --new writes the card file. Fill it. Run mission card " + v.p + "/<mission> <leg> --lint until it says ok.\n" +
     "     Put the card in the report as it is in the file.\n" +
+    "     Context and See come from the lead's question and the notes on its leg (mission card shows them). None there: write See: none, and ask the lead (--ask).\n" +
     "Card rules, so each card is correct and neutral:\n" +
     "  One card, one decision. The human can say yes to one part and no to the other: make two cards, <leg>.<part> (mission card " + v.p + "/<mission> <leg>.<part> --new).\n" +
     "  Cost, Gain and Risk carry a number with its unit where one exists (tasks, ships, files, messages, minutes, tokens). No number: \"not known\", not \"small\".\n" +
@@ -150,6 +152,8 @@ export const cardFrame = operation({
   run: (_, { input: v }: { input: TextVars }): string =>
     "### " + v.p + "/" + v.s + "." + v.id + "\n" +
     "**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n" +
+    "**Context:** <2-3 short sentences the human can recall it by: what the lead was doing, what it found>\n" +
+    "**See:** <where to look, not the thing itself: file:line, a diff, a design, a screenshot; or: none>\n" +
     "**Why now:** <what waits on it, with leg or task ids>\n" +
     "**If no answer:** <what the lead does meanwhile, and what stays blocked>\n" +
     "**Facts**\n" +
