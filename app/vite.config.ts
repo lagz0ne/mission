@@ -60,7 +60,13 @@ export default defineConfig({
     clientMeta(at(".")),
   ],
   resolve: { alias },
-  build: { outDir: at("dist/client"), emptyOutDir: true },
+  build: {
+    outDir: at("dist/client"),
+    emptyOutDir: true,
+    // All start code in one chunk (Rolldown's `$initial` tag). Left to itself, Rolldown cuts start code into a common
+    // chunk for each set of lazy chunks that shares a piece of it; each cut costs glue and compression.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "start", tags: ["$initial"] }] } } },
+  },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.DEV_PORT ?? 5173),
