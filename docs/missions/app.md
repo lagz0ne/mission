@@ -4,6 +4,8 @@ Goal: Mission is the app people open. Paseo runs underneath as the backend (daem
 from missions and their roads, not from chats.
 
 Asked by Duke, 2026-12-11: "switch the look from paseo first onto mission first, paseo became purely the backend".
+Duke, 2026-12-11: "we are technically an alternative skin to paseo": every view Paseo renders and every
+input it takes has a place in Mission.
 Duke has not yet agreed to this page.
 
 ## Kept true
@@ -22,6 +24,10 @@ Duke has not yet agreed to this page.
 4. The Mission screen: the road, each leg with its notes, each stream with its check.
 5. Asks: what waits on the human, answered from the app; writes go through the same commands.
 6. Paseo is only the backend: the app talks to the daemon for agents and sessions, with no Paseo app open.
+7. Coverage: each message group of the Paseo protocol (timeline, agents, permissions and questions, workspaces,
+   git, terminals, files, projects, schedules, providers, daemon, plugins and voice) maps to a Mission view on the
+   canvas page `Paseo · coverage`. P1 runs in the app: the agent timeline with every item and tool kind, asks with
+   every permission kind, the composer with every prompt input.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
