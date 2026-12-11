@@ -86,12 +86,7 @@ test("the Missions list: three bands, a row that follows its mission, and a link
   write.set(mission("app", "now", "2026-12-11T12:00:00Z", "building the board"));
   write.set(mission("asks", "ask", "2026-12-11T09:00:00Z", "which logo?"));
 
-  const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
-    store: localStorage,
-    go: () => undefined,
-  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),

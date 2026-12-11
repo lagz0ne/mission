@@ -44,6 +44,22 @@ const paseoZod: Plugin = {
   },
 };
 
+/**
+ * Paseo's API (`createPaseoApi`) without its daemon client: the page gives it the relay (src/paseo/relay.ts), which goes
+ * through Mission's server. The client and its protocol schemas are 720 KB gzip; the API alone is 6 KB. Dev keeps the
+ * real file: its dependency bundler does not see this, and nothing makes a client.
+ */
+const noDaemonClient: Plugin = {
+  name: "mission:no-daemon-client",
+  apply: "build",
+  enforce: "pre",
+  resolveId(source, importer) {
+    if (!importer || !/\/daemon-client\.js$/.test(source)) return null;
+    if (!/node_modules\/@getpaseo\/client\/dist\//.test(importer)) return null;
+    return at("src/paseo/no-daemon-client.ts");
+  },
+};
+
 /** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
 const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
 
@@ -55,6 +71,7 @@ export default defineConfig({
   plugins: [
     process.env.VITEST ? [] : pageGuard(),
     paseoZod,
+    noDaemonClient,
     tailwindcss(),
     react(),
     clientMeta(at(".")),
@@ -65,7 +82,9 @@ export default defineConfig({
     emptyOutDir: true,
     // All start code in one chunk (Rolldown's `$initial` tag). Left to itself, Rolldown cuts start code into a common
     // chunk for each set of lazy chunks that shares a piece of it; each cut costs glue and compression.
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "start", tags: ["$initial"] }] } } },
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: "start", tags: ["$initial"] }] } },
+    },
   },
   server: {
     host: "127.0.0.1",

@@ -103,6 +103,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "agent.send": daemonSide.send,
           "agent.timeline": daemonSide.timeline,
           "agent.follow": daemonSide.follow,
+          "daemon.call": daemonSide.call,
+          "daemon.observe": daemonSide.observe,
         },
       }),
       bridge.live({ serve: true }),

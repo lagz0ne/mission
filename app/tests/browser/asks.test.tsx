@@ -126,12 +126,7 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   write.set(mission("alone", [leg("scope", "ask", "Which scope?")], "2026-12-11T11:00:00Z"));
   write.set(mission("busy", [leg("build", "now")], "2026-12-11T12:30:00Z"));
 
-  const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
-    store: localStorage,
-    go: () => undefined,
-  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),

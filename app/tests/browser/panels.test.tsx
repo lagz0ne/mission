@@ -55,12 +55,7 @@ const daemon: Daemon = {
 };
 
 test("a plugin's panels open beside the chat, with the chat's workspace and agent", async () => {
-  const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
-    store: localStorage,
-    go: () => undefined,
-  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fakeLink([]).link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],

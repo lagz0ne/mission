@@ -1,7 +1,9 @@
 import type { PaseoApi } from "@getpaseo/client";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { PluginSubscribe } from "@getpaseo/plugin/client/host";
-import { resource, tag } from "@tinkered/core";
+import { resource } from "@tinkered/core";
+
+import { relay } from "./relay";
 
 /** A plugin as the daemon's catalog gives it: its client bundle, when it has one. */
 export type CatalogEntry = Awaited<ReturnType<DaemonClient["getPluginCatalog"]>>[number];
@@ -27,48 +29,49 @@ export type Daemon = {
   api(signal: AbortSignal): PaseoApi;
 };
 
-/** The daemon's socket on Mission's own origin (`/paseo/ws`): the server in front of it passes it on. */
-export const url = tag<string>({ label: "paseo.url" });
-
-/** This tab's id with the daemon. */
-export const clientId = tag<string>({ label: "paseo.clientId" });
-
 /**
- * The daemon, opened on first use: `@getpaseo/client` loads then, not at start. A failed connect still gives a
- * daemon; its calls fail, and the caller says the daemon is out of reach.
+ * The daemon, through Mission's server (`relay`), opened on first use: Paseo's API code loads then, not at start. While
+ * the daemon is away, its calls fail, and the caller says the daemon is out of reach.
  */
 export const daemon = resource({
   label: "paseo.daemon",
-  depends: { url, clientId },
-  factory: async ({ url, clientId }, { defer }): Promise<Daemon> => {
-    const [{ DaemonClient }, { createPaseoApi }] = await Promise.all([
-      import("@getpaseo/client/internal/daemon-client"),
-      import("@getpaseo/client"),
-    ]);
-    const client = new DaemonClient({ url, clientId, clientType: "browser", appVersion: "0.21.0" });
-    defer(() => client.close());
-    await client.connect().catch(() => undefined);
+  depends: { relay },
+  factory: async ({ relay }): Promise<Daemon> => {
+    const client = relay.client;
+    // The page build has no DaemonClient in it (vite.config.ts): this is the API, on the relay.
+    const { createPaseoApi } = await import("@getpaseo/client");
     return {
       catalog: () => client.getPluginCatalog(),
       plugins: () => client.listPlugins(),
       invoke: (plugin, method, input) => client.invokePluginRpc(plugin, method, input),
-      // Paseo's own wrapper, less the re-subscribe after a reconnect (APP/subscriptions.ts).
+      // Paseo's own wrapper (APP/subscriptions.ts), on the server's stream: ready at the first state or an error.
       subscribe: (plugin, lifetime) => (method, input, observer) => {
-        const owned = client.observePluginRpc(plugin, method, input, { signal: lifetime });
-        owned.subscribe({
-          snapshot: () => undefined,
-          update: (message) => {
-            if (message.type === "plugin.rpc.event") observer.event(message.payload.event);
-            if (message.type !== "plugin.rpc.closed") return;
-            const error = message.payload.error;
-            observer.closed(error === undefined ? undefined : new Error(error));
-          },
-          binary: (payload) => observer.event(payload),
-          error: (error) =>
-            observer.closed(error instanceof Error ? error : new Error(String(error))),
+        const left = new AbortController();
+        const ready = Promise.withResolvers<void>();
+        const signal = AbortSignal.any([left.signal, lifetime]);
+
+        void relay.stream("observePluginRpc", [plugin, method, input], signal, (seen) => {
+          switch (seen.kind) {
+            case "snapshot":
+              return ready.resolve();
+            case "update":
+              if (seen.message.type === "plugin.rpc.event") {
+                return observer.event(seen.message.payload.event);
+              }
+              if (seen.message.type !== "plugin.rpc.closed") return;
+              return observer.closed(
+                seen.message.payload.error ? new Error(seen.message.payload.error) : undefined,
+              );
+            case "binary":
+              return observer.event(Uint8Array.from(atob(seen.data), (char) => char.charCodeAt(0)));
+            case "error":
+              ready.resolve();
+              return observer.closed(new Error(seen.error));
+          }
         });
-        const handle = { ready: owned.ready.then(() => undefined), release: () => owned.release() };
-        return Object.assign(() => void handle.release().catch(() => undefined), handle);
+
+        const handle = { ready: ready.promise, release: async () => left.abort() };
+        return Object.assign(left.abort.bind(left), handle);
       },
       api: (signal) => createPaseoApi(client, { signal }),
     };

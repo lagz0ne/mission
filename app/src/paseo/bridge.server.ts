@@ -1,7 +1,7 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
 
-import { type Agent, agents, daemonReach, paseoApi } from "./contract";
+import { type Agent, agents, daemonReach, type Observed, paseoApi, type Update } from "./contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
@@ -32,7 +32,72 @@ export type Link = {
   timeline(agent: string, limit: number): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
   follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
+  /** Any call of the daemon's client, by its method name. */
+  call(method: string, args: readonly unknown[]): Promise<unknown>;
+  /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
+  observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
 };
+
+/**
+ * The client's calls a tab may make, for the plugins' Paseo API (`createPaseoApi` calls these): the async ones.
+ * Not the connection's own (connect, close) or the client's local stores (agentQueue).
+ */
+const calls = new Set([
+  "archiveAgent",
+  "archiveWorkspace",
+  "createAgent",
+  "createWorkspace",
+  "detachAgent",
+  "fetchAgent",
+  "fetchAgentTimeline",
+  "fetchAgents",
+  "fetchWorkspaces",
+  "findWorkspace",
+  "getDaemonConfig",
+  "getLastServerInfoMessage",
+  "getPluginCatalog",
+  "getProviderDiagnostic",
+  "getProvidersSnapshot",
+  "invokePluginRpc",
+  "listAgentBackgroundWork",
+  "listAgentQueue",
+  "listAvailableProviders",
+  "listCommands",
+  "listPlugins",
+  "listProjects",
+  "listProviderControls",
+  "listProviderFeatures",
+  "listProviderModels",
+  "listProviderModes",
+  "listProviderUsage",
+  "listWorkspaceLabels",
+  "openProject",
+  "patchDaemonConfig",
+  "promoteAgentQueueItem",
+  "refreshAgent",
+  "refreshProvidersSnapshot",
+  "respondToPermission",
+  "sendAgentMessage",
+  "setAgentMetadata",
+  "setAgentOptions",
+  "setWorkspaceBaseBranch",
+  "setWorkspaceLabel",
+  "setWorkspaceMetadata",
+  "setWorkspacePinned",
+  "setWorkspaceTitle",
+  "stopAgentBackgroundWork",
+  "waitForFinish",
+  "withdrawAgentQueueItem",
+]);
+
+/** The client's watches a tab may hold: each gives an owned subscription. */
+const watches = new Set([
+  "observeAgents",
+  "observeWorkspaces",
+  "observeEvents",
+  "observeAgentBackgroundWork",
+  "observePluginRpc",
+]);
 
 /** The daemon's socket, as this machine runs it. */
 export const daemonUrl = tag<string>({ label: "paseo.server.url" });
@@ -44,7 +109,7 @@ export const daemonUrl = tag<string>({ label: "paseo.server.url" });
 export const link = resource({
   label: "paseo.server.link",
   depends: { url: daemonUrl },
-  factory: async ({ url }, { defer }): Promise<Link> => {
+  factory: async ({ url }, { defer, closing }): Promise<Link> => {
     const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
     const client = new DaemonClient({
       url,
@@ -60,11 +125,11 @@ export const link = resource({
       watch: (listener: (told: Told) => void) => {
         const held: { owned: Owned | null } = { owned: null };
         const stop = client.subscribeConnectionStatus((state) => {
-          if (state.status === "connected") self.observe(listener, held);
+          if (state.status === "connected") self.reread(listener, held);
           if (state.status === "disconnected") listener({ kind: "reach", reach: "out" });
         });
         // already in: read now; still connecting: the status above says when
-        if (client.getConnectionState().status === "connected") self.observe(listener, held);
+        if (client.getConnectionState().status === "connected") self.reread(listener, held);
 
         return () => {
           stop();
@@ -72,7 +137,7 @@ export const link = resource({
         };
       },
       /** Reads the agents whole, then each change; at a new connect, the old watch goes. */
-      observe: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
+      reread: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
         void held.owned?.release().catch(() => undefined);
         const owned = client.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
         held.owned = owned;
@@ -105,6 +170,32 @@ export const link = resource({
         // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
         followed.ready.catch(() => undefined);
         return followed;
+      },
+      // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
+      call: async (method: string, args: readonly unknown[]) =>
+        Reflect.apply(Reflect.get(client, method), client, args),
+      observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) => {
+        const owned: Owned = Reflect.apply(Reflect.get(client, method), client, args);
+        const observer = self.observer(listener);
+        owned.ready.catch(observer.error);
+        owned.subscribe(observer);
+        return () => void owned.release().catch(() => undefined);
+      },
+      /** What a watch says, as the wire carries it: an error as its message, a binary frame as base64. */
+      observer: (listener: (seen: Observed) => void) => ({
+        snapshot: (value: unknown) => self.tell(listener, { kind: "snapshot", value }),
+        update: (message: Update) => self.tell(listener, { kind: "update", message }),
+        binary: (payload: Uint8Array) =>
+          self.tell(listener, { kind: "binary", data: Buffer.from(payload).toString("base64") }),
+        error: (error: unknown) =>
+          self.tell(listener, {
+            kind: "error",
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
+      /** The link closes: its watches say nothing more. */
+      tell: (listener: (seen: Observed) => void, seen: Observed) => {
+        if (!closing.aborted) listener(seen);
       },
     };
     return self;
@@ -199,11 +290,59 @@ export const followOf = operation({
   },
 });
 
+/** A call of the daemon's client for a tab: what the daemon gave, or why not. */
+export const callOf = operation({
+  label: "paseo.server.call",
+  input: paseoApi["daemon.call"].input,
+  depends: { link },
+  run: async ({ link }, { input: { method, args } }) => {
+    if (!calls.has(method)) {
+      return { kind: "failed", error: `Mission does not pass ${method} to Paseo` } as const;
+    }
+
+    return link.call(method, args).then(
+      (value: unknown) => ({ kind: "done", value }) as const,
+      (failed: unknown) =>
+        ({
+          kind: "failed",
+          error: failed instanceof Error ? failed.message : String(failed),
+        }) as const,
+    );
+  },
+});
+
+/** A watch of the daemon's client for a tab: what it says, until the tab lets it go. */
+export const observeOf = operation({
+  label: "paseo.server.observe",
+  input: paseoApi["daemon.observe"].input,
+  depends: { link, channel },
+  run: async ({ link, channel }, { input: { method, args } }) => {
+    if (!watches.has(method)) {
+      channel.send({ kind: "error", error: `Mission does not pass ${method} to Paseo` });
+      return;
+    }
+
+    const stop = link.observe(method, args, (seen) => channel.send(seen));
+    if (!channel.closed.aborted) {
+      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    }
+    stop();
+  },
+});
+
 /** Paseo on the server: the link to its daemon, the mirror of its agents, and the calls. */
 export const paseoServer = capsule({
   label: "paseo.server",
   config: { url: daemonUrl.required },
-  exports: { send: sendOf, timeline: timelineOf, follow: followOf, mirror, link },
+  exports: {
+    send: sendOf,
+    timeline: timelineOf,
+    follow: followOf,
+    call: callOf,
+    observe: observeOf,
+    mirror,
+    link,
+  },
   hooks: {
     async start({ next, load }) {
       const done = await next();

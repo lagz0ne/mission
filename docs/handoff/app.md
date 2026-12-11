@@ -27,9 +27,13 @@ In the ledger: `mission ledger mission/app --verify`.
 ## Next steps
 1. paseo-backend (Duke, 12-11: the daemon socket moves to Mission's Bun server), in slices:
    - 1 agents (0439aa9): server link `src/paseo/bridge.server.ts`, live keyed `agents` + `agent.send`.
-   - 2 chat: timeline page and follow over the bridge (`feed.ts` stops using `daemon`).
-   - 3 plugins: catalog, plugins, invoke, subscribe, and PaseoApi for plugins, forwarded.
-   - 4 drop `/paseo/ws` (vite proxy) and `@getpaseo/client` from the page.
+   - 2 chat (8562970): timeline page and follow over the bridge (`feed.ts` stops using `daemon`).
+   - 3 plugins: `src/paseo/relay.ts` is a stand-in DaemonClient (a Proxy): each call goes to
+     `daemon.call`, each observe* to the `daemon.observe` stream; the server allows only the methods it lists
+     (`bridge.server.ts`). Paseo's own `createPaseoApi` runs on it, so plugins keep the whole API. The page
+     build swaps `daemon-client.js` for `src/paseo/no-daemon-client.ts` (vite.config.ts): the API is 6 KB
+     gzip, the client 720 KB. Dev keeps the real file (unused).
+   - 4 drop the `/paseo/ws` vite proxy; check the built server with a plugin on (the stub only runs there).
 2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
 3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
@@ -45,7 +49,8 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - Rolldown splits start code per lazy-chunk set unless the `$initial` group in `vite.config.ts` stays.
 - gh in this repo: `git gh <args>` (a repo-local alias), not plain `gh`.
 - A new rpc call on a running dev server faults `missing`: restart the dev server after adding one.
-- Start bundle is near the 200 KB budget (199.5 KB): new screens load lazily.
+- Start bundle is at the 200 KB budget (199.9 KB): new screens load lazily; a wire type with no
+  page-side check is `z.custom<T>()`, not a zod schema.
 
 ## Start here
 1. Read this file and the mission page.

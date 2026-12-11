@@ -67,12 +67,7 @@ function memoryStore(initial: Record<string, string> = {}) {
 }
 
 async function start(daemon: Daemon, host: Host, store = memoryStore()) {
-  const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
-    store,
-    go: () => undefined,
-  });
+  const backend = paseo({ store, go: () => undefined });
   const live = await joined(fakeLink([]).link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
     capsules: [backend],

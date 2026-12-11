@@ -1,3 +1,4 @@
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -48,9 +49,28 @@ export const sent = z.union([
   z.object({ kind: z.literal("failed"), error: z.string() }),
 ]);
 
+/** A daemon call by its client's method name, with its arguments as the page gave them. */
+const daemonCall = z.object({ method: z.string(), args: z.array(z.unknown()) });
+
+/** A daemon call's answer: what the daemon gave, or its error. The server makes it; the wire has no schema here. */
+export type Called = { kind: "done"; value: unknown } | { kind: "failed"; error: string };
+
+/** A daemon message to a watch, as its client gives it to an observer. */
+export type Update = Parameters<
+  Parameters<ReturnType<DaemonClient["observeAgents"]>["subscribe"]>[0]["update"]
+>[0];
+
+/** What a daemon watch says, in order: its first state, each change, a binary frame (base64), its error. */
+export type Observed =
+  | { kind: "snapshot"; value: unknown }
+  | { kind: "update"; message: Update }
+  | { kind: "binary"; data: string }
+  | { kind: "error"; error: string };
+
 /**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
- * timeline as it streams. The daemon's own messages pass as they are; the daemon checked them.
+ * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
+ * The daemon's own messages pass as they are; the daemon checked them.
  */
 export const paseoApi = rpc({
   "agent.send": {
@@ -66,4 +86,6 @@ export const paseoApi = rpc({
     output: z.custom<TimelineMessage>(),
     mode: "stream" as const,
   },
+  "daemon.call": { input: daemonCall, output: z.custom<Called>() },
+  "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

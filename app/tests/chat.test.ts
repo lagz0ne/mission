@@ -136,8 +136,6 @@ const noHost: Host = {
 
 async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen()) {
   const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
   });

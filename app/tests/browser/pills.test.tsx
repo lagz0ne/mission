@@ -53,12 +53,7 @@ function registration(): Registration {
 }
 
 test("a plugin's composer pill shows for its agent, changes in place, and goes once", async () => {
-  const backend = paseo({
-    url: "ws://test/paseo/ws",
-    clientId: "test",
-    store: localStorage,
-    go: () => undefined,
-  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fakeLink([]).link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],

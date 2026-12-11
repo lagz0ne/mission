@@ -35,10 +35,8 @@ const app = createScope({
     // Paseo through the server: its agents live, and its calls.
     bridge.live({ read: ws.client }),
     bridge.api({ remote: ws.client }),
-    // Paseo: its daemon through this origin, and its plugins.
+    // Paseo: its chats and its plugins, through the server.
     paseo({
-      url: `${location.origin.replace(/^http/, "ws")}/paseo/ws`,
-      clientId: `mission-${crypto.randomUUID()}`,
       store: localStorage,
       go: history.push,
     }),
