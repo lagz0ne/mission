@@ -144,15 +144,13 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
   await page.waitForTimeout(1500);
   const opened = await read();
   // Start JS: the scripts that arrived before the chat showed, as sent on the wire (after compression).
-  const start = Start.parse(
-    await page.evaluate(
-      "(() => { const js = performance.getEntriesByType('resource').filter((r) => /\\.m?js(\\?|$)/.test(r.name)); " +
-        "const early = js.filter((r) => r.responseEnd <= window.__bench.ready); " +
-        "return { fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0, " +
-        "js: early.reduce((s, r) => s + r.transferSize, 0), all: js.reduce((s, r) => s + r.transferSize, 0), " +
-        "unpacked: early.reduce((s, r) => s + r.decodedBodySize, 0), scripts: early.length }; })()",
-    ),
-  );
+  const startJs =
+    "(() => { const js = performance.getEntriesByType('resource').filter((r) => /\\.m?js(\\?|$)/.test(r.name)); " +
+    "const early = js.filter((r) => r.responseEnd <= window.__bench.ready); " +
+    "return { fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0, " +
+    "js: early.reduce((s, r) => s + r.transferSize, 0), all: js.reduce((s, r) => s + r.transferSize, 0), " +
+    "unpacked: early.reduce((s, r) => s + r.decodedBodySize, 0), scripts: early.length }; })()";
+  const start = Start.parse(await page.evaluate(startJs));
   for (const text of target.dismiss) {
     await page
       .getByText(text)
@@ -215,6 +213,24 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
     wireFrames: wire.frames - backWire.frames,
     wireKB: (wire.bytes - backWire.bytes) / 1024,
   };
+
+  // 4. The second open, as a phone opens the app it used before: the browser's cache, and the app's service
+  // worker if it has one.
+  await page.close();
+  const warm = await context.newPage();
+  const warmCdp = await context.newCDPSession(warm);
+  await warmCdp.send("Emulation.setCPUThrottlingRate", { rate: options.cpu });
+  await warm.addInitScript({
+    content: "window.__benchReady = " + JSON.stringify(target.ready) + ";" + probe,
+  });
+
+  await warm.goto(target.url, { waitUntil: "load" });
+  await warm.waitForFunction("window.__bench.ready > 0", undefined, {
+    timeout: 60000,
+    polling: 250,
+  });
+  const warmed = Probe.parse(await warm.evaluate("window.__bench"));
+  const warmStart = Start.parse(await warm.evaluate(startJs));
   await context.close();
   return {
     open: {
@@ -238,6 +254,12 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
     shown,
     hidden,
     back,
+    again: {
+      fcp: warmStart.fcp,
+      ready: warmed.ready,
+      startJsKB: warmStart.js / 1024,
+      scripts: warmStart.scripts,
+    },
   };
 };
 
@@ -267,7 +289,7 @@ const medians = Object.fromEntries(
   [...runs].map(([name, list]) => [
     name,
     Object.fromEntries(
-      (["open", "typing", "shown", "hidden", "back"] as const).map((step) => [
+      (["open", "typing", "shown", "hidden", "back", "again"] as const).map((step) => [
         step,
         Object.fromEntries(
           Object.keys(list[0]?.[step] ?? {}).map((key) => [
