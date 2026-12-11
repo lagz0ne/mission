@@ -1,3 +1,5 @@
+import { disk } from "@repo/cmds/host.ts";
+import { hostOf } from "@repo/src/mission/deps.ts";
 import { serve, ws } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 
@@ -7,12 +9,8 @@ import { health } from "~/components/health";
 import { routes } from "~/components/requests/index.server";
 import { telemetry } from "~/components/telemetry/index.server";
 
-import { hostOf } from "@repo/src/mission/deps.ts";
-
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
-
-import { disk } from "@repo/cmds/host.ts";
 
 import { pages } from "./pages";
 
@@ -54,7 +52,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
 
   const socket = ws.server({
     path: "/rpc",
-    services: [board.api],
+    services: [board.api, board.live],
     origin,
   });
   const table = routes({
@@ -65,7 +63,10 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     },
   });
   // The ledgers, read by the mission tools on this machine's disk (`cmds/host.ts` of the repo).
-  const store = ledgers({ dir: { ...defaults, ...env }.APP_LEDGER_DIR, host: hostOf({ backend: disk }) });
+  const store = ledgers({
+    dir: { ...defaults, ...env }.APP_LEDGER_DIR,
+    host: hostOf({ backend: disk }),
+  });
   const app = createScope({
     signal,
     capsules: [
@@ -81,6 +82,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The board: one call, read from the ledgers on each ask.
       store,
       board.api({ implement: { "board.read": store.read } }),
+      // The live board: the missions, written as the ledgers change, read by each tab.
+      board.live({ serve: true }),
       socket,
       table,
     ],

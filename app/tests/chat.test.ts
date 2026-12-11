@@ -23,6 +23,7 @@ const entry = JSON.parse(
       createdAt: "2026-12-11T10:00:00Z",
       updatedAt: "2026-12-11T12:00:00Z",
       requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: "app" },
     },
     project: { projectName: "mission" },
   }),
@@ -177,6 +178,7 @@ test("the agents list comes from the daemon; out of reach, it says so", async ()
       createdAt: "2026-12-11T10:00:00Z",
       updatedAt: "2026-12-11T12:00:00Z",
       attention: false,
+      labels: { role: "lead", project: "mission", mission: "app" },
     },
   ]);
   expect(live.resolve(backend.reach).get()).toBe("on");

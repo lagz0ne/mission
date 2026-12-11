@@ -1,0 +1,145 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { board } from "@/board";
+import { BoardScreen } from "@/board/board-screen";
+import { missions, type Mission } from "@/board/contract";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+
+const leg = (name: string, state: Mission["legs"][number]["state"]) => ({
+  leg: name,
+  state,
+  text: `${name} text`,
+  since: "2026-12-11T10:00:00Z",
+});
+
+const mission = (slug: string, state: Mission["state"], last: string, said: string): Mission => ({
+  project: "mission",
+  slug,
+  legs: [leg("plan", "done"), leg("build", state === "ask" ? "ask" : state)],
+  state,
+  last,
+  focus: { leg: "build", text: said, more: 0 },
+});
+
+// One lead in Paseo: the lead of mission/app.
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+  agents: async () =>
+    JSON.parse(
+      JSON.stringify([
+        {
+          agent: {
+            id: "lead-1",
+            title: "m: mission/app",
+            status: "running",
+            provider: "claude",
+            workspaceId: "w1",
+            cwd: "/repo",
+            createdAt: "2026-12-11T10:00:00Z",
+            updatedAt: "2026-12-11T12:00:00Z",
+            labels: { role: "lead", project: "mission", mission: "app" },
+          },
+          project: { projectName: "mission" },
+        },
+      ]),
+    ),
+  timeline: () => Promise.reject(new Error("no timelines in this test")),
+  follow: () => () => undefined,
+  send: async () => undefined,
+};
+
+test("the Missions list: three bands, a row that follows its mission, and a link to its lead", async () => {
+  const server = await createScope({
+    capsules: [board.live({ serve: true }), memory.server({ services: [board.live] })],
+  }).ready;
+  const write = server.controller(missions);
+  write.set(mission("quiet-one", "done", "2026-12-10T00:00:00Z", "all done"));
+  write.set(mission("app", "now", "2026-12-11T12:00:00Z", "building the board"));
+  write.set(mission("asks", "ask", "2026-12-11T09:00:00Z", "which logo?"));
+
+  const backend = paseo({
+    url: "ws://test/paseo/ws",
+    clientId: "test",
+    store: localStorage,
+    go: () => undefined,
+  });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      shell(),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+  expect(await tab.run(backend.listAgents)).toEqual({ kind: "listed", agents: 1 });
+
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: BoardScreen }),
+      createRoute({ getParentRoute: () => root, path: "/agents/$agent", component: () => null }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  await act(async () => {
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    );
+  });
+
+  const rows = () => [...element.querySelectorAll("[data-mission]")];
+  // Asks, then what moves, then what is quiet; a rule of ink where each band starts.
+  await expect
+    .poll(() => rows().map((row) => row.getAttribute("data-mission")))
+    .toEqual(["mission/asks", "mission/app", "mission/quiet-one"]);
+  expect(rows().map((row) => row.className.includes("border-t-foreground"))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+
+  // A lead that runs: its dot, and the key opens its chat.
+  const app = element.querySelector("[data-mission='mission/app']");
+  expect(app?.querySelector("[aria-label='Lead running']")).not.toBeNull();
+  expect(app?.querySelector("a")?.getAttribute("href")).toBe("/agents/lead-1");
+  expect(element.querySelector("[data-mission='mission/asks'] a")).toBeNull();
+
+  // The server writes the mission again: its row says the new line.
+  await act(async () => write.set(mission("app", "now", "2026-12-11T12:05:00Z", "rows draw once")));
+  await expect
+    .poll(() => element.querySelector("[data-mission='mission/app']")?.textContent)
+    .toContain("rows draw once");
+
+  page.unmount();
+  await tab.close();
+  await server.close();
+});

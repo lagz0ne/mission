@@ -26,8 +26,8 @@ const app = createScope({
   capsules: [
     telemetry.browser({ service: "mission-browser", console }),
     ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc` }),
-    // The board: one call to the server, which reads the ledgers.
-    board.api({ remote: ws.client }),
+    // The board: the missions, live from the server, which follows the ledgers.
+    board.live({ read: ws.client }),
     // The frame: the project shown and the theme.
     shell(),
     // Paseo: its daemon through this origin, and its plugins.

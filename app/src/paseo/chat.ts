@@ -16,6 +16,8 @@ export type Agent = {
   createdAt: string;
   updatedAt: string;
   attention: boolean;
+  /** Its labels: a mission's lead has `role: lead`, `project` and `mission`. */
+  labels: Readonly<Record<string, string>>;
 };
 
 export const agents = data<readonly Agent[]>({ label: "paseo.agents", initial: [] });
@@ -45,6 +47,7 @@ export const listAgents = operation({
         createdAt: agent.createdAt,
         updatedAt: agent.updatedAt,
         attention: agent.requiresAttention ?? false,
+        labels: agent.labels ?? {},
       })),
     );
     return { kind: "listed", agents: answer.length } as const;

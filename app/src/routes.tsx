@@ -41,14 +41,16 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   ),
 });
 
-// Missions: the route asks the server for the board once, as the page loads.
+// Missions: the live board. The server writes it as the ledgers change; the screen reads it.
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  loader: ({ context, abortController }) =>
-    context.scope.run(board.api["board.read"], { input: {}, signal: abortController.signal }),
+  // Each mission's lead, from Paseo: not waited for, so the list shows from the ledgers first.
+  loader: ({ context }) => {
+    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
+  },
   // The screen lives in its own module, so Fast Refresh swaps it in place.
-  component: () => <BoardScreen board={index.useLoaderData()} />,
+  component: BoardScreen,
 });
 
 const asks = createRoute({

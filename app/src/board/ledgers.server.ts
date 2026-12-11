@@ -1,11 +1,12 @@
-import { capsule, operation, tag } from "@tinkered/core";
-import { z } from "zod/mini";
+import { watch } from "node:fs";
 
 import { host } from "@repo/src/mission/deps.ts";
 import { legs, readLedger } from "@repo/src/mission/ledger.ts";
 import { text } from "@repo/src/mission/text.ts";
+import { capsule, operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
 
-import { boardApi, type Leg, type LegState, legStates } from "./contract";
+import { boardApi, leg, type Leg, type LegState, legStates, missions } from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
 // the same road as the command line. Read only: nothing here writes a ledger.
@@ -33,11 +34,26 @@ export const leadState = operation({
   },
 });
 
+/** The leg a mission's row shows and its line; `said` is what a lead wrote last on the now leg. */
+export const focusOf = operation({
+  label: "ledgers.focus",
+  input: z.object({ legs: z.array(leg), said: z.string() }),
+  run: (_, { input }) => {
+    const asks = input.legs.filter((l) => l.state === "ask");
+    const now = input.legs.find((l) => l.state === "now");
+    const last = input.legs.findLast((l) => l.state !== "cut");
+
+    if (asks[0]) return { leg: asks[0].leg, text: asks[0].text, more: asks.length - 1 };
+    if (now) return { leg: now.leg, text: input.said || now.text, more: 0 };
+    return { leg: last?.leg ?? "", text: last?.text ?? "", more: 0 };
+  },
+});
+
 /** One mission from its ledger: the road (`legs` of the mission tools) and the last line a lead wrote. */
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { readLedger, legs, text, stateOf, leadState },
+  depends: { readLedger, legs, text, stateOf, leadState, focusOf },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -51,7 +67,24 @@ export const missionOf = operation({
       .filter((l) => l.by !== "mission" && l.by != null && typeof l.t === "string")
       .map((l) => d.text.S(l.t))
       .reduce((a, b) => (b > a ? b : a), "");
-    return { project: input.project, slug: input.slug, legs: road, state: d.leadState.run({ input: road }), last };
+
+    // what a lead wrote last on the now leg: a line of the leg, or of one of its streams (`<leg>.<x>`)
+    const now = road.find((l) => l.state === "now")?.leg;
+    const said = lines
+      .filter(
+        (l) => l.by !== "mission" && (l.leg === now || String(l.stream).split(".")[0] === now),
+      )
+      .map((l) => d.text.S(l.text))
+      .findLast((t) => t !== "");
+
+    return {
+      project: input.project,
+      slug: input.slug,
+      legs: road,
+      state: d.leadState.run({ input: road }),
+      last,
+      focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),
+    };
   },
 });
 
@@ -68,7 +101,9 @@ export const projectOf = operation({
       .sort();
     return {
       name: input,
-      missions: slugs.map((slug) => missionOf.run({ input: { project: input, slug, file: `${folder}/${slug}.jsonl` } })),
+      missions: slugs.map((slug) =>
+        missionOf.run({ input: { project: input, slug, file: `${folder}/${slug}.jsonl` } }),
+      ),
     };
   },
 });
@@ -80,25 +115,114 @@ export const readBoard = operation({
   depends: { dir: ledgerDir, host: host.required, projectOf },
   run: ({ dir, host, projectOf }) => {
     const h = host.get();
-    const names = (h.list(dir) ?? []).filter((n) => !n.startsWith("_") && h.isDir(`${dir}/${n}`)).sort();
+    const names = (h.list(dir) ?? [])
+      .filter((n) => !n.startsWith("_") && h.isDir(`${dir}/${n}`))
+      .sort();
     const projects = names.map((name) => projectOf.run({ input: name }));
     const asks = projects.flatMap((p) =>
       p.missions.flatMap((m) =>
         m.legs
           .filter((l) => l.state === "ask")
-          .map((l) => ({ project: m.project, slug: m.slug, leg: l.leg, text: l.text, since: l.since })),
+          .map((l) => ({
+            project: m.project,
+            slug: m.slug,
+            leg: l.leg,
+            text: l.text,
+            since: l.since,
+          })),
       ),
     );
     return { projects, asks };
   },
 });
 
+/** A lead writes lines in bursts: a ledger is read again this long after its last change. */
+const settle = 150;
+
+/**
+ * Keeps the live board's `missions` as the ledgers are: all of them once the server starts, then
+ * each ledger a moment after it changes. A folder that comes or goes reads them all again.
+ */
+export const follow = resource({
+  label: "ledgers.follow",
+  depends: {
+    dir: ledgerDir,
+    host: host.required,
+    readBoard,
+    missionOf,
+    missions: missions.controller,
+  },
+  factory: ({ dir, host, readBoard, missionOf, missions }, { defer }) => {
+    const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+    const self = {
+      /** Every mission of the folder; one that left it leaves the board. */
+      all: () => {
+        const found = readBoard.run({ input: {} }).projects.flatMap((p) => p.missions);
+        const kept = new Set(found.map((m) => `${m.project}/${m.slug}`));
+
+        for (const gone of missions.get()) {
+          if (!kept.has(`${gone.project}/${gone.slug}`)) {
+            missions.delete({ project: gone.project, slug: gone.slug });
+          }
+        }
+        for (const one of found) missions.set(one);
+      },
+      /** One ledger, or its mission gone with its file. */
+      one: (project: string, slug: string) => {
+        const there = host.get().list(`${dir}/${project}`)?.includes(`${slug}.jsonl`) ?? false;
+        if (!there) return missions.delete({ project, slug });
+
+        missions.set(
+          missionOf.run({ input: { project, slug, file: `${dir}/${project}/${slug}.jsonl` } }),
+        );
+      },
+      /** What changed, as the watch names it: a ledger reads itself again, anything else reads all. */
+      changed: (_event: string, name: string | null) => {
+        const [, project = "", slug = ""] = /^([^/_][^/]*)\/([^/]+)\.jsonl$/.exec(name ?? "") ?? [];
+        if (slug === "reporter") return;
+
+        const key = slug === "" ? "" : `${project}/${slug}`;
+
+        clearTimeout(waiting.get(key));
+        waiting.set(
+          key,
+          setTimeout(() => {
+            waiting.delete(key);
+            if (key === "") self.all();
+            else self.one(project, slug);
+          }, settle),
+        );
+      },
+    };
+
+    // A folder that is not there yet has nothing to watch: the board stays empty.
+    if (host.get().isDir(dir)) {
+      const watcher = watch(dir, { recursive: true }, self.changed);
+      defer(() => watcher.close());
+    }
+    // The first read writes the cell, so it runs after this build.
+    self.changed("start", null);
+    defer(() => {
+      for (const timer of waiting.values()) clearTimeout(timer);
+    });
+    return self;
+  },
+});
+
 /**
  * The ledgers on the server. The cmd gives the folder and the host of the mission tools, and
  * fills the board's call with `read`: `board.api({ implement: { "board.read": ledgers.read } })`.
+ * From its start it keeps the live board (`board.live`) as the ledgers change.
  */
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard },
+  exports: { read: readBoard, follow },
+  hooks: {
+    async start({ next, load }) {
+      const done = await next();
+      await load(follow, { role: "worker", explain: "Keeps the live board as the ledgers change" });
+      return done;
+    },
+  },
 });
