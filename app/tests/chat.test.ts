@@ -65,11 +65,27 @@ const timeline = (item: object) => ({ type: "timeline", provider: "claude", item
 function fakeDaemon(down = false) {
   const listeners = new Set<(message: TimelineMessage) => void>();
   const reads = { timeline: 0 };
+  // what came while the tab hid, the cursors the chat read after, and whether the daemon lost that cursor
+  const later: object[] = [];
+  const asked: unknown[] = [];
+  const lost = { reset: false };
   // the server's link to it: the agents list and the messages
   const side = fakeLink([entry], down, {
-    timeline: async () => {
+    timeline: async (_agent, _limit, after) => {
       reads.timeline += 1;
-      return down ? fail() : page;
+      if (down) return fail();
+      if (!after) return page;
+
+      asked.push(after);
+      if (lost.reset) return { ...page, reset: true };
+      return JSON.parse(
+        JSON.stringify({
+          entries: later,
+          endCursor: { epoch: "e1", seq: 11 + later.length },
+          reset: false,
+          agent: { status: "idle" },
+        }),
+      );
     },
     follow: (_agent, listener) => {
       listeners.add(listener);
@@ -90,7 +106,18 @@ function fakeDaemon(down = false) {
     },
   };
   const emit = (message: TimelineMessage) => listeners.forEach((listener) => listener(message));
-  return { daemon, sent: side.sent, reads, listeners, emit, link: side.link, tell: side.tell };
+  return {
+    daemon,
+    sent: side.sent,
+    reads,
+    later,
+    asked,
+    lost,
+    listeners,
+    emit,
+    link: side.link,
+    tell: side.tell,
+  };
 }
 
 /** A tab whose frames run when the test draws, and that the test hides and shows. */
@@ -326,6 +353,55 @@ test("a hidden tab follows nothing; shown again, it reads the timeline again", a
   chat.release();
   await live.close();
   await expect.poll(() => fake.listeners.size).toBe(0);
+});
+
+test("shown again, the chat reads only what came while it hid, and draws only that", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11");
+  const kept = chat.line("10");
+
+  tab.hide();
+  await expect.poll(() => fake.listeners.size).toBe(0);
+  fake.later.push({
+    seqStart: 12,
+    timestamp: "t12",
+    item: { type: "assistant_message", text: "unseen", messageId: "m2" },
+  });
+
+  tab.show();
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11 12");
+  expect(fake.asked).toEqual([{ epoch: "e1", seq: 11 }]);
+  expect(chat.line("10")).toBe(kept);
+  expect(chat.line("12")).toMatchObject({ line: { item: { text: "unseen" }, phase: "complete" } });
+
+  chat.release();
+  await live.close();
+});
+
+test("shown again with a cursor the daemon lost, the chat reads the newest again", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11");
+  const kept = chat.line("10");
+
+  tab.hide();
+  await expect.poll(() => fake.listeners.size).toBe(0);
+  fake.lost.reset = true;
+
+  tab.show();
+  await tab.draw();
+  await expect.poll(() => fake.asked.length).toBe(1);
+  await expect.poll(() => chat.line("10")).not.toBe(kept);
+  expect(chat.order()).toBe("10 11");
+
+  chat.release();
+  await live.close();
 });
 
 test("a chat out of reach says why", async () => {

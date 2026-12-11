@@ -10,7 +10,8 @@ import { running } from "./state";
 
 /**
  * How the tab shows. A hidden tab follows no agent and draws nothing (Done when 9): the feed stops when the tab
- * hides and reads the timeline again when it shows. A frame is when the page draws; stream events wait for it.
+ * hides, and when it shows reads only what came after its cursor, as Paseo's own app catches up. A frame is when
+ * the page draws; stream events wait for it.
  */
 export type Screen = {
   visible(): boolean;
@@ -96,6 +97,7 @@ export const follow = resource({
     const shown: Line[] = [];
     let pending: TimelineMessage[] = [];
     let last = 0;
+    let epoch = "";
     let opened = 0;
     let loaded = false;
     let stop: (() => void) | undefined;
@@ -194,7 +196,38 @@ export const follow = resource({
           });
         }
         last = page.endCursor?.seq ?? last;
+        epoch = page.endCursor?.epoch ?? epoch;
         feeds.set({ agent, state: "live", error: "" });
+      },
+
+      // Shown again: what came while the tab hid joins the lines it kept, and those draw nothing again.
+      catchUp: (page: TimelinePage) => {
+        for (const entry of page.entries) {
+          const twin = shown.find((kept) => kept.id === String(entry.seqStart));
+          if (twin) {
+            feed.put({ ...twin, item: entry.item, phase: "complete", time: entry.timestamp });
+          } else {
+            feed.place(entry.item, entry.seqStart, entry.timestamp);
+          }
+        }
+
+        last = page.endCursor?.seq ?? last;
+        if (page.agent?.status !== "running") feed.settle();
+        feeds.set({ agent, state: "live", error: "" });
+      },
+
+      // The newest items, or with a cursor what came after it; a cursor the daemon lost gives the newest again.
+      read: async (mine: number) => {
+        const after = epoch && shown.length ? { epoch, seq: last } : undefined;
+        const page = await timeline
+          .run({ input: { agent, limit: after ? keep : first, after } })
+          .catch((error: unknown) => String(error));
+        if (mine !== opened) return false;
+        if (typeof page === "string") return void feeds.set({ agent, state: "out", error: page });
+
+        if (after && !page.reset) feed.catchUp(page);
+        else feed.replace(page);
+        return true;
       },
 
       streamed: (payload: Extract<TimelineMessage, { type: "agent_stream" }>["payload"]) => {
@@ -266,13 +299,8 @@ export const follow = resource({
           if (mine === opened) feeds.set({ agent, state: "out", error: String(error) });
         });
 
-        const page = await timeline
-          .run({ input: { agent, limit: first } })
-          .catch((error: unknown) => String(error));
-        if (mine !== opened) return;
-        if (typeof page === "string") return feeds.set({ agent, state: "out", error: page });
+        if (!(await feed.read(mine))) return;
 
-        feed.replace(page);
         loaded = true;
         if (pending.length) cancel = screen.frame(feed.flush);
       },

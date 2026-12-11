@@ -14,6 +14,9 @@ export type PluginInfo = Awaited<ReturnType<DaemonClient["listPlugins"]>>[number
 /** The newest page of an agent's timeline, its items whole (the daemon's projection). */
 export type TimelinePage = Awaited<ReturnType<DaemonClient["fetchAgentTimeline"]>>;
 
+/** Where a chat read up to: the timeline's epoch and the last sequence number it has. */
+export type TimelineCursor = NonNullable<TimelinePage["endCursor"]>;
+
 /** One item of an agent's timeline: a message, a thought, a tool call, a todo list. */
 export type TimelineItem = TimelinePage["entries"][number]["item"];
 

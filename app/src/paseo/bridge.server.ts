@@ -10,7 +10,7 @@ import {
   type PermitAnswer,
   type Update,
 } from "./contract";
-import type { TimelineMessage, TimelinePage } from "./daemon";
+import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
@@ -36,8 +36,8 @@ export type Link = {
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
   send(agent: string, text: string): Promise<unknown>;
-  /** The newest items of an agent's timeline. */
-  timeline(agent: string, limit: number): Promise<TimelinePage>;
+  /** The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost). */
+  timeline(agent: string, limit: number, after?: TimelineCursor): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
   follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
   /** The human's answer to a permission an agent waits on. */
@@ -180,8 +180,13 @@ export const link = resource({
         });
       },
       send: (agent: string, text: string) => client.sendAgentMessage(agent, text),
-      timeline: (agent: string, limit: number) =>
-        client.fetchAgentTimeline(agent, { direction: "tail", limit, projection: "projected" }),
+      timeline: (agent: string, limit: number, after?: TimelineCursor) =>
+        client.fetchAgentTimeline(
+          agent,
+          after
+            ? { direction: "after", cursor: after, limit, projection: "projected" }
+            : { direction: "tail", limit, projection: "projected" },
+        ),
       follow: (agent: string, listener: (message: TimelineMessage) => void) => {
         const followed = client.subscribeAgentTimeline(agent, listener);
         // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
@@ -292,12 +297,12 @@ export const sendOf = operation({
   },
 });
 
-/** The newest items of an agent's timeline, as the chat reads them when it opens. */
+/** The newest items of an agent's timeline as the chat opens; shown again, what came after its cursor. */
 export const timelineOf = operation({
   label: "paseo.server.timeline",
   input: paseoApi["agent.timeline"].input,
   depends: { link },
-  run: ({ link }, { input }) => link.timeline(input.agent, input.limit),
+  run: ({ link }, { input }) => link.timeline(input.agent, input.limit, input.after),
 });
 
 /** An agent's timeline as it streams, to the tab that follows it, until that tab leaves. */

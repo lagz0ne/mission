@@ -100,7 +100,11 @@ export const paseoApi = rpc({
     output: sent,
   },
   "agent.timeline": {
-    input: z.object({ agent: z.string(), limit: z.number() }),
+    input: z.object({
+      agent: z.string(),
+      limit: z.number(),
+      after: z.optional(z.object({ epoch: z.string(), seq: z.number() })),
+    }),
     output: z.custom<TimelinePage>(),
   },
   "agent.follow": {
