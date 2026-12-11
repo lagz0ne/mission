@@ -146,10 +146,32 @@ export const cmdFree = operation({
   },
 });
 
+/** The root of the git worktree a path is in, and the folder of its main checkout; null outside a worktree (a main
+ *  checkout has a .git folder, a worktree a .git file that names <main>/.git/worktrees/<name>). */
+export const worktreeRoot = operation({
+  label: "claims.worktreeRoot",
+  depends: { host: host.required, canon },
+  run: ({ host, canon }, { input: at }: { input: string }): { root: string; main: string } | null => {
+    const h = host.get();
+    for (let d = at.replace(/\/+$/, "") || "/", i = 0; i < 64; i++) {
+      const g = `${d}/.git`;
+      if (h.exists(g)) {
+        if (h.isDir(g)) return null;
+        const m = /^gitdir: (.+)$/m.exec(h.read(g) ?? ""), at2 = m?.[1] ? canon.run({ input: m[1].startsWith("/") ? m[1] : `${d}/${m[1]}` }) : "", cut = at2.lastIndexOf("/.git/worktrees/");
+        return cut === -1 ? null : { root: d, main: at2.slice(0, cut) };
+      }
+      const up = d.slice(0, d.lastIndexOf("/")) || "/";
+      if (up === d) return null;
+      d = up;
+    }
+    return null;
+  },
+});
+
 /** who [<file or folder>...] | who @paseo-<id>: which mission claims it, and if its lead is live. No argument: all claims here. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, callerMission, agentRecords, canon, liveLeads, claimsOf, cpath },
+  depends: { cfg, caller, host: host.required, text, callerMission, agentRecords, canon, liveLeads, claimsOf, cpath, worktreeRoot },
   run: (d, { input: a }: Operation.Ctx<string[]>): void => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
@@ -166,6 +188,8 @@ export const cmdWho = operation({
     let p = "", dir = "";
     const keys = t.bashKeys(Object.keys(d.cfg.projects));
     for (const k of keys) { const pd = d.cfg.projects[k] ?? ""; if (at.startsWith(pd + "/")) { p = k; dir = pd; } }
+    // in a git worktree of a project (create's spec T1502, MT4): claims are paths from the worktree's root
+    if (p === "") { const w = d.worktreeRoot.run({ input: at }); if (w) for (const k of keys) if (d.canon.run({ input: d.cfg.projects[k] ?? "" }) === w.main) { p = k; dir = w.root; } }
     if (p === "") throw new Die(`run it in a project checkout (${keys.map((k) => d.cfg.projects[k] ?? "").join(" ")}), or give a full path`);
     const L = d.liveLeads.run();
     if (a.length === 0) {

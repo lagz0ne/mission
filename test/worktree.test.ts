@@ -283,3 +283,22 @@ describe("worktrees: the leftovers of the second confirm pass", () => {
     });
   }
 });
+
+describe("worktrees: claims are paths from the worktree's root (MT4)", () => {
+  for (const [name, run] of [
+    ["the binary", (env: Record<string, string>, argv: string[], cwd?: string) => runApp({ argv, env, cwd }, NOW)],
+    ["the plugin core", (env: Record<string, string>, argv: string[], cwd?: string) => runCli(argv, { cfg: worldConfig(env), cwd, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) } as Parameters<typeof runCli>[1])],
+  ] as const) {
+    test(`${name}: a claim made in one worktree shows in who from another worktree of the project`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      const c = await run(env, ["claim", K, `${WT}/docs/missions/wtm.md`]);
+      expect(c.stdout).toContain("claimed for gamma/wtm: docs/missions/wtm.md");
+      const other = join(ROOT, "other-wt");
+      git(G, "worktree", "add", "-q", "-b", "m-other", other, "origin/main");
+      const w = await run(env, ["who", "docs/missions/wtm.md"], other);
+      expect(w.code).toBe(0);
+      expect(w.stdout).toContain("gamma/wtm");
+    });
+  }
+});

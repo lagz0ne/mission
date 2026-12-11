@@ -112,6 +112,24 @@ export function agentRecordsLike(cfg: Config, id: string): Record<string, any>[]
 }
 
 /** who [<file or folder>...] | who @paseo-<id>: which mission claims it, and if its lead is live. No argument: all claims here. */
+/** The root of the git worktree a path is in, and the folder of its main checkout; null outside a worktree (a main
+ *  checkout has a .git folder, a worktree a .git file that names <main>/.git/worktrees/<name>). */
+function worktreeRoot(at: string): { root: string; main: string } | null {
+  for (let d = at.replace(/\/+$/, "") || "/", i = 0; i < 64; i++) {
+    const g = join(d, ".git");
+    if (existsSync(g)) {
+      let text = "";
+      try { text = readFileSync(g, "utf8"); } catch { return null; }  // a folder: a main checkout
+      const m = /^gitdir: (.+)$/m.exec(text), at2 = m ? canon(isAbsolute(m[1]) ? m[1] : join(d, m[1])) : "", cut = at2.lastIndexOf("/.git/worktrees/");
+      return cut === -1 ? null : { root: d, main: at2.slice(0, cut) };
+    }
+    const up = dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+  return null;
+}
+
 export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
   const mine = callerMission(c), me = c.agentId && mine !== "/" ? mine : "";
   const first = a[0] ?? "";
@@ -128,6 +146,8 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
   let p = "", dir = "";
   const keys = bashKeys(Object.keys(c.cfg.projects));
   for (const k of keys) { const d = c.cfg.projects[k]; if (at.startsWith(d + "/")) { p = k; dir = d; } }
+  // in a git worktree of a project (create's spec T1502, MT4): claims are paths from the worktree's root
+  if (p === "") { const w = worktreeRoot(at); if (w) for (const k of keys) if (canon(c.cfg.projects[k]) === w.main) { p = k; dir = w.root; } }
   if (p === "") die(`run it in a project checkout (${keys.map((k) => c.cfg.projects[k]).join(" ")}), or give a full path`);
   const L = liveLeads(c.cfg);
   if (a.length === 0) {
