@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { Bot, Flag, List, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/brand/logo";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PluginRail } from "@/paseo/slots";
 
 import { ThemeToggle } from "./theme-toggle";
@@ -17,25 +16,27 @@ const places: readonly Place[] = [
 
 const settings: Place = { to: "/settings", label: "Settings", icon: SlidersHorizontal };
 
-/** One place: an icon, its name in a tooltip. On a phone it is a tab of the bottom bar, its line on top when active. */
+/**
+ * One place: an icon, its name beside it on hover or focus (plain CSS: no tooltip code at start). On a phone it is a tab
+ * of the bottom bar, its line on top when active.
+ */
 function RailLink({ place }: { place: Place }) {
   const Icon = place.icon;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Link
-            to={place.to}
-            aria-label={place.label}
-            activeOptions={{ exact: place.to === "/" }}
-            className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground max-sm:h-12 max-sm:w-full max-sm:rounded-none max-sm:data-[status=active]:bg-transparent max-sm:data-[status=active]:shadow-[inset_0_1px_0_var(--foreground)]"
-          />
-        }
+    <Link
+      to={place.to}
+      aria-label={place.label}
+      activeOptions={{ exact: place.to === "/" }}
+      className="group relative grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground max-sm:h-12 max-sm:w-full max-sm:rounded-none max-sm:data-[status=active]:bg-transparent max-sm:data-[status=active]:shadow-[inset_0_1px_0_var(--foreground)]"
+    >
+      <Icon className="size-4" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-full z-50 ml-2 hidden rounded-md bg-foreground px-3 py-1.5 text-xs whitespace-nowrap text-background group-hover:block group-focus-visible:block max-sm:group-hover:hidden max-sm:group-focus-visible:hidden"
       >
-        <Icon className="size-4" />
-      </TooltipTrigger>
-      <TooltipContent side="right">{place.label}</TooltipContent>
-    </Tooltip>
+        {place.label}
+      </span>
+    </Link>
   );
 }
 

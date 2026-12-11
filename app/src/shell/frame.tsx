@@ -1,7 +1,6 @@
 import { useData } from "@tinkered/react";
 import { lazy, Suspense, type ReactNode } from "react";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { PluginToasts } from "@/paseo/slots";
 
 import { Rail } from "./rail";
@@ -14,7 +13,7 @@ const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
   return (
-    <TooltipProvider>
+    <>
       <div className="flex h-dvh bg-background text-foreground">
         <Rail />
         <main className="flex min-w-0 flex-1 flex-col max-sm:pb-[69px]">{children}</main>
@@ -25,6 +24,6 @@ export function Frame({ children }: { children: ReactNode }) {
         </Suspense>
       ) : null}
       <PluginToasts />
-    </TooltipProvider>
+    </>
   );
 }

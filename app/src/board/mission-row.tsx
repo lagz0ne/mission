@@ -1,9 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
-import { memo } from "react";
+import { lazy, memo, Suspense } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agents } from "@/paseo/chat";
 
 import type { Leg, Mission } from "./contract";
@@ -28,8 +27,11 @@ export function Age({ at }: { at: string }) {
   );
 }
 
+// Every leg by name on hover: the tooltip's code is not start code; until it loads the road shows without it.
+const RoadPeek = lazy(() => import("./road-peek").then((m) => ({ default: m.RoadPeek })));
+
 /** One leg as a station: a dot in its state's colour; the now leg ringed, a cut leg a dash. */
-function Station({ leg }: { leg: Leg }) {
+export function Station({ leg }: { leg: Leg }) {
   return leg.state === "cut" ? (
     <span aria-hidden="true" className="h-px w-1.5 shrink-0 bg-leg-cut" />
   ) : (
@@ -48,46 +50,40 @@ function Station({ leg }: { leg: Leg }) {
 /** A row shows at most this many stations: a window that keeps the now leg in sight. */
 const shown = 12;
 
-/** The road: a station per leg, a window of it when it is long; on hover, every leg by name. */
-function Road({ mission }: { mission: Mission }) {
+/** The road's stations: one per leg, a window of them when it is long, that keeps the now leg in sight. */
+function Stations({ mission }: { mission: Mission }) {
   const at = mission.legs.findIndex((leg) => leg.state === "now" || leg.state === "ask");
   const from = Math.max(
     0,
     Math.min((at < 0 ? mission.legs.length : at) - 8, mission.legs.length - shown),
   );
-  const window = mission.legs.slice(from, from + shown);
-
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<span />}
-        aria-label={`Road: ${mission.legs.map((leg) => `${leg.leg} ${leg.state}`).join(", ")}`}
-        className="flex h-full items-center gap-1.5 overflow-hidden"
-      >
-        {from > 0 ? (
-          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">…</span>
-        ) : null}
-        {window.map((leg) => (
-          <Station key={leg.leg} leg={leg} />
-        ))}
-      </TooltipTrigger>
-      <TooltipContent align="start" className="max-h-96 overflow-y-auto p-2">
-        <ol className="flex flex-col gap-1">
-          {mission.legs.map((leg) => (
-            <li key={leg.leg} className="flex items-center gap-2.5 font-mono text-xs">
-              <Station leg={leg} />
-              <span
-                className={cn(
-                  leg.state === "next" || leg.state === "cut" ? "text-muted-foreground" : "",
-                )}
-              >
-                {leg.leg}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </TooltipContent>
-    </Tooltip>
+    <>
+      {from > 0 ? (
+        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">…</span>
+      ) : null}
+      {mission.legs.slice(from, from + shown).map((leg) => (
+        <Station key={leg.leg} leg={leg} />
+      ))}
+    </>
+  );
+}
+
+/** The road: its stations; on hover, every leg by name. */
+function Road({ mission }: { mission: Mission }) {
+  const label = `Road: ${mission.legs.map((leg) => `${leg.leg} ${leg.state}`).join(", ")}`;
+  return (
+    <Suspense
+      fallback={
+        <span aria-label={label} className="flex h-full items-center gap-1.5 overflow-hidden">
+          <Stations mission={mission} />
+        </span>
+      }
+    >
+      <RoadPeek mission={mission} label={label}>
+        <Stations mission={mission} />
+      </RoadPeek>
+    </Suspense>
   );
 }
 
