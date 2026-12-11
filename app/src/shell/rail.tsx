@@ -3,6 +3,7 @@ import { Bot, Flag, List, SlidersHorizontal, type LucideIcon } from "lucide-reac
 
 import { Logo } from "@/brand/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { PluginRail } from "@/paseo/slots";
 
 import { ThemeToggle } from "./theme-toggle";
 
@@ -40,7 +41,7 @@ function RailLink({ place }: { place: Place }) {
 
 /**
  * The Rail: the mark, the three places, then dark and settings at the foot. Under 640 px it is the bottom bar with
- * four tabs; dark moves into Settings there. Plugin places will sit between the places and the foot (plugin-host).
+ * four tabs; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
  */
 export function Rail() {
   return (
@@ -54,6 +55,7 @@ export function Rail() {
       {places.map((place) => (
         <RailLink key={place.to} place={place} />
       ))}
+      <PluginRail />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
         <span className="max-sm:hidden">
           <ThemeToggle />

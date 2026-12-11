@@ -1,0 +1,473 @@
+import type { PluginText } from "@getpaseo/plugin";
+import type {
+  PluginScreenProps,
+  PluginSidebarItemProps,
+  PluginSurfaceProps,
+  PluginTimelineItemProps,
+} from "@getpaseo/plugin/client";
+import { resource } from "@tinkered/core";
+import type { ComponentType } from "react";
+
+import { daemon } from "./daemon";
+import { go, running, type Contribution, type Installation } from "./state";
+
+/** A plugin's client code, as the catalog gives it. */
+export type Bundle = { id: string; clientBundle: string; clientBundleHash: string };
+
+/** How one start went: no `error` when the plugin runs. */
+export type Started = { plugin: string; error?: string };
+
+/** Runs plugins' client code in this tab, and stops it. A test fakes this shape. */
+export type Host = {
+  start(bundle: Bundle): Promise<Started>;
+  stop(plugin: string): Promise<void>;
+};
+
+/** A contribution id, as Paseo checks it (APP/evaluate.ts). */
+const idPattern = /^[a-z][a-z0-9-]*$/;
+
+/** The plugin runtime: React Query, react-native-web, the Paseo SDK and the kit. It loads with the first plugin. */
+export const runtime = resource({
+  label: "paseo.runtime",
+  factory: async () => {
+    // Only what the host uses: the bundler keeps the rest of the file out (Duke, 2026-12-11).
+    const { libs, kit, useSettings } = await import("./runtime");
+    return { libs, kit, useSettings };
+  },
+});
+
+/**
+ * The plugin host: Paseo's `runPluginClientBundle` (APP/evaluate.ts) for Mission. It evaluates a bundle with a
+ * `require` that hands out Mission's own React, react-native-web, zod, React Query and Paseo SDK, calls its default
+ * export with a context, and keeps what the plugin adds in `paseo.plugins.running`. Its code loads on first use.
+ */
+export const host = resource({
+  label: "paseo.host",
+  depends: { rt: runtime, daemon, go, running: running.controller },
+  factory: async ({ rt, daemon, go, running }, { defer }): Promise<Host> => {
+    const { z } = rt.libs.zod;
+    const cleanups = new Map<string, () => Promise<void>>();
+    const hashes = new Map<string, string>();
+
+    // One snapshot object, so a plugin's selector sees no change and draws nothing again.
+    const empty = { workspaces: [], agents: [], projects: [], terminals: [] };
+
+    // react-native for a plugin: react-native-web, copied by property, less `default` and `PushNotificationIOS`.
+    const native = Object.defineProperties(
+      {},
+      Object.fromEntries(
+        Object.entries(Object.getOwnPropertyDescriptors(rt.libs.rnw)).filter(
+          ([key]) => key !== "default" && key !== "PushNotificationIOS",
+        ),
+      ),
+    );
+
+    const text = z.custom<PluginText>(
+      (value) => typeof value === "string" || rt.libs.sdkHost.isPluginMessage(value),
+    );
+    const contract = z.object({
+      name: z.string(),
+      output: z.custom<{ parseAsync(value: unknown): Promise<unknown> }>(),
+    });
+
+    const self = {
+      start: async (bundle: Bundle): Promise<Started> => {
+        if (hashes.get(bundle.id) === bundle.clientBundleHash) return { plugin: bundle.id };
+
+        await self.stop(bundle.id);
+
+        const installation = self.installation(bundle.id);
+        const context = self.context(installation);
+
+        running.update((all) => ({
+          ...all,
+          [bundle.id]: {
+            plugin: bundle.id,
+            installation,
+            capabilities: context.capabilities,
+            items: [],
+          },
+        }));
+
+        try {
+          const cleanup = self.evaluate(bundle, installation, context);
+          cleanups.set(bundle.id, async () => {
+            await cleanup();
+            self.release(installation);
+          });
+          hashes.set(bundle.id, bundle.clientBundleHash);
+          return { plugin: bundle.id };
+        } catch (error) {
+          self.release(installation);
+          return {
+            plugin: bundle.id,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      stop: async (plugin: string) => {
+        const cleanup = cleanups.get(plugin);
+        cleanups.delete(plugin);
+        hashes.delete(plugin);
+        await cleanup?.();
+      },
+      /** Ends a plugin's runtime and takes away all it added. */
+      release: (installation: Installation) => {
+        installation.lifetime.abort();
+        installation.i18n.dispose();
+        installation.queryClient.clear();
+        running.update((all) =>
+          Object.fromEntries(Object.entries(all).filter(([id]) => id !== installation.plugin)),
+        );
+      },
+      installation: (plugin: string): Installation => {
+        const lifetime = new AbortController();
+        const paseo = daemon.api(lifetime.signal);
+
+        // The language is the browser's; Mission has no language setting to follow yet.
+        const locale = {
+          getLocale: () => globalThis.navigator?.language ?? "en",
+          subscribe: () => () => undefined,
+        };
+        const references = {
+          paseo,
+          resolveHost: () => paseo,
+          readProject: () => null,
+          navigation: {
+            openWorkspace: () => undefined,
+            openAgent: (ref: { id: string }) => go(`/agents/${encodeURIComponent(ref.id)}`),
+            openTerminal: () => undefined,
+            openProject: () => undefined,
+          },
+        };
+
+        return {
+          plugin,
+          lifetime,
+          queryClient: new rt.libs.query.QueryClient(),
+          i18n: new rt.libs.sdkHost.PluginTranslationRuntime(locale),
+          paseo: rt.libs.sdkHost.createPluginReferenceApi(references),
+          invoke: (method, input) => daemon.invoke(plugin, method, input),
+          subscribe: daemon.subscribe(plugin, lifetime.signal),
+          state: {
+            subscribe: () => () => undefined,
+            getWorkspace: () => null,
+            getAgent: () => null,
+            getProject: () => null,
+            getTerminal: () => null,
+            getSnapshot: () => empty,
+          },
+        };
+      },
+      /** Paseo's evaluation (APP/uncaught-errors.ts, APP/evaluate.ts): the bundle is a function expression. */
+      evaluate: (
+        bundle: Bundle,
+        installation: Installation,
+        context: object,
+      ): (() => Promise<void>) => {
+        const source = `return (\n${bundle.clientBundle}\n);\n//# sourceURL=paseo-plugin://mission/${bundle.id}/index.client.js`;
+        const factory: unknown = Reflect.apply(new Function("Function", source), undefined, [
+          Function,
+        ]);
+        if (typeof factory !== "function") {
+          throw new Error(`Plugin ${bundle.id} has no client bundle`);
+        }
+
+        const exported: unknown = Reflect.apply(factory, undefined, [self.require(installation)]);
+        const setup =
+          typeof exported === "object" && exported !== null && "default" in exported
+            ? exported.default
+            : undefined;
+        if (typeof setup !== "function") {
+          throw new Error(`Plugin ${bundle.id} must default export a function`);
+        }
+
+        const cleanup: unknown = Reflect.apply(setup, undefined, [context]);
+        if (typeof cleanup !== "function") {
+          throw new Error(`Plugin ${bundle.id} contribution must return a cleanup function`);
+        }
+
+        return async () => {
+          await Reflect.apply(cleanup, undefined, []);
+        };
+      },
+      /** The nine modules a plugin may `require` (APP/evaluate.ts): Mission's own copies. */
+      require: (installation: Installation) => {
+        const kit = { ...rt.kit, ...self.kitHooks() };
+        const modules: Record<string, unknown> = {
+          react: rt.libs.React,
+          "react/jsx-runtime": rt.libs.jsxRuntime,
+          "react-native": native,
+          zod: rt.libs.zod,
+          "@tanstack/react-query": rt.libs.query,
+          "@getpaseo/plugin": rt.libs.sdk,
+          "@getpaseo/plugin/client": { ...rt.libs.sdkClient, ...self.hostHooks(installation) },
+          "@getpaseo/plugin/client/ui": kit,
+          "@getpaseo/plugin/client/react-native": {
+            ...kit,
+            useRevealedText: (value: string) => value,
+          },
+        };
+        return (name: string) => {
+          if (Object.hasOwn(modules, name)) return modules[name];
+          throw new Error(`Module "${name}" is not available in plugin client code`);
+        };
+      },
+      /** The UI kit's calls that are no component. */
+      kitHooks: () => ({
+        useToast: () => ({
+          show: (message: string, options?: { variant?: string; durationMs?: number }) =>
+            rt.libs.toast(message, { duration: options?.durationMs }),
+          error: (message: string) => rt.libs.toast.error(message),
+        }),
+        copyText: (value: string) => globalThis.navigator.clipboard.writeText(value),
+      }),
+      /** What `@getpaseo/plugin/client` leaves to the host (APP/evaluate.ts L972-987). */
+      hostHooks: (installation: Installation) => ({
+        useSettings: rt.useSettings,
+        useActionScope: () => undefined,
+        useActionHandler: () => undefined,
+        openExternalUrl: (href: string) => {
+          if (/^https?:\/\//.test(href)) globalThis.open(href, "_blank", "noopener,noreferrer");
+        },
+        getPaseoClient: () => installation.paseo,
+        useHosts: () => [{ serverId: "local", label: "Paseo", status: "online" }],
+      }),
+      /** The context a plugin's default export gets (SDKC/contracts.ts): Mission keeps each add in `running`. */
+      context: (installation: Installation) => {
+        const plugin = installation.plugin;
+
+        const capabilities = {
+          paseo: installation.paseo,
+          rpc: async (raw: unknown, input: unknown) => {
+            const { name, output } = contract.parse(raw);
+            return output.parseAsync(await installation.invoke(name, input));
+          },
+          openScreen: (raw: unknown) => {
+            const { screenId, params } = z
+              .object({ screenId: z.string(), params: z.record(z.string(), z.string()).optional() })
+              .parse(raw);
+            const search = new URLSearchParams(params).toString();
+            go(`/plugins/${plugin}/${screenId}${search ? `?${search}` : ""}`);
+          },
+          openSurface: (screenId: string) => go(`/plugins/${plugin}/${screenId}`),
+          openSettings: (screenId: string) => go(`/settings/plugins/${plugin}/${screenId}`),
+          composers: () => [],
+        };
+        const none = () => () => undefined;
+
+        return {
+          ...capabilities,
+          capabilities,
+          i18n: installation.i18n,
+          subscribe: (
+            raw: unknown,
+            input: unknown,
+            onEvent: (event: unknown) => void,
+            options?: { signal?: AbortSignal },
+          ) =>
+            rt.libs.sdkHost.subscribePluginRpc(
+              z.custom<Parameters<typeof rt.libs.sdkHost.subscribePluginRpc>[0]>().parse(raw),
+              installation.subscribe,
+              input,
+              onEvent,
+              options,
+            ),
+          openPanel: () => undefined,
+          playAudio: (raw: unknown) => {
+            const { base64, mimeType } = z
+              .object({ base64: z.string(), mimeType: z.string() })
+              .parse(raw);
+            const audio = new Audio(`data:${mimeType};base64,${base64}`);
+            installation.lifetime.signal.addEventListener("abort", () => audio.pause(), {
+              once: true,
+            });
+            return new Promise<void>((resolve, reject) => {
+              audio.addEventListener("ended", () => resolve(), { once: true });
+              audio.addEventListener("error", () => reject(new Error("The audio did not play")), {
+                once: true,
+              });
+              audio.play().catch(reject);
+            });
+          },
+          sidebarView: {
+            isActive: () => false,
+            select: () => undefined,
+            selectDefault: () => undefined,
+            toggle: () => undefined,
+            subscribe: () => () => undefined,
+          },
+          addScreen: (raw: unknown) =>
+            self.add(plugin, {
+              slot: "screen",
+              ...z
+                .object({
+                  id: z.string().regex(idPattern),
+                  title: z.union([
+                    text,
+                    z.custom<(params: Record<string, string>) => PluginText>(
+                      (value) => typeof value === "function",
+                    ),
+                  ]),
+                  Component: self.component<PluginScreenProps>(),
+                })
+                .parse(raw),
+            }),
+          addSurface: (id: string, Component: unknown) =>
+            self.add(plugin, {
+              slot: "screen",
+              id,
+              title: id,
+              Component: self.component<PluginScreenProps>().parse(Component),
+            }),
+          addSettingsScreen: (raw: unknown) =>
+            self.add(plugin, {
+              slot: "settings",
+              ...z
+                .object({
+                  id: z.string().regex(idPattern),
+                  title: text,
+                  icon: z.unknown(),
+                  Component: self.component<PluginSurfaceProps>(),
+                })
+                .parse(raw),
+            }),
+          addSidebarHeaderItem: (raw: unknown) =>
+            self.add(plugin, {
+              slot: "sidebar",
+              ...z
+                .object({
+                  id: z.string().regex(idPattern),
+                  title: text,
+                  Component: self.component<PluginSidebarItemProps>(),
+                })
+                .parse(raw),
+            }),
+          addSidebarFooterItem: (raw: unknown) =>
+            self.add(plugin, {
+              slot: "sidebar",
+              ...z
+                .object({
+                  id: z.string().regex(idPattern),
+                  title: text,
+                  Component: self.component<PluginSidebarItemProps>(),
+                })
+                .parse(raw),
+            }),
+          addCommandCenterItem: (raw: unknown) => {
+            const item = z
+              .object({
+                id: z.string().regex(idPattern),
+                title: text.optional(),
+                icon: z.unknown(),
+                keywords: z.array(z.string()).default([]),
+                context: z.enum(["global", "workspace", "agent"]).default("global"),
+                onSelect: z
+                  .custom<(context: object) => unknown>((value) => typeof value === "function")
+                  .optional(),
+              })
+              .parse(raw);
+            // An `action` item runs a plugin action: Mission has no actions yet, so it shows none.
+            if (!item.onSelect || item.title === undefined) return () => undefined;
+            return self.add(plugin, {
+              ...item,
+              slot: "command",
+              title: item.title,
+              onSelect: item.onSelect,
+            });
+          },
+          addSlashCommand: (raw: unknown) =>
+            self.add(plugin, {
+              slot: "slash",
+              ...z
+                .object({
+                  name: z.string().regex(idPattern),
+                  description: text,
+                  argumentHint: text,
+                  context: z.enum(["workspace", "agent"]),
+                  onSubmit: z.custom<(context: object) => unknown>(
+                    (value) => typeof value === "function",
+                  ),
+                })
+                .parse(raw),
+            }),
+          addTimelineTransformer: (raw: unknown) => {
+            const item = z
+              .object({
+                id: z.string().regex(idPattern),
+                query: z.object({ itemType: z.string() }),
+                transform: z.custom<(input: object) => unknown>(
+                  (value) => typeof value === "function",
+                ),
+              })
+              .parse(raw);
+            return self.add(plugin, {
+              slot: "transformer",
+              id: item.id,
+              itemType: item.query.itemType,
+              transform: item.transform,
+            });
+          },
+          addTimelineRenderer: (raw: unknown) => {
+            const item = z
+              .object({
+                kind: z.string(),
+                version: z.number().int().min(1),
+                schema: z.custom<{ safeParse(value: unknown): { success: boolean } }>(),
+                Component: self.component<PluginTimelineItemProps>(),
+              })
+              .parse(raw);
+            return self.add(plugin, {
+              slot: "renderer",
+              kind: item.kind,
+              version: item.version,
+              schema: item.schema,
+              Component: item.Component,
+            });
+          },
+          // Accepted and kept out of sight until Mission has the slot (workspaces, panels, actions, themes).
+          addSidebarItem: none,
+          addSidebarView: none,
+          addWorkspaceRowBadgeItem: none,
+          addWorkspacePanel: none,
+          addAgentPanel: none,
+          addFilePanel: none,
+          addAction: none,
+          addKeybinding: none,
+          addComposerPillItem: none,
+          addComposerItem: none,
+          addNewWorkspaceItem: none,
+          addAttachmentSource: none,
+          addTheme: none,
+          addChatFooterItem: none,
+          onNotificationOpen: none,
+          addHeaderButton: () => ({ update: () => undefined, remove: () => undefined }),
+          addComposerPill: () => ({ update: () => undefined, remove: () => undefined }),
+          workspaceLayout: () => {
+            throw new Error("Mission has no workspace layout yet");
+          },
+        };
+      },
+      /** A schema for a component a plugin hands over: a function, as React takes it. */
+      component: <P>() => z.custom<ComponentType<P>>((value) => typeof value === "function"),
+      /** Keeps one contribution; the remover takes it away again, once. */
+      add: (plugin: string, item: Contribution) => {
+        running.update((all) => {
+          const one = all[plugin];
+          return one ? { ...all, [plugin]: { ...one, items: [...one.items, item] } } : all;
+        });
+        return () =>
+          running.update((all) => {
+            const one = all[plugin];
+            return one
+              ? { ...all, [plugin]: { ...one, items: one.items.filter((kept) => kept !== item) } }
+              : all;
+          });
+      },
+    };
+    defer(async () => {
+      await Promise.all([...cleanups.keys()].map((plugin) => self.stop(plugin)));
+    });
+    return self;
+  },
+});

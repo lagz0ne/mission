@@ -1,4 +1,4 @@
-import { createRouter, RouterProvider } from "@tanstack/react-router";
+import { createBrowserHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ws } from "@tinkered/bun/client";
 import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
@@ -9,12 +9,17 @@ import { abortReasons } from "~/components/errors";
 import { telemetry } from "~/components/telemetry";
 
 import { board } from "@/board";
+import { paseo } from "@/paseo";
 import { routeTree } from "@/routes";
+
 import "@/style.css";
 import { shell } from "@/shell";
 
 /** The tab's one root. A real page hide, or a hot swap of this module, closes it. */
 const stop = new AbortController();
+
+/** The tab's history, made before the scope: a plugin moves the tab with it, and the router reads it. */
+const history = createBrowserHistory();
 
 const app = createScope({
   signal: stop.signal,
@@ -25,6 +30,13 @@ const app = createScope({
     board.api({ remote: ws.client }),
     // The frame: the project shown and the theme.
     shell(),
+    // Paseo: its daemon through this origin, and its plugins.
+    paseo({
+      url: `${location.origin.replace(/^http/, "ws")}/paseo/ws`,
+      clientId: `mission-${crypto.randomUUID()}`,
+      store: localStorage,
+      go: history.push,
+    }),
   ],
 });
 
@@ -39,6 +51,7 @@ import.meta.hot?.dispose(async () => {
 
 const router = createRouter({
   routeTree,
+  history,
   context: { scope: app },
   scrollRestoration: true,
   // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).

@@ -28,6 +28,9 @@
       },
       "src/components/ui/drawer.tsx": {
         "useDrawer": "shadcn's Drawer as `shadcn add` writes it: a React hook that reads the drawer's context; the check reads it as a plain function."
+      },
+      "src/paseo/runtime.tsx": {
+        "useSettings": "Paseo's plugin API: a plugin's component calls this hook by its name, as `useSettings` from `@getpaseo/plugin/client`; React runs it, not Core."
       }
     }
   },

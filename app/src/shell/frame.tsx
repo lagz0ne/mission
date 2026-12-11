@@ -2,6 +2,7 @@ import { useData } from "@tinkered/react";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PluginToasts } from "@/paseo/slots";
 
 import { Rail } from "./rail";
 import { palette } from "./state";
@@ -23,6 +24,7 @@ export function Frame({ children }: { children: ReactNode }) {
           <Palette />
         </Suspense>
       ) : null}
+      <PluginToasts />
     </TooltipProvider>
   );
 }

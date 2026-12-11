@@ -1,0 +1,204 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import { ChevronRight } from "lucide-react";
+import { lazy, Suspense, type ReactNode } from "react";
+
+import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Switch } from "@/components/ui/switch";
+import { dark, toggleTheme } from "@/shell/state";
+import { TopBar } from "@/shell/top-bar";
+
+import { approve, revoke } from "./plugins";
+import { approved, failures, installed, reach, running, type Of } from "./state";
+
+// A plugin's screens and Settings: each loads with its route.
+const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
+
+/** A screen's name in the top bar. */
+function Heading({ children }: { children: ReactNode }) {
+  return <h1 className="flex items-center gap-1.5 text-sm font-medium">{children}</h1>;
+}
+
+type ScreenProps = { plugin: string; screen: string; params: Record<string, string> };
+
+/** A plugin's screen at `/plugins/<plugin>/<screen>`, its params in the search. */
+export function PluginScreen({ plugin, screen, params }: ScreenProps) {
+  const one = useData(running, (all) => all[plugin]);
+  const navigate = useNavigate();
+  const item = one?.items.find(
+    (kept): kept is Of<"screen"> => kept.slot === "screen" && kept.id === screen,
+  );
+  if (!one || !item) return <NotRunning title={plugin} />;
+
+  const title = typeof item.title === "function" ? item.title(params) : item.title;
+  return (
+    <>
+      <TopBar>
+        <Heading>{one.installation.i18n.resolve(title)}</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <Suspense fallback={null}>
+          <PluginFrame installation={one.installation}>
+            {(host) => (
+              <item.Component
+                {...host}
+                params={params}
+                openScreen={(next) =>
+                  void navigate({
+                    to: "/plugins/$plugin/$screen",
+                    params: { plugin, screen: next.screenId },
+                    search: next.params ?? {},
+                  })
+                }
+              />
+            )}
+          </PluginFrame>
+        </Suspense>
+      </div>
+    </>
+  );
+}
+
+/** A plugin's settings screen at `/settings/plugins/<plugin>/<screen>`. */
+export function PluginSettingsScreen({ plugin, screen }: { plugin: string; screen: string }) {
+  const one = useData(running, (all) => all[plugin]);
+  const item = one?.items.find(
+    (kept): kept is Of<"settings"> => kept.slot === "settings" && kept.id === screen,
+  );
+  if (!one || !item) return <NotRunning title="Settings" />;
+  return (
+    <>
+      <TopBar>
+        <Heading>
+          <Link to="/settings" className="font-normal text-muted-foreground hover:text-foreground">
+            Settings
+          </Link>
+          <ChevronRight className="size-3.5 text-muted-foreground" />
+          {one.installation.i18n.resolve(item.title)}
+        </Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto px-6 py-6 max-sm:px-4">
+        <div className="mx-auto max-w-2xl">
+          <Suspense fallback={null}>
+            <PluginFrame installation={one.installation}>
+              {(host) => <item.Component {...host} />}
+            </PluginFrame>
+          </Suspense>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function NotRunning({ title }: { title: string }) {
+  return (
+    <>
+      <TopBar>
+        <Heading>{title}</Heading>
+      </TopBar>
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>Not running</EmptyTitle>
+          <EmptyDescription>
+            Let the plugin run in <Link to="/settings">Settings</Link>.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </>
+  );
+}
+
+/** One plugin in Settings: may its code run here, why it failed, and its settings screens. */
+function PluginRow({ id }: { id: string }) {
+  const plugin = useData(installed, (all) => all.find((one) => one.id === id));
+  const allowed = useData(approved, (all) => all.includes(id));
+  const failed = useData(failures, (all) => all[id]);
+  const one = useData(running, (all) => all[id]);
+  const allow = useRun(approve);
+  const stop = useRun(revoke);
+  if (!plugin) return null;
+
+  const screens =
+    one?.items.filter((item): item is Of<"settings"> => item.slot === "settings") ?? [];
+  return (
+    <>
+      <SettingsRow
+        label={plugin.name}
+        hint={
+          plugin.client ? plugin.description : `${plugin.description} Runs on the host only.`.trim()
+        }
+        error={failed}
+      >
+        {plugin.client ? (
+          <Switch
+            aria-label={`Run ${plugin.name} in Mission`}
+            checked={allowed}
+            disabled={allow.isPending || stop.isPending}
+            onCheckedChange={(next) => (next ? allow.run({ input: id }) : stop.run({ input: id }))}
+          />
+        ) : null}
+      </SettingsRow>
+      {one
+        ? screens.map((item) => (
+            <Link
+              key={item.id}
+              to="/settings/plugins/$plugin/$screen"
+              params={{ plugin: id, screen: item.id }}
+              className="flex min-h-11 items-center justify-between px-3 pl-6 text-sm hover:bg-accent"
+            >
+              {/* A screen named as its plugin is the plugin's settings: say so, not the name again. */}
+              {one.installation.i18n.resolve(item.title) === plugin.name
+                ? "Settings"
+                : one.installation.i18n.resolve(item.title)}
+              <ChevronRight className="size-3.5 text-muted-foreground" />
+            </Link>
+          ))
+        : null}
+    </>
+  );
+}
+
+/** Settings: the plugins the daemon runs, and which may run their code in this tab. */
+export function SettingsScreen() {
+  const plugins = useData(installed, (all) => all.map((one) => one.id).join("\n"));
+  const state = useData(reach);
+  const isDark = useData(dark);
+  const theme = useRun(toggleTheme);
+  return (
+    <>
+      <TopBar>
+        <Heading>Settings</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto px-6 py-6 max-sm:px-4">
+        <div className="mx-auto flex max-w-2xl flex-col gap-8">
+          <SettingsSection title="Look">
+            <SettingsCard>
+              <SettingsRow label="Dark">
+                <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
+              </SettingsRow>
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection
+            title="Plugins"
+            info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."
+          >
+            {state === "out" ? (
+              <Alert>
+                <AlertDescription>Paseo is out of reach.</AlertDescription>
+              </Alert>
+            ) : null}
+            {plugins ? (
+              <SettingsCard>
+                {plugins.split("\n").map((id) => (
+                  <PluginRow key={id} id={id} />
+                ))}
+              </SettingsCard>
+            ) : null}
+          </SettingsSection>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,12 +1,27 @@
 import { createRootRouteWithContext, createRoute, Outlet } from "@tanstack/react-router";
 import type { Scope } from "@tinkered/core";
+import { lazy } from "react";
 
 import { baseVersion } from "~/components/health";
 
 import { board } from "@/board";
 import { BoardScreen } from "@/board/board-screen";
+import { paseo } from "@/paseo";
 import { Frame } from "@/shell/frame";
 import { Soon } from "@/shell/soon";
+
+// Settings and plugin screens are not start code: each loads with its route.
+const SettingsScreen = lazy(() =>
+  import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
+);
+
+const PluginSettingsScreen = lazy(() =>
+  import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
+);
+
+const PluginScreen = lazy(() =>
+  import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
+);
 
 // Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts.
 const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
@@ -39,10 +54,29 @@ const agents = createRoute({
   component: () => <Soon title="Agents" leg="paseo-backend" />,
 });
 
+// Settings: each visit reads the daemon's plugins again. The page shows at once; the list fills in.
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
-  component: () => <Soon title="Settings" leg="paseo-backend" />,
+  loader: ({ context }) => {
+    void context.scope.run(paseo.sync, {}).catch(() => undefined);
+  },
+  component: () => <SettingsScreen />,
+});
+
+const pluginSettings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/plugins/$plugin/$screen",
+  component: () => <PluginSettingsScreen {...pluginSettings.useParams()} />,
+});
+
+// A plugin's screen; its params are the search, as strings.
+const pluginScreen = createRoute({
+  getParentRoute: () => root,
+  path: "/plugins/$plugin/$screen",
+  validateSearch: (search: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(search).map(([key, value]) => [key, String(value)])),
+  component: () => <PluginScreen {...pluginScreen.useParams()} params={pluginScreen.useSearch()} />,
 });
 
 const tinker = createRoute({
@@ -56,4 +90,12 @@ const tinker = createRoute({
   ),
 });
 
-export const routeTree = root.addChildren([index, asks, agents, settings, tinker]);
+export const routeTree = root.addChildren([
+  index,
+  asks,
+  agents,
+  settings,
+  pluginSettings,
+  pluginScreen,
+  tinker,
+]);

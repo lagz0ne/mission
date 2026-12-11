@@ -10,6 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { PluginCommands } from "@/paseo/commands";
 
 import { palette, setPalette, toggleTheme } from "./state";
 
@@ -20,7 +21,7 @@ const places = [
   { to: "/settings", label: "Settings" },
 ] as const;
 
-/** ⌘K: go to a place, or run an action. Plugin items join here as a group per plugin (plugin-host). */
+/** ⌘K: go to a place, or run an action. Each running plugin adds a group of its own. */
 export function Palette() {
   const open = useData(palette);
   const set = useRun(setPalette);
@@ -52,6 +53,7 @@ export function Palette() {
           <CommandGroup heading="Actions">
             <CommandItem onSelect={() => theme.run()}>Light or dark</CommandItem>
           </CommandGroup>
+          <PluginCommands close={() => set.run({ input: false })} />
         </CommandList>
       </Command>
     </CommandDialog>

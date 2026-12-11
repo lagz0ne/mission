@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 
+import tailwindcss from "@tailwindcss/vite";
 import { gates } from "@tinkered/cli/config";
 import { pageGuard } from "@tinkered/cli/vite";
-import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite-plus";
+import { defineConfig, type Plugin } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
 import { clientMeta } from "./scripts/client-meta";
@@ -18,7 +18,31 @@ const alias = [
   { find: "@repo", replacement: at("..") },
   // One Core: the root's tools load the app's Core, not their own (scripts/one-core.ts).
   { find: /^@tinkered\/core$/, replacement: at("node_modules/@tinkered/core/dist/index.mjs") },
+  // Paseo plugins import react-native: on the web it is react-native-web, as in Paseo's own web app.
+  { find: /^react-native$/, replacement: "react-native-web" },
 ];
+
+/** The Paseo daemon: the page reaches it on Mission's own origin, at /paseo/ws. Paseo's own port by default. */
+const daemon = process.env.PASEO_URL ?? "ws://127.0.0.1:6767";
+
+/**
+ * Paseo's plugin SDK and the plugin runtime get their own zod in the build (the SDK's own 4.4.3, as Paseo's client
+ * and protocol have). The page's start code uses zod/mini; one shared zod core would keep every export the plugins
+ * need in start code. Dev keeps one zod: its dependency bundler does not see this.
+ */
+const paseoZod: Plugin = {
+  name: "mission:paseo-zod",
+  apply: "build",
+  enforce: "pre",
+  resolveId(source, importer, options) {
+    if (!importer || !/^zod(\/|$)/.test(source)) return null;
+    if (!/node_modules\/@getpaseo\/plugin\/|src\/paseo\/runtime\.tsx$/.test(importer)) return null;
+    return this.resolve(source.replace(/^zod/, "paseo-zod"), importer, {
+      ...options,
+      skipSelf: true,
+    });
+  },
+};
 
 /** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
 const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
@@ -28,14 +52,36 @@ export default defineConfig({
   root: at("cmds"),
   // The page build refuses server code in its graph (`.server.` files, bun:, node:). The browser
   // tests below run the server in the page on purpose, so a test run leaves the guard out.
-  plugins: [process.env.VITEST ? [] : pageGuard(), tailwindcss(), react(), clientMeta(at("."))],
+  plugins: [
+    process.env.VITEST ? [] : pageGuard(),
+    paseoZod,
+    tailwindcss(),
+    react(),
+    clientMeta(at(".")),
+  ],
   resolve: { alias },
   build: { outDir: at("dist/client"), emptyOutDir: true },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.DEV_PORT ?? 5173),
     strictPort: true,
-    proxy: { "/rpc": { target: api, ws: true }, "/api": api },
+    proxy: {
+      "/rpc": { target: api, ws: true },
+      "/api": api,
+      // The daemon checks Origin against its own list. Only this page's origin gets through (no other site's page
+      // reaches the daemon through here), and the header goes, as from a local client.
+      "/paseo/ws": {
+        target: daemon,
+        ws: true,
+        rewrite: () => "/ws",
+        configure: (proxy) => {
+          proxy.on("proxyReqWs", (request, incoming, socket) => {
+            if (incoming.headers.origin !== process.env.PUBLIC_ORIGIN) socket.destroy();
+            else request.removeHeader("origin");
+          });
+        },
+      },
+    },
   },
   test: {
     root: at("."),

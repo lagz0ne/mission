@@ -1,0 +1,124 @@
+import type { PluginText } from "@getpaseo/plugin";
+import type {
+  PluginClientContext,
+  PluginScreenProps,
+  PluginSidebarItemProps,
+  PluginSurfaceProps,
+  PluginTimelineItemProps,
+} from "@getpaseo/plugin/client";
+import type {
+  PluginClientStateSource,
+  PluginSubscribe,
+  PluginTranslationRuntime,
+} from "@getpaseo/plugin/client/host";
+import type { QueryClient } from "@tanstack/react-query";
+import { data, tag } from "@tinkered/core";
+import type { ComponentType } from "react";
+
+/** Where the approvals are kept: the tab's local storage in the page. */
+export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "paseo.store" });
+
+/** Moves the tab to a path of the app: a plugin opens its screen or its settings this way. */
+export const go = tag<(href: string) => void>({ label: "paseo.go" });
+
+/** A plugin the daemon runs, as Settings lists it. */
+export type Installed = {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  /** It has client code: a screen, a command or a block for Mission to run. */
+  client: boolean;
+};
+
+/** The daemon's plugins; empty until the first sync. */
+export const installed = data<readonly Installed[]>({
+  label: "paseo.plugins.installed",
+  initial: [],
+});
+
+/** Whether the daemon answered the last sync. */
+export const reach = data<"unknown" | "on" | "out">({ label: "paseo.reach", initial: "unknown" });
+
+/** The plugins whose client code the human let run in Mission, kept on this device. */
+export const approved = data<readonly string[]>({ label: "paseo.plugins.approved", initial: [] });
+
+/** Why a plugin's client code did not start, by plugin. */
+export const failures = data<Readonly<Record<string, string>>>({
+  label: "paseo.plugins.failures",
+  initial: {},
+});
+
+/** One running plugin's own runtime: its query cache, its texts, its calls to its server half. */
+export type Installation = {
+  plugin: string;
+  lifetime: AbortController;
+  queryClient: QueryClient;
+  i18n: PluginTranslationRuntime;
+  paseo: PluginClientContext["paseo"];
+  invoke: (method: string, input: unknown) => Promise<unknown>;
+  subscribe: PluginSubscribe;
+  /** Workspaces, agents and projects for the plugin's hooks: empty until the paseo-backend leg. */
+  state: PluginClientStateSource;
+};
+
+type Screen = { id: string; title: PluginText | ((params: Record<string, string>) => PluginText) };
+
+/** What a plugin adds to Mission, by the slot it fills. */
+export type Contribution =
+  | (Screen & { slot: "screen"; Component: ComponentType<PluginScreenProps> })
+  | {
+      slot: "settings";
+      id: string;
+      title: PluginText;
+      icon: unknown;
+      Component: ComponentType<PluginSurfaceProps>;
+    }
+  | {
+      slot: "sidebar";
+      id: string;
+      title: PluginText;
+      Component: ComponentType<PluginSidebarItemProps>;
+    }
+  | {
+      slot: "command";
+      id: string;
+      title: PluginText;
+      icon: unknown;
+      keywords: readonly string[];
+      context: "global" | "workspace" | "agent";
+      onSelect: (context: object) => unknown;
+    }
+  | {
+      slot: "slash";
+      name: string;
+      description: PluginText;
+      argumentHint: PluginText;
+      context: "workspace" | "agent";
+      onSubmit: (context: object) => unknown;
+    }
+  | { slot: "transformer"; id: string; itemType: string; transform: (input: object) => unknown }
+  | {
+      slot: "renderer";
+      kind: string;
+      version: number;
+      schema: { safeParse(data: unknown): { success: boolean } };
+      Component: ComponentType<PluginTimelineItemProps>;
+    };
+
+/** The contributions that fill one slot. */
+export type Of<S extends Contribution["slot"]> = Extract<Contribution, { slot: S }>;
+
+/** A running plugin: its runtime, what a command gets to act with, and what it added. */
+export type Running = {
+  plugin: string;
+  installation: Installation;
+  capabilities: object;
+  items: readonly Contribution[];
+};
+
+/** The plugins running in this tab. */
+export const running = data<Readonly<Record<string, Running>>>({
+  label: "paseo.plugins.running",
+  initial: {},
+});
