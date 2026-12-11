@@ -3,8 +3,9 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import type { TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
-import { running } from "./state";
+import { firstItems } from "./contract";
+import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
+import { running, seed } from "./state";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -67,9 +68,7 @@ const agentId = tag<string>({ label: "paseo.chat.agent" });
 
 const lineId = tag<string>({ label: "paseo.chat.line" });
 
-/** The chat reads this many items when it opens, and keeps at most `keep`. */
-const first = 80;
-
+/** The chat keeps at most this many items. */
 const keep = 400;
 
 /** Items that grow chunk by chunk while they stream. */
@@ -89,10 +88,11 @@ export const follow = resource({
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
     screen,
+    seed,
     lines: lines.controller,
     feeds: feeds.controller,
   },
-  factory: async ({ timeline, stream, screen, lines, feeds }, { config, defer }) => {
+  factory: async ({ timeline, stream, screen, seed, lines, feeds }, { config, defer }) => {
     const agent = config.agent;
     const shown: Line[] = [];
     let pending: TimelineMessage[] = [];
@@ -216,16 +216,33 @@ export const follow = resource({
         feeds.set({ agent, state: "live", error: "" });
       },
 
-      // The newest items, or with a cursor what came after it; a cursor the daemon lost gives the newest again.
-      read: async (mine: number) => {
+      ask: (after?: TimelineCursor) =>
+        timeline
+          .run({ input: { agent, limit: after ? keep : firstItems, after } })
+          .catch((error: unknown) => String(error)),
+
+      // The page's items first, if it brought this chat's: they draw before any read.
+      seeded: () => {
+        if (!epoch && seed?.agent === agent) feed.replace(seed.page);
+      },
+
+      // What came after the chat's cursor, if it has one and the daemon gives all of it: no more than the chat keeps,
+      // and a cursor the daemon still knows.
+      caught: async () => {
         const after = epoch && shown.length ? { epoch, seq: last } : undefined;
-        const page = await timeline
-          .run({ input: { agent, limit: after ? keep : first, after } })
-          .catch((error: unknown) => String(error));
+        const page = after ? await feed.ask(after) : undefined;
+        return typeof page === "object" && !page.reset && !page.hasNewer ? page : undefined;
+      },
+
+      // What came after the cursor, else the newest items.
+      read: async (mine: number) => {
+        feed.seeded();
+        const caught = await feed.caught();
+        const page = caught ?? (await feed.ask());
         if (mine !== opened) return false;
         if (typeof page === "string") return void feeds.set({ agent, state: "out", error: page });
 
-        if (after && !page.reset) feed.catchUp(page);
+        if (caught) feed.catchUp(page);
         else feed.replace(page);
         return true;
       },

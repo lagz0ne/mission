@@ -1,5 +1,6 @@
 # tinker.graph 4
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer || if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
+first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{paseo.server.timeline} uses{} tree{?:(paseo.server.timeline .catch) && ?:} own{3} depth{2} reach{1} weight{4}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
@@ -87,8 +88,9 @@ capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.read=board.api/mission.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule first exports{} governs{} config{shell} hooks{}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
-capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,store} hooks{start}
+capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
 capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule paseo.bridge.live exports{agents=paseo.live.agents,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,reach=paseo.live.reach,states=remoteData.states} governs{agents,reach} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -101,4 +103,4 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{9} lines{464}
-outside tests files{46} lines{5568}
+outside tests files{47} lines{5654}

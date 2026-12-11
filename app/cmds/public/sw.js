@@ -23,15 +23,16 @@ const keep = async (response) => {
   // Only a whole page counts. A redirect (to a sign-in) or an error is not the shell.
   if (!response.ok || response.redirected || response.type !== "basic") return;
 
+  // The page carries its first data, so it changes each time; only the files it names that are new are fetched.
   const cache = await caches.open(CACHE);
-  const html = await response.clone().text();
+  const files = named(await response.clone().text());
   const old = await cache.match(SHELL);
-  if (old && (await old.text()) === html) return;
+  const before = old ? named(await old.text()) : [];
+  const fresh = files.filter((file) => !before.includes(file));
 
-  const files = named(html);
-  await cache.addAll(files);
+  await cache.addAll(fresh);
   await cache.put(SHELL, response);
-  if (old) await prune(cache, files);
+  if (old && fresh.length) await prune(cache, files);
 };
 
 self.addEventListener("install", (event) => {

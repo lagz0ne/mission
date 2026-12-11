@@ -16,6 +16,12 @@ import { routeTree } from "@/routes";
 import "@/style.css";
 import { shell } from "@/shell";
 
+/**
+ * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
+ * the socket brings only the changes. None in dev.
+ */
+const first = JSON.parse(document.getElementById("first")?.textContent ?? "{}");
+
 /** The tab's one root. A real page hide, or a hot swap of this module, closes it. */
 const stop = new AbortController();
 
@@ -28,17 +34,28 @@ const app = createScope({
     telemetry.browser({ service: "mission-browser", console }),
     ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc` }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.
-    board.live({ read: ws.client }),
+    board.live({
+      read: ws.client,
+      initial: first.missions
+        ? { missions: [{ read: "where", part: {}, members: first.missions }] }
+        : {},
+    }),
     board.api({ remote: ws.client }),
     // The frame: the project shown and the theme.
     shell(),
     // Paseo through the server: its agents live, and its calls.
-    bridge.live({ read: ws.client }),
+    bridge.live({
+      read: ws.client,
+      initial: first.agents
+        ? { agents: [{ read: "where", part: {}, members: first.agents }], reach: first.reach }
+        : {},
+    }),
     bridge.api({ remote: ws.client }),
     // Paseo: its chats and its plugins, through the server.
     paseo({
       store: localStorage,
       go: history.push,
+      seed: first.chat ?? null,
     }),
   ],
 });

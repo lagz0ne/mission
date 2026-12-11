@@ -62,6 +62,9 @@ export const daemonReach = data<"unknown" | "on" | "out">({
   initial: "unknown",
 });
 
+/** A chat reads this many of its newest items when it opens; a page brings as many (src/first.server.ts). */
+export const firstItems = 80;
+
 /** Paseo, live: its agents and whether it is in reach, served to each tab that reads them. */
 export const paseoLive = remoteData({ agents, reach: daemonReach });
 

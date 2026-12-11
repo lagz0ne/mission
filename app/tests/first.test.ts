@@ -1,0 +1,89 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { expect, test } from "vite-plus/test";
+
+import { board } from "@/board";
+import { firstData, firstPage } from "@/first.server";
+import type { Link } from "@/paseo/bridge.server";
+import { agents } from "@/paseo/contract";
+
+import { fakeLink, serverSide } from "./browser/paseo-side";
+
+// The daemon's shapes, as JSON: a title that would end the page's script if it went in as it is.
+const entry = JSON.parse(
+  JSON.stringify({
+    agent: {
+      id: "a1",
+      title: "m: </script><b>",
+      status: "idle",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      createdAt: "2026-12-11T10:00:00Z",
+      updatedAt: "2026-12-11T12:00:00Z",
+      requiresAttention: false,
+      labels: {},
+    },
+    project: { projectName: "mission" },
+  }),
+);
+
+const page = JSON.parse(
+  JSON.stringify({
+    entries: [{ seqStart: 10, timestamp: "t10", item: { type: "user_message", text: "Hi" } }],
+    endCursor: { epoch: "e1", seq: 10 },
+  }),
+);
+
+const shell = '<!doctype html><html><body><div id="app"></div></body></html>';
+
+/** The first data in a page the op answered: the JSON in its script tag, and the page as text. */
+async function read(reply: Response) {
+  const html = new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await reply.arrayBuffer())));
+  const json = /<script id="first" type="application\/json">(.*)<\/script><\/body>/.exec(html)?.[1];
+  return { html, first: JSON.parse(json ?? "null") };
+}
+
+async function server(timeline: Link["timeline"]) {
+  const side = serverSide(fakeLink([entry], false, { timeline }).link);
+  const scope = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      ...side.capsules,
+      board.live({ serve: true }),
+      firstData({ shell }),
+    ],
+    presets: side.presets,
+  }).ready;
+  await expect.poll(() => scope.resolve(agents.where({})).get().length).toBe(1);
+  return scope;
+}
+
+test("a chat's page carries the agents, the reach and the chat's newest items, its script safe", async () => {
+  const scope = await server(async () => page);
+
+  const reply = await scope.run(firstPage, { input: { agent: "a1" } });
+  const { html, first } = await read(reply);
+
+  expect(reply.headers.get("cache-control")).toBe("no-store");
+  expect(html).not.toContain("</script><b>");
+  expect(first).toMatchObject({
+    missions: [],
+    agents: [{ id: "a1", title: "m: </script><b>" }],
+    reach: "on",
+    chat: { agent: "a1", page: { entries: [{ seqStart: 10 }] } },
+  });
+  await scope.close();
+});
+
+test("a page with no chat, or a chat the daemon cannot read, carries no chat", async () => {
+  const scope = await server(() => Promise.reject(new Error("no timeline")));
+
+  const board = await read(await scope.run(firstPage, { input: {} }));
+  const chat = await read(await scope.run(firstPage, { input: { agent: "a1" } }));
+
+  expect(board.first).toMatchObject({ agents: [{ id: "a1" }], reach: "on" });
+  expect(board.first.chat).toBeUndefined();
+  expect(chat.first.chat).toBeUndefined();
+  await scope.close();
+});

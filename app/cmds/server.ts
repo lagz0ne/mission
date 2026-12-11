@@ -11,10 +11,11 @@ import { telemetry } from "~/components/telemetry/index.server";
 
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
+import { firstData, screenPaths, screens } from "@/first.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 
-import { pages } from "./pages";
+import { pages, shellPage } from "./pages";
 
 /**
  * The env's defaults: the dev port when `PORT` is unset, and the ledgers the board reads when
@@ -27,6 +28,11 @@ const defaults = {
   /** Paseo's daemon at its own default port; the server holds the one link to it. */
   PASEO_URL: "ws://127.0.0.1:6767/ws",
 };
+
+/** Each screen with its first data in the page (src/first.server.ts); dev has no built page (Vite serves it). */
+const firstScreens = shellPage
+  ? { table: screens, paths: screenPaths, capsules: [firstData({ shell: shellPage })] }
+  : { table: {}, paths: [], capsules: [] };
 
 /** The host starts the server; importing this command opens nothing. */
 export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) => {
@@ -64,6 +70,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     table: {
       "GET /api/health": health,
       "POST /api/telemetry": sink.route,
+      ...firstScreens.table,
     },
   });
   // The ledgers, read by the mission tools on this machine's disk (`cmds/host.ts` of the repo).
@@ -79,6 +86,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       serve({
         port: Number({ ...defaults, ...env }.PORT),
         pages,
+        paths: firstScreens.paths,
         websocket: socket,
         handlers: [table],
         development: env.NODE_ENV !== "production",
@@ -109,6 +117,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         },
       }),
       bridge.live({ serve: true }),
+      ...firstScreens.capsules,
       socket,
       table,
     ],

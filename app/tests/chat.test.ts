@@ -7,7 +7,7 @@ import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { feeds, follow, order, say, screen, shown, type Screen } from "@/paseo/feed";
 import type { Host } from "@/paseo/host";
-import { running } from "@/paseo/state";
+import { running, type Seed } from "@/paseo/state";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -164,10 +164,11 @@ const noHost: Host = {
   stop: async () => undefined,
 };
 
-async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen()) {
+async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen(), seeded?: Seed) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
+    seed: seeded ?? null,
   });
   const live = await joined(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
@@ -399,6 +400,20 @@ test("shown again with a cursor the daemon lost, the chat reads the newest again
   await expect.poll(() => fake.asked.length).toBe(1);
   await expect.poll(() => chat.line("10")).not.toBe(kept);
   expect(chat.order()).toBe("10 11");
+
+  chat.release();
+  await live.close();
+});
+
+test("a chat the page brought draws at once, then reads only what came after it", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake, fakeScreen(), { agent: "a1", page });
+  const chat = openChat(live);
+  await tab.draw();
+
+  expect(chat.order()).toBe("10 11");
+  await expect.poll(() => fake.asked).toEqual([{ epoch: "e1", seq: 11 }]);
+  expect(fake.reads.timeline).toBe(1);
 
   chat.release();
   await live.close();

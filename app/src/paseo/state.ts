@@ -18,6 +18,16 @@ import type { QueryClient } from "@tanstack/react-query";
 import { data, tag } from "@tinkered/core";
 import type { ComponentType } from "react";
 
+import type { TimelinePage } from "./daemon";
+
+/**
+ * A chat's newest items that came in the page's HTML (src/first.server.ts): the chat draws them before the socket
+ * opens. Here, not in the feed, so the start code does not load the feed.
+ */
+export type Seed = { agent: string; page: TimelinePage };
+
+export const seed = tag<Seed | null>({ label: "paseo.chat.seed", default: null });
+
 /** Where the approvals are kept: the tab's local storage in the page. */
 export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "paseo.store" });
 

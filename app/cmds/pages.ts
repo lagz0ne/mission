@@ -35,3 +35,8 @@ for (const [path, file] of Object.entries(files)) {
 if (pages["/index.html"]) {
   pages["/*"] = pages["/index.html"].clone();
 }
+
+/** The built page as text: the server's screens put their first data in it (src/first.server.ts). None in dev. */
+export const shellPage = files["/index.html"]
+  ? await Bun.file(files["/index.html"]).text()
+  : undefined;

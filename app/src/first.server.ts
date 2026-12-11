@@ -1,0 +1,80 @@
+import { capsule, operation, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { missions } from "@/board/contract";
+import { timelineOf } from "@/paseo/bridge.server";
+import { agents, daemonReach, firstItems } from "@/paseo/contract";
+
+/**
+ * Each screen's first data goes in its HTML (Done when 10): the missions, the agents and whether Paseo is in reach,
+ * plus a chat's newest items. The page draws before its socket opens; the socket brings only the changes (Tinker's
+ * remoteData `initial`, Remix's loader data in the document). The built page is read once at start.
+ */
+const shell = tag<string>({ label: "first.shell" });
+
+/** The page's first data, in a script tag at the end of its body: JSON with each "<" escaped, so no text ends it. */
+export const firstPage = operation({
+  label: "first.page",
+  input: z.object({ agent: z.optional(z.string()) }),
+  depends: {
+    shell,
+    missions: missions.where({}),
+    agents: agents.where({}),
+    reach: daemonReach,
+    timeline: timelineOf,
+  },
+  run: async ({ shell, missions, agents, reach, timeline }, { input }) => {
+    const agent = input.agent;
+    const page = agent
+      ? await timeline.run({ input: { agent, limit: firstItems } }).catch(() => undefined)
+      : undefined;
+
+    const first = {
+      missions: missions.get(),
+      agents: agents.get(),
+      reach,
+      chat: agent && page ? { agent, page } : undefined,
+    };
+    const json = JSON.stringify(first).replaceAll("<", "\\u003c");
+    const html = shell.replace(
+      "</body>",
+      `<script id="first" type="application/json">${json}</script></body>`,
+    );
+
+    return new Response(Bun.gzipSync(html), {
+      headers: {
+        "content-type": "text/html;charset=utf-8",
+        "content-encoding": "gzip",
+        vary: "accept-encoding",
+        "cache-control": "no-store",
+      },
+    });
+  },
+});
+
+/** The app's screens, as the server answers them: each with its first data. */
+export const screens = {
+  "GET /": firstPage,
+  "GET /asks": firstPage,
+  "GET /agents": firstPage,
+  "GET /agents/{agent}": firstPage,
+  "GET /settings": firstPage,
+  "GET /settings/plugins/{plugin}/{screen}": firstPage,
+  "GET /plugins/{plugin}/{screen}": firstPage,
+  "GET /tinker": firstPage,
+} as const;
+
+/** The same screens as Bun route patterns, so they reach the route table before the static page. */
+export const screenPaths = [
+  "/",
+  "/asks",
+  "/agents",
+  "/agents/:agent",
+  "/settings",
+  "/settings/plugins/:plugin/:screen",
+  "/plugins/:plugin/:screen",
+  "/tinker",
+];
+
+/** The built page the screens are made from. */
+export const firstData = capsule({ label: "first", config: { shell: shell.required } });

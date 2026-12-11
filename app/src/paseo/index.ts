@@ -4,7 +4,7 @@ import { agents, copyAgents } from "./chat";
 import { daemon } from "./daemon";
 import { host } from "./host";
 import { approvalsKey, approve, launch, revoke, sync } from "./plugins";
-import { approved, failures, go, installed, reach, running, store } from "./state";
+import { approved, failures, go, installed, reach, running, seed, store } from "./state";
 
 /**
  * Paseo as Mission's backend, through Mission's server: its agents' chats, and its plugins' client code running in
@@ -15,6 +15,8 @@ export const paseo = capsule({
   config: {
     store: store.required,
     go: go.required,
+    // A chat's newest items that came in the page's HTML.
+    seed,
   },
   exports: {
     daemon,
