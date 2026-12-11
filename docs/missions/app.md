@@ -41,7 +41,9 @@ Duke has not yet agreed to this page.
     start JS on a phone-class CPU profile, beside Paseo's app.
 11. Hosted: when 1-10 hold, Mission runs as a service on its own subdomain, the one Duke named (2026-12-11). A
     password guards it; the server makes a random one at its first start and keeps it in the machine's config,
-    never in the repo.
+    never in the repo. Duke, 2026-12-11, later: "Let's setup github auth so i can use my account to login": a
+    GitHub sign-in in front (the host's proxy, one allowed account) replaces the password there; the server's own
+    password stays for a host with no such proxy.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
