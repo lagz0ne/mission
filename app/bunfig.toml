@@ -1,0 +1,2 @@
+# One Core in the process: see scripts/one-core.ts.
+preload = ["./scripts/one-core.preload.ts"]

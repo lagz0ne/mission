@@ -1,0 +1,19 @@
+{
+  "extends": "@tinkered/cli/tsconfig.json",
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["bun"],
+    "paths": { "~/*": ["./tinker/*"], "@/*": ["./src/*"], "@repo/*": ["../*"], "@tinkered/core": ["./node_modules/@tinkered/core/dist/index.d.mts"] }
+  },
+  "include": ["src", "cmds", "tinker", "tests", "scripts"]
+}

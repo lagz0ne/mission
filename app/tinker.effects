@@ -1,0 +1,8 @@
+# tinker.effects 1
+ledgers.leadState value writes{}
+ledgers.mission value writes{}
+ledgers.project value writes{}
+ledgers.read value writes{}
+ledgers.stateOf value writes{}
+shell.pick value writes{shell.project}
+shell.toggleTheme value writes{shell.dark}

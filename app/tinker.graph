@@ -1,0 +1,18 @@
+# tinker.graph 4
+ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
+ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.leadState,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?:) .filter(&&) .map .reduce(?:) ledgers.leadState} own{5} depth{2} reach{4} weight{8}
+ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{5} weight{18}
+ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{6} weight{29}
+ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+view src/board/board-screen.tsx#BoardScreen reads{shell.project.get} runs{shell.pick}
+view src/shell/sidebar.tsx#Sidebar reads{shell.project.get} runs{shell.pick}
+view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.toggleTheme}
+capsule board exports{api=board.api} governs{} config{} hooks{}
+capsule board.api exports{answer=rpc.answer,board.read=board.api/board.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule ledgers exports{read=ledgers.read} governs{} config{dir,host} hooks{}
+capsule shell exports{dark=shell.dark,pick=shell.pick,project=shell.project,toggleTheme=shell.toggleTheme} governs{} config{} hooks{}
+outside . files{1} lines{106}
+outside scripts files{7} lines{124}
+outside tests files{28} lines{2914}

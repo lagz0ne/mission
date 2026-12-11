@@ -1,0 +1,3 @@
+# The app in app/ has its own tests (vitest, its own node_modules): the root's bun test leaves them out.
+[test]
+pathIgnorePatterns = ["app/**"]

@@ -1,0 +1,92 @@
+import { serve, ws } from "@tinkered/bun";
+import { createScope } from "@tinkered/core";
+
+import { defineMain } from "~/base/main";
+import { observeServerPanics } from "~/base/panics.server";
+import { health } from "~/components/health";
+import { routes } from "~/components/requests/index.server";
+import { telemetry } from "~/components/telemetry/index.server";
+
+import { hostOf } from "@repo/src/mission/deps.ts";
+
+import { board } from "@/board";
+import { ledgers } from "@/board/ledgers.server";
+
+import { disk } from "@repo/cmds/host.ts";
+
+import { pages } from "./pages";
+
+/**
+ * The env's defaults: the dev port when `PORT` is unset, and the ledgers the board reads when
+ * `APP_LEDGER_DIR` is unset: the repo's scrubbed fixtures, never a real ledger folder. (Not
+ * `MISSION_LEDGER_DIR`: that one names the live ledgers of the command line.)
+ */
+const defaults = {
+  PORT: "4318",
+  APP_LEDGER_DIR: new URL("../../test/fixtures/ledgers", import.meta.url).pathname,
+};
+
+/** The host starts the server; importing this command opens nothing. */
+export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) => {
+  if (args.length) {
+    stderr.write("Usage: bun cmds/host.ts\n");
+    exit(64);
+    return { closed: Promise.resolve() };
+  }
+
+  // Behind a TLS proxy the request URL is http: calls and tab batches must come from the public
+  // origin. Empty (`PUBLIC_ORIGIN=` from a compose file or an env form) counts as unset.
+  const origin = env.PUBLIC_ORIGIN || undefined;
+  /** A built server sends telemetry from a worker thread; dev and tests keep it on this thread. */
+  const sends = {
+    service: env.OTEL_SERVICE_NAME,
+    tracesUrl: env.VICTORIA_TRACES_URL === undefined ? undefined : new URL(env.VICTORIA_TRACES_URL),
+    logsUrl: env.VICTORIA_LOGS_URL === undefined ? undefined : new URL(env.VICTORIA_LOGS_URL),
+    console: stdout,
+    level: env.LOG_LEVEL === undefined ? undefined : Number(env.LOG_LEVEL),
+    history: env.SPAN_HISTORY === undefined ? undefined : Number(env.SPAN_HISTORY),
+    origin,
+  };
+  const sink =
+    env.NODE_ENV === "production"
+      ? telemetry.thread({ ...sends, worker: new URL("./telemetry-worker.js", import.meta.url) })
+      : telemetry.server(sends);
+
+  const socket = ws.server({
+    path: "/rpc",
+    services: [board.api],
+    origin,
+  });
+  const table = routes({
+    stop: signal,
+    table: {
+      "GET /api/health": health,
+      "POST /api/telemetry": sink.route,
+    },
+  });
+  // The ledgers, read by the mission tools on this machine's disk (`cmds/host.ts` of the repo).
+  const store = ledgers({ dir: { ...defaults, ...env }.APP_LEDGER_DIR, host: hostOf({ backend: disk }) });
+  const app = createScope({
+    signal,
+    capsules: [
+      serve({
+        port: Number({ ...defaults, ...env }.PORT),
+        pages,
+        websocket: socket,
+        handlers: [table],
+        development: env.NODE_ENV !== "production",
+        stdout,
+      }),
+      sink,
+      // The board: one call, read from the ledgers on each ask.
+      store,
+      board.api({ implement: { "board.read": store.read } }),
+      socket,
+      table,
+    ],
+  });
+
+  const live = await app.ready;
+  live.onClose(observeServerPanics(exit.bind(null, 1), app.closed, stderr));
+  return app;
+});

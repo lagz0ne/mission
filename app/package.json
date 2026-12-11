@@ -1,0 +1,59 @@
+{
+  "name": "mission-app",
+  "version": "0.29.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun cmds/dev.ts",
+    "build": "rm -rf dist && bun run build:client && bun run build:server && bun run check:client && bun run check:tests",
+    "build:client": "bun --bun vp build && bun scripts/embed-client.ts",
+    "build:server": "bun scripts/build-server.ts --outfile dist/server --metafile=dist/meta.json",
+    "check:client": "bun scripts/check-client.ts dist/client-meta.json",
+    "check:tests": "bun scripts/check-no-tests.ts dist/client-meta.json dist/meta.json",
+    "start": "dist/server",
+    "typecheck": "bun scripts/embed-client.ts && bun --bun tsc --noEmit",
+    "test": "bun --bun vp test",
+    "check": "bun run typecheck && bun run test && bun run build",
+    "check:style": "bun --bun vp check",
+    "check:plain": "bun scripts/embed-client.ts && tinker check"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
+    "@tanstack/react-router": "1.170.41",
+    "@tinkered/bun": "0.41.1",
+    "@tinkered/core": "0.41.1",
+    "@tinkered/react": "0.41.1",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.89.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "shadcn": "^4.24.1",
+    "tw-animate-css": "^1.4.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/intent": "0.5.6",
+    "@tinkered/cli": "0.41.1",
+    "@types/bun": "^1.3.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "5.1.1",
+    "@vitest/browser-playwright": "5.0.1",
+    "playwright": "1.63.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0",
+    "vite-plus": "1.0.0"
+  },
+  "intent": {
+    "skills": [
+      "@tinkered/*",
+      "@tanstack/router-core"
+    ]
+  }
+}
