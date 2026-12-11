@@ -96,8 +96,13 @@ Shapes:
 - 12-11 later: worktrees built (not live): f51c917 (MT1, MT2 check folder, MT3, MT5 retire guard; Fable 3 rounds, all
   fixed) and d7263cc (MT4: who inside a worktree). Agreed with create lead 6368941: branches m-<slug> and t-<task>,
   setup `bun install --frozen-lockfile`, live when m: throughput (cc5bd65) says ship.sh ships from a worktree, then the
-  human's yes, then config worktrees.create + the switch, all missions at once. Waiting on the human: the texts of MT2
-  (proof once landed), MT6 (status line), MT7 (mission worktree command), MT8 (rules line). Subagents: no rule (the
+  human's yes, then config worktrees.create + the switch, all missions at once. Duke's yes 12-11 05:01 on the new CLI
+  texts of MT2 (proof once landed), MT6 (status line), MT7 (mission worktree command), MT8 (rules line), as drafted in
+  work tmp wt-texts.md; no changes. Built: 8e8689a (MT4 fixes), e666301 (the four texts), c0eb5ac (Fable round 2).
+  Differs from the spec, to tell create's lead: MT2 counts a worktree only behind origin/main as landed (the spec
+  said 0 behind); MT7 moves no tag at once: mission worktree writes "worktree made: <dir> on <branch>; ...", the live
+  lead keeps its folder until it retires, and the next start takes the worktree (its old workspace is archived by
+  retire as before). Not pushed. Subagents: no rule (the
   human 12-11); depth 1 in settings.json is the guard; 7-day use in work tmp agents-research/.
 - note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
   the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
