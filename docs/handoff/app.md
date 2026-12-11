@@ -25,14 +25,15 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   timeline item and tool kind (6e898cd); the composer: stop, images, steer and queue (Ctrl+Enter),
   mode/model/thinking/features, the agent's own / commands (4b909a1, c53f374, 043f8c7, 1576459).
   The map is the canvas page `Paseo · coverage` (canvas `mission · App`).
+- Agent actions (62821da): new agent from the agents' bar; rename and archive from the chat's menu;
+  rewind beside each human message. Fork, search, resume, import, labels are P2 (leg note 12-11 16:54).
 - Start code 174.8 KB (c23fb5b): Base UI's tooltip is not start code; the rail names places in CSS.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 
 ## Next steps
-1. agent-actions: create an agent, archive, rename, resume, labels; timeline search, rewind, fork.
-   A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
+1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
 2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
