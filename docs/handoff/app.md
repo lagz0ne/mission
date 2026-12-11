@@ -44,6 +44,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   default the user's config folder, mission/app-password, mode 600; it prints the path, never the password);
   HMAC-signed cookie, 30 days; screens go to /login, socket calls are refused without it.
   `scripts/check-gate.ts` proves it on the built server. HOST sets the listen address (c9422d1).
+- Hosted (Done when 11): the hub runs the built server as a user service on its own subdomain behind a GitHub
+  sign-in proxy (one allowed account); the app's own gate is off there (APP_GATE=off). Service, restart command
+  and the proxy are in the hub's answer to the request (`hubq mine --from mission`). A signed-out open from the
+  worker's cache goes to the sign-in (5c08c66).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -52,9 +56,8 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. host (Done when 11): asked of the hub in the queue (`hubq mine --from mission`); the hub runs the binary
-   as a service, routes the subdomain to it and gives Duke the password. When it is closed: run the stream's
-   check (`mission ledger mission/app --verify`) and the phone-profile bench against the live origin.
+2. Later: websocket compression (permessage-deflate; the socket sends JSON as is), then P2 (fork, search,
+   resume, import, labels, workspaces/git/terminals/files), then P3 (settings).
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
@@ -73,6 +76,10 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - A module the start code imports must not import a lazy one: `seed` lives in `state.ts`, not `feed.ts`
   (importing it from the feed put the feed in the start code, +2.8 KB).
 - A built server has the gate on: a local run (the bench, check-sw) sets APP_GATE=off.
+- The live service runs `app/dist/server`. Never pull a build over `dist`: pull it as `dist-new` (copy dist there
+  at the end of the offload run), rename `dist` away (outside the repo, or tinker checks it), rename `dist-new`
+  to `dist`, then restart the service.
+- A service worker needs a secure context: the checks set HOST=127.0.0.1 (a bare HOST is 0.0.0.0, not secure).
 - A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
   run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
 
