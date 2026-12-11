@@ -206,6 +206,8 @@ Shapes:
   Fable (codex has no login): 7 findings fixed, tests added for each. Cost: who in create (6 worktrees) 58 -> 187 ms
   (bench, median of 10, rough on a shared box; the old column is the installed compiled bin, the new one runs from
   source, which alone adds about 16 ms). Limit: a live mission in the main folder shows only by its claims.
+  Installed 12-11 12:19 UTC (the human's yes; bin built from 3dbadbc, switch.ts to; sha256 of ~/.local/bin/mission is the
+  build's). Back: `bun scripts/switch.ts back` goes to the bash CLI; an earlier bin needs a rebuild of its sha.
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
