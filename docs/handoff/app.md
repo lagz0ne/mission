@@ -33,7 +33,8 @@ In the ledger: `mission ledger mission/app --verify`.
      (`bridge.server.ts`). Paseo's own `createPaseoApi` runs on it, so plugins keep the whole API. The page
      build swaps `daemon-client.js` for `src/paseo/no-daemon-client.ts` (vite.config.ts): the API is 6 KB
      gzip, the client 720 KB. Dev keeps the real file (unused).
-   - 4 drop the `/paseo/ws` vite proxy; check the built server with a plugin on (the stub only runs there).
+   - 3 commit 6dd758f. 4: the `/paseo/ws` vite proxy is gone; the built server runs genui with the stub
+     (sockets: /rpc only).
 2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
 3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is

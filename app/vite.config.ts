@@ -22,9 +22,6 @@ const alias = [
   { find: /^react-native$/, replacement: "react-native-web" },
 ];
 
-/** The Paseo daemon: the page reaches it on Mission's own origin, at /paseo/ws. Paseo's own port by default. */
-const daemon = process.env.PASEO_URL ?? "ws://127.0.0.1:6767";
-
 /**
  * Paseo's plugin SDK and the plugin runtime get their own zod in the build (the SDK's own 4.4.3, as Paseo's client
  * and protocol have). The page's start code uses zod/mini; one shared zod core would keep every export the plugins
@@ -93,19 +90,6 @@ export default defineConfig({
     proxy: {
       "/rpc": { target: api, ws: true },
       "/api": api,
-      // The daemon checks Origin against its own list. Only this page's origin gets through (no other site's page
-      // reaches the daemon through here), and the header goes, as from a local client.
-      "/paseo/ws": {
-        target: daemon,
-        ws: true,
-        rewrite: () => "/ws",
-        configure: (proxy) => {
-          proxy.on("proxyReqWs", (request, incoming, socket) => {
-            if (incoming.headers.origin !== process.env.PUBLIC_ORIGIN) socket.destroy();
-            else request.removeHeader("origin");
-          });
-        },
-      },
     },
   },
   test: {
