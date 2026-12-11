@@ -21,9 +21,10 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent } from "./contract";
 import { feeds, follow, order, say, shown, type Block, type Line } from "./feed";
-import { Permits, Subject } from "./permits";
+import { Permits } from "./permits";
 import { Heading } from "./screens";
 import { running, type Of, type Running } from "./state";
+import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
 const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
@@ -167,13 +168,6 @@ const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
   }
 });
 
-const toolIcons = {
-  running: CircleDashed,
-  completed: CircleCheck,
-  failed: CircleX,
-  canceled: CircleX,
-};
-
 /** A message from the human. */
 function You({ line }: { line: Line }) {
   const item = line.item;
@@ -201,35 +195,6 @@ function Thinking({ line }: { line: Line }) {
   ) : null;
 }
 
-/** A tool call in one line: its state, its name, its subject. */
-function Tool({ line }: { line: Line }) {
-  const item = line.item;
-  if (item.type !== "tool_call") return null;
-
-  const Icon = toolIcons[item.status];
-  return (
-    <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-      <Icon className="size-3.5 shrink-0" />
-      <span className="text-foreground">{item.name}</span>
-      <Subject detail={item.detail} />
-    </div>
-  );
-}
-
-/** The agent's todo list; what is done is struck through. */
-function Todo({ line }: { line: Line }) {
-  const item = line.item;
-  return item.type === "todo" ? (
-    <ul className="text-xs text-muted-foreground">
-      {item.items.map((todo) => (
-        <li key={todo.text} className={todo.completed ? "line-through" : undefined}>
-          {todo.text}
-        </li>
-      ))}
-    </ul>
-  ) : null;
-}
-
 /** An error the agent hit. */
 function Failure({ line }: { line: Line }) {
   const item = line.item;
@@ -241,9 +206,9 @@ function Failure({ line }: { line: Line }) {
   ) : null;
 }
 
-/** The daemon's own notes: a compaction, a provider switch, a notice. */
+/** A plugin item no plugin draws here: its kind, in small type. */
 function Note({ line }: { line: Line }) {
-  return <p className="text-xs text-muted-foreground">{line.item.type.replace("_", " ")}</p>;
+  return <p className="text-xs text-muted-foreground">{line.item.type}</p>;
 }
 
 /** Mission's own look for each item type; the type checker asks for one for each type Paseo has. */
@@ -254,10 +219,10 @@ const looks: Record<Line["item"]["type"], ComponentType<{ line: Line }>> = {
   tool_call: Tool,
   todo: Todo,
   error: Failure,
-  notification: Note,
-  compaction: Note,
+  notification: Notice,
+  compaction: Compaction,
   plugin: Note,
-  provider_switch: Note,
+  provider_switch: Switch,
 };
 
 /** A line in Mission's own look. */
