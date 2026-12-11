@@ -23,6 +23,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
+import { AgentMenu, Rewind } from "./agent-menu";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
@@ -40,6 +41,7 @@ import {
   type Line,
   type Picture,
 } from "./feed";
+import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { Heading } from "./screens";
 import { loadSlashes, slashes, unslashed, type Command } from "./slash";
@@ -72,7 +74,7 @@ export function AgentsScreen() {
   const out = useData(bridge.live.reach, (state) => state === "out");
   return (
     <>
-      <TopBar>
+      <TopBar actions={<NewAgent />}>
         <Heading>Agents</Heading>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -123,11 +125,14 @@ export function ChatScreen({ agent }: { agent: string }) {
     <>
       <TopBar
         actions={
-          panels ? (
-            <Suspense fallback={null}>
-              <ChatPanels agent={agent} workspace={workspace} />
-            </Suspense>
-          ) : null
+          <>
+            {panels ? (
+              <Suspense fallback={null}>
+                <ChatPanels agent={agent} workspace={workspace} />
+              </Suspense>
+            ) : null}
+            <AgentMenu agent={agent} />
+          </>
         }
       >
         <Heading>
@@ -189,12 +194,17 @@ const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
   }
 });
 
-/** A message from the human. */
+/** A message from the human; beside it on hover, rewind to before it. */
 function You({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "user_message" ? (
-    <div className="ml-auto w-fit max-w-[85%] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
-      {item.text}
+    <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
+      {item.messageId ? (
+        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
+          <Rewind agent={line.agent} message={item.messageId} />
+        </div>
+      ) : null}
+      <div className="rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">{item.text}</div>
     </div>
   ) : null;
 }

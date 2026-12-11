@@ -88,6 +88,7 @@ const calls = new Set([
   "refreshAgent",
   "refreshProvidersSnapshot",
   "respondToPermission",
+  "rewindAgent",
   "sendAgentMessage",
   "setAgentFeature",
   "setAgentMetadata",
@@ -101,6 +102,7 @@ const calls = new Set([
   "setWorkspacePinned",
   "setWorkspaceTitle",
   "stopAgentBackgroundWork",
+  "updateAgent",
   "waitForFinish",
   "withdrawAgentQueueItem",
 ]);
