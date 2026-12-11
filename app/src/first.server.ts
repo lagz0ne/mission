@@ -1,7 +1,8 @@
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, tag, transport } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { missions } from "@/board/contract";
+import { signedIn } from "@/gate.server";
 import { timelineOf } from "@/paseo/bridge.server";
 import { agents, daemonReach, firstItems } from "@/paseo/contract";
 
@@ -22,12 +23,18 @@ export const firstPage = operation({
     agents: agents.where({}),
     reach: daemonReach,
     timeline: timelineOf,
+    request: transport.request,
+    signedIn,
   },
-  run: async ({ shell, missions, agents, reach, timeline }, { input }) => {
+  run: async ({ shell, missions, agents, reach, timeline, request, signedIn }, { input }) => {
+    // No session: the sign-in page first (src/gate.server.ts).
+    if (!(await signedIn.run({ input: request.headers.get("cookie") ?? "" }))) {
+      return new Response(null, { status: 303, headers: { location: "/login" } });
+    }
+
     const agent = input.agent;
-    const page = agent
-      ? await timeline.run({ input: { agent, limit: firstItems } }).catch(() => undefined)
-      : undefined;
+    const read = agent ? await timeline.settle({ input: { agent, limit: firstItems } }) : undefined;
+    const page = read?.status === "success" ? read.value : undefined;
 
     const first = {
       missions: missions.get(),

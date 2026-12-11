@@ -1,6 +1,8 @@
 import { useData } from "@tinkered/react";
 import { lazy, Suspense, type ReactNode } from "react";
 
+import { board } from "@/board";
+import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
 
 import { Rail } from "./rail";
@@ -24,6 +26,30 @@ export function Frame({ children }: { children: ReactNode }) {
         </Suspense>
       ) : null}
       <PluginToasts />
+      <SignedOut />
     </>
+  );
+}
+
+/** The server refused the socket: the session ran out (src/gate.server.ts). One link to sign in again. */
+function SignedOut() {
+  const boardOut = useData(board.live.faults, (all) =>
+    Object.values(all).some((one) => one?.fault === "refused"),
+  );
+  const paseoOut = useData(bridge.live.faults, (all) =>
+    Object.values(all).some((one) => one?.fault === "refused"),
+  );
+  if (!boardOut && !paseoOut) return null;
+
+  return (
+    <div
+      role="alert"
+      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-foreground py-2 text-sm text-background"
+    >
+      Signed out.
+      <a href="/login" rel="external" className="font-semibold underline">
+        Sign in
+      </a>
+    </div>
   );
 }

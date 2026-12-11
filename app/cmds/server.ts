@@ -12,6 +12,7 @@ import { telemetry } from "~/components/telemetry/index.server";
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
 import { firstData, screenPaths, screens } from "@/first.server";
+import { gate, gateRoutes, guard } from "@/gate.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 
@@ -31,7 +32,11 @@ const defaults = {
 
 /** Each screen with its first data in the page (src/first.server.ts); dev has no built page (Vite serves it). */
 const firstScreens = shellPage
-  ? { table: screens, paths: screenPaths, capsules: [firstData({ shell: shellPage })] }
+  ? {
+      table: screens,
+      paths: [...screenPaths, "/login"],
+      capsules: [firstData({ shell: shellPage })],
+    }
   : { table: {}, paths: [], capsules: [] };
 
 /** The host starts the server; importing this command opens nothing. */
@@ -45,6 +50,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // Behind a TLS proxy the request URL is http: calls and tab batches must come from the public
   // origin. Empty (`PUBLIC_ORIGIN=` from a compose file or an env form) counts as unset.
   const origin = env.PUBLIC_ORIGIN || undefined;
+  /** Each service on the socket refuses a call or a read with no session. */
+  const onStart = [guard];
   /** A built server sends telemetry from a worker thread; dev and tests keep it on this thread. */
   const sends = {
     service: env.OTEL_SERVICE_NAME,
@@ -70,6 +77,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     table: {
       "GET /api/health": health,
       "POST /api/telemetry": sink.route,
+      ...gateRoutes,
       ...firstScreens.table,
     },
   });
@@ -101,9 +109,10 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "mission.read": store.detail,
           "ask.answer": store.answer,
         },
+        onStart,
       }),
       // The live board: the missions, written as the ledgers change, read by each tab.
-      board.live({ serve: true }),
+      board.live({ serve: true, onStart }),
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
       bridge.api({
@@ -115,8 +124,11 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "daemon.call": daemonSide.call,
           "daemon.observe": daemonSide.observe,
         },
+        onStart,
       }),
-      bridge.live({ serve: true }),
+      bridge.live({ serve: true, onStart }),
+      // The gate: a password the server makes at the first start, kept in the machine's config.
+      gate({ env, say: stdout }),
       ...firstScreens.capsules,
       socket,
       table,

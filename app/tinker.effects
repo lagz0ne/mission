@@ -1,5 +1,10 @@
 # tinker.effects 1
 first.page value writes{}
+gate.guard refused writes{}
+gate.guard value writes{}
+gate.login value writes{}
+gate.page value writes{}
+gate.signedIn value writes{}
 ledgers.answer noted writes{}
 ledgers.answer refused writes{}
 ledgers.detail found writes{}

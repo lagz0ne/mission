@@ -1,9 +1,13 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { createScope, transport } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { firstData, firstPage } from "@/first.server";
+import { gate } from "@/gate.server";
 import type { Link } from "@/paseo/bridge.server";
 import { agents } from "@/paseo/contract";
 
@@ -44,7 +48,15 @@ async function read(reply: Response) {
   return { html, first: JSON.parse(json ?? "null") };
 }
 
-async function server(timeline: Link["timeline"]) {
+/** The browser's request for a screen. */
+const asked = (cookie = "") => [
+  transport.request(new Request("https://mission.test/", { headers: { cookie } })),
+];
+
+async function server(timeline: Link["timeline"], password: string | null = null) {
+  const file = (await mkdtemp(tmpdir() + "/mission-first-")) + "/app-password";
+  if (password !== null) await Bun.write(file, password + "\n");
+
   const side = serverSide(fakeLink([entry], false, { timeline }).link);
   const scope = await createScope({
     capsules: [
@@ -52,6 +64,7 @@ async function server(timeline: Link["timeline"]) {
       ...side.capsules,
       board.live({ serve: true }),
       firstData({ shell }),
+      gate({ env: password === null ? {} : { NODE_ENV: "production", APP_PASSWORD_FILE: file } }),
     ],
     presets: side.presets,
   }).ready;
@@ -62,7 +75,7 @@ async function server(timeline: Link["timeline"]) {
 test("a chat's page carries the agents, the reach and the chat's newest items, its script safe", async () => {
   const scope = await server(async () => page);
 
-  const reply = await scope.run(firstPage, { input: { agent: "a1" } });
+  const reply = await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() });
   const { html, first } = await read(reply);
 
   expect(reply.headers.get("cache-control")).toBe("no-store");
@@ -79,11 +92,21 @@ test("a chat's page carries the agents, the reach and the chat's newest items, i
 test("a page with no chat, or a chat the daemon cannot read, carries no chat", async () => {
   const scope = await server(() => Promise.reject(new Error("no timeline")));
 
-  const board = await read(await scope.run(firstPage, { input: {} }));
-  const chat = await read(await scope.run(firstPage, { input: { agent: "a1" } }));
+  const board = await read(await scope.run(firstPage, { input: {}, tags: asked() }));
+  const chat = await read(await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() }));
 
   expect(board.first).toMatchObject({ agents: [{ id: "a1" }], reach: "on" });
   expect(board.first.chat).toBeUndefined();
   expect(chat.first.chat).toBeUndefined();
+  await scope.close();
+});
+
+test("behind the gate, a screen with no session goes to the sign-in page and carries nothing", async () => {
+  const scope = await server(async () => page, "pw");
+
+  const reply = await scope.run(firstPage, { input: { agent: "a1" }, tags: asked("mission=1.x") });
+  expect(reply.status).toBe(303);
+  expect(reply.headers.get("location")).toBe("/login");
+  expect(await reply.text()).toBe("");
   await scope.close();
 });

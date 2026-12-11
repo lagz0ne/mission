@@ -15,6 +15,8 @@ const server = Bun.spawn(["dist/server"], {
     ...process.env,
     PORT: "0",
     NODE_ENV: "production",
+    // The sign-in gate is checked on its own (scripts/check-gate.ts).
+    APP_GATE: "off",
     APP_LEDGER_DIR: ledgers,
     OTEL_SERVICE_NAME: "mission-check-sw",
     VICTORIA_TRACES_URL: "http://127.0.0.1:9/traces",

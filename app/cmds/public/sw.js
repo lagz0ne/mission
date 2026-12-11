@@ -76,6 +76,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") event.respondWith(shell(event));
+  // The sign-in page is the server's own, not the app's shell.
+  if (request.mode === "navigate" && url.pathname !== "/login") event.respondWith(shell(event));
   else if (url.pathname.startsWith("/assets/")) event.respondWith(asset(request));
 });
