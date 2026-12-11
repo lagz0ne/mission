@@ -205,7 +205,7 @@ export const follow = resource({
     missionOf,
     missions: missions.controller,
   },
-  factory: ({ dir, host, readBoard, missionOf, missions }, { defer }) => {
+  factory: ({ dir, host, readBoard, missions, missionOf }, { defer, closing }) => {
     const waiting = new Map<string, ReturnType<typeof setTimeout>>();
     const self = {
       /** Every mission of the folder; one that left it leaves the board. */
@@ -241,6 +241,8 @@ export const follow = resource({
           key,
           setTimeout(() => {
             waiting.delete(key);
+            // the scope closes: its reads refuse before the timers below are cleared
+            if (closing.aborted) return;
             if (key === "") self.all();
             else self.one(project, slug);
           }, settle),
