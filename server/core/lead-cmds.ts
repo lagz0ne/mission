@@ -141,10 +141,12 @@ export function unlanded(c: Ctx, dir: string): string {
   const st = gitOut(dir, ["status", "--porcelain"]), ch = gitOut(dir, ["cherry", "origin/main", "HEAD"]);
   const ig = gitOut(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]);
   if (st === null || ch === null || ig === null) return "git cannot tell what it holds";
+  // git cherry skips a merge commit: a change made only there shows in the merge with origin/main (Fable 12-11)
   let k = nonEmpty(ch).filter((l) => l.startsWith("+")).length;
-  if (k > 0) {
+  const ahead = Number((gitOut(dir, ["rev-list", "--count", "origin/main..HEAD"]) ?? "0").trim());
+  if (ahead > 0) {
     const merged = (gitOut(dir, ["merge-tree", "--write-tree", "origin/main", "HEAD"]) ?? "").split("\n")[0] ?? "", main = (gitOut(dir, ["rev-parse", "origin/main^{tree}"]) ?? "").trim();
-    if (merged !== "" && merged === main) k = 0;
+    if (merged !== "" && merged === main) k = 0; else if (k === 0) k = ahead;
   }
   const n = nonEmpty(st).length, e = nonEmpty(ig).filter((f) => !/(^|\/)node_modules\//.test(f)).length;
   return [n > 0 ? `${n} uncommitted files` : "", k > 0 ? `${k} commits not on origin/main` : "", e > 0 ? `${e} .env files` : ""].filter((x) => x !== "").join(", ");
@@ -177,8 +179,6 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
       r = { id: there?.id ?? "", dir: known.dir };
       if (r.id === "") r.id = await P.createWorkspace(known.dir, title(m), tagOf(m));
       how = " (there already)";
-      // with nothing of its own it catches up with origin/main, so the new lead reads the handoff shipped last
-      if (gitOut(known.dir, ["status", "--porcelain"]) === "") gitOut(known.dir, ["merge", "--ff-only", "-q", "origin/main"]);
     } else {
       const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
       r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
@@ -187,6 +187,10 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
   } catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
   if (!await meta(c, async () => { await P.setWorkspaceMetadata(r.id, tagOf(m)); await P.setWorkspaceTitle(r.id, title(m)); }))
     die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
+  // a worktree with nothing of its own and nothing uncommitted catches up with origin/main, so the new lead reads the
+  // handoff shipped last (Fable 12-11); one with work of its own stays as it is
+  gitOut(r.dir, ["fetch", "-q", "origin", "main"], 20_000);
+  if (gitOut(r.dir, ["status", "--porcelain"]) === "") gitOut(r.dir, ["merge", "--ff-only", "-q", "origin/main"]);
   const branch = (gitOut(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() || branch0;
   append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` });
   c.e(`Made worktree ${r.dir} on ${branch}${how}`);
@@ -202,12 +206,9 @@ function noHandoff(c: Ctx, m: Mission): string {
     const branch = `m-${m.s}`, mine = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) ?? "").trim() !== "";
     const no = mine ? "" : freshMain(c, m.dir);
     if (no !== "") return no;
-    const ref = mine ? branch : "origin/main", has = (r: string): boolean => (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${r}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "";
-    // a branch with nothing of its own catches up with origin/main at start (worktree()), so a handoff shipped from the
-    // main folder counts too (Fable 12-11: the lead that made the worktree may ship it from there)
-    if (has(ref)) return "";
-    if (mine) { gitOut(m.dir, ["fetch", "-q", "origin", "main"], 20_000); if (has("origin/main") && gitOut(m.dir, ["merge-base", "--is-ancestor", branch, "origin/main"]) !== null) return ""; }
-    return `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
+    const ref = mine ? branch : "origin/main";
+    return (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "" ? ""
+      : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
   }
   return existsSync(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
 }

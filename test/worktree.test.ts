@@ -460,5 +460,16 @@ describe("worktrees: a squash ship counts as landed (MT2, Fable 12-11)", () => {
       expect(v.stdout).toContain("  s1: ok [proxy]");
       expect(v.stdout).not.toContain("not proof of a ship");
     });
+
+    test(`${name}: a change made only in a merge commit is not on origin/main`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      expect((await run(env, ["open", K, "s1", "make z.txt", "--check", "test -f z.txt"])).code).toBe(0);
+      writeFileSync(join(G, "z.txt"), "z\n"); git(G, "add", "z.txt"); git(G, "commit", "-q", "-m", "z"); git(G, "push", "-q", "origin", "main"); git(WT, "fetch", "-q", "origin");
+      git(WT, "merge", "-q", "--no-ff", "--no-commit", "origin/main");
+      writeFileSync(join(WT, "only-here.txt"), "x\n"); git(WT, "add", "only-here.txt"); git(WT, "commit", "-q", "-m", "merge with a change of its own");
+      const v = await run(env, ["ledger", K, "--verify"]);
+      expect(v.stdout).toContain("(1 ahead): not proof of a ship");
+    });
   }
 });

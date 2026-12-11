@@ -53,8 +53,9 @@ test("a field with a wrong name is an error, and so is a text that is a flag", (
 });
 
 test("there is a tool for each command, and no other", () => {
-  // claim, free and who came to the bash CLI after the plugin was done (2026-12-01); mission bin leaves the plugin as it is
-  const NO_TOOL = ["claim", "free", "who"];
+  // claim, free and who came to the bash CLI after the plugin was done (2026-12-01); mission bin leaves the plugin as it is.
+  // worktree (create's spec T1502, MT7, 2026-12-11) likewise: the human or the lead runs it once, at the move
+  const NO_TOOL = ["claim", "free", "who", "worktree"];
   expect(TOOLS.map((t) => t.command).sort()).toEqual(Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)).sort());
   for (const t of TOOLS) { expect(t.name).toMatch(/^[a-z][a-z0-9_]{0,63}$/); expect(t.description.length).toBeGreaterThan(20); }
 });

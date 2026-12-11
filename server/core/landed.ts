@@ -14,7 +14,7 @@ const git = (dir: string, args: string[]): string | null => {
 /** The paths git status lists (-z: no quoting), one per change; a rename gives its new path. */
 const changed = (z: string): string[] => {
   const out: string[] = [], parts = z.split("\0");
-  for (let i = 0; i < parts.length; i++) { const p = parts[i] ?? ""; if (p.length < 4) continue; out.push(p.slice(3)); if (p[0] === "R" || p[0] === "C") i++; }
+  for (let i = 0; i < parts.length; i++) { const p = parts[i] ?? ""; if (p.length < 4) continue; out.push(p.slice(3)); if ("RC".includes(p[0] ?? " ") || "RC".includes(p[1] ?? " ")) i++; }
   return out;
 };
 /** A path with its . and .. parts resolved, as a path in the worktree compares. */
@@ -28,8 +28,10 @@ export function notLanded(dir: string, cmd: string, evidence = ""): string {
   if (st === null || ch === null || !main) return "origin/main does not resolve there";
   const root = norm(dir), ev = evidence !== "" ? norm(evidence) : "";
   const n = changed(st).filter((p) => norm(`${root}/${p}`) !== ev).length;
+  // git cherry skips a merge commit: a change made only there shows in the merge with origin/main (Fable 12-11)
+  const ahead = Number((git(dir, ["rev-list", "--count", "origin/main..HEAD"]))?.trim() ?? "0");
   let k = ch.split("\n").filter((l) => l.startsWith("+")).length;
-  if (k > 0 && ((git(dir, ["merge-tree", "--write-tree", "origin/main", "HEAD"])) ?? "").split("\n")[0] === main) k = 0;
+  if (ahead > 0) k = ((git(dir, ["merge-tree", "--write-tree", "origin/main", "HEAD"])) ?? "").split("\n")[0] === main ? 0 : k === 0 ? ahead : k;
   return [k > 0 ? `${k} ahead` : "", n > 0 ? `${n} uncommitted` : ""].filter((x) => x !== "").join(", ");
 }
 

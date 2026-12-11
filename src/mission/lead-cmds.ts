@@ -218,10 +218,12 @@ export const unlanded = operation({
     const st = await gitRun(h, dir, ["status", "--porcelain"]), ch = await gitRun(h, dir, ["cherry", "origin/main", "HEAD"]);
     const ig = await gitRun(h, dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]);
     if (st === null || ch === null || ig === null) return "git cannot tell what it holds";
+    // git cherry skips a merge commit: a change made only there shows in the merge with origin/main (Fable 12-11)
     let k = nonEmpty(ch).filter((l) => l.startsWith("+")).length;
-    if (k > 0) {
+    const ahead = Number(((await gitRun(h, dir, ["rev-list", "--count", "origin/main..HEAD"])) ?? "0").trim());
+    if (ahead > 0) {
       const merged = ((await gitRun(h, dir, ["merge-tree", "--write-tree", "origin/main", "HEAD"])) ?? "").split("\n")[0] ?? "", main = ((await gitRun(h, dir, ["rev-parse", "origin/main^{tree}"])) ?? "").trim();
-      if (merged !== "" && merged === main) k = 0;
+      if (merged !== "" && merged === main) k = 0; else if (k === 0) k = ahead;
     }
     const n = nonEmpty(st).length, e = nonEmpty(ig).filter((f) => !/(^|\/)node_modules\//.test(f)).length;
     return [n > 0 ? `${n} uncommitted files` : "", k > 0 ? `${k} commits not on origin/main` : "", e > 0 ? `${e} .env files` : ""].filter((x) => x !== "").join(", ");
@@ -263,8 +265,6 @@ export const worktree = operation({
         r = { id: there?.id ?? "", dir: known.dir };
         if (r.id === "") r.id = await P.createWorkspace(known.dir, `m: ${key}`, { mission: { key, project: m.p, slug: m.s } });
         how = " (there already)";
-        // with nothing of its own it catches up with origin/main, so the new lead reads the handoff shipped last
-        if ((await gitRun(h, known.dir, ["status", "--porcelain"])) === "") await gitRun(h, known.dir, ["merge", "--ff-only", "-q", "origin/main"]);
       } else {
         const fresh = ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`])) ?? "").trim() === "";
         r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
@@ -272,6 +272,10 @@ export const worktree = operation({
       }
     } catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
     if (!(await d.meta.run({ input: { kind: "tagWorkspace", m, w: r.id } })).ok) throw new Die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
+    // a worktree with nothing of its own and nothing uncommitted catches up with origin/main, so the new lead reads the
+    // handoff shipped last (Fable 12-11); one with work of its own stays as it is
+    await gitRun(h, r.dir, ["fetch", "-q", "origin", "main"], "20");
+    if ((await gitRun(h, r.dir, ["status", "--porcelain"])) === "") await gitRun(h, r.dir, ["merge", "--ff-only", "-q", "origin/main"]);
     const branch = ((await gitRun(h, r.dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
     d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` } } });
     h.err(`Made worktree ${r.dir} on ${branch}${how}\n`);
@@ -293,15 +297,9 @@ export const noHandoff = operation({
       const branch = `m-${m.s}`, mine = ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) ?? "").trim() !== "";
       const no = mine ? "" : await freshMain(h, m.dir);
       if (no !== "") return no;
-      const ref = mine ? branch : "origin/main", has = async (r: string): Promise<boolean> => ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `${r}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "";
-      // a branch with nothing of its own catches up with origin/main at start (worktree()), so a handoff shipped from the
-      // main folder counts too (Fable 12-11: the lead that made the worktree may ship it from there)
-      if (await has(ref)) return "";
-      if (mine) {
-        await gitRun(h, m.dir, ["fetch", "-q", "origin", "main"], "20");
-        if ((await has("origin/main")) && (await gitRun(h, m.dir, ["merge-base", "--is-ancestor", branch, "origin/main"])) !== null) return "";
-      }
-      return `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
+      const ref = mine ? branch : "origin/main";
+      return ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "" ? ""
+        : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
     }
     return h.exists(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
   },
