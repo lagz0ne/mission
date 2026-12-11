@@ -20,21 +20,21 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Mission sheet (aa93608): `/?m=<project>/<slug>`, every leg with goal, notes, streams; lead composer.
 - Asks: /asks lists every ask leg; an answer goes on the leg as a `human:` note (the line
   `mission note` writes, by human), then to the lead when one runs.
+- Paseo only the backend (6dd758f, d512c27): the page reaches Paseo through Mission's server only.
+- Coverage P1 (Done when 7): permission asks of every kind in the chat and /asks (34a85f4); every
+  timeline item and tool kind (6e898cd); the composer: stop, images, steer and queue (Ctrl+Enter),
+  mode/model/thinking/features, the agent's own / commands (4b909a1, c53f374, 043f8c7, 1576459).
+  The map is the canvas page `Paseo · coverage` (canvas `mission · App`).
+- Start code 174.8 KB (c23fb5b): Base UI's tooltip is not start code; the rail names places in CSS.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 
 ## Next steps
-1. paseo-backend (Duke, 12-11: the daemon socket moves to Mission's Bun server), in slices:
-   - 1 agents (0439aa9): server link `src/paseo/bridge.server.ts`, live keyed `agents` + `agent.send`.
-   - 2 chat (8562970): timeline page and follow over the bridge (`feed.ts` stops using `daemon`).
-   - 3 plugins: `src/paseo/relay.ts` is a stand-in DaemonClient (a Proxy): each call goes to
-     `daemon.call`, each observe* to the `daemon.observe` stream; the server allows only the methods it lists
-     (`bridge.server.ts`). Paseo's own `createPaseoApi` runs on it, so plugins keep the whole API. The page
-     build swaps `daemon-client.js` for `src/paseo/no-daemon-client.ts` (vite.config.ts): the API is 6 KB
-     gzip, the client 720 KB. Dev keeps the real file (unused).
-   - 3 commit 6dd758f. 4: the `/paseo/ws` vite proxy is gone; the built server runs genui with the stub
-     (sockets: /rpc only).
+1. agent-actions: create an agent, archive, rename, resume, labels; timeline search, rewind, fork.
+   A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
+   `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
+   stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
 2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
 3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
@@ -50,8 +50,10 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - Rolldown splits start code per lazy-chunk set unless the `$initial` group in `vite.config.ts` stays.
 - gh in this repo: `git gh <args>` (a repo-local alias), not plain `gh`.
 - A new rpc call on a running dev server faults `missing`: restart the dev server after adding one.
-- Start bundle is at the 200 KB budget (199.9 KB): new screens load lazily; a wire type with no
-  page-side check is `z.custom<T>()`, not a zod schema.
+- Start code is 174.8 KB of a 200 KB budget: new screens load lazily; a wire type with no page-side
+  check is `z.custom<T>()`. A lucide icon used only by lazy code still adds its chunk name to the start.
+- Don't leave a scratch file (a type probe) in the tree while an offload check syncs: it is checked too.
+- A message to a running agent steers (Paseo's default); tests that expect `agent.send` need an idle agent.
 
 ## Start here
 1. Read this file and the mission page.
