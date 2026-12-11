@@ -30,6 +30,10 @@ function fakeDaemon(down = false): Daemon {
             { id: "metrics", path: "/p/metrics", enabled: true, status: "running" },
           ],
     invoke: async () => undefined,
+    agents: async () => [],
+    timeline: () => Promise.reject(new Error("no timelines in this test")),
+    follow: () => () => undefined,
+    send: async () => undefined,
     subscribe: () => () => {
       throw new Error("no subscriptions in this test");
     },

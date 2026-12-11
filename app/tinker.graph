@@ -4,6 +4,8 @@ ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger
 ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{5} weight{18}
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{6} weight{29}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+paseo.agents.list exits{listed,unreachable} faults{} reads{} writes{paseo.agents.set,paseo.reach.set} calls{} uses{paseo.daemon} tree{.catch if .map(?? ?? ?? ?? ??)} own{1} depth{1} reach{0} weight{1}
+paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.plugins.running.get} writes{} calls{} uses{paseo.daemon} tree{?? .flatMap(.flatMap(&& ?:)) .find && if(|| .then .then .then ?:) .then .then ?:} own{10} depth{3} reach{0} weight{10}
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
@@ -13,7 +15,13 @@ shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 view src/board/board-screen.tsx#BoardScreen reads{shell.project.get} runs{shell.pick}
+view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.reach.get} runs{}
+view src/paseo/chat-screen.tsx#ChatScreen reads{?,paseo.agents.get,paseo.chat.feeds.of} runs{}
+view src/paseo/chat-screen.tsx#Composer reads{paseo.plugins.running.get} runs{paseo.chat.say}
+view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
+view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
+view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
 view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.approved.get,paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
@@ -28,10 +36,10 @@ view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.tog
 capsule board exports{api=board.api} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,board.read=board.api/board.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule ledgers exports{read=ledgers.read} governs{} config{dir,host} hooks{}
-capsule paseo exports{approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{clientId,go,store,url} hooks{start}
+capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,listAgents=paseo.agents.list,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{clientId,go,store,url} hooks{start}
 capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,palette=shell.palette,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,toggleTheme=shell.toggleTheme} governs{} config{} hooks{start}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
-outside . files{1} lines{139}
+outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{29} lines{3070}
+outside tests files{31} lines{3542}

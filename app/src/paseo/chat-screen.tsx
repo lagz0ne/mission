@@ -1,0 +1,364 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import {
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  SendHorizontal,
+} from "lucide-react";
+import { lazy, memo, Suspense, type ComponentType } from "react";
+
+import { Markdown } from "@/components/markdown";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
+import { TopBar } from "@/shell/top-bar";
+
+import { agents, type Agent } from "./chat";
+import { feeds, follow, order, say, shown, type Block, type Line } from "./feed";
+import { Heading } from "./screens";
+import { reach, running, type Of, type Running } from "./state";
+
+// The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
+const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
+
+const ComposerPills = lazy(() => import("./pills").then((m) => ({ default: m.ComposerPills })));
+
+const dots: Record<string, string> = {
+  running: "bg-leg-now",
+  error: "bg-destructive",
+  initializing: "bg-leg-next",
+};
+
+/** An agent's state as a dot: running, needs the human, failed, or at rest. */
+function Dot({ agent }: { agent: Agent }) {
+  const tone = agent.attention ? "bg-leg-ask" : (dots[agent.status] ?? "bg-muted-foreground/40");
+  return <span aria-label={agent.status} className={`size-2 shrink-0 rounded-full ${tone}`} />;
+}
+
+/** The daemon's agents, newest first; a row opens its chat. */
+export function AgentsScreen() {
+  const list = useData(agents);
+  const out = useData(reach, (state) => state === "out");
+  return (
+    <>
+      <TopBar>
+        <Heading>Agents</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {out ? (
+          <Alert className="mx-6 mt-4 w-auto max-sm:mx-4">
+            <AlertDescription>Paseo is out of reach.</AlertDescription>
+          </Alert>
+        ) : null}
+        <ul className="divide-y">
+          {list.map((agent) => (
+            <li
+              key={agent.id}
+              className="[contain-intrinsic-size:auto_2.75rem] [content-visibility:auto]"
+            >
+              <Link
+                to="/agents/$agent"
+                params={{ agent: agent.id }}
+                className="flex h-11 items-center gap-3 px-6 hover:bg-muted max-sm:px-4"
+              >
+                <Dot agent={agent} />
+                <span className="min-w-0 flex-1 truncate text-sm">{agent.title || "Untitled"}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{agent.project}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** One agent's chat: its lines, newest at the bottom, and the composer. */
+export function ChatScreen({ agent }: { agent: string }) {
+  // Reading the feed holds it: it follows the agent while this screen shows, and stops when it goes.
+  void useData(follow({ agent }));
+  const ids = useData(order({ agent }));
+  const feed = useData(feeds.of({ agent }));
+  const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  return (
+    <>
+      <TopBar>
+        <Heading>
+          <Link to="/agents" className="font-normal text-muted-foreground hover:text-foreground">
+            Agents
+          </Link>
+          <ChevronRight className="size-3.5 text-muted-foreground" />
+          <span className="truncate">{title || "Agent"}</span>
+        </Heading>
+      </TopBar>
+      {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
+      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4 max-sm:px-4">
+          {feed?.state === "out" ? (
+            <Alert>
+              <AlertDescription>{feed.error}</AlertDescription>
+            </Alert>
+          ) : null}
+          {ids ? (
+            ids.split(" ").map((id) => <Row key={id} agent={agent} id={id} />)
+          ) : feed ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No messages yet</EmptyTitle>
+                <EmptyDescription>Write the first one below.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <Spinner className="mx-auto" />
+          )}
+        </div>
+      </div>
+      <Composer agent={agent} />
+    </>
+  );
+}
+
+/** One line; it draws again only when its own item changes. Off screen, the browser skips it. */
+const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
+  const view = useData(shown({ agent, id }));
+  switch (view.kind) {
+    case "gone":
+      return null;
+    case "plain":
+      return (
+        <div className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto]">
+          <Plain line={view.line} />
+        </div>
+      );
+    case "plugin":
+      return (
+        <div className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+          {view.blocks.map((block) => (
+            <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
+          ))}
+        </div>
+      );
+  }
+});
+
+const toolIcons = {
+  running: CircleDashed,
+  completed: CircleCheck,
+  failed: CircleX,
+  canceled: CircleX,
+};
+
+/** A message from the human. */
+function You({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "user_message" ? (
+    <div className="ml-auto w-fit max-w-[85%] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+      {item.text}
+    </div>
+  ) : null;
+}
+
+/** The agent's reply. */
+function Reply({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "assistant_message" ? <Markdown>{item.text}</Markdown> : null;
+}
+
+/** The agent's thinking, folded. */
+function Thinking({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "reasoning" ? (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer select-none">Thinking</summary>
+      <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
+    </details>
+  ) : null;
+}
+
+/** A tool call in one line: its state, its name, its subject. */
+function Tool({ line }: { line: Line }) {
+  const item = line.item;
+  if (item.type !== "tool_call") return null;
+
+  const Icon = toolIcons[item.status];
+  return (
+    <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+      <Icon className="size-3.5 shrink-0" />
+      <span className="text-foreground">{item.name}</span>
+      <Subject detail={item.detail} />
+    </div>
+  );
+}
+
+/** The agent's todo list; what is done is struck through. */
+function Todo({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "todo" ? (
+    <ul className="text-xs text-muted-foreground">
+      {item.items.map((todo) => (
+        <li key={todo.text} className={todo.completed ? "line-through" : undefined}>
+          {todo.text}
+        </li>
+      ))}
+    </ul>
+  ) : null;
+}
+
+/** An error the agent hit. */
+function Failure({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "error" ? (
+    <p className="flex items-center gap-2 text-sm text-destructive">
+      <CircleAlert className="size-4 shrink-0" />
+      {item.message}
+    </p>
+  ) : null;
+}
+
+/** The daemon's own notes: a compaction, a provider switch, a notice. */
+function Note({ line }: { line: Line }) {
+  return <p className="text-xs text-muted-foreground">{line.item.type.replace("_", " ")}</p>;
+}
+
+/** Mission's own look for each item type; the type checker asks for one for each type Paseo has. */
+const looks: Record<Line["item"]["type"], ComponentType<{ line: Line }>> = {
+  user_message: You,
+  assistant_message: Reply,
+  reasoning: Thinking,
+  tool_call: Tool,
+  todo: Todo,
+  error: Failure,
+  notification: Note,
+  compaction: Note,
+  plugin: Note,
+  provider_switch: Note,
+};
+
+/** A line in Mission's own look. */
+function Plain({ line }: { line: Line }) {
+  const Look = looks[line.item.type];
+  return <Look line={line} />;
+}
+
+/** A tool call's subject in a few words: the command, the file, the address, or the query. */
+function Subject({ detail }: { detail: object }) {
+  const value = ["command", "filePath", "url", "query", "pattern"]
+    .map((field): unknown => Reflect.get(detail, field))
+    .find((each) => typeof each === "string");
+  return <span className="truncate">{typeof value === "string" ? value : ""}</span>;
+}
+
+/** A plugin item, drawn by the renderer that names its kind and version and takes its data; else the line itself. */
+function PluginBlock({ agent, line, block }: { agent: string; line: Line; block: Block }) {
+  const all = useData(running);
+  const found = Object.values(all)
+    .flatMap((one) => one.items.map((item) => ({ one, item })))
+    .find(
+      (each): each is { one: Running; item: Of<"renderer"> } =>
+        each.item.slot === "renderer" &&
+        each.item.kind === block.kind &&
+        each.item.version === block.version &&
+        each.item.schema.safeParse(block.data).success,
+    );
+  if (!found) return <Plain line={line} />;
+  const { one, item } = found;
+  return (
+    <Suspense fallback={null}>
+      <PluginFrame installation={one.installation}>
+        {(host) => (
+          <item.Component
+            {...host}
+            agentId={agent}
+            item={{ type: "plugin", kind: block.kind, version: block.version, data: block.data }}
+            timestamp={new Date(line.time)}
+          />
+        )}
+      </PluginFrame>
+    </Suspense>
+  );
+}
+
+/**
+ * The message box. Enter sends, Shift+Enter breaks the line. A message that starts with a plugin's slash command
+ * goes to that plugin, as in Paseo; the commands show under the box.
+ */
+function Composer({ agent }: { agent: string }) {
+  const send = useRun(say);
+  const all = useData(running);
+  const pills = Object.values(all).some((one) =>
+    one.items.some((item) => item.slot === "pill" && item.agentId === agent),
+  );
+  const commands = Object.values(all).flatMap((one) =>
+    one.items.flatMap((item) =>
+      item.slot === "slash" && item.context === "agent" ? [{ one, item }] : [],
+    ),
+  );
+
+  return (
+    <form
+      className="shrink-0 border-t px-6 py-3 max-sm:px-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const value = new FormData(form).get("text");
+        const text = typeof value === "string" ? value.trim() : "";
+        if (!text) return;
+
+        form.reset();
+        send.run({ input: { agent, text } });
+      }}
+    >
+      <div className="mx-auto flex max-w-3xl flex-col gap-2">
+        {send.data?.kind === "failed" ? (
+          <p className="text-xs text-destructive">Not sent: {send.data.error}</p>
+        ) : null}
+        <div className="flex items-end gap-2">
+          <textarea
+            name="text"
+            rows={1}
+            aria-label="Message"
+            placeholder="Message"
+            className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }}
+          />
+          <Button type="submit" size="icon" aria-label="Send" disabled={send.status === "pending"}>
+            <SendHorizontal />
+          </Button>
+        </div>
+        {commands.length || pills ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {pills ? (
+              <Suspense fallback={null}>
+                <ComposerPills agent={agent} />
+              </Suspense>
+            ) : null}
+            {commands.map(({ one, item }) => (
+              <button
+                key={`${one.plugin}/${item.name}`}
+                type="button"
+                title={one.installation.i18n.resolve(item.description)}
+                className="rounded-sm px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={(event) => {
+                  const field = event.currentTarget.form?.elements.namedItem("text");
+                  if (!(field instanceof HTMLTextAreaElement)) return;
+                  field.value = `/${item.name} `;
+                  field.focus();
+                }}
+              >
+                /{item.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </form>
+  );
+}

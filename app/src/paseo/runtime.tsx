@@ -8,13 +8,12 @@ import { useData } from "@tinkered/react";
 import { Bot, Folder } from "lucide-react";
 import { DynamicIcon, iconNames } from "lucide-react/dynamic";
 import * as React from "react";
-import ReactMarkdown from "react-markdown";
 import * as rnw from "react-native-web";
 import * as jsxRuntime from "react/jsx-runtime";
-import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 import * as zod from "zod";
 
+import { Markdown } from "@/components/markdown";
 import {
   SettingsCard,
   SettingsRow,
@@ -133,15 +132,6 @@ const Modal = Object.assign(ModalRoot, { Content: ModalContent });
 
 function StreamedText({ text, style }: { text: string; style?: unknown }) {
   return <rnw.Text style={style}>{text}</rnw.Text>;
-}
-
-/** Markdown as Mission draws it. No raw HTML: react-markdown leaves it out. */
-function Markdown({ children }: { children: string }) {
-  return (
-    <div className="text-sm leading-relaxed [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
-    </div>
-  );
 }
 
 type RowProps = {

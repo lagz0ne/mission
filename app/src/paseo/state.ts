@@ -1,5 +1,6 @@
 import type { PluginText } from "@getpaseo/plugin";
 import type {
+  PluginButtonContentProps,
   PluginClientContext,
   PluginScreenProps,
   PluginSidebarItemProps,
@@ -99,12 +100,47 @@ export type Contribution =
     }
   | { slot: "transformer"; id: string; itemType: string; transform: (input: object) => unknown }
   | {
+      slot: "pill";
+      id: string;
+      agentId: string;
+      workspaceId: string;
+      button: PillButton;
+    }
+  | {
       slot: "renderer";
       kind: string;
       version: number;
       schema: { safeParse(data: unknown): { success: boolean } };
       Component: ComponentType<PluginTimelineItemProps>;
     };
+
+/** What a plugin button does, as Paseo's buttons take it (SDK client/buttons.ts). */
+export type PillBehavior =
+  | { kind: "action"; onPress: () => unknown }
+  | { kind: "menu"; items: readonly PillEntry[] }
+  | { kind: "popover"; Content: ComponentType<PluginButtonContentProps> };
+
+export type PillEntry =
+  | { kind: "separator"; id: string }
+  | {
+      kind: "item";
+      id: string;
+      title: PluginText;
+      icon?: unknown;
+      visible?: boolean;
+      disabled?: boolean;
+      behavior: PillBehavior;
+    };
+
+/** A composer pill: a plugin's button under the message box, for one agent. */
+export type PillButton = {
+  title: PluginText;
+  icon: unknown;
+  label?: PluginText;
+  visible?: boolean;
+  disabled?: boolean;
+  behavior: PillBehavior;
+};
 
 /** The contributions that fill one slot. */
 export type Of<S extends Contribution["slot"]> = Extract<Contribution, { slot: S }>;

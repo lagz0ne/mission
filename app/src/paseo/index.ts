@@ -1,13 +1,14 @@
 import { capsule } from "@tinkered/core";
 
+import { agents, listAgents } from "./chat";
 import { clientId, daemon, url } from "./daemon";
 import { host } from "./host";
 import { approvalsKey, approve, launch, revoke, sync } from "./plugins";
 import { approved, failures, go, installed, reach, running, store } from "./state";
 
 /**
- * Paseo as Mission's backend: the daemon's socket, and its plugins' client code running in this tab. The cmd gives
- * the socket's address, the tab's id, where approvals are kept, and how to move the tab.
+ * Paseo as Mission's backend: the daemon's socket, its agents' chats, and its plugins' client code running in this
+ * tab. The cmd gives the socket's address, the tab's id, where approvals are kept, and how to move the tab.
  */
 export const paseo = capsule({
   label: "paseo",
@@ -29,6 +30,8 @@ export const paseo = capsule({
     launch,
     approve,
     revoke,
+    agents,
+    listAgents,
   },
   hooks: {
     async start({ next, run, config }) {

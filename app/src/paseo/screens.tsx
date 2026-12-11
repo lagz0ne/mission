@@ -17,7 +17,7 @@ import { approved, failures, installed, reach, running, type Of } from "./state"
 const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
 
 /** A screen's name in the top bar. */
-function Heading({ children }: { children: ReactNode }) {
+export function Heading({ children }: { children: ReactNode }) {
   return <h1 className="flex items-center gap-1.5 text-sm font-medium">{children}</h1>;
 }
 

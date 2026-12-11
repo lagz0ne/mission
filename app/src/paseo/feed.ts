@@ -1,0 +1,443 @@
+import { data, operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { agents } from "./chat";
+import { daemon, type TimelineItem, type TimelineMessage, type TimelinePage } from "./daemon";
+import { running } from "./state";
+
+// A chat's feed and its sending: they load with the chat screen, not at start.
+
+/**
+ * How the tab shows. A hidden tab follows no agent and draws nothing (Done when 9): the feed stops when the tab
+ * hides and reads the timeline again when it shows. A frame is when the page draws; stream events wait for it.
+ */
+export type Screen = {
+  visible(): boolean;
+  watch(listener: () => void): () => void;
+  frame(task: () => void): () => void;
+};
+
+/** The browser's tab. A test gives its own. */
+export const screen = resource({
+  label: "paseo.screen",
+  factory: (): Screen => ({
+    visible: () => document.visibilityState === "visible",
+    watch: (listener) => {
+      document.addEventListener("visibilitychange", listener);
+      return () => document.removeEventListener("visibilitychange", listener);
+    },
+    frame: (task) => {
+      const id = requestAnimationFrame(task);
+      return () => cancelAnimationFrame(id);
+    },
+  }),
+});
+
+/** An item streams until the next item comes or the turn ends; a plugin's transformer is told which. */
+export type Phase = "streaming" | "complete";
+
+/** One line of a chat: a timeline item, keyed by the sequence number it started at. */
+export type Line = {
+  agent: string;
+  id: string;
+  at: number;
+  item: TimelineItem;
+  phase: Phase;
+  time: string;
+};
+
+export const lines = data({
+  label: "paseo.chat.lines",
+  mode: "keyed",
+  key: (line: Line) => ({ agent: line.agent, id: line.id }),
+});
+
+/** Whether a chat's feed reached the daemon. No member yet: it is loading. */
+export type Feed = { agent: string; state: "live" | "out"; error: string };
+
+export const feeds = data({
+  label: "paseo.chat.feeds",
+  mode: "keyed",
+  key: (feed: Feed) => ({ agent: feed.agent }),
+});
+
+const agentId = tag<string>({ label: "paseo.chat.agent" });
+
+const lineId = tag<string>({ label: "paseo.chat.line" });
+
+/** The chat reads this many items when it opens, and keeps at most `keep`. */
+const first = 80;
+
+const keep = 400;
+
+/** Items that grow chunk by chunk while they stream. */
+const grows = new Set<TimelineItem["type"]>(["assistant_message", "reasoning"]);
+
+/** Stream events that end a turn: what streamed is complete. */
+const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
+
+/**
+ * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
+ * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage).
+ */
+export const follow = resource({
+  label: "paseo.chat.follow",
+  config: { agent: agentId.required },
+  depends: { daemon, screen, lines: lines.controller, feeds: feeds.controller },
+  factory: async ({ daemon, screen, lines, feeds }, { config, defer }) => {
+    const agent = config.agent;
+    const shown: Line[] = [];
+    let pending: TimelineMessage[] = [];
+    let last = 0;
+    let opened = 0;
+    let loaded = false;
+    let stop: (() => void) | undefined;
+    let cancel: (() => void) | undefined;
+
+    // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
+    const feed = {
+      put: (line: Line) => {
+        const at = shown.findLastIndex((kept) => kept.id === line.id);
+        if (at < 0) shown.push(line);
+        else shown[at] = line;
+        lines.set(line);
+      },
+
+      trim: () => {
+        for (const gone of shown.splice(0, Math.max(0, shown.length - keep))) {
+          lines.delete({ agent, id: gone.id });
+        }
+      },
+
+      settle: () => {
+        for (const line of shown) {
+          if (line.phase === "streaming" && grows.has(line.item.type)) {
+            feed.put({ ...line, phase: "complete" });
+          }
+        }
+      },
+
+      // A chunk of thinking at the end joins that line.
+      think: (item: TimelineItem, time: string) => {
+        const tail = shown.at(-1);
+        if (tail?.item.type !== "reasoning" || item.type !== "reasoning") return false;
+
+        const text = tail.item.text + item.text;
+        feed.put({ ...tail, item: { ...tail.item, text }, phase: "streaming", time });
+        return true;
+      },
+
+      // A chunk of the reply at the end joins that line, unless it names another message.
+      reply: (item: TimelineItem, time: string) => {
+        const tail = shown.at(-1);
+        if (tail?.item.type !== "assistant_message" || item.type !== "assistant_message") {
+          return false;
+        }
+        if (item.messageId !== undefined && item.messageId !== tail.item.messageId) return false;
+
+        const text = tail.item.text + item.text;
+        feed.put({ ...tail, item: { ...tail.item, text }, phase: "streaming", time });
+        return true;
+      },
+
+      // A tool call comes again as it runs and ends; a sent message comes back with its id.
+      again: (item: TimelineItem, time: string) => {
+        const twin = shown.findLast((kept) =>
+          kept.item.type === "tool_call" && item.type === "tool_call"
+            ? kept.item.callId === item.callId
+            : kept.item.type === "user_message" &&
+              item.type === "user_message" &&
+              item.messageId !== undefined &&
+              kept.item.messageId === item.messageId,
+        );
+        if (!twin) return false;
+
+        const busy = item.type === "tool_call" && item.status === "running";
+        feed.put({ ...twin, item, phase: busy ? "streaming" : "complete", time });
+        return true;
+      },
+
+      place: (item: TimelineItem, seq: number, time: string) => {
+        if (feed.think(item, time) || feed.reply(item, time) || feed.again(item, time)) return;
+
+        feed.settle();
+        const busy =
+          grows.has(item.type) || (item.type === "tool_call" && item.status === "running");
+        feed.put({
+          agent,
+          id: String(seq),
+          at: seq,
+          item,
+          phase: busy ? "streaming" : "complete",
+          time,
+        });
+        feed.trim();
+      },
+
+      replace: (page: TimelinePage) => {
+        for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
+        for (const entry of page.entries) {
+          feed.put({
+            agent,
+            id: String(entry.seqStart),
+            at: entry.seqStart,
+            item: entry.item,
+            phase: "complete",
+            time: entry.timestamp,
+          });
+        }
+        last = page.endCursor?.seq ?? last;
+        feeds.set({ agent, state: "live", error: "" });
+      },
+
+      streamed: (payload: Extract<TimelineMessage, { type: "agent_stream" }>["payload"]) => {
+        const { event, seq, timestamp } = payload;
+        if (event.type !== "timeline") return ends.has(event.type) ? feed.settle() : undefined;
+        if (seq !== undefined && seq <= last) return undefined;
+
+        last = seq ?? last + 1;
+        return feed.place(event.item, last, timestamp);
+      },
+
+      take: (message: TimelineMessage) => {
+        switch (message.type) {
+          case "agent_stream":
+            return feed.streamed(message.payload);
+          case "agent.timeline.error":
+            return feeds.set({ agent, state: "out", error: message.payload.error });
+          // A rewind, a new epoch or a gap: read the newest items again.
+          case "agent.timeline.replacement":
+          case "agent.timeline.rewind":
+          case "agent.timeline.subscription_restored":
+            return void feed.open();
+        }
+      },
+
+      flush: () => {
+        cancel = undefined;
+
+        const batch = pending;
+        pending = [];
+        batch.forEach(feed.take);
+      },
+
+      receive: (message: TimelineMessage) => {
+        pending.push(message);
+        if (loaded && !cancel) cancel = screen.frame(feed.flush);
+      },
+
+      pause: () => {
+        opened += 1;
+        loaded = false;
+        pending = [];
+
+        stop?.();
+        stop = undefined;
+
+        cancel?.();
+        cancel = undefined;
+      },
+
+      // Follow first, then read: what streams while the page loads waits in `pending`, and the page's end drops repeats.
+      open: async () => {
+        feed.pause();
+        const mine = opened;
+        stop = daemon.follow(agent, feed.receive);
+
+        const page = await daemon.timeline(agent, first).catch((error: unknown) => String(error));
+        if (mine !== opened) return;
+        if (typeof page === "string") return feeds.set({ agent, state: "out", error: page });
+
+        feed.replace(page);
+        loaded = true;
+        if (pending.length) cancel = screen.frame(feed.flush);
+      },
+
+      show: () => (screen.visible() ? void feed.open() : feed.pause()),
+    };
+
+    defer(screen.watch(feed.show));
+    defer(feed.pause);
+    // The first read waits for a frame: the build that a reader starts writes no cell.
+    if (screen.visible()) cancel = screen.frame(feed.show);
+    return feed;
+  },
+});
+
+/** A chat's line ids in order, as one text: the list draws again only when a line comes or goes. */
+export const order = resource({
+  label: "paseo.chat.order",
+  config: { agent: agentId.required },
+  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
+  factory: ({ part }) =>
+    [...part.get()]
+      .sort((a, b) => a.at - b.at)
+      .map((line) => line.id)
+      .join(" "),
+});
+
+/** What a plugin's transformer gives back: plugin items, each drawn by a renderer. */
+const projection = z.object({
+  items: z.array(
+    z.object({
+      type: z.literal("plugin"),
+      id: z.optional(z.string()),
+      kind: z.string(),
+      version: z.number(),
+      data: z.unknown(),
+    }),
+  ),
+});
+
+export type Block = { key: string; kind: string; version: number; data: unknown };
+
+/** A line as the chat draws it: Mission's own look, or the plugin items a transformer made of it. */
+export type Shown =
+  | { kind: "gone" }
+  | { kind: "plain"; line: Line }
+  | { kind: "plugin"; line: Line; blocks: readonly Block[] };
+
+/**
+ * One line through the plugins' transformers, as Paseo projects it (APP/plugins/timeline/projection.ts): the first
+ * transformer for the item's type wins, and a throw or a wrong shape leaves the line as it was. It runs again only
+ * when the line or the running plugins change.
+ */
+export const shown = resource({
+  label: "paseo.chat.shown",
+  config: { agent: agentId.required, id: lineId.required },
+  depends: (c) => ({ line: lines.of({ agent: c.agent, id: c.id }), running }),
+  factory: ({ line, running }): Shown => {
+    const one = line.get();
+    if (!one) return { kind: "gone" };
+    if (one.item.type === "plugin") {
+      const { kind, version, data } = one.item;
+      return { kind: "plugin", line: one, blocks: [{ key: one.id, kind, version, data }] };
+    }
+
+    const transformer = Object.values(running)
+      .flatMap((plugin) => plugin.items)
+      .find((item) => item.slot === "transformer" && item.itemType === one.item.type);
+    if (transformer?.slot !== "transformer") return { kind: "plain", line: one };
+
+    let output: unknown;
+    try {
+      output = transformer.transform({ item: one.item, phase: one.phase });
+    } catch {
+      output = undefined;
+    }
+
+    const made = projection.safeParse(output);
+    if (!made.success) return { kind: "plain", line: one };
+
+    const blocks = made.data.items.map((item, index) => ({
+      key: item.id ?? `${one.id}/${index}`,
+      kind: item.kind,
+      version: item.version,
+      data: item.data,
+    }));
+    return { kind: "plugin", line: one, blocks };
+  },
+});
+
+/**
+ * Sends the human's message to an agent; its line comes back through the feed. A message that starts with a running
+ * plugin's slash command goes to that plugin instead, told of the agent and its workspace in Paseo's shapes.
+ */
+export const say = operation({
+  label: "paseo.chat.say",
+  input: z.object({
+    agent: z.string().check(z.minLength(1)),
+    text: z.string().check(z.minLength(1)),
+  }),
+  depends: { daemon, running, agents },
+  run: async ({ daemon, running, agents }, { input }) => {
+    const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input.text) ?? [];
+    const command = Object.values(running)
+      .flatMap((one) =>
+        one.items.flatMap((item) =>
+          item.slot === "slash" && item.context === "agent" && item.name === name
+            ? [{ one, item }]
+            : [],
+        ),
+      )
+      .at(0);
+    const agent = agents.find((one) => one.id === input.agent);
+
+    if (command && agent) {
+      const workspace = {
+        ref: {
+          kind: "workspace",
+          key: JSON.stringify(["local", agent.workspaceId]),
+          hostId: "local",
+          id: agent.workspaceId,
+        },
+        hostId: "local",
+        id: agent.workspaceId,
+        project: {
+          kind: "project",
+          key: JSON.stringify(["local", agent.project]),
+          hostId: "local",
+          id: agent.project,
+        },
+        name: agent.project,
+        cwd: agent.cwd,
+        pinnedAt: null,
+        labels: [],
+        background: false,
+        branch: null,
+        createdAt: null,
+        lastPromptAt: null,
+        parentAgent: null,
+        parentWorkspace: null,
+      };
+      const context = {
+        ...command.one.capabilities,
+        context: "agent",
+        workspace,
+        agent: {
+          ref: {
+            kind: "agent",
+            key: JSON.stringify(["local", agent.id]),
+            hostId: "local",
+            id: agent.id,
+          },
+          hostId: "local",
+          workspace: workspace.ref,
+          parentAgent: null,
+          id: agent.id,
+          workspaceId: agent.workspaceId,
+          provider: agent.provider,
+          status: agent.status,
+          backgroundWork: { count: 0 },
+          background: false,
+          createdAt: agent.createdAt,
+          updatedAt: agent.updatedAt,
+          lastActivityAt: agent.updatedAt,
+          title: agent.title || null,
+          cwd: agent.cwd,
+          model: agent.model,
+          currentModeId: null,
+          thinkingOptionId: null,
+          requiresAttention: agent.attention,
+          attentionReason: null,
+        },
+        args,
+      };
+      const failed = await Promise.resolve()
+        .then(() => command.item.onSubmit(context))
+        .then(
+          () => undefined,
+          (error: unknown) => String(error),
+        );
+      return failed === undefined
+        ? ({ kind: "command", plugin: command.one.plugin, name: command.item.name } as const)
+        : ({ kind: "failed", error: failed } as const);
+    }
+
+    const error = await daemon.send(input.agent, input.text).then(
+      () => undefined,
+      (failed: unknown) => String(failed),
+    );
+    return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
+  },
+});

@@ -1,5 +1,6 @@
 import type { PluginText } from "@getpaseo/plugin";
 import type {
+  PluginButtonContentProps,
   PluginScreenProps,
   PluginSidebarItemProps,
   PluginSurfaceProps,
@@ -9,7 +10,14 @@ import { resource } from "@tinkered/core";
 import type { ComponentType } from "react";
 
 import { daemon } from "./daemon";
-import { go, running, type Contribution, type Installation } from "./state";
+import {
+  go,
+  running,
+  type Contribution,
+  type Installation,
+  type Of,
+  type PillEntry,
+} from "./state";
 
 /** A plugin's client code, as the catalog gives it. */
 export type Bundle = { id: string; clientBundle: string; clientBundleHash: string };
@@ -65,6 +73,31 @@ export const host = resource({
     const text = z.custom<PluginText>(
       (value) => typeof value === "string" || rt.libs.sdkHost.isPluginMessage(value),
     );
+    // A plugin button's behavior; a menu's entries are checked when the menu opens.
+    const behavior = z.union([
+      z.object({
+        kind: z.literal("action"),
+        onPress: z.custom<() => unknown>((value) => typeof value === "function"),
+      }),
+      z.object({
+        kind: z.literal("menu"),
+        items: z.array(z.custom<PillEntry>((value) => typeof value === "object" && value !== null)),
+      }),
+      z.object({
+        kind: z.literal("popover"),
+        Content: z.custom<ComponentType<PluginButtonContentProps>>(
+          (value) => typeof value === "function",
+        ),
+      }),
+    ]);
+    const pill = z.object({
+      title: text,
+      icon: z.unknown(),
+      label: text.optional(),
+      visible: z.boolean().optional(),
+      disabled: z.boolean().optional(),
+      behavior,
+    });
     const contract = z.object({
       name: z.string(),
       output: z.custom<{ parseAsync(value: unknown): Promise<unknown> }>(),
@@ -442,7 +475,37 @@ export const host = resource({
           addChatFooterItem: none,
           onNotificationOpen: none,
           addHeaderButton: () => ({ update: () => undefined, remove: () => undefined }),
-          addComposerPill: () => ({ update: () => undefined, remove: () => undefined }),
+          addComposerPill: (raw: unknown) => {
+            const given = z
+              .object({
+                id: z.string(),
+                workspaceId: z.string(),
+                agentId: z.string(),
+                button: pill,
+              })
+              .parse(raw);
+            const held = {
+              item: { slot: "pill", ...given } satisfies Of<"pill">,
+              gone: false,
+            };
+            self.add(plugin, held.item);
+            // Paseo's registration: an update changes the pill in place, a remove takes it away once.
+            return {
+              update: (patch: unknown) => {
+                if (held.gone) return;
+                const next = {
+                  ...held.item,
+                  button: { ...held.item.button, ...pill.partial().parse(patch) },
+                };
+                self.swap(plugin, held.item, next);
+                held.item = next;
+              },
+              remove: () => {
+                held.gone = true;
+                self.drop(plugin, held.item);
+              },
+            };
+          },
           workspaceLayout: () => {
             throw new Error("Mission has no workspace layout yet");
           },
@@ -456,14 +519,23 @@ export const host = resource({
           const one = all[plugin];
           return one ? { ...all, [plugin]: { ...one, items: [...one.items, item] } } : all;
         });
-        return () =>
-          running.update((all) => {
-            const one = all[plugin];
-            return one
-              ? { ...all, [plugin]: { ...one, items: one.items.filter((kept) => kept !== item) } }
-              : all;
-          });
+        return () => self.drop(plugin, item);
       },
+      /** Takes one contribution away. */
+      drop: (plugin: string, item: Contribution) =>
+        running.update((all) => {
+          const one = all[plugin];
+          return one
+            ? { ...all, [plugin]: { ...one, items: one.items.filter((kept) => kept !== item) } }
+            : all;
+        }),
+      /** Puts a changed contribution where the old one was. */
+      swap: (plugin: string, before: Contribution, after: Contribution) =>
+        running.update((all) => {
+          const one = all[plugin];
+          const items = one?.items.map((kept) => (kept === before ? after : kept));
+          return one && items ? { ...all, [plugin]: { ...one, items } } : all;
+        }),
     };
     defer(async () => {
       await Promise.all([...cleanups.keys()].map((plugin) => self.stop(plugin)));

@@ -8,15 +8,24 @@ import { board } from "@/board";
 import { BoardScreen } from "@/board/board-screen";
 import { paseo } from "@/paseo";
 import { Frame } from "@/shell/frame";
-import { Soon } from "@/shell/soon";
 
-// Settings and plugin screens are not start code: each loads with its route.
+// Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
+const Soon = lazy(() => import("@/shell/soon").then((m) => ({ default: m.Soon })));
+
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
 );
 
 const PluginSettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
+);
+
+const AgentsScreen = lazy(() =>
+  import("@/paseo/chat-screen").then((m) => ({ default: m.AgentsScreen })),
+);
+
+const ChatScreen = lazy(() =>
+  import("@/paseo/chat-screen").then((m) => ({ default: m.ChatScreen })),
 );
 
 const PluginScreen = lazy(() =>
@@ -48,10 +57,24 @@ const asks = createRoute({
   component: () => <Soon title="Asks" leg="asks" />,
 });
 
+// Agents: each visit reads the daemon's list again. The page shows at once; the list fills in.
 const agents = createRoute({
   getParentRoute: () => root,
   path: "/agents",
-  component: () => <Soon title="Agents" leg="paseo-backend" />,
+  loader: ({ context }) => {
+    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
+  },
+  component: () => <AgentsScreen />,
+});
+
+// One agent's chat: it follows the agent while it shows. The list gives its name.
+const chat = createRoute({
+  getParentRoute: () => root,
+  path: "/agents/$agent",
+  loader: ({ context }) => {
+    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
+  },
+  component: () => <ChatScreen {...chat.useParams()} />,
 });
 
 // Settings: each visit reads the daemon's plugins again. The page shows at once; the list fills in.
@@ -94,6 +117,7 @@ export const routeTree = root.addChildren([
   index,
   asks,
   agents,
+  chat,
   settings,
   pluginSettings,
   pluginScreen,
