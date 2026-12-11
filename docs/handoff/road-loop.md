@@ -195,6 +195,17 @@ Shapes:
 - 2026-12-11, from create lead 6368941 (the human's decision): create moves to one git worktree per mission; a ship
   takes the mission's commits; nobody edits the main create folder; all missions move at once. Spec: create
   docs/specs/mission-worktrees.md (T1502).
+- 2026-12-11 ~11:5x, Claims in worktrees: "Yes: make claims a notice in worktree mode (no refusal), add the git-based
+  overlap check, update the lead rule text". A claim refuses only when the other live mission works in the same
+  checkout; across checkouts it is claimed, with a line that names the other mission and "Agree on the approach".
+  claim and who also read git: each live mission's worktree, the files it changes that origin/main lacks (since the
+  merge base and still not as on origin/main, so a squash ship counts; renames as both paths; new files), side by side,
+  with --no-optional-locks, before the claims lock. A worktree git cannot read is said, never shown as free. who with
+  no argument lists each file a worktree changes that another live mission changes or claims. The lead rules of a
+  mission with a worktree say so; the shared-checkout rules and the bash goldens stay as they were. Cross-reviewed by
+  Fable (codex has no login): 7 findings fixed, tests added for each. Cost: who in create (6 worktrees) 58 -> 187 ms
+  (bench, median of 10, rough on a shared box; the old column is the installed compiled bin, the new one runs from
+  source, which alone adds about 16 ms). Limit: a live mission in the main folder shows only by its claims.
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
