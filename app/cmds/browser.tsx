@@ -71,3 +71,9 @@ declare module "@tanstack/react-router" {
 }
 
 createRoot(document.getElementById("app")!).render(<RouterProvider router={router} />);
+
+// The next open comes from the service worker's cache (cmds/public/sw.js). It registers after the load, so it
+// takes nothing from the start.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js"));
+}
