@@ -363,6 +363,85 @@ export const shown = resource({
   },
 });
 
+/** An image on a message, as the daemon takes it: base64, with its type. */
+export type Picture = { data: string; mimeType: string };
+
+/** The images each chat's next message carries, by agent: the composer shows them until the message goes. */
+export const pictures = data<Readonly<Record<string, readonly Picture[]>>>({
+  label: "paseo.chat.pictures",
+  initial: {},
+});
+
+/** Puts the images among `files` on the agent's next message; other files stay out. */
+export const attach = operation({
+  label: "paseo.chat.attach",
+  input: z.object({
+    agent: z.string(),
+    files: z.array(z.custom<File>((one) => one instanceof File)),
+  }),
+  depends: { pictures: pictures.controller },
+  run: async ({ pictures }, { input: { agent, files } }) => {
+    const read = await Promise.all(
+      files
+        .filter((file) => file.type.startsWith("image/"))
+        .map(async (file) => {
+          const url = await new Promise<string>((done, fail) => {
+            const reader = new FileReader();
+            reader.addEventListener("load", () => done(String(reader.result)));
+            reader.addEventListener("error", () => fail(reader.error));
+            reader.readAsDataURL(file);
+          });
+          return { mimeType: file.type, data: url.slice(url.indexOf(",") + 1) };
+        }),
+    );
+
+    const all = pictures.get();
+    pictures.set({ ...all, [agent]: [...(all[agent] ?? []), ...read] });
+    return read.length;
+  },
+});
+
+/** Takes the image at `at` off the agent's next message. */
+export const unattach = operation({
+  label: "paseo.chat.unattach",
+  input: z.object({ agent: z.string(), at: z.number() }),
+  depends: { pictures: pictures.controller },
+  run: ({ pictures }, { input: { agent, at } }) => {
+    const all = pictures.get();
+    pictures.set({ ...all, [agent]: (all[agent] ?? []).filter((_, other) => other !== at) });
+  },
+});
+
+/**
+ * A message as it goes: plain text through Mission's server, as `mission send` sends it; with images, or to wait for the
+ * agent's turn to end, through Paseo's own call. Paseo's default for a human is to interrupt the turn.
+ */
+export const deliver = operation({
+  label: "paseo.chat.deliver",
+  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()) }),
+  depends: {
+    send: bridge.api["agent.send"],
+    call: bridge.api["daemon.call"],
+    pictures: pictures.controller,
+  },
+  run: async ({ send, call, pictures }, { input: { agent, text, queue } }) => {
+    const images = pictures.get()[agent] ?? [];
+    if (!images.length && !queue) return send.run({ input: { agent, text } });
+
+    const options = { images, activeTurnBehavior: queue ? "queue" : undefined };
+    const answer = await call.run({
+      input: { method: "sendAgentMessage", args: [agent, text, options] },
+    });
+    switch (answer.kind) {
+      case "failed":
+        return answer;
+      case "done":
+        pictures.set({ ...pictures.get(), [agent]: [] });
+        return { kind: "sent" } as const;
+    }
+  },
+});
+
 /**
  * Sends the human's message to an agent; its line comes back through the feed. A message that starts with a running
  * plugin's slash command goes to that plugin instead, told of the agent and its workspace in Paseo's shapes.
@@ -372,9 +451,10 @@ export const say = operation({
   input: z.object({
     agent: z.string().check(z.minLength(1)),
     text: z.string().check(z.minLength(1)),
+    queue: z.optional(z.boolean()),
   }),
-  depends: { send: bridge.api["agent.send"], running, agents },
-  run: async ({ send, running, agents }, { input }) => {
+  depends: { deliver, running, agents },
+  run: async ({ deliver, running, agents }, { input }) => {
     const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input.text) ?? [];
     const command = Object.values(running)
       .flatMap((one) =>
@@ -459,7 +539,14 @@ export const say = operation({
         : ({ kind: "failed", error: failed } as const);
     }
 
-    // through Mission's server, as `mission send` sends it
-    return send.run({ input: { agent: input.agent, text: input.text } });
+    return deliver.run({ input });
   },
+});
+
+/** Stops the agent's turn, as Paseo's stop button does. */
+export const stop = operation({
+  label: "paseo.chat.stop",
+  input: z.object({ agent: z.string().check(z.minLength(1)) }),
+  depends: { call: bridge.api["daemon.call"] },
+  run: ({ call }, { input }) => call.run({ input: { method: "cancelAgent", args: [input.agent] } }),
 });

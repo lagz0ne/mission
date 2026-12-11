@@ -6,7 +6,11 @@ import {
   CircleCheck,
   CircleDashed,
   CircleX,
+  ImagePlus,
+  ListEnd,
   SendHorizontal,
+  Square,
+  X,
 } from "lucide-react";
 import { lazy, memo, Suspense, type ComponentType } from "react";
 
@@ -20,7 +24,20 @@ import { TopBar } from "@/shell/top-bar";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent } from "./contract";
-import { feeds, follow, order, say, shown, type Block, type Line } from "./feed";
+import {
+  attach,
+  feeds,
+  follow,
+  order,
+  pictures,
+  say,
+  shown,
+  stop,
+  unattach,
+  type Block,
+  type Line,
+  type Picture,
+} from "./feed";
 import { Permits } from "./permits";
 import { Heading } from "./screens";
 import { running, type Of, type Running } from "./state";
@@ -261,12 +278,109 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
   );
 }
 
+const none: readonly Picture[] = [];
+
+/** The images on the next message, each with its own way off. */
+function Pictures({ agent }: { agent: string }) {
+  const shown = useData(pictures, (all) => all[agent] ?? none);
+  const drop = useRun(unattach);
+  return shown.length ? (
+    <div className="flex flex-wrap gap-2">
+      {shown.map((one, at) => (
+        <div key={at} data-picture className="relative">
+          <img
+            src={`data:${one.mimeType};base64,${one.data}`}
+            alt=""
+            className="size-14 rounded-sm border object-cover"
+          />
+          <button
+            type="button"
+            aria-label="Remove the image"
+            className="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+            onClick={() => drop.run({ input: { agent, at } })}
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ))}
+    </div>
+  ) : null;
+}
+
+/** An image from a file: the button opens the picker; what is picked goes on the next message. */
+function AddPicture({ agent }: { agent: string }) {
+  const add = useRun(attach);
+  return (
+    <>
+      <input
+        type="file"
+        name="images"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          add.run({ input: { agent, files: [...(event.currentTarget.files ?? [])] } });
+          event.currentTarget.value = "";
+        }}
+      />
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        aria-label="Add an image"
+        onClick={(event) => {
+          const field = event.currentTarget.form?.elements.namedItem("images");
+          if (field instanceof HTMLInputElement) field.click();
+        }}
+      >
+        <ImagePlus />
+      </Button>
+    </>
+  );
+}
+
+/** While the agent works: send after its turn, send now (Paseo stops the turn for it), or stop it. */
+function Busy({ agent }: { agent: string }) {
+  const busy = useData(agents, (list) =>
+    list.some((one) => one.id === agent && one.status === "running"),
+  );
+  const halt = useRun(stop);
+  if (!busy) return null;
+
+  return (
+    <>
+      {halt.data?.kind === "failed" ? (
+        <p className="text-xs text-destructive">Not stopped: {halt.data.error}</p>
+      ) : null}
+      <Button
+        type="submit"
+        name="queue"
+        size="icon"
+        variant="ghost"
+        aria-label="Send after this turn"
+      >
+        <ListEnd />
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="plain"
+        aria-label="Stop"
+        onClick={() => halt.run({ input: { agent } })}
+      >
+        <Square className="fill-current" />
+      </Button>
+    </>
+  );
+}
+
 /**
- * The message box. Enter sends, Shift+Enter breaks the line. A message that starts with a plugin's slash command
- * goes to that plugin, as in Paseo; the commands show under the box.
+ * The message box. Enter sends, Shift+Enter breaks the line, a pasted image goes on the message. A message that starts
+ * with a plugin's slash command goes to that plugin, as in Paseo; the commands show under the box.
  */
 export function Composer({ agent }: { agent: string }) {
   const send = useRun(say);
+  const add = useRun(attach);
   const all = useData(running);
   const pills = Object.values(all).some((one) =>
     one.items.some((item) => item.slot === "pill" && item.agentId === agent),
@@ -285,15 +399,19 @@ export function Composer({ agent }: { agent: string }) {
         const text = typeof value === "string" ? value.trim() : "";
         if (!text) return;
 
+        const submitter =
+          event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         form.reset();
-        send.run({ input: { agent, text } });
+        send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
       }}
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-2">
         {send.data?.kind === "failed" ? (
           <p className="text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}
+        <Pictures agent={agent} />
         <div className="flex items-end gap-2">
+          <AddPicture agent={agent} />
           <textarea
             name="text"
             rows={1}
@@ -305,7 +423,14 @@ export function Composer({ agent }: { agent: string }) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}
+            onPaste={(event) => {
+              const files = [...event.clipboardData.files];
+              if (!files.some((file) => file.type.startsWith("image/"))) return;
+              event.preventDefault();
+              add.run({ input: { agent, files } });
+            }}
           />
+          <Busy agent={agent} />
           <Button type="submit" size="icon" aria-label="Send" disabled={send.status === "pending"}>
             <SendHorizontal />
           </Button>

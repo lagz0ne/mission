@@ -9,6 +9,8 @@ ledgers.mission value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.stateOf value writes{}
+paseo.chat.deliver failed writes{}
+paseo.chat.deliver sent writes{}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}

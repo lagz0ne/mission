@@ -55,6 +55,7 @@ export type Link = {
 const calls = new Set([
   "archiveAgent",
   "archiveWorkspace",
+  "cancelAgent",
   "createAgent",
   "createWorkspace",
   "detachAgent",
