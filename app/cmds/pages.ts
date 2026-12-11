@@ -9,15 +9,29 @@ const files: Record<string, string> =
 const immutable = { "cache-control": "public, max-age=31536000, immutable" };
 const fresh = { "cache-control": "no-cache" };
 
-/** Each client file as a static route, and the page for every other path (a deep link). */
+/** Text files go out gzipped, packed once at start: the start code is a third of its size on the wire. */
+const packable = /\.(js|css|html|svg|json|webmanifest|txt)$/;
+
+/**
+ * Each client file as a static route, and the page for every other path (a deep link). Bun's
+ * static routes take one Response, with no say in it per request, so a packed file is sent as
+ * gzip to every client, as static hosts that keep only the .gz file do: every browser takes gzip.
+ */
 export const pages: Record<string, Response> = {};
 
 for (const [path, file] of Object.entries(files)) {
-  pages[path] = new Response(Bun.file(file), {
-    headers: path.startsWith("/assets/") ? immutable : fresh,
+  const bytes = await Bun.file(file).bytes();
+  const pack = packable.test(path);
+
+  pages[path] = new Response(pack ? Bun.gzipSync(bytes, { level: 9 }) : bytes, {
+    headers: {
+      ...(path.startsWith("/assets/") ? immutable : fresh),
+      "content-type": Bun.file(path).type,
+      ...(pack ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
+    },
   });
 }
 
-if (files["/index.html"]) {
-  pages["/*"] = new Response(Bun.file(files["/index.html"]), { headers: fresh });
+if (pages["/index.html"]) {
+  pages["/*"] = pages["/index.html"].clone();
 }
