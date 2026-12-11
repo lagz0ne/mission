@@ -25,8 +25,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 In the ledger: `mission ledger mission/app --verify`.
 
 ## Next steps
-1. paseo-backend: move the daemon socket to Mission's Bun server (Duke, 12-11); the page then drops
-   the 626 KB gzip daemon client chunk and gets only the calls it needs over Mission rpc.
+1. paseo-backend (Duke, 12-11: the daemon socket moves to Mission's Bun server), in slices:
+   - 1 agents (0439aa9): server link `src/paseo/bridge.server.ts`, live keyed `agents` + `agent.send`.
+   - 2 chat: timeline page and follow over the bridge (`feed.ts` stops using `daemon`).
+   - 3 plugins: catalog, plugins, invoke, subscribe, and PaseoApi for plugins, forwarded.
+   - 4 drop `/paseo/ws` (vite proxy) and `@getpaseo/client` from the page.
 2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
 3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
