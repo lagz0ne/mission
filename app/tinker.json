@@ -22,6 +22,12 @@
       },
       "src/components/ui/badge.tsx": {
         "Badge": "shadcn's Badge as `shadcn add` writes it: a React component that returns Base UI's useRender, not JSX, so the check reads it as a plain function."
+      },
+      "src/components/ui/item.tsx": {
+        "Item": "shadcn's Item as `shadcn add` writes it: a React component that returns Base UI's useRender, not JSX, so the check reads it as a plain function."
+      },
+      "src/components/ui/drawer.tsx": {
+        "useDrawer": "shadcn's Drawer as `shadcn add` writes it: a React hook that reads the drawer's context; the check reads it as a plain function."
       }
     }
   },

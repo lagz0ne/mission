@@ -18,7 +18,9 @@ export function Logo({ className, word = true }: { className?: string; word?: bo
         />
         <circle cx="25.5" cy="25" r="3.3" fill="var(--signal)" />
       </svg>
-      {word ? <span className="font-display text-[1.45rem] leading-none font-semibold tracking-[-0.015em]">mission</span> : null}
+      {word ? (
+        <span className="text-xl leading-none font-semibold tracking-[-0.02em]">mission</span>
+      ) : null}
     </span>
   );
 }

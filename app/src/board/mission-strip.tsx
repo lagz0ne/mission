@@ -1,6 +1,7 @@
+import { cn } from "cn";
+
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { cn } from "cn";
 
 import type { Mission } from "./contract";
 import { legFill, Road } from "./road";
@@ -11,15 +12,25 @@ export function MissionStrip({ mission }: { mission: Mission }) {
   const done = mission.legs.filter((l) => l.state === "done").length;
   const live = mission.legs.filter((l) => l.state !== "cut").length;
   return (
-    <Card size="sm" className="relative gap-2 rounded-md pl-2" data-mission={`${mission.project}/${mission.slug}`}>
+    <Card
+      size="sm"
+      className="relative gap-2 rounded-md pl-2"
+      data-mission={`${mission.project}/${mission.slug}`}
+    >
       {/* the 4px left edge, in the colour of the current state */}
-      <span className={cn("absolute inset-y-0 left-0 w-1", legFill[mission.state])} aria-hidden="true" />
+      <span
+        className={cn("absolute inset-y-0 left-0 w-1", legFill[mission.state])}
+        aria-hidden="true"
+      />
       <div className="flex items-baseline justify-between gap-3 px-3">
         <div className="flex min-w-0 items-baseline gap-2">
-          <h3 className="truncate font-display text-lg leading-tight font-semibold tracking-[-0.01em]">{mission.slug}</h3>
+          <h3 className="truncate text-lg leading-tight font-semibold">{mission.slug}</h3>
           <span className="font-mono text-xs text-muted-foreground">{mission.project}</span>
         </div>
-        <Badge variant={mission.state === "ask" ? "destructive" : "outline"} className={cn(mission.state === "ask" && "text-signal")}>
+        <Badge
+          variant={mission.state === "ask" ? "destructive" : "outline"}
+          className={cn(mission.state === "ask" && "text-signal")}
+        >
           {mission.state}
         </Badge>
       </div>

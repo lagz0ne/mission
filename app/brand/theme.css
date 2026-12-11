@@ -1,73 +1,100 @@
-/* Mission theme for shadcn (Tailwind v4, current tokens). Generated from the doop canvas "mission · App" tokens:
-   the canvas holds the values, this file is their copy. Mood: a flight-strip bay. Red (--signal) only for what needs the human. */
+/* Mission theme for shadcn (Tailwind v4). Generated from the doop canvas "mission · App" tokens: the canvas holds
+   the values, this file is their copy. Swiss: ink on paper, hairlines, one red (--signal) for what needs the human. */
 :root {
-  --radius: 6px;
-  --background: oklch(0.951 0.004 121.6);
-  --foreground: oklch(0.204 0.009 264.4);
-  --card: oklch(0.979 0.014 93.0);
-  --card-foreground: oklch(0.204 0.009 264.4);
-  --popover: oklch(0.979 0.014 93.0);
-  --popover-foreground: oklch(0.204 0.009 264.4);
-  --primary: oklch(0.204 0.009 264.4);
-  --primary-foreground: oklch(0.979 0.014 93.0);
-  --secondary: oklch(0.911 0.005 117.9);
-  --secondary-foreground: oklch(0.204 0.009 264.4);
-  --muted: oklch(0.920 0.005 117.9);
-  --muted-foreground: oklch(0.499 0.014 264.4);
-  --accent: oklch(0.920 0.005 117.9);
-  --accent-foreground: oklch(0.204 0.009 264.4);
-  --destructive: oklch(0.551 0.190 27.2);
-  --border: oklch(0.870 0.008 121.6);
-  --input: oklch(0.845 0.008 121.7);
-  --ring: oklch(0.516 0.176 263.4);
-  --signal: oklch(0.582 0.195 29.4);
-  --signal-foreground: oklch(1.000 0.000 0);
-  --leg-done: oklch(0.535 0.098 149.9);
-  --leg-now: oklch(0.516 0.176 263.4);
-  --leg-next: oklch(0.646 0.011 261.8);
-  --leg-ask: oklch(0.582 0.195 29.4);
-  --leg-cut: oklch(0.744 0.008 260.7);
+  --radius: 4px;
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f4;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f4f4f4;
+  --muted-foreground: #6e6e6e;
+  --accent: #f4f4f4;
+  --accent-foreground: #0a0a0a;
+  --destructive: #a1221a;
+  --border: #e6e6e6;
+  --input: #dadada;
+  --ring: #0a0a0a;
+  --signal: #e4261c;
+  --signal-foreground: #ffffff;
+  --leg-done: #0a0a0a;
+  --leg-now: #0a0a0a;
+  --leg-next: #bdbdbd;
+  --leg-ask: #e4261c;
+  --leg-cut: #d4d4d4;
+  --diff-add: #e8f3ea;
+  --diff-remove: #f7e9e8;
+  --terminal: #0b0b0b;
+  --terminal-foreground: #e6e6e6;
 }
 
 .dark {
-  --background: oklch(0.191 0.009 264.3);
-  --foreground: oklch(0.915 0.022 92.5);
-  --card: oklch(0.230 0.012 264.3);
-  --card-foreground: oklch(0.915 0.022 92.5);
-  --popover: oklch(0.244 0.014 267.0);
-  --popover-foreground: oklch(0.915 0.022 92.5);
-  --primary: oklch(0.915 0.022 92.5);
-  --primary-foreground: oklch(0.191 0.009 264.3);
-  --secondary: oklch(0.272 0.016 264.3);
-  --secondary-foreground: oklch(0.915 0.022 92.5);
-  --muted: oklch(0.259 0.014 261.7);
-  --muted-foreground: oklch(0.659 0.015 262.4);
-  --accent: oklch(0.283 0.016 259.8);
-  --accent-foreground: oklch(0.915 0.022 92.5);
-  --destructive: oklch(0.662 0.186 27.8);
-  --border: oklch(0.304 0.016 259.8);
-  --input: oklch(0.340 0.021 262.6);
-  --ring: oklch(0.687 0.142 264.6);
-  --signal: oklch(0.661 0.194 27.9);
-  --signal-foreground: oklch(0.162 0.022 30.6);
-  --leg-done: oklch(0.699 0.099 151.7);
-  --leg-now: oklch(0.687 0.142 264.6);
-  --leg-next: oklch(0.558 0.015 262.3);
-  --leg-ask: oklch(0.661 0.194 27.9);
-  --leg-cut: oklch(0.448 0.016 262.3);
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --background: #0b0b0b;
+  --foreground: #ededed;
+  --card: #0b0b0b;
+  --card-foreground: #ededed;
+  --popover: #161616;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0b0b0b;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #ededed;
+  --muted: #171717;
+  --muted-foreground: #8c8c8c;
+  --accent: #1c1c1c;
+  --accent-foreground: #ededed;
+  --destructive: #ff6b5e;
+  --border: #242424;
+  --input: #2e2e2e;
+  --ring: #ededed;
+  --signal: #ff3b2f;
+  --signal-foreground: #0b0b0b;
+  --leg-done: #ededed;
+  --leg-now: #ededed;
+  --leg-next: #4a4a4a;
+  --leg-ask: #ff3b2f;
+  --leg-cut: #333333;
+  --diff-add: #13251a;
+  --diff-remove: #2a1614;
+  --terminal: #000000;
+  --terminal-foreground: #e6e6e6;
 }
 
 @theme {
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Geist Variable", "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-lg: 15px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --text-3xl: 40px;
+  --text-xs--line-height: 16px;
+  --text-sm--line-height: 16px;
+  --text-base--line-height: 20px;
+  --text-lg--line-height: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl--line-height: 32px;
+  --text-3xl--line-height: 44px;
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 3px);
-  --radius-md: calc(var(--radius) - 1px);
+  --radius-sm: 2px;
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+  --shadow-overlay: var(--shadow-overlay);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -93,4 +120,8 @@
   --color-leg-next: var(--leg-next);
   --color-leg-ask: var(--leg-ask);
   --color-leg-cut: var(--leg-cut);
+  --color-diff-add: var(--diff-add);
+  --color-diff-remove: var(--diff-remove);
+  --color-terminal: var(--terminal);
+  --color-terminal-foreground: var(--terminal-foreground);
 }
