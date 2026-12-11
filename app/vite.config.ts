@@ -86,7 +86,9 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: Number(process.env.DEV_PORT ?? 5173),
-    strictPort: true,
+    // The dev server keeps its port. A test run's browser server (Vitest serves it with this config) takes the
+    // next free one: a shared box runs other projects' browser tests too.
+    strictPort: !process.env.VITEST,
     proxy: {
       "/rpc": { target: api, ws: true },
       "/api": api,
@@ -127,8 +129,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: "chromium" }],
-          },
+            instances: [{ browser: "chromium" }],          },
         },
       },
     ],
