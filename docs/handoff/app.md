@@ -16,7 +16,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - One start chunk (ef2c7d9): start code 196.6 KB gzip by `tinker check`, one request.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. The review stream waits on `codex login`.
+In the ledger: `mission ledger mission/app --verify`.
 
 ## Next steps
 1. board-live: the Board from real ledgers and Paseo.
@@ -24,10 +24,11 @@ In the ledger: `mission ledger mission/app --verify`. The review stream waits on
    the 626 KB gzip daemon client chunk and gets only the calls it needs over Mission rpc.
 3. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
+4. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
+   in the hub request), behind a password the server makes at first start.
 
 ## Waiting on the human
-- brand: the mark, A2 (my pick) or B2.
-- `codex login`, for the cross-reviews.
+Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
 - tinker/plain flags a helper called by name unless it closes over state: make steps members of

@@ -39,6 +39,9 @@ Duke has not yet agreed to this page.
     the start JS stays small (heavy parts such as the plugin runtime load on first use), the PWA opens from a
     service-worker cache, long lists draw only what is on screen. The bench measures first screen, input delay and
     start JS on a phone-class CPU profile, beside Paseo's app.
+11. Hosted: when 1-10 hold, Mission runs as a service on its own subdomain, the one Duke named (2026-12-11). A
+    password guards it; the server makes a random one at its first start and keeps it in the machine's config,
+    never in the repo.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
