@@ -7,7 +7,7 @@ import { text } from "./text.ts";
 
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
  *  wt: its worktree ("" or none: it works in the project folder). */
-export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string }
+export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string; br?: string }
 
 /** The ledger file of a mission. */
 export const lfile = operation({
@@ -34,23 +34,24 @@ export const globLedgers = operation({
 });
 
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
- *  step came after it. "" for none. Only a project with worktrees in the config is read (create's spec T1502, MT1). */
+ *  step came after it, and its branch. dir "" for none. Only a project with worktrees in the config is read (create's
+ *  spec T1502, MT1). */
 export const worktreeOf = operation({
   label: "ctx.worktreeOf",
   depends: { cfg, host: host.required },
-  run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): string => {
-    const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`;
-    if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return "";
+  run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): { dir: string; br: string } => {
+    const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`, none = { dir: "", br: "" };
+    if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return none;
     for (const l of host.get().linesFromEnd(f)) {
       if (!l.includes('"worktree')) continue;
       let x: Record<string, unknown>;
       try { x = JSON.parse(l) as Record<string, unknown>; } catch { continue; }
       if (x.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
-      if (x.text.startsWith("worktree gone: ")) return "";
-      const hit = /^worktree: (.+) on \S+$/.exec(x.text);
-      if (hit) return hit[1] ?? "";
+      if (x.text.startsWith("worktree gone: ")) return none;
+      const hit = /^worktree: (.+) on (\S+)$/.exec(x.text);
+      if (hit) return { dir: hit[1] ?? "", br: hit[2] ?? "" };
     }
-    return "";
+    return none;
   },
 });
 
@@ -66,7 +67,7 @@ export const split = operation({
     const m: Mission = { p, s, dir, hd: s === "reporter" ? `${cfg.ledgerDir}/_reporter/${p}` : dir };
     const h = host.get();
     // the mission as it works now: in its worktree while that is there (its own page and handoff too: MT3)
-    const inWt = (): Mission => { const wt = worktreeOf.run({ input: m }); return wt !== "" && h.exists(wt) ? { ...m, dir: wt, hd: wt, wt } : m; };
+    const inWt = (): Mission => { const { dir: wt, br } = worktreeOf.run({ input: m }); return wt !== "" && h.exists(wt) ? { ...m, dir: wt, hd: wt, wt, br } : m; };
     if (s === "reporter" || h.exists(`${cfg.ledgerDir}/${p}/${s}.jsonl`) || h.exists(`${dir}/docs/handoff/${s}.md`)) return inWt();
     let q = "";
     for (const d of globDirs.run({ input: cfg.ledgerDir })) if (h.exists(`${cfg.ledgerDir}/${d}/${s}.jsonl`)) q = d;

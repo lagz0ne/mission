@@ -112,6 +112,15 @@ const gitOut = (dir: string, args: string[], ms = 60_000): string | null => {
   return g.status === 0 ? g.stdout : null;
 };
 const nonEmpty = (s: string): string[] => s.split("\n").filter((l) => l !== "");
+/** The line under a mission with a worktree in status: where, on which branch, how far from origin/main (the copy from
+ *  the last fetch), what is not committed (create's spec T1502, MT6; the human's yes 12-11). "" without a worktree. */
+const worktreeStatus = (home: string, m: Mission): string => {
+  if (!m.wt) return "";
+  const lr = (gitOut(m.wt, ["rev-list", "--left-right", "--count", "origin/main...HEAD"], 10_000) ?? "").trim().split(/\s+/);
+  const st = gitOut(m.wt, ["status", "--porcelain"], 10_000);
+  const [behind, ahead] = lr.length === 2 ? lr : ["?", "?"], at = home !== "" && m.wt.startsWith(home + "/") ? "~" + m.wt.slice(home.length) : m.wt;
+  return `        worktree ${at} on ${m.br || "?"} · ${ahead} ahead, ${behind} behind origin/main · ${st === null ? "?" : nonEmpty(st).length} uncommitted`;
+};
 /** The worktrees git knows of a repo, with their branch; not the repo's own folder (git lists it first). */
 const gitWorktrees = (repo: string): { dir: string; branch: string }[] =>
   (gitOut(repo, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n").map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }))
@@ -180,7 +189,7 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
     const s = await c.check(r.dir, w.setup, c.cfg.checkTimeoutRun);
     c.e(`Setup (${w.setup}): ${s.rc === 0 ? "ok" : `failed, rc ${s.rc}: ${s.out.trim().split("\n").pop() ?? ""}`}`);
   }
-  return { ...m, dir: r.dir, hd: r.dir, wt: r.dir };
+  return { ...m, dir: r.dir, hd: r.dir, wt: r.dir, br: branch };
 }
 /** The handoff a new lead reads: in its worktree, or, before the worktree is made, on the ref it is made from. "" when it is there. */
 function noHandoff(c: Ctx, m: Mission): string {
@@ -224,6 +233,38 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
     if (await taken(c, P, m)) return 1;
     m = await worktree(c, P, m);
     await spawn(c, P, m, "1", "", takeover(c, m));
+    return 0;
+  } finally { await free(); }
+}
+/** worktree <project/slug>: the worktree of a mission whose lead works in the main folder (create's spec T1502, MT7; the
+ *  human's yes 12-11). The lead goes on there, its checks, files and workspace too, until it retires (a Paseo agent
+ *  cannot change its folder); the ledger notes the worktree as made, not as the mission's, so nothing moves under it.
+ *  The next start takes the worktree on m-<slug> with the workspace Paseo made for it, as after a start that stopped. */
+export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
+  const m = split(c, a[0]), key = `${m.p}/${m.s}`, w = c.cfg.worktrees?.[m.p], branch0 = `m-${m.s}`;
+  if (!w || m.s === "reporter") die(`${m.p} has no worktrees in the config`);
+  if (m.wt) die(`${key} works in its worktree already: ${m.wt}`);
+  const no = freshMain(c, m.dir);
+  if (no !== "") die(no);
+  const free = await lock(c, m);
+  try {
+    gitOut(m.dir, ["worktree", "prune"]);
+    const known = gitWorktrees(m.dir).find((x) => x.branch === branch0 && existsSync(x.dir));
+    let dir = known?.dir ?? "", how = " (there already)";
+    if (!known) {
+      const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
+      try { dir = (await (await c.paseo()).createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
+      catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
+      how = fresh ? " from origin/main" : "";
+    }
+    const branch = (gitOut(dir, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() || branch0;
+    if (!known) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree made: ${dir} on ${branch}; the next lead starts there` });
+    c.e(`Made worktree ${dir} on ${branch}${how}`);
+    if (w.setup !== "") {
+      const s = await c.check(dir, w.setup, c.cfg.checkTimeoutRun);
+      c.e(`Setup (${w.setup}): ${s.rc === 0 ? "ok" : `failed, rc ${s.rc}: ${s.out.trim().split("\n").pop() ?? ""}`}`);
+    }
+    c.w(`Next for the lead of ${key}: commit your own files there, write the handoff, ship what is ready. Then: mission retire ${key}, and mission start ${key} starts a new lead in the worktree.`);
     return 0;
   } finally { await free(); }
 }
@@ -280,6 +321,9 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
     const road = roadShort(legs(readLedger(join(c.cfg.ledgerDir, pr, mi + ".jsonl"))));
     c.w(statusLine([pr, mi, short(id), st, gen, `${Math.trunc(contextTokens(c.cfg, id) / 1000)}k`, ageH(c, r), road]));
+    let wl = "";
+    try { wl = worktreeStatus(c.cfg.home, split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
+    if (wl !== "") c.w(wl);
   }
 }
 

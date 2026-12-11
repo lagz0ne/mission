@@ -6,6 +6,7 @@ import { lfile, split } from "./ctx.ts";
 import { cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { legs, lstate, proven, readLedger } from "./ledger.ts";
+import { worktreeStatus } from "./lead-cmds.ts";
 import { roadShort } from "./ledger-cmds.ts";
 import { order, text } from "./text.ts";
 import type { Line, PortAgent } from "./types.ts";
@@ -195,6 +196,9 @@ export const cmdStatus = operation({
       const born = Date.parse(r.createdAt.replace(/\.[0-9]+Z$/, "Z")), age = Number.isNaN(born) ? "" : String(Math.floor((now - born) / 3600_000));
       const v = [pr, mi, id.slice(0, 7), st, gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k`, age, road];
       h.say(v.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
+      let wl = "";
+      try { wl = await worktreeStatus(h, d.cfg.home, d.split.run({ input: `${pr}/${mi}` })); } catch (err) { if (!(err instanceof Die)) throw err; }
+      if (wl !== "") h.say(wl);
     }
     return 0;
   },

@@ -5,6 +5,7 @@ import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
+import { notLanded, notLandedLine } from "./landed.ts";
 import { text } from "./text.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 
@@ -25,21 +26,25 @@ export const runCheck = operation({
     host.get().check(input.m.dir, input.cmd, input.pk === "behavior" ? cfg.checkTimeoutRun : cfg.checkTimeout),
 });
 
-/** The tool writes the result of a check itself (by "mission", not by the agent). */
+/** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
+ *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
 export const addResult = operation({
   label: "ledger.addResult",
   depends: { cfg, host: host.required, text, actor, lfile, append },
-  run: ({ cfg, host, text: t, actor, lfile, append }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: { rc: number; out: string } }>): void => {
+  run: async ({ cfg, host, text: t, actor, lfile, append }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: { rc: number; out: string } }>): Promise<string> => {
     const { m, r } = input;
     let ev = t.last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
     if (ev.startsWith("~")) ev = cfg.home + ev.slice(1);
     if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
     // the hash of the bytes of the file (a screenshot is no text), as sha256sum gives it
     const sha = ev !== "" ? host.get().sha256(ev)?.slice(0, 16) ?? "" : "";
+    const why = r.rc === 0 && m.wt ? await notLanded(host.get(), m.wt, input.cmd, ev) : "";
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
       proof: input.pk, ran: input.cmd, when: input.when, out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
+      ...(why !== "" ? { landed: false } : {}),
     } } });
+    return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
   },
 });
 
@@ -115,8 +120,9 @@ export const ladd = operation({
       const run = chk !== "" ? chk : cur;
       if (run !== "" && !run.startsWith("tool:")) {
         const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, cmd: run, pk: k } });
-        d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", r } });
+        const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", r } });
         d.host.get().out(`check at close [${k}]: ${r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail"}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}\n`);
+        if (nl !== "") d.host.get().out(nl + "\n");
       }
     }
   },
@@ -145,8 +151,9 @@ export const cmdLedger = operation({
         const dwx = DW.test(x.stream), chk = dwx ? x.check : x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
-        if (mayWrite) d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } });
+        const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } }) : "";
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
+        if (nl !== "") h.say(`    ${nl}`);
         if (dwx && !mayWrite) h.say(`    not written: this ledger is not yours, so the review of ${m.p}/${m.s} keeps its last result`);
       }
       const open = d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open);
@@ -269,7 +276,7 @@ export const cmdLeg = operation({
           if (x.proof === "todo") return `·  dw.${n} is a step you do (tool:): no run proves it`;
           if (x.res === "") return `·  dw.${n} not run since its check was set: --verify`;
           if (good(x)) return `✔  dw.${n} ok ${x.res_proof} ${at}`;
-          if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: ${x.res_proof === "fact" ? "git state" : "a file or a word exists"}, not a run of the tests or the app`;
+          if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: ${x.res_proof === "unlanded" ? "the work was not on origin/main yet" : `${x.res_proof === "fact" ? "git state" : "a file or a word exists"}, not a run of the tests or the app`}`;
           return `✖  dw.${n} ${x.res} ${at}`;
         };
         // an item and its stream by their words, not only by place (Fable 12-08): the same text first, then the most words

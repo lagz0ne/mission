@@ -39,7 +39,8 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
       st.workspaces.push({ id: out, name: call.title, dir: call.dir, createdAt: now, metadata: call.metadata ?? {}, background: false, archivedAt: null });
       break;
     }
-    case "ws-meta": Object.assign(ws(call.id).metadata, call.metadata); break;
+    // top-level keys replace; null removes the key (Paseo's patch)
+    case "ws-meta": { const md = ws(call.id).metadata; for (const [k, v] of Object.entries(call.metadata as Record<string, unknown>)) { if (v === null) delete md[k]; else md[k] = v; } break; }
     case "ws-title": ws(call.id).name = call.title; break;
     case "ws-archive": {
       const w = ws(call.id);

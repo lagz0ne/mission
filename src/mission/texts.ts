@@ -2,7 +2,7 @@
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 import { operation } from "@tinkered/core";
 
-export interface TextVars { p: string; s: string; dir: string; hd: string; id: string }
+export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string }
 
 /** One line after `leg <leg> done` when the leg has no note since it went now (any note, when it never was now); KEY and
  *  LEG are filled in. A hint: the leg goes done all the same. */
@@ -21,7 +21,7 @@ export const REVIEW_END = "  mission ledger KEY --verify runs every dw check aga
   "  An item no command can prove: a note with its evidence (mission note KEY <leg> \"found: dw.<n>: ...\"), and tell the human which items rest on a note: the human decides. A missing one: a leg (mission leg KEY <leg> next \"...\").\n" +
   "  All proven: write State: done <date> on the page, then tell the human: mission retire KEY\n";
 
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>] | mission worktree <project>/<slug>";
 
 /** Two lines of the lead rules (the human's yes, 2026-12-02, road-loop): notes on legs, and small results. KEY is filled in.
  *  The kind words and the notes that come by themselves after a compaction: the human's yes 12-04 (note-kinds 1+2+3).
@@ -44,7 +44,10 @@ export const rulesLead = operation({
     "These are your lead rules. The repo (CLAUDE.md or AGENTS.md) gives its facts: how to build, test, ship. Where the repo and these rules differ on leads, these rules win.\n" +
     "You plan, do the work, check it and report.\n" +
     "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
-    "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n" +
+    (v.wt
+      // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)
+      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. Claims still count across worktrees: a path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n"
+      : "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n") +
     "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
     "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
     "  mission who <file or folder>              (who claims it, and if that lead is live; no argument: all claims)\n" +

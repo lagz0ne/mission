@@ -189,6 +189,15 @@ const gitRun = async (h: Host, dir: string, args: string[], seconds = "60"): Pro
   return r.rc === 0 ? r.out : null;
 };
 const nonEmpty = (s: string): string[] => s.split("\n").filter((l) => l !== "");
+/** The line under a mission with a worktree in status: where, on which branch, how far from origin/main (the copy from
+ *  the last fetch), what is not committed (create's spec T1502, MT6; the human's yes 12-11). "" without a worktree. */
+export const worktreeStatus = async (h: Host, home: string, m: Mission): Promise<string> => {
+  if (!m.wt) return "";
+  const lr = ((await gitRun(h, m.wt, ["rev-list", "--left-right", "--count", "origin/main...HEAD"], "10")) ?? "").trim().split(/\s+/);
+  const st = await gitRun(h, m.wt, ["status", "--porcelain"], "10");
+  const [behind, ahead] = lr.length === 2 ? lr : ["?", "?"], at = home !== "" && m.wt.startsWith(home + "/") ? "~" + m.wt.slice(home.length) : m.wt;
+  return `        worktree ${at} on ${m.br || "?"} · ${ahead} ahead, ${behind} behind origin/main · ${st === null ? "?" : nonEmpty(st).length} uncommitted`;
+};
 /** origin/main as the remote has it now (a fetch of at most 20 s; offline: the copy from before, said once); "" when it
  *  resolves, else why not. */
 const freshMain = async (h: Host, dir: string): Promise<string> => {
@@ -265,7 +274,7 @@ export const worktree = operation({
       const s = await h.check(r.dir, w.setup, d.cfg.checkTimeoutRun);
       h.err(`Setup (${w.setup}): ${s.rc === 0 ? "ok" : `failed, rc ${s.rc}: ${s.out.trim().split("\n").pop() ?? ""}`}\n`);
     }
-    return { ...m, dir: r.dir, hd: r.dir, wt: r.dir };
+    return { ...m, dir: r.dir, hd: r.dir, wt: r.dir, br: branch };
   },
 });
 
@@ -321,6 +330,45 @@ export const cmdStart = operation({
       m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
+      return 0;
+    } finally { await free(); }
+  },
+});
+
+/** worktree <project/slug>: the worktree of a mission whose lead works in the main folder (create's spec T1502, MT7; the
+ *  human's yes 12-11). The lead goes on there, its checks, files and workspace too, until it retires (a Paseo agent
+ *  cannot change its folder); the ledger notes the worktree as made, not as the mission's, so nothing moves under it.
+ *  The next start takes the worktree on m-<slug> with the workspace Paseo made for it, as after a start that stopped. */
+export const cmdWorktree = operation({
+  label: "cmd.worktree",
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
+    const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, w = d.cfg.worktrees?.[m.p], branch0 = `m-${m.s}`;
+    if (!w || m.s === "reporter") throw new Die(`${m.p} has no worktrees in the config`);
+    if (m.wt) throw new Die(`${key} works in its worktree already: ${m.wt}`);
+    const no = await freshMain(h, m.dir);
+    if (no !== "") throw new Die(no);
+    const free = await d.lock.run({ input: m });
+    try {
+      await gitRun(h, m.dir, ["worktree", "prune"]);
+      const known = ((await gitRun(h, m.dir, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
+        .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }))
+        .slice(1).find((x) => x.dir !== "" && x.branch === branch0 && h.exists(x.dir));
+      let dir = known?.dir ?? "", how = " (there already)";
+      if (!known) {
+        const fresh = ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`])) ?? "").trim() === "";
+        try { dir = (await (await d.paseo.get().open()).createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
+        catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
+        how = fresh ? " from origin/main" : "";
+      }
+      const branch = ((await gitRun(h, dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
+      if (!known) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree made: ${dir} on ${branch}; the next lead starts there` } } });
+      h.err(`Made worktree ${dir} on ${branch}${how}\n`);
+      if (w.setup !== "") {
+        const s = await h.check(dir, w.setup, d.cfg.checkTimeoutRun);
+        h.err(`Setup (${w.setup}): ${s.rc === 0 ? "ok" : `failed, rc ${s.rc}: ${s.out.trim().split("\n").pop() ?? ""}`}\n`);
+      }
+      h.say(`Next for the lead of ${key}: commit your own files there, write the handoff, ship what is ready. Then: mission retire ${key}, and mission start ${key} starts a new lead in the worktree.`);
       return 0;
     } finally { await free(); }
   },

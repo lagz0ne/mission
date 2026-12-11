@@ -36,7 +36,7 @@ export interface Ctx {
 
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
  *  wt: its worktree ("" or none: it works in the project folder). */
-export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string }
+export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string; br?: string }
 export const lfile = (c: Ctx, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
 export const title = (m: Mission): string => `m: ${m.p}/${m.s}`;
 export const hfile = (m: Mission): string => (m.s === "reporter" ? `${m.hd}/docs/handoff/${m.s}.md` : `docs/handoff/${m.s}.md`);
@@ -66,11 +66,13 @@ export function split(c: Ctx, key: string | undefined): Mission {
 }
 
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
- *  step came after it. "" for none. Only a project with worktrees in the config is read (create's spec T1502, MT1). */
-export function worktreeOf(c: Ctx, m: { p: string; s: string }): string {
-  if (!c.cfg.worktrees?.[m.p] || m.s === "reporter") return "";
+ *  step came after it, and its branch. dir "" for none. Only a project with worktrees in the config is read (create's
+ *  spec T1502, MT1). */
+export function worktreeOf(c: Ctx, m: { p: string; s: string }): { dir: string; br: string } {
+  const none = { dir: "", br: "" };
+  if (!c.cfg.worktrees?.[m.p] || m.s === "reporter") return none;
   let text = "";
-  try { text = readFileSync(lfile(c, m), "utf8"); } catch { return ""; }
+  try { text = readFileSync(lfile(c, m), "utf8"); } catch { return none; }
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i] ?? "";
@@ -78,16 +80,16 @@ export function worktreeOf(c: Ctx, m: { p: string; s: string }): string {
     let x: Record<string, unknown>;
     try { x = JSON.parse(l); } catch { continue; }
     if (x.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
-    if (x.text.startsWith("worktree gone: ")) return "";
-    const hit = /^worktree: (.+) on \S+$/.exec(x.text);
-    if (hit) return hit[1] ?? "";
+    if (x.text.startsWith("worktree gone: ")) return none;
+    const hit = /^worktree: (.+) on (\S+)$/.exec(x.text);
+    if (hit) return { dir: hit[1] ?? "", br: hit[2] ?? "" };
   }
-  return "";
+  return none;
 }
 /** The mission as it works now: in its worktree while that is there (its own page and handoff too: MT3). */
 function inWorktree(c: Ctx, m: Mission): Mission {
-  const wt = worktreeOf(c, m);
-  return wt !== "" && isFile(wt) ? { ...m, dir: wt, hd: wt, wt } : m;
+  const { dir: wt, br } = worktreeOf(c, m);
+  return wt !== "" && isFile(wt) ? { ...m, dir: wt, hd: wt, wt, br } : m;
 }
 
 export const actor = (c: Ctx): string => (c.agentId ? `paseo-${c.agentId.slice(0, 7)}` : c.taskActor || "human");

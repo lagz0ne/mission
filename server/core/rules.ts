@@ -4,7 +4,7 @@ import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
 export function rules(m: Mission): string {
-  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "" };
+  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br };
   return m.s === "reporter" ? rulesReporter(v) : rulesLead(v);
 }
 /** rules <project>/<slug>: the rules of this mission, as a new lead gets them */

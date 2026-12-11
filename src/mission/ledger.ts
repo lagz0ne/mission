@@ -94,7 +94,7 @@ export const lstate = operation({
         stream: t.S(l.stream), open: l.kind !== "close", opened: t.S((o && o.t) || first?.t), by: l.by, kind: t.S(l.kind), last: l.text, at: t.S(l.t),
         bys: t.unique(e.map((x) => t.S(x.by))), check: c, proof: pkind.run({ input: c }),
         leg: t.S(t.last(e.map((x) => x.leg).filter((x) => x != null && x !== false)) ?? ""),
-        res: same ? t.S(r.res) : "", res_at: same ? t.S(r.t) : "", res_proof: same ? t.S(r.proof) : "",
+        res: same ? t.S(r.res) : "", res_at: same ? t.S(r.t) : "", res_proof: same ? (r.landed === false ? "unlanded" : t.S(r.proof)) : "",
       });
     }
     return t.sortBy(rows, (r) => r.at).reverse();

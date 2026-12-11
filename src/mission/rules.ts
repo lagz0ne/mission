@@ -11,7 +11,7 @@ export const rules = operation({
   label: "rules.text",
   depends: { rulesLead, rulesReporter },
   run: ({ rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
-    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "" };
+    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br };
     return m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
   },
 });

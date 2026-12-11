@@ -43,7 +43,7 @@ export function lstate(lines: readonly Line[]): StreamState[] {
     rows.push({
       stream: l.stream, open: l.kind !== "close", opened: (o && o.t) || e[0].t, by: l.by, kind: l.kind, last: l.text, at: l.t,
       bys: unique(e.map((x) => x.by)), check: c, proof: pkind(c), leg: last(e.map((x) => x.leg).filter((x) => x != null && x !== false)) ?? "",
-      res: same ? r.res : "", res_at: same ? r.t : "", res_proof: same ? r.proof : "",
+      res: same ? r.res : "", res_at: same ? r.t : "", res_proof: same ? (r.landed === false ? "unlanded" : r.proof) : "",
     });
   }
   return sortBy(rows, (r) => r.at).reverse();

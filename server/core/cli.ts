@@ -5,7 +5,7 @@ import { type Ctx, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { cmdDoctor } from "./doctor.ts";
-import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus } from "./lead-cmds.ts";
+import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus, cmdWorktree } from "./lead-cmds.ts";
 import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
@@ -32,7 +32,7 @@ export const COMMANDS: Record<string, Cmd> = {
   open: cmdOpen, log: cmdLog, close: cmdClose, ledger: cmdLedger, leg: cmdLeg, road: cmdRoad, news: cmdNews, card: cmdCard, rules: cmdRules,
   claim: cmdClaim, free: cmdFree, who: cmdWho,
   // these talk to Paseo
-  adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter,
+  adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter, worktree: cmdWorktree,
 };
 
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {

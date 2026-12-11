@@ -331,3 +331,117 @@ describe("worktrees: claims are paths from the worktree's root (MT4)", () => {
   }
 });
 
+describe("worktrees: the lead rules name the worktree (MT8)", () => {
+  for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
+    test(`${name}: a mission with a worktree is told to work and test only there`, async () => {
+      const env = world();
+      const before = await run(env, ["rules", K]);
+      expect(before.stdout).toContain("Files: all leads of gamma share one checkout.");
+      expect((await run(env, ["start", K])).code).toBe(0);
+      const first = JSON.parse(readFileSync(STATE, "utf8")).calls.filter((x: any) => x.op === "run").at(-1);
+      expect(first.prompt).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work`);
+      const r = await run(env, ["rules", K]);
+      expect(r.stdout).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. Claims still count across worktrees: a path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n  mission claim gamma/wtm`);
+      expect(r.stdout).not.toContain("share one checkout");
+    });
+  }
+});
+
+describe("worktrees: status shows each worktree (MT6)", () => {
+  for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
+    test(`${name}: a line under the lead with path, branch, ahead, behind and uncommitted files`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      writeFileSync(join(WT, "a.txt"), "a\n");
+      git(WT, "add", "a.txt"); git(WT, "commit", "-q", "-m", "a");
+      writeFileSync(join(WT, "b.txt"), "b\n");
+      const r = await run(env, ["status", K]);
+      expect(r.code).toBe(0);
+      const lines = r.stdout.split("\n");
+      const row = lines.findIndex((l) => l.startsWith("gamma   wtm "));
+      expect(row).toBeGreaterThan(0);
+      expect(lines[row + 1]).toMatch(/^ {8}worktree \S+\/m-wtm on m-wtm · 1 ahead, 0 behind origin\/main · 1 uncommitted$/);
+      // a mission with no worktree gets no such line
+      const all = await run(env, ["status"]);
+      expect(all.stdout.split("\n").filter((l) => l.includes(" worktree "))).toHaveLength(1);
+    });
+  }
+});
+
+describe("worktrees: a check proves a ship only once the work is on origin/main (MT2)", () => {
+  for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
+    test(`${name}: a pass before the work landed is marked, and a pass after it is not`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      expect((await run(env, ["open", K, "s1", "make a.txt", "--check", "test -f a.txt && mkdir -p shots && echo x > shots/e.png && echo evidence: shots/e.png"])).code).toBe(0);
+      writeFileSync(join(WT, "a.txt"), "a\n");
+      const before = await run(env, ["ledger", K, "--verify"]);
+      expect(before.stdout).toContain(`    check passed in ${WT}, but the work is not on origin/main yet (1 uncommitted): not proof of a ship. Ship it, then verify again.`);
+      const r1 = readFileSync(LEDGER, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.kind === "result").at(-1);
+      expect(r1.landed).toBe(false);
+      git(WT, "add", "a.txt"); git(WT, "commit", "-q", "-m", "a");
+      const ahead = await run(env, ["ledger", K, "--verify"]);
+      expect(ahead.stdout).toContain("(1 ahead): not proof of a ship");
+      git(WT, "push", "-q", "origin", "HEAD:main"); git(WT, "fetch", "-q", "origin");
+      const after = await run(env, ["close", K, "s1", "landed"]);
+      expect(after.stdout).toContain("check at close [proxy]: ok");
+      expect(after.stdout).not.toContain("not proof of a ship");
+      const r2 = readFileSync(LEDGER, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.kind === "result").at(-1);
+      expect(r2.landed).toBeUndefined();
+    });
+  }
+});
+
+describe("worktrees: the move of a live lead (MT7)", () => {
+  for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
+    test(`${name}: worktree makes it beside the live lead, and the next start puts the new lead there`, async () => {
+      const env = world(), before = { MISSION_CONFIG: join(ROOT, "config.json") };
+      const tagged = (): string[] => JSON.parse(readFileSync(STATE, "utf8")).workspaces.filter((w: any) => w.metadata?.mission?.key === K && w.archivedAt == null).map((w: any) => w.dir);
+      expect((await run(before, ["start", K])).code).toBe(0);
+      expect(tagged()).toEqual([G]);
+      const r = await run(env, ["worktree", K]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/main`);
+      expect(r.stdout).toContain(`Next for the lead of ${K}: commit your own files there, write the handoff, ship what is ready. Then: mission retire ${K}, and mission start ${K} starts a new lead in the worktree.`);
+      // nothing moves under the live lead: its workspace, rules, checks and files stay in the main folder
+      expect(tagged()).toEqual([G]);
+      const made = JSON.parse(readFileSync(STATE, "utf8")).workspaces.find((w: any) => w.dir === WT);
+      expect(made.archivedAt ?? null).toBeNull();
+      expect((await run(env, ["rules", K])).stdout).toContain("Files: all leads of gamma share one checkout.");
+      const again = await run(env, ["worktree", K]);
+      expect(again.code).toBe(0);
+      expect(again.stderr).toContain(`Made worktree ${WT} on m-wtm (there already)`);
+      // the old lead commits its work there, then retires; start puts the new lead in it, in the workspace Paseo made
+      writeFileSync(join(WT, "a.txt"), "a\n"); git(WT, "add", "a.txt"); git(WT, "commit", "-q", "-m", "a");
+      idle();
+      expect((await run(env, ["retire", K])).code).toBe(0);
+      const s = await run(env, ["start", K]);
+      expect(s.code).toBe(0);
+      expect(s.stderr).toContain(`Made worktree ${WT} on m-wtm (there already)`);
+      const st = JSON.parse(readFileSync(STATE, "utf8"));
+      const live = st.agents.filter((a: any) => a.labels?.mission === "wtm" && a.labels?.role === "lead" && a.archivedAt == null);
+      expect(live).toHaveLength(1);
+      expect(live[0].cwd.replace(/^~/, ROOT)).toBe(WT);
+      expect(tagged()).toEqual([WT]);
+      expect(st.workspaces.find((w: any) => w.metadata?.mission?.key === K && w.archivedAt == null).id).toBe(made.id);
+      expect((await run(env, ["worktree", K])).stderr).toContain(`${K} works in its worktree already: ${WT}`);
+    });
+  }
+});
+
+describe("worktrees: a squash ship counts as landed (MT2, Fable 12-11)", () => {
+  for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
+    test(`${name}: the same change on origin/main as another commit, with the worktree 1 ahead and 1 behind`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      expect((await run(env, ["open", K, "s1", "make a.txt", "--check", "test -f a.txt"])).code).toBe(0);
+      writeFileSync(join(WT, "a.txt"), "a\n"); git(WT, "add", "a.txt"); git(WT, "commit", "-q", "-m", "a");
+      // the ship squashes it: the same change lands as a commit of its own
+      writeFileSync(join(G, "a.txt"), "a\n"); git(G, "add", "a.txt"); git(G, "commit", "-q", "-m", "a (squashed)");
+      git(G, "push", "-q", "origin", "main"); git(WT, "fetch", "-q", "origin");
+      const v = await run(env, ["ledger", K, "--verify"]);
+      expect(v.stdout).toContain("  s1: ok [proxy]");
+      expect(v.stdout).not.toContain("not proof of a ship");
+    });
+  }
+});

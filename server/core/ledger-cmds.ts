@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
+import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -14,17 +15,20 @@ export const append = (file: string, obj: Record<string, unknown>): void => { mk
 async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
   return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);
 }
-/** The tool writes the result of a check itself (by "mission", not by the agent). */
-function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, r: { rc: number; out: string }): void {
+/** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
+ *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
+function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, r: { rc: number; out: string }): string {
   let ev = last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
   if (ev.startsWith("~")) ev = c.cfg.home + ev.slice(1);
   if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
   let sha = "";
   try { if (ev !== "" && statSync(ev).isFile()) sha = createHash("sha256").update(readFileSync(ev)).digest("hex").slice(0, 16); } catch { /* no file: "missing" */ }
+  const why = r.rc === 0 && m.wt ? notLanded(m.wt, cmd, ev) : "";
   append(lfile(c, m), {
     t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when,
-    out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
+    out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}), ...(why !== "" ? { landed: false } : {}),
   });
+  return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
 }
 
 /** The note of the mission and its open streams, the newest first. null: no ledger. */
@@ -88,8 +92,9 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
     const run = chk !== "" ? chk : cur;
     if (run !== "" && !run.startsWith("tool:")) {
       const k = pkind(run), r = await runCheck(c, m, run, k);
-      addResult(c, m, stream, run, k, "close", r);
+      const nl = addResult(c, m, stream, run, k, "close", r);
       c.w(`check at close [${k}]: ${resOf(r.rc)}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}`);
+      if (nl !== "") c.w(nl);
     }
   }
 }
@@ -118,8 +123,9 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
       const chk = viaTsv(x.check);
       if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
       const pk = pkind(chk), r = await runCheck(c, m, chk, pk);
-      if (mayWrite) addResult(c, m, x.stream, chk, pk, "verify", r);
+      const nl = mayWrite ? addResult(c, m, x.stream, chk, pk, "verify", r) : "";
       c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
+      if (nl !== "") c.w(`    ${nl}`);
     }
     const open = lstate(readLedger(f)).filter((x) => x.open);
     const kinds = groupBy(open.filter((x) => x.check !== "").map((x) => x.proof), (x) => x).map((g) => `${g.length} ${g[0]}`).join(", ");
