@@ -32,6 +32,7 @@ export default defineConfig({
   resolve: { alias },
   build: { outDir: at("dist/client"), emptyOutDir: true },
   server: {
+    host: "127.0.0.1",
     port: Number(process.env.DEV_PORT ?? 5173),
     strictPort: true,
     proxy: { "/rpc": { target: api, ws: true }, "/api": api },
