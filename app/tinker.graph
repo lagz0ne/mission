@@ -45,4 +45,4 @@ hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{32} lines{3639}
+outside tests files{32} lines{3656}

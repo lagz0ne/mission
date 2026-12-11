@@ -355,9 +355,7 @@ export const say = operation({
     const command = Object.values(running)
       .flatMap((one) =>
         one.items.flatMap((item) =>
-          item.slot === "slash" && item.context === "agent" && item.name === name
-            ? [{ one, item }]
-            : [],
+          item.slot === "slash" && item.name === name ? [{ one, item }] : [],
         ),
       )
       .at(0);
@@ -390,41 +388,44 @@ export const say = operation({
         parentAgent: null,
         parentWorkspace: null,
       };
-      const context = {
-        ...command.one.capabilities,
-        context: "agent",
-        workspace,
+      // A workspace command gets the agent's workspace and no agent, as in Paseo's composer.
+      const told = { ...command.one.capabilities, workspace, args };
+      const contexts = {
+        workspace: { ...told, context: "workspace" },
         agent: {
-          ref: {
-            kind: "agent",
-            key: JSON.stringify(["local", agent.id]),
+          ...told,
+          context: "agent",
+          agent: {
+            ref: {
+              kind: "agent",
+              key: JSON.stringify(["local", agent.id]),
+              hostId: "local",
+              id: agent.id,
+            },
             hostId: "local",
+            workspace: workspace.ref,
+            parentAgent: null,
             id: agent.id,
+            workspaceId: agent.workspaceId,
+            provider: agent.provider,
+            status: agent.status,
+            backgroundWork: { count: 0 },
+            background: false,
+            createdAt: agent.createdAt,
+            updatedAt: agent.updatedAt,
+            lastActivityAt: agent.updatedAt,
+            title: agent.title || null,
+            cwd: agent.cwd,
+            model: agent.model,
+            currentModeId: null,
+            thinkingOptionId: null,
+            requiresAttention: agent.attention,
+            attentionReason: null,
           },
-          hostId: "local",
-          workspace: workspace.ref,
-          parentAgent: null,
-          id: agent.id,
-          workspaceId: agent.workspaceId,
-          provider: agent.provider,
-          status: agent.status,
-          backgroundWork: { count: 0 },
-          background: false,
-          createdAt: agent.createdAt,
-          updatedAt: agent.updatedAt,
-          lastActivityAt: agent.updatedAt,
-          title: agent.title || null,
-          cwd: agent.cwd,
-          model: agent.model,
-          currentModeId: null,
-          thinkingOptionId: null,
-          requiresAttention: agent.attention,
-          attentionReason: null,
         },
-        args,
       };
       const failed = await Promise.resolve()
-        .then(() => command.item.onSubmit(context))
+        .then(() => command.item.onSubmit(contexts[command.item.context]))
         .then(
           () => undefined,
           (error: unknown) => String(error),

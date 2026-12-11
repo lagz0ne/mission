@@ -382,6 +382,16 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
         },
         {
           slot: "slash",
+          name: "gallery",
+          description: "Open the gallery",
+          argumentHint: "",
+          context: "workspace",
+          onSubmit: (context: object) => {
+            told.push(context);
+          },
+        },
+        {
+          slot: "slash",
           name: "broken",
           description: "Fails",
           argumentHint: "",
@@ -414,6 +424,15 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
     },
   ]);
   expect(fake.sent).toEqual([]);
+
+  // A workspace command in an agent's chat: the agent's workspace, and no agent.
+  expect(await live.run(say, { input: { agent: "a1", text: "/gallery" } })).toEqual({
+    kind: "command",
+    plugin: "genui",
+    name: "gallery",
+  });
+  expect(told[1]).toMatchObject({ context: "workspace", args: "", workspace: { id: "w1" } });
+  expect(told[1]).not.toHaveProperty("agent");
 
   const broken = await live.run(say, { input: { agent: "a1", text: "/broken" } });
   expect(broken.kind === "failed" && broken.error).toContain("broken command");

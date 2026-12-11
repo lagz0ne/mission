@@ -311,9 +311,7 @@ function Composer({ agent }: { agent: string }) {
     one.items.some((item) => item.slot === "pill" && item.agentId === agent),
   );
   const commands = Object.values(all).flatMap((one) =>
-    one.items.flatMap((item) =>
-      item.slot === "slash" && item.context === "agent" ? [{ one, item }] : [],
-    ),
+    one.items.flatMap((item) => (item.slot === "slash" ? [{ one, item }] : [])),
   );
 
   return (
