@@ -1,6 +1,8 @@
 import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { TimelineMessage, TimelinePage } from "./daemon";
+
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
 
@@ -46,10 +48,22 @@ export const sent = z.union([
   z.object({ kind: z.literal("failed"), error: z.string() }),
 ]);
 
-/** Paseo's calls through the server. */
+/**
+ * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
+ * timeline as it streams. The daemon's own messages pass as they are; the daemon checked them.
+ */
 export const paseoApi = rpc({
   "agent.send": {
     input: z.object({ agent: z.string(), text: z.string().check(z.minLength(1)) }),
     output: sent,
+  },
+  "agent.timeline": {
+    input: z.object({ agent: z.string(), limit: z.number() }),
+    output: z.custom<TimelinePage>(),
+  },
+  "agent.follow": {
+    input: z.object({ agent: z.string() }),
+    output: z.custom<TimelineMessage>(),
+    mode: "stream" as const,
   },
 });

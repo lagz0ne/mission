@@ -70,8 +70,6 @@ const daemon: Daemon = {
   },
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  timeline: () => Promise.reject(new Error("no timelines in this test")),
-  follow: () => () => undefined,
 };
 
 // The server's side of the calls: answers kept here; "too late" is refused, as for a leg moved on.

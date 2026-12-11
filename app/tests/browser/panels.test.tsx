@@ -52,8 +52,6 @@ const daemon: Daemon = {
   // The plugin here calls no Paseo API: its parts, empty.
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  timeline: () => Promise.reject(new Error("no timelines in this test")),
-  follow: () => () => undefined,
 };
 
 test("a plugin's panels open beside the chat, with the chat's workspace and agent", async () => {

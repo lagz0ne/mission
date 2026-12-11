@@ -63,7 +63,16 @@ function fakeDaemon(down = false) {
   const listeners = new Set<(message: TimelineMessage) => void>();
   const reads = { timeline: 0 };
   // the server's link to it: the agents list and the messages
-  const side = fakeLink([entry], down);
+  const side = fakeLink([entry], down, {
+    timeline: async () => {
+      reads.timeline += 1;
+      return down ? fail() : page;
+    },
+    follow: (_agent, listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  });
 
   const fail = () => Promise.reject(new Error("connect ECONNREFUSED"));
   const daemon: Daemon = {
@@ -75,14 +84,6 @@ function fakeDaemon(down = false) {
     },
     api: () => {
       throw new Error("no Paseo API in this test");
-    },
-    timeline: async () => {
-      reads.timeline += 1;
-      return down ? fail() : page;
-    },
-    follow: (_agent, listener) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
     },
   };
   const emit = (message: TimelineMessage) => listeners.forEach((listener) => listener(message));
@@ -219,7 +220,7 @@ test("a message goes to its agent; a refusal says why", async () => {
   await live.close();
 });
 
-test("a chat reads the newest items, then draws streamed chunks once a frame", async () => {
+test("a chat's feed through the server: the newest items, then streamed chunks once a frame", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
   const chat = openChat(live);
@@ -228,6 +229,8 @@ test("a chat reads the newest items, then draws streamed chunks once a frame", a
   expect(chat.order()).toBe("");
   await tab.draw();
   expect(chat.order()).toBe("10 11");
+  // the server follows the agent for this tab
+  await expect.poll(() => fake.listeners.size).toBe(1);
   expect(live.resolve(feeds.of({ agent: "a1" })).get()).toEqual({
     agent: "a1",
     state: "live",
@@ -240,7 +243,7 @@ test("a chat reads the newest items, then draws streamed chunks once a frame", a
   // An event the page had already: dropped.
   fake.emit(streamed(11, timeline({ type: "assistant_message", text: "Hello.", messageId: "m1" })));
   expect(chat.order()).toBe("10 11");
-  expect(tab.pending()).toBe(1);
+  await expect.poll(() => tab.pending()).toBe(1);
 
   await tab.draw();
   expect(chat.order()).toBe("10 11 12 13");
@@ -263,6 +266,7 @@ test("a chat reads the newest items, then draws streamed chunks once a frame", a
       }),
     ),
   );
+  await expect.poll(() => tab.pending()).toBe(1);
   await tab.draw();
   expect(chat.line("13")).toMatchObject({ line: { phase: "complete" } });
   expect(chat.line("15")).toMatchObject({ line: { phase: "streaming" } });
@@ -281,6 +285,7 @@ test("a chat reads the newest items, then draws streamed chunks once a frame", a
   );
   fake.emit(streamed(17, timeline({ type: "reasoning", text: "Next" })));
   fake.emit(streamed(18, { type: "turn_completed", provider: "claude" }));
+  await expect.poll(() => tab.pending()).toBe(1);
   await tab.draw();
   expect(chat.order()).toBe("10 11 12 13 15 17");
   expect(chat.line("15")).toMatchObject({
@@ -297,22 +302,22 @@ test("a hidden tab follows nothing; shown again, it reads the timeline again", a
   const { live, tab } = await start(fake);
   const chat = openChat(live);
   await tab.draw();
-  expect(fake.listeners.size).toBe(1);
+  await expect.poll(() => fake.listeners.size).toBe(1);
 
   tab.hide();
-  expect(fake.listeners.size).toBe(0);
+  await expect.poll(() => fake.listeners.size).toBe(0);
   fake.emit(streamed(12, timeline({ type: "assistant_message", text: "unseen" })));
-  expect(tab.pending()).toBe(0);
+  await expect.poll(() => tab.pending()).toBe(0);
 
   tab.show();
   await tab.draw();
-  expect(fake.listeners.size).toBe(1);
+  await expect.poll(() => fake.listeners.size).toBe(1);
   expect(fake.reads.timeline).toBe(2);
   expect(chat.order()).toBe("10 11");
 
   chat.release();
   await live.close();
-  expect(fake.listeners.size).toBe(0);
+  await expect.poll(() => fake.listeners.size).toBe(0);
 });
 
 test("a chat out of reach says why", async () => {

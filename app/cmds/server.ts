@@ -98,7 +98,13 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       board.live({ serve: true }),
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
-      bridge.api({ implement: { "agent.send": daemonSide.send } }),
+      bridge.api({
+        implement: {
+          "agent.send": daemonSide.send,
+          "agent.timeline": daemonSide.timeline,
+          "agent.follow": daemonSide.follow,
+        },
+      }),
       bridge.live({ serve: true }),
       socket,
       table,

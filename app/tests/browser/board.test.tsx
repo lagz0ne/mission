@@ -69,8 +69,6 @@ const daemon: Daemon = {
   },
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  timeline: () => Promise.reject(new Error("no timelines in this test")),
-  follow: () => () => undefined,
 };
 
 test("the Missions list: three bands, a row that follows its mission, and a link to its lead", async () => {

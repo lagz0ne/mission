@@ -15,10 +15,14 @@ type Entries = Extract<Told, { kind: "all" }>["entries"];
 
 /**
  * A daemon link with these agents (as the daemon lists them), told at each watch; `down`: out of
- * reach. `tell` sends a change; `sent` keeps each message as `<agent>: <text>`. "boom" is refused,
+ * reach; `more`: its timelines. `tell` sends a change; `sent` keeps each message as `<agent>: <text>`. "boom" is refused,
  * as by a closed agent, and a text that ends in "unsent" fails, as when Paseo is down.
  */
-export function fakeLink(entries: Entries, down = false) {
+export function fakeLink(
+  entries: Entries,
+  down = false,
+  more: Partial<Pick<Link, "timeline" | "follow">> = {},
+) {
   const listeners = new Set<(told: Told) => void>();
   const sent: string[] = [];
   const link: Link = {
@@ -38,6 +42,9 @@ export function fakeLink(entries: Entries, down = false) {
       if (text.endsWith("unsent")) throw new Error("Paseo is down");
       sent.push(`${agent}: ${text}`);
     },
+    timeline: () => Promise.reject(new Error("no timelines in this test")),
+    follow: () => () => undefined,
+    ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
   return { link, sent, tell };
@@ -49,7 +56,13 @@ export function serverSide(fake: Link) {
   return {
     capsules: [
       side,
-      bridge.api({ implement: { "agent.send": side.send } }),
+      bridge.api({
+        implement: {
+          "agent.send": side.send,
+          "agent.timeline": side.timeline,
+          "agent.follow": side.follow,
+        },
+      }),
       bridge.live({ serve: true }),
     ],
     services: [bridge.api, bridge.live],

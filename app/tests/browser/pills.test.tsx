@@ -41,8 +41,6 @@ const daemon: Daemon = {
   // The plugin here calls no Paseo API: its parts, empty.
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  timeline: () => Promise.reject(new Error("no timelines in this test")),
-  follow: () => () => undefined,
 };
 
 function registration(): Registration {

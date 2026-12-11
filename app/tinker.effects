@@ -20,8 +20,10 @@ paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.failures,p
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.server.agent value writes{}
+paseo.server.follow value writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
+paseo.server.timeline value writes{}
 shell.flipPalette value writes{shell.palette}
 shell.pick value writes{shell.project}
 shell.setPalette value writes{shell.palette}

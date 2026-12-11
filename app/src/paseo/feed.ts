@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import { daemon, type TimelineItem, type TimelineMessage, type TimelinePage } from "./daemon";
+import type { TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { running } from "./state";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
@@ -84,8 +84,14 @@ const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
 export const follow = resource({
   label: "paseo.chat.follow",
   config: { agent: agentId.required },
-  depends: { daemon, screen, lines: lines.controller, feeds: feeds.controller },
-  factory: async ({ daemon, screen, lines, feeds }, { config, defer }) => {
+  depends: {
+    timeline: bridge.api["agent.timeline"],
+    stream: bridge.api["agent.follow"],
+    screen,
+    lines: lines.controller,
+    feeds: feeds.controller,
+  },
+  factory: async ({ timeline, stream, screen, lines, feeds }, { config, defer }) => {
     const agent = config.agent;
     const shown: Line[] = [];
     let pending: TimelineMessage[] = [];
@@ -239,13 +245,30 @@ export const follow = resource({
         cancel = undefined;
       },
 
+      // The agent's stream through Mission's server, until the feed pauses or opens again.
+      listen: async (mine: number) => {
+        const left = new AbortController();
+        stop = left.abort.bind(left);
+
+        const events = await stream.run({ input: { agent }, signal: left.signal });
+        for await (const message of events) {
+          if (mine !== opened) break;
+          feed.receive(message);
+        }
+      },
+
       // Follow first, then read: what streams while the page loads waits in `pending`, and the page's end drops repeats.
       open: async () => {
         feed.pause();
         const mine = opened;
-        stop = daemon.follow(agent, feed.receive);
+        // a stream that fails says so as the page does: the chat is out of reach
+        void feed.listen(mine).catch((error: unknown) => {
+          if (mine === opened) feeds.set({ agent, state: "out", error: String(error) });
+        });
 
-        const page = await daemon.timeline(agent, first).catch((error: unknown) => String(error));
+        const page = await timeline
+          .run({ input: { agent, limit: first } })
+          .catch((error: unknown) => String(error));
         if (mine !== opened) return;
         if (typeof page === "string") return feeds.set({ agent, state: "out", error: page });
 

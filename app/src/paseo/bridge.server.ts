@@ -1,7 +1,8 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { capsule, operation, type Operation, resource, tag } from "@tinkered/core";
+import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
 
 import { type Agent, agents, daemonReach, paseoApi } from "./contract";
+import type { TimelineMessage, TimelinePage } from "./daemon";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
@@ -27,6 +28,10 @@ export type Link = {
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
   send(agent: string, text: string): Promise<unknown>;
+  /** The newest items of an agent's timeline. */
+  timeline(agent: string, limit: number): Promise<TimelinePage>;
+  /** Follows an agent's timeline; the call it gives stops that. */
+  follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
 };
 
 /** The daemon's socket, as this machine runs it. */
@@ -55,11 +60,11 @@ export const link = resource({
       watch: (listener: (told: Told) => void) => {
         const held: { owned: Owned | null } = { owned: null };
         const stop = client.subscribeConnectionStatus((state) => {
-          if (state.status === "connected") self.follow(listener, held);
+          if (state.status === "connected") self.observe(listener, held);
           if (state.status === "disconnected") listener({ kind: "reach", reach: "out" });
         });
         // already in: read now; still connecting: the status above says when
-        if (client.getConnectionState().status === "connected") self.follow(listener, held);
+        if (client.getConnectionState().status === "connected") self.observe(listener, held);
 
         return () => {
           stop();
@@ -67,7 +72,7 @@ export const link = resource({
         };
       },
       /** Reads the agents whole, then each change; at a new connect, the old watch goes. */
-      follow: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
+      observe: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
         void held.owned?.release().catch(() => undefined);
         const owned = client.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
         held.owned = owned;
@@ -93,6 +98,14 @@ export const link = resource({
         });
       },
       send: (agent: string, text: string) => client.sendAgentMessage(agent, text),
+      timeline: (agent: string, limit: number) =>
+        client.fetchAgentTimeline(agent, { direction: "tail", limit, projection: "projected" }),
+      follow: (agent: string, listener: (message: TimelineMessage) => void) => {
+        const followed = client.subscribeAgentTimeline(agent, listener);
+        // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
+        followed.ready.catch(() => undefined);
+        return followed;
+      },
     };
     return self;
   },
@@ -164,11 +177,33 @@ export const sendOf = operation({
   },
 });
 
+/** The newest items of an agent's timeline, as the chat reads them when it opens. */
+export const timelineOf = operation({
+  label: "paseo.server.timeline",
+  input: paseoApi["agent.timeline"].input,
+  depends: { link },
+  run: ({ link }, { input }) => link.timeline(input.agent, input.limit),
+});
+
+/** An agent's timeline as it streams, to the tab that follows it, until that tab leaves. */
+export const followOf = operation({
+  label: "paseo.server.follow",
+  input: paseoApi["agent.follow"].input,
+  depends: { link, channel },
+  run: async ({ link, channel }, { input }) => {
+    const stop = link.follow(input.agent, (message) => channel.send(message));
+    if (!channel.closed.aborted) {
+      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    }
+    stop();
+  },
+});
+
 /** Paseo on the server: the link to its daemon, the mirror of its agents, and the calls. */
 export const paseoServer = capsule({
   label: "paseo.server",
   config: { url: daemonUrl.required },
-  exports: { send: sendOf, mirror, link },
+  exports: { send: sendOf, timeline: timelineOf, follow: followOf, mirror, link },
   hooks: {
     async start({ next, load }) {
       const done = await next();

@@ -20,9 +20,6 @@ export type TimelineMessage = Parameters<Parameters<DaemonClient["subscribeAgent
 
 /** What Mission asks of the Paseo daemon. A test fakes this shape, not the client. */
 export type Daemon = {
-  timeline(agent: string, limit: number): Promise<TimelinePage>;
-  /** Follows an agent's timeline; the call it gives stops that. */
-  follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
   catalog(): Promise<readonly CatalogEntry[]>;
   plugins(): Promise<readonly PluginInfo[]>;
   invoke(plugin: string, method: string, input: unknown): Promise<unknown>;
@@ -52,14 +49,6 @@ export const daemon = resource({
     defer(() => client.close());
     await client.connect().catch(() => undefined);
     return {
-      timeline: (agent, limit) =>
-        client.fetchAgentTimeline(agent, { direction: "tail", limit, projection: "projected" }),
-      follow: (agent, listener) => {
-        const followed = client.subscribeAgentTimeline(agent, listener);
-        // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
-        followed.ready.catch(() => undefined);
-        return followed;
-      },
       catalog: () => client.getPluginCatalog(),
       plugins: () => client.listPlugins(),
       invoke: (plugin, method, input) => client.invokePluginRpc(plugin, method, input),
