@@ -7,6 +7,14 @@ import type { TimelineMessage, TimelinePage } from "./daemon";
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
 
+/** A permission an agent waits on: a tool to allow, a plan to approve, a question to answer, a mode to enter. */
+export type Permit = Awaited<
+  ReturnType<DaemonClient["fetchAgents"]>
+>["entries"][number]["agent"]["pendingPermissions"][number];
+
+/** The human's answer to a permission: allow (with an action, or the answers to a question) or deny. */
+export type PermitAnswer = Parameters<DaemonClient["respondToPermission"]>[2];
+
 /** An agent in the list: what a row and the chat's bar show, and what a slash command is told. */
 export type Agent = {
   id: string;
@@ -22,6 +30,8 @@ export type Agent = {
   attention: boolean;
   /** Its labels: a mission's lead has `role: lead`, `project` and `mission`. */
   labels: Readonly<Record<string, string>>;
+  /** The permissions it waits on, oldest first. */
+  asks: readonly Permit[];
 };
 
 /**
@@ -85,6 +95,10 @@ export const paseoApi = rpc({
     input: z.object({ agent: z.string() }),
     output: z.custom<TimelineMessage>(),
     mode: "stream" as const,
+  },
+  "agent.permit": {
+    input: z.object({ agent: z.string(), request: z.string(), answer: z.custom<PermitAnswer>() }),
+    output: sent,
   },
   "daemon.call": { input: daemonCall, output: z.custom<Called>() },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },

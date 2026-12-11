@@ -24,6 +24,8 @@ paseo.server.call done writes{}
 paseo.server.call failed writes{}
 paseo.server.follow value writes{}
 paseo.server.observe value writes{}
+paseo.server.permit failed writes{}
+paseo.server.permit sent writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
 paseo.server.timeline value writes{}

@@ -18,15 +18,18 @@ paseo.server.agent exits{value} faults{} reads{} writes{} calls{} uses{} tree{??
 paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .then .then(?:)} own{3} depth{2} reach{0} weight{3}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
+paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then(?:) ?:} own{3} depth{2} reach{0} weight{3}
 paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
+view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
 view src/board/board-screen.tsx#BoardScreen reads{?,shell.project.get} runs{shell.pick,shell.setPalette}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
@@ -40,6 +43,8 @@ view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
+view src/paseo/permits.tsx#Ask reads{} runs{paseo.bridge.api/agent.permit}
+view src/paseo/permits.tsx#Permits reads{paseo.agents.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
@@ -59,15 +64,15 @@ capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
-capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule paseo.bridge.live exports{agents=paseo.live.agents,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,reach=paseo.live.reach,states=remoteData.states} governs{agents,reach} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule paseo.bridge.live.wire exports{agents.ask=paseo.bridge.live.wire/agents.ask,agents=paseo.bridge.live.wire/agents,answer=remoteData.answer,reach=paseo.bridge.live.wire/reach,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,link=paseo.server.link,mirror=paseo.server.mirror,observe=paseo.server.observe,send=paseo.server.send,timeline=paseo.server.timeline} governs{} config{url} hooks{start}
+capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,link=paseo.server.link,mirror=paseo.server.mirror,observe=paseo.server.observe,permit=paseo.server.permit,send=paseo.server.send,timeline=paseo.server.timeline} governs{} config{url} hooks{start}
 capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,palette=shell.palette,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,toggleTheme=shell.toggleTheme} governs{} config{} hooks{start}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
-outside . files{1} lines{147}
+outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{36} lines{4321}
+outside tests files{38} lines{4575}

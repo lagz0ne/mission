@@ -16,15 +16,18 @@ type Entries = Extract<Told, { kind: "all" }>["entries"];
 /**
  * A daemon link with these agents (as the daemon lists them), told at each watch; `down`: out of
  * reach; `more`: its timelines, calls and watches. `tell` sends a change; `sent` keeps each message as `<agent>: <text>`. "boom" is refused,
- * as by a closed agent, and a text that ends in "unsent" fails, as when Paseo is down.
+ * as by a closed agent, and a text that ends in "unsent" fails, as when Paseo is down. `permits` keeps each answer to a
+ * permission as `<agent> <request> <answer>`; the request "gone" is refused, as one already answered.
  */
 export function fakeLink(
   entries: Entries,
   down = false,
-  more: Partial<Pick<Link, "timeline" | "follow" | "call" | "observe">> = {},
+  more: Partial<Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe">> = {},
 ) {
   const listeners = new Set<(told: Told) => void>();
   const sent: string[] = [];
+  const permits: string[] = [];
+
   const link: Link = {
     watch: (listener) => {
       listeners.add(listener);
@@ -44,12 +47,16 @@ export function fakeLink(
     },
     timeline: () => Promise.reject(new Error("no timelines in this test")),
     follow: () => () => undefined,
+    permit: async (agent, request, answer) => {
+      if (request === "gone") throw new Error(`agent ${agent} has no permission ${request}`);
+      permits.push(`${agent} ${request} ${JSON.stringify(answer)}`);
+    },
     call: () => Promise.reject(new Error("no calls in this test")),
     observe: () => () => undefined,
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
-  return { link, sent, tell };
+  return { link, sent, permits, tell };
 }
 
 /** The server's half: Paseo's bridge on `fake`, the services it serves, the preset of its link. */
@@ -63,6 +70,7 @@ export function serverSide(fake: Link) {
           "agent.send": side.send,
           "agent.timeline": side.timeline,
           "agent.follow": side.follow,
+          "agent.permit": side.permit,
           "daemon.call": side.call,
           "daemon.observe": side.observe,
         },

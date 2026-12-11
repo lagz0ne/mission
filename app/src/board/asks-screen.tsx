@@ -6,6 +6,7 @@ import { memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
+import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
 import { answer } from "./answer";
@@ -152,7 +153,41 @@ const MissionAsks = memo(function MissionAsks({
     .map((leg) => <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />);
 });
 
-/** Every ask on every road: the missions that wait, the newest ledger first. */
+/** An agent that waits on a permission: its name, to its chat, and each permission with its answers. */
+const AgentAsks = memo(function AgentAsks({ agent }: { agent: string }) {
+  const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  return (
+    <li data-agent-ask={agent} className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4">
+      <Link
+        to="/agents/$agent"
+        params={{ agent }}
+        className="truncate text-sm font-medium hover:underline"
+      >
+        {title || agent}
+      </Link>
+      <Permits agent={agent} />
+    </li>
+  );
+});
+
+/** The agents that wait on a permission, the newest first; nothing when none waits. */
+function Permissions() {
+  const waiting = useData(agents, (list) =>
+    list
+      .filter((one) => one.asks?.length)
+      .map((one) => one.id)
+      .join(" "),
+  );
+  return waiting ? (
+    <ul aria-label="Permissions">
+      {waiting.split(" ").map((agent) => (
+        <AgentAsks key={agent} agent={agent} />
+      ))}
+    </ul>
+  ) : null;
+}
+
+/** Every ask: the agents that wait on a permission, then every road that waits, the newest ledger first. */
 export function AsksScreen() {
   const lines = useData(order({ project: "all" }));
   const [state = "loading", , ...rows] = lines.split("\n");
@@ -169,6 +204,7 @@ export function AsksScreen() {
         </span>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <Permissions />
         {state === "fault" ? (
           <p className="px-6 py-3 text-sm text-destructive max-sm:px-4">
             The ledgers did not load.
@@ -179,7 +215,7 @@ export function AsksScreen() {
           </p>
         ) : waiting.length === 0 ? (
           <p className="px-6 py-3 text-sm text-muted-foreground max-sm:px-4">
-            Nothing waits on you.
+            No road waits on you.
           </p>
         ) : (
           <ul aria-label="Asks">

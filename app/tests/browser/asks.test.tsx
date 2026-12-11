@@ -54,6 +54,16 @@ const lead = fakeLink(
           createdAt: "2026-12-11T10:00:00Z",
           updatedAt: "2026-12-11T12:00:00Z",
           labels: { role: "lead", project: "mission", mission: "app" },
+          pendingPermissions: [
+            {
+              id: "p1",
+              provider: "claude",
+              name: "Bash",
+              kind: "tool",
+              title: "Run a command",
+              detail: { type: "shell", command: "bun run build" },
+            },
+          ],
         },
         project: { projectName: "mission" },
       },
@@ -175,6 +185,16 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     .toEqual(["mission/app logo", "mission/app build", "mission/alone scope"]);
   expect(ask(0).textContent).toContain("Keep the mark? Pick: yes");
   expect(ask(0).querySelector("a")?.getAttribute("href")).toBe("/?m=mission%2Fapp");
+
+  // An agent that waits on a permission comes first: its name to its chat, the permission, its answers.
+  const waits = element.querySelector('[data-agent-ask="lead-1"]');
+  expect(waits?.querySelector("a")?.getAttribute("href")).toBe("/agents/lead-1");
+  expect(waits?.textContent).toContain("bun run build");
+  const allow = [...(waits?.querySelectorAll("button") ?? [])].find(
+    (one) => one.textContent === "Allow",
+  );
+  await act(async () => allow?.click());
+  await expect.poll(() => lead.permits).toEqual(['lead-1 p1 {"behavior":"allow"}']);
 
   // An answer goes on its leg, then to the lead, with the leg it answers.
   await reply(0, "yes, keep it");

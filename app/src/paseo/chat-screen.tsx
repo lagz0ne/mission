@@ -21,6 +21,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent } from "./contract";
 import { feeds, follow, order, say, shown, type Block, type Line } from "./feed";
+import { Permits, Subject } from "./permits";
 import { Heading } from "./screens";
 import { running, type Of, type Running } from "./state";
 
@@ -135,6 +136,7 @@ export function ChatScreen({ agent }: { agent: string }) {
           ) : (
             <Spinner className="mx-auto" />
           )}
+          <Permits agent={agent} />
         </div>
       </div>
       <Composer agent={agent} />
@@ -262,14 +264,6 @@ const looks: Record<Line["item"]["type"], ComponentType<{ line: Line }>> = {
 function Plain({ line }: { line: Line }) {
   const Look = looks[line.item.type];
   return <Look line={line} />;
-}
-
-/** A tool call's subject in a few words: the command, the file, the address, or the query. */
-function Subject({ detail }: { detail: object }) {
-  const value = ["command", "filePath", "url", "query", "pattern"]
-    .map((field): unknown => Reflect.get(detail, field))
-    .find((each) => typeof each === "string");
-  return <span className="truncate">{typeof value === "string" ? value : ""}</span>;
 }
 
 /** A plugin item, drawn by the renderer that names its kind and version and takes its data; else the line itself. */

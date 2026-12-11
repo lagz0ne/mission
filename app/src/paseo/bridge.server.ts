@@ -1,7 +1,15 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
 
-import { type Agent, agents, daemonReach, type Observed, paseoApi, type Update } from "./contract";
+import {
+  type Agent,
+  agents,
+  daemonReach,
+  type Observed,
+  paseoApi,
+  type PermitAnswer,
+  type Update,
+} from "./contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
@@ -32,6 +40,8 @@ export type Link = {
   timeline(agent: string, limit: number): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
   follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
+  /** The human's answer to a permission an agent waits on. */
+  permit(agent: string, request: string, answer: PermitAnswer): Promise<unknown>;
   /** Any call of the daemon's client, by its method name. */
   call(method: string, args: readonly unknown[]): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
@@ -171,6 +181,8 @@ export const link = resource({
         followed.ready.catch(() => undefined);
         return followed;
       },
+      permit: (agent: string, request: string, answer: PermitAnswer) =>
+        client.respondToPermission(agent, request, answer),
       // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
       call: async (method: string, args: readonly unknown[]) =>
         Reflect.apply(Reflect.get(client, method), client, args),
@@ -218,6 +230,7 @@ export const agentOf = operation({
     updatedAt: agent.updatedAt,
     attention: agent.requiresAttention ?? false,
     labels: agent.labels ?? {},
+    asks: agent.pendingPermissions,
   }),
 });
 
@@ -290,6 +303,20 @@ export const followOf = operation({
   },
 });
 
+/** The human's answer to a permission an agent waits on: the daemon takes it, or says why not. */
+export const permitOf = operation({
+  label: "paseo.server.permit",
+  input: paseoApi["agent.permit"].input,
+  depends: { link },
+  run: async ({ link }, { input }) => {
+    const error = await link.permit(input.agent, input.request, input.answer).then(
+      () => undefined,
+      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+    );
+    return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
+  },
+});
+
 /** A call of the daemon's client for a tab: what the daemon gave, or why not. */
 export const callOf = operation({
   label: "paseo.server.call",
@@ -338,6 +365,7 @@ export const paseoServer = capsule({
     send: sendOf,
     timeline: timelineOf,
     follow: followOf,
+    permit: permitOf,
     call: callOf,
     observe: observeOf,
     mirror,
