@@ -106,11 +106,29 @@ export const detail = z.union([
 
 export type Detail = z.infer<typeof detail>;
 
-/** The board's calls: the whole board, and one mission in full. The server reads the ledgers. */
+/** What an answer comes to: kept on the leg, or refused (no such leg on the road, or a cut one). */
+export const answered = z.union([
+  z.object({ kind: z.literal("noted") }),
+  z.object({ kind: z.literal("refused"), why: z.string() }),
+]);
+
+/** An answer is a note: `mission note` keeps at most 1000 signs, and "human: " takes 7 of them. */
+export const answerMax = 993;
+
+/** The board's calls: the whole board, one mission in full, and the human's answer to an ask. */
 export const boardApi = rpc({
   "board.read": { input: z.object({}), output: board },
   "mission.read": {
     input: z.object({ project: z.string(), slug: z.string() }),
     output: detail,
+  },
+  "ask.answer": {
+    input: z.object({
+      project: z.string(),
+      slug: z.string(),
+      leg: z.string(),
+      text: z.string().check(z.trim(), z.minLength(1), z.maxLength(answerMax)),
+    }),
+    output: answered,
   },
 });

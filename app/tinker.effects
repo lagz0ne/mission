@@ -1,4 +1,6 @@
 # tinker.effects 1
+ledgers.answer noted writes{}
+ledgers.answer refused writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}

@@ -1,0 +1,198 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import { cn } from "cn";
+import { SendHorizontal } from "lucide-react";
+import { memo } from "react";
+
+import { Button } from "@/components/ui/button";
+import { agents } from "@/paseo/chat";
+import { TopBar } from "@/shell/top-bar";
+
+import { answer } from "./answer";
+import { answerMax, type Leg } from "./contract";
+import { board } from "./index";
+import { order } from "./list";
+import { Age } from "./mission-row";
+
+// Asks: what waits on the human, one block per ask leg. An answer goes on its leg, as `mission note`
+// would, and to the mission's lead, as `mission send` would; the lead moves the leg on and it leaves.
+
+/** What an answer came to: on the leg, sent too, or why not. */
+type Done =
+  | { kind: "noted" }
+  | { kind: "sent" }
+  | { kind: "refused"; why: string }
+  | { kind: "failed"; error: string };
+
+/** What became of an answer, in a word or the reason it did not go. */
+function Outcome({ done }: { done: Done }) {
+  const text =
+    done.kind === "refused"
+      ? done.why
+      : done.kind === "failed"
+        ? `On the leg; not sent: ${done.error}`
+        : { noted: "On the leg, for its next lead", sent: "Sent" }[done.kind];
+  return (
+    <span
+      className={cn(
+        "self-center font-mono text-xs text-muted-foreground",
+        (done.kind === "refused" || done.kind === "failed") && "font-sans text-destructive",
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+/**
+ * The answer box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the
+ * lead (`agent`) when one runs; with none, the next lead finds it there.
+ */
+function Answer({
+  ask,
+  agent,
+}: {
+  ask: { project: string; slug: string; leg: string };
+  agent: string;
+}) {
+  const send = useRun(answer);
+
+  return (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const value = new FormData(form).get("text");
+        const text = typeof value === "string" ? value.trim() : "";
+        if (!text) return;
+
+        form.reset();
+        send.run({ input: { ...ask, text, agent } });
+      }}
+    >
+      <textarea
+        name="text"
+        rows={1}
+        maxLength={answerMax}
+        aria-label={`Answer ${ask.leg}`}
+        placeholder={agent ? "Answer" : "Answer, for its next lead"}
+        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
+      />
+      <Button type="submit" size="icon" aria-label="Send" disabled={send.status === "pending"}>
+        <SendHorizontal />
+      </Button>
+      {send.data ? <Outcome done={send.data} /> : null}
+    </form>
+  );
+}
+
+/** One ask: its mission and leg, how long it waits, the question in full, and the answer box. */
+function Ask({
+  project,
+  slug,
+  leg,
+  lead,
+}: {
+  project: string;
+  slug: string;
+  leg: Leg;
+  lead: string;
+}) {
+  return (
+    <li
+      data-ask={`${project}/${slug} ${leg.leg}`}
+      className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4"
+    >
+      <span className="flex items-baseline gap-3 text-sm">
+        <Link to="/" search={{ m: `${project}/${slug}` }} className="truncate hover:underline">
+          <span className="text-muted-foreground">{project}/</span>
+          <span className="font-medium">{slug}</span>
+        </Link>
+        <span className="truncate font-mono text-xs text-signal">{leg.leg}</span>
+        <span className="ml-auto">
+          <Age at={leg.since} />
+        </span>
+      </span>
+      <p className="text-sm break-words whitespace-pre-wrap">{leg.text}</p>
+      <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
+    </li>
+  );
+}
+
+/** A mission's asks, in road order. It reads its own mission, so it draws again only when that changes. */
+const MissionAsks = memo(function MissionAsks({
+  project,
+  slug,
+}: {
+  project: string;
+  slug: string;
+}) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  // its lead in Paseo: the agent labelled as this mission's lead, the newest open one
+  const lead = useData(
+    agents,
+    (list) =>
+      list.find(
+        (agent) =>
+          agent.labels.role === "lead" &&
+          agent.labels.project === project &&
+          agent.labels.mission === slug &&
+          agent.status !== "closed",
+      )?.id ?? "",
+  );
+
+  return (mission?.legs ?? [])
+    .filter((leg) => leg.state === "ask")
+    .map((leg) => <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />);
+});
+
+/** Every ask on every road: the missions that wait, the newest ledger first. */
+export function AsksScreen() {
+  const lines = useData(order({ project: "all" }));
+  const [state = "loading", , ...rows] = lines.split("\n");
+  const waiting = rows.flatMap((line) => {
+    const [band = "", project = "", slug = ""] = line.split(" ");
+    return band === "asks" ? [{ project, slug }] : [];
+  });
+
+  return (
+    <>
+      <TopBar>
+        <span className="flex items-center border-b border-foreground text-sm font-medium">
+          Asks
+        </span>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {state === "fault" ? (
+          <p className="px-6 py-3 text-sm text-destructive max-sm:px-4">
+            The ledgers did not load.
+          </p>
+        ) : state === "loading" ? (
+          <p aria-busy="true" className="px-6 py-3 text-sm text-muted-foreground max-sm:px-4">
+            Loading…
+          </p>
+        ) : waiting.length === 0 ? (
+          <p className="px-6 py-3 text-sm text-muted-foreground max-sm:px-4">
+            Nothing waits on you.
+          </p>
+        ) : (
+          <ul aria-label="Asks">
+            {waiting.map((one) => (
+              <MissionAsks
+                key={`${one.project}/${one.slug}`}
+                project={one.project}
+                slug={one.slug}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}

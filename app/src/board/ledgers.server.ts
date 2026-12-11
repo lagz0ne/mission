@@ -1,6 +1,7 @@
 import { watch } from "node:fs";
 
 import { host } from "@repo/src/mission/deps.ts";
+import { append } from "@repo/src/mission/ledger-cmds.ts";
 import { legOf, legs, legSpan, lstate, readLedger } from "@repo/src/mission/ledger.ts";
 import { text } from "@repo/src/mission/text.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
@@ -9,7 +10,7 @@ import { z } from "zod/mini";
 import { boardApi, leg, type Leg, type LegState, legStates, missions } from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
-// the same road as the command line. Read only: nothing here writes a ledger.
+// the same road as the command line. One write: the human's answer to an ask, as `mission note`.
 
 /** The folder of the ledgers: one folder per project, one `<slug>.jsonl` per mission. */
 const ledgerDir = tag<string>({ label: "ledgers.dir" });
@@ -189,6 +190,42 @@ export const detailOf = operation({
   },
 });
 
+/**
+ * The human's answer to an ask, kept on its leg as `mission note` keeps a note: the same line, by
+ * human, its text `human: <answer>`. The leg must be on the road and not cut, as for the command.
+ */
+export const answerOf = operation({
+  label: "ledgers.answer",
+  input: boardApi["ask.answer"].input,
+  depends: { dir: ledgerDir, host: host.required, readLedger, legs, append, text },
+  run: (d, { input, clock }) => {
+    const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
+    const there = input.slug !== "reporter" && d.host.get().exists(file);
+    const road = there ? d.legs.run({ input: d.readLedger.run({ input: file }) }) : [];
+    const leg = road.find((one) => one.leg === input.leg && one.state !== "cut");
+    if (!leg) {
+      return {
+        kind: "refused",
+        why: `no leg ${input.leg} on the road of ${input.project}/${input.slug}`,
+      } as const;
+    }
+
+    d.append.run({
+      input: {
+        file,
+        line: {
+          t: d.text.iso(clock.currentTimeMillis()),
+          by: "human",
+          kind: "note",
+          leg: input.leg,
+          text: `human: ${input.text}`,
+        },
+      },
+    });
+    return { kind: "noted" } as const;
+  },
+});
+
 /** A lead writes lines in bursts: a ledger is read again this long after its last change. */
 const settle = 150;
 
@@ -272,7 +309,7 @@ export const follow = resource({
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard, detail: detailOf, follow },
+  exports: { read: readBoard, detail: detailOf, answer: answerOf, follow },
   hooks: {
     async start({ next, load }) {
       const done = await next();

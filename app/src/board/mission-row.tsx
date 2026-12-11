@@ -11,7 +11,7 @@ import { board } from "./index";
 import { legFill } from "./road";
 
 /** How long ago, short: 12m, 3h, 2d. Read when the row draws; nothing ticks. */
-function Age({ at }: { at: string }) {
+export function Age({ at }: { at: string }) {
   const minutes = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000));
   const text =
     at === ""

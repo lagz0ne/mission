@@ -1,0 +1,223 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { board } from "@/board";
+import { AsksScreen } from "@/board/asks-screen";
+import { boardApi, missions, type Mission } from "@/board/contract";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+
+const leg = (name: string, state: Mission["legs"][number]["state"], text = `${name} text`) => ({
+  leg: name,
+  state,
+  text,
+  since: "2026-12-11T10:00:00Z",
+});
+
+const mission = (slug: string, legs: Mission["legs"], last: string): Mission => ({
+  project: "mission",
+  slug,
+  legs,
+  state: legs.some((one) => one.state === "ask") ? "ask" : "now",
+  last,
+  focus: { leg: "x", text: "x", more: 0 },
+});
+
+// One lead in Paseo, the lead of mission/app; it keeps what it is sent.
+const sent: string[][] = [];
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+  agents: async () =>
+    JSON.parse(
+      JSON.stringify([
+        {
+          agent: {
+            id: "lead-1",
+            title: "m: mission/app",
+            status: "idle",
+            provider: "claude",
+            workspaceId: "w1",
+            cwd: "/repo",
+            createdAt: "2026-12-11T10:00:00Z",
+            updatedAt: "2026-12-11T12:00:00Z",
+            labels: { role: "lead", project: "mission", mission: "app" },
+          },
+          project: { projectName: "mission" },
+        },
+      ]),
+    ),
+  timeline: () => Promise.reject(new Error("no timelines in this test")),
+  follow: () => () => undefined,
+  send: async (agent, text) => {
+    if (text.endsWith("unsent")) throw new Error("Paseo is down");
+    sent.push([agent, text]);
+  },
+};
+
+// The server's side of the calls: answers kept here; "too late" is refused, as for a leg moved on.
+const noted: string[][] = [];
+
+const api = board.api({
+  implement: {
+    "board.read": operation({
+      label: "test.board.read",
+      input: boardApi["board.read"].input,
+      run: () => ({ projects: [], asks: [] }),
+    }),
+    "mission.read": operation({
+      label: "test.mission.read",
+      input: boardApi["mission.read"].input,
+      run: () => ({ kind: "missing" }) as const,
+    }),
+    "ask.answer": operation({
+      label: "test.ask.answer",
+      input: boardApi["ask.answer"].input,
+      run: (_, { input }) => {
+        if (input.text === "too late") {
+          return {
+            kind: "refused",
+            why: `no leg ${input.leg} on the road of ${input.project}/${input.slug}`,
+          } as const;
+        }
+        noted.push([`${input.project}/${input.slug}`, input.leg, input.text]);
+        return { kind: "noted" } as const;
+      },
+    }),
+  },
+});
+
+test("Asks: every ask leg, answered on its leg and to its mission's lead", async () => {
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      api,
+      memory.server({ services: [board.live, board.api] }),
+    ],
+  }).ready;
+  const write = server.controller(missions);
+  write.set(
+    mission(
+      "app",
+      [leg("plan", "done"), leg("logo", "ask", "Keep the mark? Pick: yes"), leg("build", "ask")],
+      "2026-12-11T12:00:00Z",
+    ),
+  );
+  write.set(mission("alone", [leg("scope", "ask", "Which scope?")], "2026-12-11T11:00:00Z"));
+  write.set(mission("busy", [leg("build", "now")], "2026-12-11T12:30:00Z"));
+
+  const backend = paseo({
+    url: "ws://test/paseo/ws",
+    clientId: "test",
+    store: localStorage,
+    go: () => undefined,
+  });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      board.api({ remote: memory.client }),
+      shell(),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+  expect(await tab.run(backend.listAgents)).toEqual({ kind: "listed", agents: 1 });
+
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/asks", component: AsksScreen }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/asks"] }),
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  await act(async () => {
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    );
+  });
+
+  // Each ask leg once, the newest mission first; a mission with no ask is not here.
+  const asks = () => [...element.querySelectorAll("[data-ask]")];
+  const ask = (at: number) => asks()[at] ?? document.createElement("li");
+  const reply = async (at: number, text: string) => {
+    const form = ask(at).querySelector("form");
+    const field = ask(at).querySelector("textarea");
+    if (!form || !field) throw new Error(`no answer box on ask ${at}`);
+
+    field.value = text;
+    await act(async () => form.requestSubmit());
+  };
+  await expect
+    .poll(() => asks().map((one) => one.getAttribute("data-ask")))
+    .toEqual(["mission/app logo", "mission/app build", "mission/alone scope"]);
+  expect(ask(0).textContent).toContain("Keep the mark? Pick: yes");
+  expect(ask(0).querySelector("a")?.getAttribute("href")).toBe("/?m=mission%2Fapp");
+
+  // An answer goes on its leg, then to the lead, with the leg it answers.
+  await reply(0, "yes, keep it");
+  await expect.poll(() => ask(0).textContent).toContain("Sent");
+  expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
+  expect(sent).toEqual([
+    ["lead-1", "Answer to ask logo (on the leg as a human: note): yes, keep it"],
+  ]);
+
+  // No lead: it stays on the leg for the next one; nothing is sent.
+  await reply(2, "the narrow one");
+  await expect.poll(() => ask(2).textContent).toContain("On the leg, for its next lead");
+  expect(sent).toHaveLength(1);
+
+  // On the leg, but Paseo did not take it; and a leg the server refuses.
+  await reply(1, "unsent");
+  await expect
+    .poll(() => ask(1).textContent)
+    .toContain("On the leg; not sent: Error: Paseo is down");
+  await reply(1, "too late");
+  await expect.poll(() => ask(1).textContent).toContain("no leg build on the road of mission/app");
+  expect(noted).toHaveLength(3);
+
+  // The lead moves the leg on: it leaves the list.
+  await act(async () =>
+    write.set(
+      mission(
+        "app",
+        [leg("plan", "done"), leg("logo", "done"), leg("build", "ask")],
+        "2026-12-11T12:10:00Z",
+      ),
+    ),
+  );
+  await expect
+    .poll(() => asks().map((one) => one.getAttribute("data-ask")))
+    .toEqual(["mission/app build", "mission/alone scope"]);
+
+  page.unmount();
+  await tab.close();
+  await server.close();
+});

@@ -14,17 +14,22 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Agent chat (641a4f2): /agents and /agents/<id>; genui's transformers and renderers in the timeline;
   slash commands; composer pills. Stream events drawn once a frame; a hidden tab follows nothing.
 - One start chunk (ef2c7d9): start code 196.6 KB gzip by `tinker check`, one request.
+- Plugin panels and workspace slash commands (dd445be, 7641275).
+- Board live (e9452fc): the Missions list from the real ledgers as they change (folder watch +
+  remoteData), each lead from Paseo labels.
+- Mission sheet (aa93608): `/?m=<project>/<slug>`, every leg with goal, notes, streams; lead composer.
+- Asks: /asks lists every ask leg; an answer goes on the leg as a `human:` note (the line
+  `mission note` writes, by human), then to the lead when one runs.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 
 ## Next steps
-1. board-live: the Board from real ledgers and Paseo.
-2. paseo-backend: move the daemon socket to Mission's Bun server (Duke, 12-11); the page then drops
+1. paseo-backend: move the daemon socket to Mission's Bun server (Duke, 12-11); the page then drops
    the 626 KB gzip daemon client chunk and gets only the calls it needs over Mission rpc.
-3. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
+2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
    beside Paseo's app.
-4. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
+3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
    in the hub request), behind a password the server makes at first start.
 
 ## Waiting on the human
@@ -36,6 +41,8 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - A Tinker keyed resource's build must not write a cell: the chat's first read waits for a frame.
 - Rolldown splits start code per lazy-chunk set unless the `$initial` group in `vite.config.ts` stays.
 - gh in this repo: `git gh <args>` (a repo-local alias), not plain `gh`.
+- A new rpc call on a running dev server faults `missing`: restart the dev server after adding one.
+- Start bundle is near the 200 KB budget (199.5 KB): new screens load lazily.
 
 ## Start here
 1. Read this file and the mission page.

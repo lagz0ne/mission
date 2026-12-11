@@ -10,8 +10,6 @@ import { paseo } from "@/paseo";
 import { Frame } from "@/shell/frame";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const Soon = lazy(() => import("@/shell/soon").then((m) => ({ default: m.Soon })));
-
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
 );
@@ -26,6 +24,10 @@ const AgentsScreen = lazy(() =>
 
 const ChatScreen = lazy(() =>
   import("@/paseo/chat-screen").then((m) => ({ default: m.ChatScreen })),
+);
+
+const AsksScreen = lazy(() =>
+  import("@/board/asks-screen").then((m) => ({ default: m.AsksScreen })),
 );
 
 const PluginScreen = lazy(() =>
@@ -56,10 +58,14 @@ const index = createRoute({
   component: () => <BoardScreen open={index.useSearch().m} />,
 });
 
+// Asks: what waits on the human, from the live board; each answer goes to the mission's lead.
 const asks = createRoute({
   getParentRoute: () => root,
   path: "/asks",
-  component: () => <Soon title="Asks" leg="asks" />,
+  loader: ({ context }) => {
+    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
+  },
+  component: () => <AsksScreen />,
 });
 
 // Agents: each visit reads the daemon's list again. The page shows at once; the list fills in.

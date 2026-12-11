@@ -1,4 +1,12 @@
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/cmds/host.ts";
@@ -21,7 +29,13 @@ async function joined(dir: string) {
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       store,
-      board.api({ implement: { "board.read": store.read, "mission.read": store.detail } }),
+      board.api({
+        implement: {
+          "board.read": store.read,
+          "mission.read": store.detail,
+          "ask.answer": store.answer,
+        },
+      }),
       memory.server({ services: [board.api] }),
     ],
   }).ready;
@@ -116,6 +130,48 @@ test("one mission in full: each leg with its goal, notes and streams; no such le
   }
   await tab.close();
   await server.close();
+});
+
+test("an answer to an ask goes on its leg as `mission note` writes it; no such leg is refused", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  cpSync(fixtures, dir, { recursive: true });
+  const { server, tab } = await joined(dir);
+  const ask = { project: "alpha", slug: "temuro-gozako", leg: "lodu" };
+
+  expect(
+    await tab.run(board.api["ask.answer"], { input: { ...ask, text: "  yes, go on  " } }),
+  ).toEqual({
+    kind: "noted",
+  });
+  const lines = readFileSync(`${dir}/alpha/temuro-gozako.jsonl`, "utf8").trim().split("\n");
+  expect(JSON.parse(lines.at(-1) ?? "{}")).toEqual({
+    t: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+    by: "human",
+    kind: "note",
+    leg: "lodu",
+    text: "human: yes, go on",
+  });
+  // the sheet reads it as the newest note of the leg
+  const got = await tab.run(board.api["mission.read"], {
+    input: { project: "alpha", slug: "temuro-gozako" },
+  });
+  const notes = got.kind === "found" ? got.legs.find((l) => l.leg === "lodu")?.notes : [];
+  expect(notes?.[0]?.text).toBe("human: yes, go on");
+
+  for (const where of [
+    { ...ask, leg: "no-such-leg" },
+    { ...ask, slug: "reporter" },
+    { ...ask, slug: "gone" },
+  ]) {
+    expect(await tab.run(board.api["ask.answer"], { input: { ...where, text: "yes" } })).toEqual({
+      kind: "refused",
+      why: `no leg ${where.leg} on the road of alpha/${where.slug}`,
+    });
+  }
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("a folder with no ledgers gives an empty board", async () => {
