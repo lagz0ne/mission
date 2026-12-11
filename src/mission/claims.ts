@@ -1,8 +1,10 @@
 // claim, free, who: which mission changes which files in a shared checkout.
 // A claim holds only while its mission has a live lead (not archived). A mission with no lead holds nothing.
+// A claim locks only inside one checkout. Across worktrees it is a notice, and git shows what each worktree changes
+// (the human's yes 12-11, docs/handoff/road-loop.md "Claims in worktrees").
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split } from "./ctx.ts";
+import { actor, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split, worktreeOf } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLedger } from "./ledger.ts";
@@ -58,6 +60,49 @@ export const liveLeads = operation({
   },
 });
 
+/** What changedIn finds: [slug, path] of each changed file, and the slugs whose worktree git could not read. */
+export interface Changed { files: [string, string][]; failed: string[] }
+/** The files of a worktree from its three git reads: changed since the merge base and still not as on origin/main, and
+ *  the new ones (a new folder with a repo of its own comes as "dir/"). */
+export const changedFiles = (sinceBase: string[], notAsMain: string[], untracked: string[]): string[] => {
+  const tip = new Set(notAsMain);
+  return [...new Set([...sinceBase.filter((f) => tip.has(f)), ...untracked.map((f) => f.replace(/\/$/, ""))])].sort();
+};
+/** "a b c" or "a b c and 4 more": a folder claim can meet hundreds of changed files. */
+export const some = (fs: string[]): string => (fs.length <= 3 ? fs.join(" ") : `${fs.slice(0, 3).join(" ")} and ${fs.length - 3} more`);
+/** The changed files under or over x, by mission, in the order of the list. */
+export const changesAt = (files: [string, string][], x: string, skip: string): Map<string, string[]> => {
+  const by = new Map<string, string[]>();
+  for (const [o, y] of files) if (o !== skip && (x === y || x.startsWith(y + "/") || y.startsWith(x + "/"))) by.set(o, [...(by.get(o) ?? []), y]);
+  return by;
+};
+
+/** For each live mission of the project that works in a worktree: the files it changes and origin/main lacks: changed
+ *  since its merge base and still not as on origin/main (a squash ship of them counts as shipped), and new files. A
+ *  rename counts as both paths. failed: the slugs whose worktree git could not read. Nothing without worktrees. */
+export const changedIn = operation({
+  label: "claims.changedIn",
+  depends: { cfg, host: host.required, worktreeOf },
+  run: async ({ cfg, host, worktreeOf }, { input }: { input: { p: string; live: Map<string, string> } }): Promise<Changed> => {
+    const h = host.get();
+    if (!cfg.worktrees?.[input.p]) return { files: [], failed: [] };
+    const mb = ["diff", "--name-only", "-z", "--no-renames", "--merge-base", "origin/main"], tip = ["diff", "--name-only", "-z", "--no-renames", "origin/main"], news = ["ls-files", "-z", "--others", "--exclude-standard"];
+    const each: Promise<[string, string[] | null]>[] = [];
+    for (const k of [...input.live.keys()].sort()) {
+      if (!k.startsWith(input.p + "/")) continue;
+      const s = k.slice(input.p.length + 1), { dir } = worktreeOf.run({ input: { p: input.p, s } });
+      if (dir === "" || !h.exists(dir)) continue;
+      // git runs side by side: each call walks the worktree, and one after another they cost 20 ms a worktree.
+      // --no-optional-locks: a read never takes the index.lock of the lead that works there
+      const z = async (args: string[]): Promise<string[] | null> => (await h.gitAsync(dir, ["--no-optional-locks", ...args]))?.split("\0").filter((f) => f !== "") ?? null;
+      each.push(Promise.all([z(mb), z(tip), z(news)]).then(([a, b, c]): [string, string[] | null] => [s, a && b && c ? changedFiles(a, b, c) : null]));
+    }
+    const out: Changed = { files: [], failed: [] };
+    for (const [s, fs] of await Promise.all(each)) { if (fs === null) out.failed.push(s); else for (const f of fs) out.files.push([s, f]); }
+    return out;
+  },
+});
+
 /** realpath -m: a full path with the links of its existing part resolved; the missing part may not exist. */
 export const canon = operation({
   label: "claims.canon",
@@ -95,30 +140,39 @@ export const cpath = operation({
 /** claim <project/slug> <file or folder>...: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), args = a.slice(1);
     if (args.length === 0) throw new Die("give a file or a folder");
     d.scope.run({ input: m });
     const dir = `${d.cfg.ledgerDir}/${m.p}`;
     h.mkdir(dir);
+    // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
+    const git = await d.changedIn.run({ input: { p: m.p, live: d.liveLeads.run() } });
     const free = await h.flock(`${dir}/.claims.lock`, 20);
     if (free === "busy") throw new Die(`another claim in ${m.p} runs now. Try again.`);
     try {
-      const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [];
+      const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
+      const over = (x: string, y: string): boolean => x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
+      // the checkout another mission works in: the same as this one's, and a claim there locks
+      const where = (k: string): string => { try { return d.split.run({ input: k }).dir; } catch { return m.dir; } };
       for (const arg of args) {
         const x = d.cpath.run({ input: { dir: m.dir, arg } }); files.push(x);
         for (const [o, y] of d.claimsOf.run({ input: m.p })) {
-          if (o === "" || o === m.s || !(x === y || x.startsWith(y + "/") || y.startsWith(x + "/"))) continue;
+          if (o === "" || o === m.s || !over(x, y)) continue;
           const k = `${m.p}/${o}`, lead = L.get(k);
-          if (lead !== undefined) bad.push(`${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."`);
-          else took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
+          if (lead === undefined) took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
+          else if (where(k) === m.dir) bad.push(`${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."`);
+          else told.push(`${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout. Agree on the approach: mission send ${k} "..."`);
         }
+        for (const [o, ys] of changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${m.p}/${o} "..."`);
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files } } });
       h.say(`claimed for ${m.p}/${m.s}: ${files.join(" ")}`);
       for (const t of took) h.say(`free before, now yours: ${t}`);
+      for (const t of told) h.say(t);
+      for (const o of git.failed) if (o !== m.s) h.err(`git could not read the worktree of ${m.p}/${o}: what it changes is unknown\n`);
     } finally { await free(); }
   },
 });
@@ -170,11 +224,12 @@ export const worktreeRoot = operation({
   },
 });
 
-/** who [<file or folder>...] | who @paseo-<id>: which mission claims it, and if its lead is live. No argument: all claims here. */
+/** who [<file or folder>...] | who @paseo-<id>: which mission claims it or changes it in its worktree, and if its lead
+ *  is live. No argument: all claims here, then each file a worktree changes that another live mission changes or claims. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, callerMission, agentRecords, canon, liveLeads, claimsOf, cpath, worktreeRoot },
-  run: (d, { input: a }: Operation.Ctx<string[]>): void => {
+  depends: { cfg, caller, host: host.required, text, callerMission, agentRecords, canon, liveLeads, claimsOf, changedIn, cpath, worktreeRoot },
+  run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
     if (first.startsWith("@paseo-") || first.startsWith("paseo-")) {
@@ -198,12 +253,28 @@ export const cmdWho = operation({
     };
     const base = locate(d.canon.run({ input: first.startsWith("/") ? first : d.caller.cwd }) + "/");
     if (base.p === "") throw new Die(`run it in a project checkout (${keys.map((k) => d.cfg.projects[k] ?? "").join(" ")}), or give a full path`);
-    const L = d.liveLeads.run();
+    const L = d.liveLeads.run(), over = (x: string, y: string): boolean => x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
+    const gitOf = new Map<string, Promise<Changed>>(), git = (p: string): Promise<Changed> => {
+      const had = gitOf.get(p);
+      if (had) return had;
+      const got = d.changedIn.run({ input: { p, live: L } });
+      gitOf.set(p, got);
+      return got;
+    };
     if (a.length === 0) {
-      for (const [o, y] of d.claimsOf.run({ input: base.p })) {
+      const claims = d.claimsOf.run({ input: base.p });
+      for (const [o, y] of claims) {
         const k = `${base.p}/${o}`, lead = L.get(k);
         h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : "no lead: free"}`);
       }
+      // a file a worktree changes, and another live mission changes or claims it too
+      const got = await git(base.p), ch = got.files, files = [...new Set(ch.map(([, f]) => f))].sort();
+      for (const f of files) {
+        const who = new Set(ch.filter(([, g]) => g === f).map(([o]) => o));
+        for (const [o, y] of claims) if (o !== "" && L.has(`${base.p}/${o}`) && over(f, y)) who.add(o);
+        if (who.size > 1) h.say(`${t.padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main). Agree on the approach`);
+      }
+      for (const o of got.failed) h.err(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown\n`);
       return;
     }
     for (const arg of a) {
@@ -219,7 +290,14 @@ export const cmdWho = operation({
         else if (lead !== undefined) h.say(`${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."`);
         else h.say(`${x}: free (${k} claims ${y}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
       }
-      if (!hit) h.say(`${x}: free (no mission claims it)`);
+      const got = await git(p);
+      for (const [o, ys] of changesAt(got.files, x, "")) {
+        hit = true;
+        const k = `${p}/${o}`;
+        h.say(k === me ? `${x}: yours (your worktree changes ${some(ys)})` : `${x}: ${k} changes ${some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${k} "..."`);
+      }
+      if (!hit && got.failed.length > 0) h.say(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
+      else if (!hit) h.say(`${x}: free (no mission claims it)`);
     }
   },
 });

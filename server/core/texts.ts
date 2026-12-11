@@ -10,12 +10,17 @@ export function rulesLead(v: TextVars): string {
     "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
     (v.wt
       // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)
-      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. Claims still count across worktrees: a path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n"
-      : "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n") +
-    "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
-    "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
-    "  mission who <file or folder>              (who claims it, and if that lead is live; no argument: all claims)\n" +
-    "  A file that another mission claims and its lead is live: ask it (mission send). Do other work until it answers.\n" +
+      // claims are a notice across worktrees, and git shows the overlap (the human's yes 12-11, "Claims in worktrees")
+      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n" +
+        "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, with whom to agree on the approach)\n" +
+        "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
+        "  mission who <file or folder>              (who claims it or changes it in a worktree, and if that lead is live; no argument: all claims, and each file two missions touch)\n" +
+        "  A file that another live mission claims or changes: tell it what you change and agree on the approach (mission send), then go on. A clash that is left shows when you rebase onto origin/main: settle it there.\n"
+      : "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n" +
+        "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
+        "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
+        "  mission who <file or folder>              (who claims it, and if that lead is live; no argument: all claims)\n" +
+        "  A file that another mission claims and its lead is live: ask it (mission send). Do other work until it answers.\n") +
     "  A file of a mission with no lead (retired or archived) is free. Claim it, log one line, go on. A task owned by an archived agent is free too: mission who @paseo-<id>.\n" +
     "  Never ask the human to start or wake a lead to free a file or a task.\n" +
     "Stop: ship what is ready, log each open stream, tell the human in one line. The human runs: mission retire " + v.p + "/" + v.s + ".\n" +

@@ -50,6 +50,9 @@ export interface Host {
   linesFromEnd(path: string): Iterable<string>;
   /** git -C dir <args>: stdout */
   git(dir: string, args: string[]): string;
+  /** git -C dir <args> in a process of its own, so calls run side by side, without GIT_DIR, GIT_WORK_TREE or
+   *  GIT_INDEX_FILE from outside: stdout; null when git fails or takes 10 s */
+  gitAsync(dir: string, args: string[]): Promise<string | null>;
   /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
