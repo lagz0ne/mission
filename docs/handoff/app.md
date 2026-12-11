@@ -28,6 +28,17 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Agent actions (62821da): new agent from the agents' bar; rename and archive from the chat's menu;
   rewind beside each human message. Fork, search, resume, import, labels are P2 (leg note 12-11 16:54).
 - Start code 174.8 KB (c23fb5b): Base UI's tooltip is not start code; the rail names places in CSS.
+- Bench (Done when 9, 10): `app/scripts/bench-app.ts` opens one agent's chat in Mission and in Paseo's own web
+  app (Chromium, 4x slower CPU, phone viewport), types, sits shown, hidden, comes back, opens again; median of N.
+  Targets are machine facts in `$XDG_CONFIG_HOME/mission/bench.json` (urls, a text that shows the chat is drawn).
+  Paseo's app needs a same-origin websocket proxy to its daemon (the daemon refuses other origins); the one
+  used is outside the repo (work folder `bench/serve-paseo.ts`).
+- Speed (Done when 10): text files gzipped (3aaca75); shown again, the chat reads only what came after its
+  cursor (f8fe158); manifest and service worker, `scripts/check-sw.ts` proves the second open and an open
+  with the server down (2781438, 5e351aa); each screen's first data in its HTML (48b062a). Long lists:
+  `content-visibility: auto` on rows and chat lines (no layout or paint off screen).
+  Bench, median of 5, Lighthouse's phone profile, rough: chat ready 2.6 s vs Paseo 38.3 s (cached 1.8 vs 8.8);
+  start JS 176 KB vs 4 MB; hidden 10 s: 0 React commits vs 5. Numbers in the bench leg's notes.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -36,9 +47,7 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
-   beside Paseo's app.
-3. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
+2. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
    in the hub request), behind a password the server makes at first start.
 
 ## Waiting on the human
@@ -55,6 +64,10 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
   check is `z.custom<T>()`. A lucide icon used only by lazy code still adds its chunk name to the start.
 - Don't leave a scratch file (a type probe) in the tree while an offload check syncs: it is checked too.
 - A message to a running agent steers (Paseo's default); tests that expect `agent.send` need an idle agent.
+- A module the start code imports must not import a lazy one: `seed` lives in `state.ts`, not `feed.ts`
+  (importing it from the feed put the feed in the start code, +2.8 KB).
+- A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
+  run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
 
 ## Start here
 1. Read this file and the mission page.
