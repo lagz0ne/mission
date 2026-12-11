@@ -9,6 +9,7 @@ import {
   ImagePlus,
   ListEnd,
   SendHorizontal,
+  Slash,
   SlidersHorizontal,
   Square,
   X,
@@ -41,6 +42,7 @@ import {
 } from "./feed";
 import { Permits } from "./permits";
 import { Heading } from "./screens";
+import { loadSlashes, slashes, unslashed, type Command } from "./slash";
 import { running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 import { loadModels, models, tune, unlisted, type Model } from "./tune";
@@ -451,6 +453,7 @@ function Tune({ row }: { row: Agent }) {
   const model = all.find((one) => one.id === row.model);
   return (
     <details
+      data-controls
       className="text-xs"
       onToggle={(event) => {
         if (event.currentTarget.open) load.run({ input: { provider: row.provider, cwd: row.cwd } });
@@ -477,6 +480,62 @@ function Tune({ row }: { row: Agent }) {
           options={model?.thinkingOptions ?? nothing}
         />
         <Unlisted provider={row.provider} />
+      </div>
+    </details>
+  );
+}
+
+const noCommands: readonly Command[] = [];
+
+/** One of the agent's commands: a click puts it in the box, ready for its words. */
+function Slashed({ command }: { command: Command }) {
+  return (
+    <button
+      type="button"
+      className="flex flex-col items-start rounded-sm px-2 py-1 text-left hover:bg-muted"
+      onClick={(event) => {
+        const field = event.currentTarget.form?.elements.namedItem("text");
+        if (!(field instanceof HTMLTextAreaElement)) return;
+
+        field.value = `/${command.name} `;
+        field.focus();
+        event.currentTarget.closest("details")?.removeAttribute("open");
+      }}
+    >
+      <span className="font-mono">
+        /{command.name} <span className="text-muted-foreground">{command.argumentHint}</span>
+      </span>
+      <span className="text-muted-foreground">{command.description}</span>
+    </button>
+  );
+}
+
+/**
+ * The agent's own slash commands and skills, as its provider lists them: a list over the box that opens from its icon.
+ * They are read the first time it opens.
+ */
+function Slashes({ agent }: { agent: string }) {
+  const listed = useData(slashes, (all) => all[agent] ?? noCommands);
+  const why = useData(unslashed, (all) => all[agent]);
+  const load = useRun(loadSlashes);
+  return (
+    <details
+      className="relative text-xs"
+      onToggle={(event) => {
+        if (event.currentTarget.open) load.run({ input: { agent } });
+      }}
+    >
+      <summary
+        aria-label="Commands"
+        className="flex cursor-pointer list-none items-center text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+      >
+        <Slash className="size-3.5" />
+      </summary>
+      <div className="absolute bottom-full left-0 z-20 mb-2 flex max-h-72 w-80 flex-col overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
+        {listed.map((command) => (
+          <Slashed key={command.name} command={command} />
+        ))}
+        {why ? <p className="px-2 py-1 text-destructive">Commands: {why}</p> : null}
       </div>
     </details>
   );
@@ -550,6 +609,7 @@ export function Composer({ agent }: { agent: string }) {
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Slashes agent={agent} />
           <Controls agent={agent} />
           {pills ? (
             <Suspense fallback={null}>

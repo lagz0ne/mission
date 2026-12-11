@@ -124,9 +124,13 @@ test("mode, model and thinking are set from the chat; the models are read once; 
   const chat = the(host, '[data-chat="a1"]', HTMLDivElement);
 
   // closed: the mode and the model's id; open: the models come, by name
-  await expect.poll(() => chat.querySelector("summary")?.textContent).toBe("Default · m1");
-  the(chat, "summary", HTMLElement).click();
-  await expect.poll(() => chat.querySelector("summary")?.textContent).toBe("Default · Model One");
+  await expect
+    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
+    .toBe("Default · m1");
+  the(chat, "[data-controls] > summary", HTMLElement).click();
+  await expect
+    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
+    .toBe("Default · Model One");
   expect(calls).toEqual(['listProviderModels ["claude",{"cwd":"/repo"}]']);
   expect(control(chat, "Thinking").value).toBe("high");
 
@@ -146,10 +150,14 @@ test("mode, model and thinking are set from the chat; the models are read once; 
     kind: "upsert",
     entry: entry("a1", "claude", { currentModeId: "plan", model: "m2" }),
   });
-  await expect.poll(() => chat.querySelector("summary")?.textContent).toBe("Plan · Model Two");
-  the(chat, "summary", HTMLElement).click();
-  the(chat, "summary", HTMLElement).click();
-  await expect.poll(() => chat.querySelector("details")?.open).toBe(true);
+  await expect
+    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
+    .toBe("Plan · Model Two");
+  the(chat, "[data-controls] > summary", HTMLElement).click();
+  the(chat, "[data-controls] > summary", HTMLElement).click();
+  await expect
+    .poll(() => chat.querySelector<HTMLDetailsElement>("[data-controls]")?.open)
+    .toBe(true);
   expect(calls.filter((one) => one.startsWith("listProviderModels"))).toHaveLength(1);
 
   // Paseo down: the change says so; a provider whose models do not come says why
@@ -157,7 +165,7 @@ test("mode, model and thinking are set from the chat; the models are read once; 
   await userEvent.selectOptions(control(chat, "Mode"), "default");
   await expect.poll(() => chat.textContent).toContain("Not changed: Paseo is down");
   const other = the(host, '[data-chat="a2"]', HTMLDivElement);
-  the(other, "summary", HTMLElement).click();
+  the(other, "[data-controls] > summary", HTMLElement).click();
   await expect.poll(() => other.textContent).toContain("Models: Paseo is down");
 
   await act(async () => root.unmount());
