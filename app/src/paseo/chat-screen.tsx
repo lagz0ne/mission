@@ -9,6 +9,7 @@ import {
   ImagePlus,
   ListEnd,
   SendHorizontal,
+  SlidersHorizontal,
   Square,
   X,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import { Permits } from "./permits";
 import { Heading } from "./screens";
 import { running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
+import { loadModels, models, tune, unlisted, type Model } from "./tune";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
 const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
@@ -374,6 +376,118 @@ function Busy({ agent }: { agent: string }) {
   );
 }
 
+const nothing: readonly { id: string; label: string }[] = [];
+
+const noModels: readonly Model[] = [];
+
+/** Why a control was not changed, when it was not. */
+function Failed({ answer }: { answer: { kind: string; error?: string } | undefined }) {
+  return answer?.kind === "failed" ? (
+    <p className="text-destructive">Not changed: {answer.error}</p>
+  ) : null;
+}
+
+/** One control of the agent: its name, then its choices; the value now stays a choice when the list does not have it. */
+function Choose({
+  row,
+  what,
+  label,
+  value,
+  options,
+}: {
+  row: Agent;
+  what: "mode" | "model" | "thinking";
+  label: string;
+  value: string | null;
+  options: readonly { id: string; label: string }[];
+}) {
+  const set = useRun(tune);
+  const known = value === null || options.some((one) => one.id === value);
+  return options.length ? (
+    <>
+      <label className="flex items-center gap-3">
+        <span className="w-16 text-muted-foreground">{label}</span>
+        <select
+          value={value ?? ""}
+          onChange={(event) =>
+            set.run({
+              input: { agent: row.id, provider: row.provider, what, id: event.currentTarget.value },
+            })
+          }
+          className="min-w-0 flex-1 rounded-sm border bg-transparent px-1.5 py-1 font-mono"
+        >
+          {known ? null : <option value={value}>{value}</option>}
+          {options.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Failed answer={set.data} />
+    </>
+  ) : null;
+}
+
+/** Why the provider listed no models, when it did not. */
+function Unlisted({ provider }: { provider: string }) {
+  const why = useData(unlisted, (all) => all[provider]);
+  return why ? <p className="text-destructive">Models: {why}</p> : null;
+}
+
+/** The mode and the model, by name once the models are read. */
+function Summary({ row, model }: { row: Agent; model: Model | undefined }) {
+  const mode = row.modes?.find((one) => one.id === row.mode)?.label;
+  return <>{[mode, model?.label ?? row.model].filter(Boolean).join(" · ")}</>;
+}
+
+/**
+ * The agent's mode, model and thinking in one line under the box, as Paseo's composer has them. It opens to choose; the
+ * provider's models are read the first time it opens.
+ */
+function Tune({ row }: { row: Agent }) {
+  const all = useData(models, (each) => each[row.provider] ?? noModels);
+  const load = useRun(loadModels);
+  const model = all.find((one) => one.id === row.model);
+  return (
+    <details
+      className="text-xs"
+      onToggle={(event) => {
+        if (event.currentTarget.open) load.run({ input: { provider: row.provider, cwd: row.cwd } });
+      }}
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <SlidersHorizontal className="size-3.5" />
+        <Summary row={row} model={model} />
+      </summary>
+      <div className="mt-2 flex max-w-sm flex-col gap-1.5">
+        <Choose
+          row={row}
+          what="mode"
+          label="Mode"
+          value={row.mode ?? null}
+          options={row.modes ?? nothing}
+        />
+        <Choose row={row} what="model" label="Model" value={row.model} options={all} />
+        <Choose
+          row={row}
+          what="thinking"
+          label="Thinking"
+          value={row.thinking ?? null}
+          options={model?.thinkingOptions ?? nothing}
+        />
+        <Unlisted provider={row.provider} />
+      </div>
+    </details>
+  );
+}
+
+/** The agent's controls, once the agent is listed. */
+function Controls({ agent }: { agent: string }) {
+  const row = useData(agents, (list) => list.find((one) => one.id === agent));
+  return row ? <Tune row={row} /> : null;
+}
+
 /**
  * The message box. Enter sends, Shift+Enter breaks the line, a pasted image goes on the message. A message that starts
  * with a plugin's slash command goes to that plugin, as in Paseo; the commands show under the box.
@@ -435,31 +549,30 @@ export function Composer({ agent }: { agent: string }) {
             <SendHorizontal />
           </Button>
         </div>
-        {commands.length || pills ? (
-          <div className="flex flex-wrap items-center gap-1">
-            {pills ? (
-              <Suspense fallback={null}>
-                <ComposerPills agent={agent} />
-              </Suspense>
-            ) : null}
-            {commands.map(({ one, item }) => (
-              <button
-                key={`${one.plugin}/${item.name}`}
-                type="button"
-                title={one.installation.i18n.resolve(item.description)}
-                className="rounded-sm px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                onClick={(event) => {
-                  const field = event.currentTarget.form?.elements.namedItem("text");
-                  if (!(field instanceof HTMLTextAreaElement)) return;
-                  field.value = `/${item.name} `;
-                  field.focus();
-                }}
-              >
-                /{item.name}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Controls agent={agent} />
+          {pills ? (
+            <Suspense fallback={null}>
+              <ComposerPills agent={agent} />
+            </Suspense>
+          ) : null}
+          {commands.map(({ one, item }) => (
+            <button
+              key={`${one.plugin}/${item.name}`}
+              type="button"
+              title={one.installation.i18n.resolve(item.description)}
+              className="rounded-sm px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={(event) => {
+                const field = event.currentTarget.form?.elements.namedItem("text");
+                if (!(field instanceof HTMLTextAreaElement)) return;
+                field.value = `/${item.name} `;
+                field.focus();
+              }}
+            >
+              /{item.name}
+            </button>
+          ))}
+        </div>
       </div>
     </form>
   );

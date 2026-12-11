@@ -10,8 +10,10 @@ ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 paseo.chat.attach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{.filter .map(Promise(.addEventListener .addEventListener)) ??} own{0} depth{3} reach{0} weight{0}
 paseo.chat.deliver exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{paseo.bridge.api/agent.send,paseo.bridge.api/daemon.call} uses{} tree{?? && if(paseo.bridge.api/agent.send) ?: paseo.bridge.api/daemon.call switch(case case)} own{4} depth{1} reach{2} weight{5}
+paseo.chat.models.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.models.get,paseo.chat.unlisted.get} writes{paseo.chat.models.set,paseo.chat.unlisted.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call switch(case case(??))} own{2} depth{1} reach{1} weight{2}
 paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.plugins.running.get} writes{} calls{paseo.chat.deliver} uses{} tree{?? .flatMap(.flatMap(&& ?:)) .find && if(|| .then .then .then ?:) paseo.chat.deliver} own{9} depth{3} reach{3} weight{14}
 paseo.chat.stop exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
+paseo.chat.tune exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.unattach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{?? .filter} own{0} depth{1} reach{0} weight{0}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
@@ -43,10 +45,14 @@ view src/paseo/chat-screen.tsx#AddPicture reads{} runs{paseo.chat.attach}
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#Busy reads{paseo.agents.get} runs{paseo.chat.stop}
 view src/paseo/chat-screen.tsx#ChatScreen reads{?,paseo.agents.get,paseo.chat.feeds.of,paseo.plugins.running.get} runs{}
+view src/paseo/chat-screen.tsx#Choose reads{} runs{paseo.chat.tune}
 view src/paseo/chat-screen.tsx#Composer reads{paseo.plugins.running.get} runs{paseo.chat.attach,paseo.chat.say}
+view src/paseo/chat-screen.tsx#Controls reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#Pictures reads{paseo.chat.pictures.get} runs{paseo.chat.unattach}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#Row reads{?} runs{}
+view src/paseo/chat-screen.tsx#Tune reads{paseo.chat.models.get} runs{paseo.chat.models.load}
+view src/paseo/chat-screen.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
@@ -82,4 +88,4 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{40} lines{4819}
+outside tests files{41} lines{4969}

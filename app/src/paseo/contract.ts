@@ -25,6 +25,11 @@ export type Agent = {
   workspaceId: string;
   cwd: string;
   model: string | null;
+  /** Its mode now, and the modes its provider offers. */
+  mode?: string | null;
+  modes?: readonly { id: string; label: string; description?: string }[] | null;
+  /** How hard it thinks: one of its model's thinking options. */
+  thinking?: string | null;
   createdAt: string;
   updatedAt: string;
   attention: boolean;
