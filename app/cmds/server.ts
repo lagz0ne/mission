@@ -28,6 +28,8 @@ const defaults = {
   APP_LEDGER_DIR: new URL("../../test/fixtures/ledgers", import.meta.url).pathname,
   /** Paseo's daemon at its own default port; the server holds the one link to it. */
   PASEO_URL: "ws://127.0.0.1:6767/ws",
+  /** Every interface, as Bun's own default; a hosted server sets HOST. */
+  HOST: "0.0.0.0",
 };
 
 /** Each screen with its first data in the page (src/first.server.ts); dev has no built page (Vite serves it). */
@@ -93,6 +95,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     capsules: [
       serve({
         port: Number({ ...defaults, ...env }.PORT),
+        // The address it listens on: a hosted server listens where its proxy reaches it.
+        hostname: { ...defaults, ...env }.HOST,
         pages,
         paths: firstScreens.paths,
         websocket: socket,
