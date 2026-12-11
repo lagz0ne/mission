@@ -53,7 +53,9 @@ page.on("response", (response) => {
 });
 
 await page.reload({ waitUntil: "load" });
-const start = seen.filter((one) => one.url === url || one.url.includes("/assets/"));
+// The start code: the page, its scripts and styles. A font the page loaded before the worker held it may come
+// from the browser's memory cache instead; the worker keeps it from the next load.
+const start = seen.filter((one) => one.url === url || /\/assets\/.+\.(js|css)$/.test(one.url));
 const missed = start.filter((one) => !one.worker);
 if (!start.length) fails.push("the second open loaded nothing");
 if (missed.length) fails.push("not from the worker: " + missed.map((one) => one.url).join(", "));
