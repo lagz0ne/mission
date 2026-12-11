@@ -88,6 +88,11 @@ Shapes:
   200k context inside one leg the hook blocks once with "write notes", then restarts the same way.
 
 ## In flight
+- 12-11: recall live 03:37 (binary from 90d1e08; `switch.ts back` goes to the bash CLI, 53cd35b would need a rebuild).
+  page-six shipped: create e4082a57e (T1504), the Assumes line plus the retired leads' Lead line. worktrees (next): the
+  reply to create lead 6368941 sent 03:36 lists 9 points; start, --check, claims, retire and status assume the one main
+  folder (lead-cmds.ts:57, ledger-cmds.ts:25, missionPage, claims.ts:86, lead-cmds.ts:273). Build once the spec
+  settles path and branch, where checks run, and which copy of handoff and page is the truth.
 - note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
   the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
   Measured 12-05 04:35 (notes-read on 12 lead transcripts, 24 h): 22 showings (hook 14, leg show 5, leg now 3) vs the
@@ -161,15 +166,15 @@ Shapes:
 - 2026-12-09 ~13:2x, recall: "when putting for human feedback, some contexts would be good, brief but recallable, and with
   corresponding supplementary unit like code, design, visual": the yes for the recall line in the lead rules, Context and
   See in the card frame, the notes of the leg in mission card, and the reporter line (fe2c1ec).
+- 2026-12-11 03:3x, by the form: ask-recall-live "Go ahead now" (also yes 12-10, that turn was stopped before any step);
+  ask-page-ship "Ship both lines now, before the move"; ask-wt-reply "Send the reply as drafted".
+- 2026-12-11, from create lead 6368941 (the human's decision): create moves to one git worktree per mission; a ship
+  takes the mission's commits; nobody edits the main create folder; all missions move at once. Spec: create
+  docs/specs/mission-worktrees.md (T1502).
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
 ## Waiting on the human
-- 2026-12-09 13:12, ask-page-ship: no create lead holds create's docs/missions/README.md, and it has 1 uncommitted line
-  of retired leads (ads-case, design-system, 11-27). Pick: I ship it through create's scripts/ship.sh with a create task,
-  the Assumes line plus that old line, named in the message.
-- 2026-12-09 13:58, ask-recall-live: switch the binary from fe2c1ec in (bun scripts/switch.ts; back: switch.ts back).
-  Pick: yes now.
 - 2026-12-02: the human found the hard gate and the restart after every leg too disruptive ("fast, not bureaucracy")
   and asked Fable for a balance. ask-gate and ask-hook are cut; ask-lite asks for the light plan (Fable's, mine too):
   a hint on done instead of a refusal; the card of the now leg added to the compact hook (lead-ledger.sh already
