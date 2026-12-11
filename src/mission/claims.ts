@@ -147,7 +147,8 @@ export const cmdFree = operation({
 });
 
 /** The root of the git worktree a path is in, and the folder of its main checkout; null outside a worktree (a main
- *  checkout has a .git folder, a worktree a .git file that names <main>/.git/worktrees/<name>). */
+ *  checkout has a .git folder, a worktree a .git file that names <main>/.git/worktrees/<name>). A submodule's .git
+ *  file names <...>/.git/worktrees/<name>/modules/<sub>: not a worktree root, so the walk goes on up. */
 export const worktreeRoot = operation({
   label: "claims.worktreeRoot",
   depends: { host: host.required, canon },
@@ -157,8 +158,9 @@ export const worktreeRoot = operation({
       const g = `${d}/.git`;
       if (h.exists(g)) {
         if (h.isDir(g)) return null;
-        const m = /^gitdir: (.+)$/m.exec(h.read(g) ?? ""), at2 = m?.[1] ? canon.run({ input: m[1].startsWith("/") ? m[1] : `${d}/${m[1]}` }) : "", cut = at2.lastIndexOf("/.git/worktrees/");
-        return cut === -1 ? null : { root: d, main: at2.slice(0, cut) };
+        const m = /^gitdir: (.+)$/m.exec(h.read(g) ?? ""), at2 = m?.[1] ? canon.run({ input: m[1].startsWith("/") ? m[1] : `${d}/${m[1]}` }) : "", cut = at2.indexOf("/.git/worktrees/");
+        const name = cut === -1 ? "" : at2.slice(cut + "/.git/worktrees/".length);
+        if (name !== "" && !name.includes("/")) return { root: d, main: at2.slice(0, cut) };
       }
       const up = d.slice(0, d.lastIndexOf("/")) || "/";
       if (up === d) return null;
@@ -184,22 +186,29 @@ export const cmdWho = operation({
       else h.say(`${first}: archived ${t.S(t.sl(t.str(t.get(r, "archivedAt")), 0, 16))}. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
       return;
     }
-    const at = d.canon.run({ input: first.startsWith("/") ? first : d.caller.cwd }) + "/";
-    let p = "", dir = "";
     const keys = t.bashKeys(Object.keys(d.cfg.projects));
-    for (const k of keys) { const pd = d.cfg.projects[k] ?? ""; if (at.startsWith(pd + "/")) { p = k; dir = pd; } }
-    // in a git worktree of a project (create's spec T1502, MT4): claims are paths from the worktree's root
-    if (p === "") { const w = d.worktreeRoot.run({ input: at }); if (w) for (const k of keys) if (d.canon.run({ input: d.cfg.projects[k] ?? "" }) === w.main) { p = k; dir = w.root; } }
-    if (p === "") throw new Die(`run it in a project checkout (${keys.map((k) => d.cfg.projects[k] ?? "").join(" ")}), or give a full path`);
+    // the project a path is in, and the folder its claim paths start from: the worktree's root inside a git worktree
+    // of a project (create's spec T1502, MT4), else the project folder. p is "" in no project.
+    const locate = (at: string): { p: string; dir: string } => {
+      const w = d.worktreeRoot.run({ input: at });
+      let p = "", dir = "";
+      if (w) for (const k of keys) if (d.canon.run({ input: d.cfg.projects[k] ?? "" }) === w.main) { p = k; dir = w.root; }
+      if (p === "") for (const k of keys) { const pd = d.cfg.projects[k] ?? ""; if (at.startsWith(pd + "/")) { p = k; dir = pd; } }
+      return { p, dir };
+    };
+    const base = locate(d.canon.run({ input: first.startsWith("/") ? first : d.caller.cwd }) + "/");
+    if (base.p === "") throw new Die(`run it in a project checkout (${keys.map((k) => d.cfg.projects[k] ?? "").join(" ")}), or give a full path`);
     const L = d.liveLeads.run();
     if (a.length === 0) {
-      for (const [o, y] of d.claimsOf.run({ input: p })) {
-        const k = `${p}/${o}`, lead = L.get(k);
+      for (const [o, y] of d.claimsOf.run({ input: base.p })) {
+        const k = `${base.p}/${o}`, lead = L.get(k);
         h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : "no lead: free"}`);
       }
       return;
     }
     for (const arg of a) {
+      // a full path finds its own checkout (main or a worktree); a relative one starts where the first did
+      const own = arg.startsWith("/") ? locate(d.canon.run({ input: arg }) + "/") : base, { p, dir } = own.p !== "" ? own : base;
       const x = d.cpath.run({ input: { dir, arg } });
       let hit = false;
       for (const [o, y] of d.claimsOf.run({ input: p })) {

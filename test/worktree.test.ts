@@ -3,7 +3,7 @@
 // removes it only when it holds nothing that origin/main lacks, as Paseo deletes the folder with its uncommitted files.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
@@ -300,5 +300,34 @@ describe("worktrees: claims are paths from the worktree's root (MT4)", () => {
       expect(w.code).toBe(0);
       expect(w.stdout).toContain("gamma/wtm");
     });
+
+    test(`${name}: a worktree inside the main folder, a submodule in a worktree, and paths into two checkouts at once`, async () => {
+      const env = world();
+      expect((await run(env, ["start", K])).code).toBe(0);
+      expect((await run(env, ["claim", K, `${WT}/docs/missions/wtm.md`])).code).toBe(0);
+      const claimed = "gamma/wtm claims docs/missions/wtm.md";
+      // a worktree nested in the main checkout: a full path counts from the worktree's root, not the main folder
+      const nest = join(G, ".wt", "n");
+      git(G, "worktree", "add", "-q", "-b", "m-nest", nest, "origin/main");
+      const n = await run(env, ["who", `${nest}/docs/missions/wtm.md`], ROOT);
+      expect(n.stdout).toStartWith("docs/missions/wtm.md: ");
+      expect(n.stdout).toContain(claimed);
+      // a submodule inside a worktree is not the worktree's root: its files are paths under sub/
+      const other = join(ROOT, "other-wt"), src = join(ROOT, "subsrc");
+      git(G, "worktree", "add", "-q", "-b", "m-other", other, "origin/main");
+      spawnSync("git", ["init", "-q", "-b", "main", src]);
+      mkdirSync(join(src, "docs", "missions"), { recursive: true });
+      writeFileSync(join(src, "docs", "missions", "wtm.md"), "x\n");
+      git(src, "add", "."); git(src, "commit", "-q", "-m", "s");
+      git(other, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "sub");
+      const s = await run(env, ["who", `${other}/sub/docs/missions/wtm.md`], ROOT);
+      expect(s.stdout).toContain("sub/docs/missions/wtm.md: free (no mission claims it)");
+      expect(s.stdout).not.toContain("gamma/wtm claims");
+      // one call with a relative path here and a full path into another worktree: each finds its own checkout
+      const both = await run(env, ["who", "docs/missions/wtm.md", `${WT}/docs/missions/wtm.md`], G);
+      expect(both.code).toBe(0);
+      expect(both.stdout.split("\n").filter((l) => l.startsWith("docs/missions/wtm.md: ") && l.includes(claimed))).toHaveLength(2);
+    });
   }
 });
+
