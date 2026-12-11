@@ -9,6 +9,8 @@ it has no value or is already in the road. Move what matters into the road item.
 context and retrieve through the road item. The loop is doing the road: one leg per fresh session.
 Today legs are thin: 996 legs, median text 81 chars.
 
+State: done (2026-12-11). Done when 1-6 checked with the dw.1-dw.6 streams; the handoff says what each proof covers.
+
 ## Done when
 1. `mission note <p/s> <leg> "<text>"` appends a note to a leg. A note holds a fact, a file path, a commit, or what an
    image or a binary shows.

@@ -6,6 +6,16 @@ Read `mission road mission/road-loop` and `mission ledger mission/road-loop --ve
 ## Goal
 One leg per fresh session: every fact the next session needs lives in the leg (its notes), not in the context.
 
+## End (2026-12-11)
+The human said yes to ending the mission (ask-end, 12-11). Done when 1-6 were each rerun as a ledger stream, dw.1 to dw.6, and all pass.
+Fable cross-reviewed them: no blockers, but these limits stay:
+- 3: `leg show` takes 30 ms median and is about 1100 rough tokens. This was timed with a script outside the repo; the bench numbers are under show below.
+- 4: $ a call was measured only at the proof. The two rules lines rest on the context breakdown (tool output is the largest share), not on a shown gain.
+- 5: the static compaction text was tried once by hand, with no clear gain, so there is no `mission compact`. The now-leg card after a compaction comes from the live hook lead-ledger.sh, which is not in this repo and has no test here. `test/hooks.test.ts` covers only the plugin's road, ledger and rules.
+- 6: one proof day against one 400k day (zero-issues): 11 notes against 0 and $3.67 against $3.97 a leg, but $ a call was 4% higher and 10 legs were done against 22.
+The mission also built and turned on the mission worktrees (MT2, MT4, MT6, MT7, MT8 of create's spec T1502), live 12-11 06:01. See worktrees below.
+The open idea is the dev ports of a worktree in `mission status`. It is a change to the output, so it needs the human's yes.
+
 ## Done
 - Starts from the Tinker binary of mission/bin (`docs/handoff/bin.md`), installed as `mission`.
 - note (fb1ebc5, e2dd520): `mission note <p/s> <leg> "<text>"`. At most 1000 signs; refused on a cut leg, an unknown leg,
