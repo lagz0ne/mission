@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
-import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title } from "./ctx.ts";
+import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, worktreeMade } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
@@ -161,7 +161,10 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
   // a workspace with the mission's tag: its own worktree (on m-<slug>, or m-<slug>-<n> that Paseo made), taken again;
   // anything else would make a second one, and every later lookup fail (Fable 12-11)
   const held = await wsFind(P, m), heldDir = W.find((y) => y.id === held)?.dir, all = gitWorktrees(m.dir);
-  const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (held !== "" ? all.find((x) => x.dir === heldDir && existsSync(x.dir)) : undefined);
+  // or the one mission worktree made for the next lead, on whatever branch Paseo gave it (MT7)
+  const made = worktreeMade(c, m);
+  const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && existsSync(x.dir)) : undefined)
+    ?? (held !== "" ? all.find((x) => x.dir === heldDir && existsSync(x.dir)) : undefined);
   if (held !== "" && heldDir !== known?.dir) {
     const x = W.find((y) => y.id === held);
     die(`${key} has a workspace already: "${S(x?.name)}" (${held}) in ${S(x?.dir)}. A worktree needs a workspace of its own. Archive that one when nothing in it is needed (paseo workspace archive ${held}; for a worktree this deletes its folder), then start again.`);
@@ -174,6 +177,8 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
       r = { id: there?.id ?? "", dir: known.dir };
       if (r.id === "") r.id = await P.createWorkspace(known.dir, title(m), tagOf(m));
       how = " (there already)";
+      // with nothing of its own it catches up with origin/main, so the new lead reads the handoff shipped last
+      if (gitOut(known.dir, ["status", "--porcelain"]) === "") gitOut(known.dir, ["merge", "--ff-only", "-q", "origin/main"]);
     } else {
       const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
       r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
@@ -197,9 +202,12 @@ function noHandoff(c: Ctx, m: Mission): string {
     const branch = `m-${m.s}`, mine = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) ?? "").trim() !== "";
     const no = mine ? "" : freshMain(c, m.dir);
     if (no !== "") return no;
-    const ref = mine ? branch : "origin/main";
-    return (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "" ? ""
-      : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
+    const ref = mine ? branch : "origin/main", has = (r: string): boolean => (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${r}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "";
+    // a branch with nothing of its own catches up with origin/main at start (worktree()), so a handoff shipped from the
+    // main folder counts too (Fable 12-11: the lead that made the worktree may ship it from there)
+    if (has(ref)) return "";
+    if (mine) { gitOut(m.dir, ["fetch", "-q", "origin", "main"], 20_000); if (has("origin/main") && gitOut(m.dir, ["merge-base", "--is-ancestor", branch, "origin/main"]) !== null) return ""; }
+    return `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
   }
   return existsSync(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
 }
@@ -244,16 +252,20 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
   const m = split(c, a[0]), key = `${m.p}/${m.s}`, w = c.cfg.worktrees?.[m.p], branch0 = `m-${m.s}`;
   if (!w || m.s === "reporter") die(`${m.p} has no worktrees in the config`);
   if (m.wt) die(`${key} works in its worktree already: ${m.wt}`);
+  if (!existsSync(lfile(c, m)) && !existsSync(`${m.dir}/docs/handoff/${m.s}.md`)) die(`no mission ${key}: it has no ledger and no handoff`);
   const no = freshMain(c, m.dir);
   if (no !== "") die(no);
   const free = await lock(c, m);
   try {
     gitOut(m.dir, ["worktree", "prune"]);
-    const known = gitWorktrees(m.dir).find((x) => x.branch === branch0 && existsSync(x.dir));
+    const made = worktreeMade(c, m), all = gitWorktrees(m.dir), P = await c.paseo();
+    const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && existsSync(x.dir)) : undefined);
+    const tag = known ? keyOf((await P.workspaces("all")).find((y) => y.dir === known.dir)?.metadata?.mission) : "";
+    if (known && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
     let dir = known?.dir ?? "", how = " (there already)";
     if (!known) {
       const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
-      try { dir = (await (await c.paseo()).createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
+      try { dir = (await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
       catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
       how = fresh ? " from origin/main" : "";
     }

@@ -86,6 +86,20 @@ export function worktreeOf(c: Ctx, m: { p: string; s: string }): { dir: string; 
   }
   return none;
 }
+/** The worktree mission worktree made for the next lead of a mission (MT7): the dir of the last "worktree made: <dir> on
+ *  <branch>; ..." step. "" for none. The mission works there only once a start takes it. */
+export function worktreeMade(c: Ctx, m: { p: string; s: string }): string {
+  if (!c.cfg.worktrees?.[m.p] || m.s === "reporter") return "";
+  let text = "";
+  try { text = readFileSync(lfile(c, m), "utf8"); } catch { return ""; }
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i] ?? "";
+    if (!l.includes('"worktree made: ')) continue;
+    try { const x = JSON.parse(l); const hit = x.kind === "step" && x.stream === "-" && typeof x.text === "string" ? /^worktree made: (.+) on \S+; /.exec(x.text) : null; if (hit) return hit[1] ?? ""; } catch { /* not JSON */ }
+  }
+  return "";
+}
 /** The mission as it works now: in its worktree while that is there (its own page and handoff too: MT3). */
 function inWorktree(c: Ctx, m: Mission): Mission {
   const { dir: wt, br } = worktreeOf(c, m);

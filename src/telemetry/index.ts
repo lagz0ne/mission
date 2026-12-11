@@ -43,9 +43,9 @@ export const spoolOf = resource({ label: "telemetry.spoolOf", config: { backend:
 const spoolHost = tag<Data.Built<SpoolHost>>({ label: "telemetry.host" });
 
 // the commands of the tool; any other first word is counted as "other", so a typo makes no new series
-const CMDS = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "news", "card", "claim", "free", "who", "board", "status", "list", "doctor", "start", "new", "send", "retire", "adopt", "reporter", "guard"]);
+const CMDS = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "news", "card", "claim", "free", "who", "board", "status", "list", "doctor", "start", "new", "send", "retire", "adopt", "reporter", "guard", "worktree"]);
 // the commands whose first argument is a mission (<project>/<slug>), and those whose first argument is a project
-const KEYED = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "card", "claim", "free", "start", "new", "send", "retire", "adopt", "status"]);
+const KEYED = new Set(["open", "log", "close", "ledger", "leg", "leg-show", "note", "road", "rules", "card", "claim", "free", "start", "new", "send", "retire", "adopt", "status", "worktree"]);
 const PROJECT = new Set(["news", "board", "reporter"]);
 const SPOOL = "events.jsonl", STATE = "state.json", LOCK = ".ship.lock", STAMP = ".shipped";
 

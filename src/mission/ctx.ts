@@ -55,6 +55,26 @@ export const worktreeOf = operation({
   },
 });
 
+/** The worktree mission worktree made for the next lead of a mission (MT7): the dir of the last "worktree made: <dir> on
+ *  <branch>; ..." step. "" for none. The mission works there only once a start takes it. */
+export const worktreeMade = operation({
+  label: "ctx.worktreeMade",
+  depends: { cfg, host: host.required },
+  run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): string => {
+    const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`;
+    if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return "";
+    for (const l of host.get().linesFromEnd(f)) {
+      if (!l.includes('"worktree made: ')) continue;
+      try {
+        const x = JSON.parse(l) as Record<string, unknown>;
+        const hit = x.kind === "step" && x.stream === "-" && typeof x.text === "string" ? /^worktree made: (.+) on \S+; /.exec(x.text) : null;
+        if (hit) return hit[1] ?? "";
+      } catch { /* not JSON */ }
+    }
+    return "";
+  },
+});
+
 /** <project>/<slug> -> the mission. A slug belongs to one project only. */
 export const split = operation({
   label: "ctx.split",

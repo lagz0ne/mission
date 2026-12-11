@@ -373,7 +373,7 @@ describe("worktrees: a check proves a ship only once the work is on origin/main 
     test(`${name}: a pass before the work landed is marked, and a pass after it is not`, async () => {
       const env = world();
       expect((await run(env, ["start", K])).code).toBe(0);
-      expect((await run(env, ["open", K, "s1", "make a.txt", "--check", "test -f a.txt && mkdir -p shots && echo x > shots/e.png && echo evidence: shots/e.png"])).code).toBe(0);
+      expect((await run(env, ["open", K, "s1", "make a.txt", "--check", "test -f a.txt && mkdir -p shots && echo x > shots/e.png && echo evidence: ./shots/e.png"])).code).toBe(0);
       writeFileSync(join(WT, "a.txt"), "a\n");
       const before = await run(env, ["ledger", K, "--verify"]);
       expect(before.stdout).toContain(`    check passed in ${WT}, but the work is not on origin/main yet (1 uncommitted): not proof of a ship. Ship it, then verify again.`);
@@ -383,6 +383,10 @@ describe("worktrees: a check proves a ship only once the work is on origin/main 
       const ahead = await run(env, ["ledger", K, "--verify"]);
       expect(ahead.stdout).toContain("(1 ahead): not proof of a ship");
       git(WT, "push", "-q", "origin", "HEAD:main"); git(WT, "fetch", "-q", "origin");
+      // another mission ships after it: the worktree is only behind, and all its work is on origin/main
+      writeFileSync(join(G, "z.txt"), "z\n"); git(G, "add", "z.txt"); git(G, "commit", "-q", "-m", "z"); git(G, "pull", "-q", "--rebase", "origin", "main"); git(G, "push", "-q", "origin", "HEAD:main"); git(WT, "fetch", "-q", "origin");
+      const behind = await run(env, ["ledger", K, "--verify"]);
+      expect(behind.stdout).not.toContain("not proof of a ship");
       const after = await run(env, ["close", K, "s1", "landed"]);
       expect(after.stdout).toContain("check at close [proxy]: ok");
       expect(after.stdout).not.toContain("not proof of a ship");
@@ -425,6 +429,19 @@ describe("worktrees: the move of a live lead (MT7)", () => {
       expect(tagged()).toEqual([WT]);
       expect(st.workspaces.find((w: any) => w.metadata?.mission?.key === K && w.archivedAt == null).id).toBe(made.id);
       expect((await run(env, ["worktree", K])).stderr).toContain(`${K} works in its worktree already: ${WT}`);
+    });
+
+    test(`${name}: a handoff the old lead shipped from the main folder reaches the new lead; no worktree for a mission that is not there`, async () => {
+      const env = world(), before = { MISSION_CONFIG: join(ROOT, "config.json") };
+      expect((await run(env, ["worktree", "gamma/nosuch"])).stderr).toContain("no mission gamma/nosuch: it has no ledger and no handoff");
+      expect((await run(before, ["start", K])).code).toBe(0);
+      expect((await run(env, ["worktree", K])).code).toBe(0);
+      writeFileSync(join(G, "docs", "handoff", "wtm.md"), "# Handoff: wtm\n\nthe newest\n");
+      git(G, "add", "docs/handoff/wtm.md"); git(G, "commit", "-q", "-m", "handoff"); git(G, "push", "-q", "origin", "main");
+      idle();
+      expect((await run(env, ["retire", K])).code).toBe(0);
+      expect((await run(env, ["start", K])).code).toBe(0);
+      expect(readFileSync(join(WT, "docs", "handoff", "wtm.md"), "utf8")).toContain("the newest");
     });
   }
 });
