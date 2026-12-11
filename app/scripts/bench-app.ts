@@ -2,7 +2,7 @@
 // Per run and app: a cold open of one agent's chat, typing in its box, a quiet spell shown, one hidden, then the
 // way back (the page shown again, as when a phone user comes back to the app).
 // Targets (urls, a text that shows the chat is drawn) are machine facts: they live in a config file, not here.
-//   bun scripts/bench-app.ts [--runs 5] [--idle 10000] [--cpu 4] [--out bench.json] [--config <file>]
+//   bun scripts/bench-app.ts [--runs 5] [--idle 10000] [--cpu 4] [--net slow4g|none] [--out bench.json] [--config <file>]
 // Numbers on a shared box are rough: read the median, and compare the two apps of the same run.
 import { homedir } from "node:os";
 
@@ -20,6 +20,8 @@ const options = {
   runs: Number(flag("runs", "5")),
   idle: Number(flag("idle", "10000")),
   cpu: Number(flag("cpu", "4")),
+  // Lighthouse's mobile profile ("slow 4G"): 150 ms round trip, 1.6 Mbit/s down, 750 kbit/s up. "none": no limit.
+  net: flag("net", "slow4g"),
   out: flag("out", "bench.json"),
   config: flag("config", configHome + "/mission/bench.json"),
 };
@@ -74,7 +76,9 @@ const probe = String.raw`(() => {
   new PerformanceObserver((l) => { for (const e of l.getEntries()) b.events.push({ name: e.name, id: e.interactionId, duration: e.duration }); }).observe({ type: "event", buffered: true, durationThreshold: 16 });
   new PerformanceObserver((l) => { for (const e of l.getEntries()) b.longs += Math.max(0, e.duration - 50); }).observe({ type: "longtask", buffered: true });
   const look = () => {
-    if (document.body && document.body.textContent.includes(window.__benchReady)) b.ready = performance.now();
+    // The page drew the text: a script that carries it as data (a page's first data) does not count.
+    const shown = document.body && [...document.body.children].some((e) => e.tagName !== "SCRIPT" && e.textContent.includes(window.__benchReady));
+    if (shown) b.ready = performance.now();
     else later(look, 50);
   };
   later(look, 0);
@@ -99,6 +103,14 @@ const Start = z.object({
   scripts: z.number(),
 });
 
+/** Lighthouse's simulated mobile network, as Chrome DevTools sets it. */
+const slow4g = {
+  offline: false,
+  latency: 150,
+  downloadThroughput: (1638.4 * 1024) / 8,
+  uploadThroughput: (750 * 1024) / 8,
+};
+
 const Metrics = z.object({ metrics: z.array(z.object({ name: z.string(), value: z.number() })) });
 
 const once = async (browser: Browser, target: z.infer<typeof Target>) => {
@@ -114,6 +126,7 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: options.cpu });
   await cdp.send("Performance.enable");
   await cdp.send("Network.enable");
+  if (options.net === "slow4g") await cdp.send("Network.emulateNetworkConditions", slow4g);
   const wire = { frames: 0, bytes: 0 };
   cdp.on("Network.webSocketFrameReceived", (event) => {
     wire.frames++;
@@ -155,13 +168,14 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
     await page
       .getByText(text)
       .first()
-      .click({ timeout: 1500 })
+      .click({ timeout: 8000 })
       .catch(() => undefined);
   }
 
   // 2. Typing in the chat box (never sent; the box is cleared after).
   const box = page.locator(target.composer).first();
-  await box.click();
+  // Focus, not a click: a dialog over the box (Paseo's plugin prompt) would take the click.
+  await box.focus();
   await reset(true);
   await page.keyboard.type("the quick brown fox jumps over", { delay: 60 });
   await page.waitForTimeout(1000);
@@ -220,6 +234,8 @@ const once = async (browser: Browser, target: z.infer<typeof Target>) => {
   const warm = await context.newPage();
   const warmCdp = await context.newCDPSession(warm);
   await warmCdp.send("Emulation.setCPUThrottlingRate", { rate: options.cpu });
+  await warmCdp.send("Network.enable");
+  if (options.net === "slow4g") await warmCdp.send("Network.emulateNetworkConditions", slow4g);
   await warm.addInitScript({
     content: "window.__benchReady = " + JSON.stringify(target.ready) + ";" + probe,
   });
@@ -304,7 +320,7 @@ const medians = Object.fromEntries(
 
 const report = {
   at: new Date().toISOString(),
-  options: { runs: options.runs, idle: options.idle, cpu: options.cpu },
+  options: { runs: options.runs, idle: options.idle, cpu: options.cpu, net: options.net },
   medians,
   runs: Object.fromEntries(runs),
 };
