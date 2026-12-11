@@ -28,6 +28,9 @@ Duke has not yet agreed to this page.
    git, terminals, files, projects, schedules, providers, daemon, plugins and voice) maps to a Mission view on the
    canvas page `Paseo · coverage`. P1 runs in the app: the agent timeline with every item and tool kind, asks with
    every permission kind, the composer with every prompt input.
+8. Plugins: Mission hosts Paseo plugin client bundles unchanged (the `@getpaseo/plugin/client` API), and genui runs in
+   it: ui blocks in the agent timeline, its slash commands, ⌘K items, composer pill, settings, screen, rail item and
+   workspace panel. Duke, 2026-12-11: plugins are in today's plan, because people use them already.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
