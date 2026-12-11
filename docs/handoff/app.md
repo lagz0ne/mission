@@ -1,0 +1,43 @@
+# Handoff: app
+
+Written 2026-12-11 by paseo-863273b. Repo: this repo. Mission page: `docs/missions/app.md`.
+Leads so far: paseo-863273b (generation 1). Do not resume it.
+
+## Goal
+Mission is the app people use; Paseo is only its backend. Swiss, compact, fast, kind to a phone's battery.
+Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
+
+## Done
+- Brand and theme (4f0b498, 68e3ca2), app shell and frame (9e31733, b8b321e).
+- Plugin host (2ff928b): Paseo plugins run unchanged; approval per plugin on the device; Rail, palette,
+  plugin screens and settings.
+- Agent chat (641a4f2): /agents and /agents/<id>; genui's transformers and renderers in the timeline;
+  slash commands; composer pills. Stream events drawn once a frame; a hidden tab follows nothing.
+- One start chunk (ef2c7d9): start code 196.6 KB gzip by `tinker check`, one request.
+
+## In flight
+In the ledger: `mission ledger mission/app --verify`. The review stream waits on `codex login`.
+
+## Next steps
+1. board-live: the Board from real ledgers and Paseo.
+2. paseo-backend: move the daemon socket to Mission's Bun server (Duke, 12-11); the page then drops
+   the 626 KB gzip daemon client chunk and gets only the calls it needs over Mission rpc.
+3. The battery and speed bench (Done when 9 and 10): render counts and a phone-class CPU profile,
+   beside Paseo's app.
+
+## Waiting on the human
+- brand: the mark, A2 (my pick) or B2.
+- `codex login`, for the cross-reviews.
+
+## Traps
+- tinker/plain flags a helper called by name unless it closes over state: make steps members of
+  one object the factory returns (see `src/paseo/feed.ts`), or inline them.
+- A Tinker keyed resource's build must not write a cell: the chat's first read waits for a frame.
+- Rolldown splits start code per lazy-chunk set unless the `$initial` group in `vite.config.ts` stays.
+- gh in this repo: `git gh <args>` (a repo-local alias), not plain `gh`.
+
+## Start here
+1. Read this file and the mission page.
+2. Run `mission ledger mission/app --verify`. A FAIL or DO line is your first job.
+3. Run `git log --oneline -10` and `git status --short`.
+4. In `app/`: `bun run check:plain` must print `tinker check: OK`; run heavy checks on the job runner.
