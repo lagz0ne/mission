@@ -93,6 +93,12 @@ Shapes:
   reply to create lead 6368941 sent 03:36 lists 9 points; start, --check, claims, retire and status assume the one main
   folder (lead-cmds.ts:57, ledger-cmds.ts:25, missionPage, claims.ts:86, lead-cmds.ts:273). Build once the spec
   settles path and branch, where checks run, and which copy of handoff and page is the truth.
+- 12-11 later: worktrees built (not live): f51c917 (MT1, MT2 check folder, MT3, MT5 retire guard; Fable 3 rounds, all
+  fixed) and d7263cc (MT4: who inside a worktree). Agreed with create lead 6368941: branches m-<slug> and t-<task>,
+  setup `bun install --frozen-lockfile`, live when m: throughput (cc5bd65) says ship.sh ships from a worktree, then the
+  human's yes, then config worktrees.create + the switch, all missions at once. Waiting on the human: the texts of MT2
+  (proof once landed), MT6 (status line), MT7 (mission worktree command), MT8 (rules line). Subagents: no rule (the
+  human 12-11); depth 1 in settings.json is the guard; 7-day use in work tmp agents-research/.
 - note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
   the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
   Measured 12-05 04:35 (notes-read on 12 lead transcripts, 24 h): 22 showings (hook 14, leg show 5, leg now 3) vs the
