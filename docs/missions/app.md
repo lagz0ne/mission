@@ -31,6 +31,14 @@ Duke has not yet agreed to this page.
 8. Plugins: Mission hosts Paseo plugin client bundles unchanged (the `@getpaseo/plugin/client` API), and genui runs in
    it: ui blocks in the agent timeline, its slash commands, ⌘K items, composer pill, settings, screen, rail item and
    workspace panel. Duke, 2026-12-11: plugins are in today's plan, because people use them already.
+9. Battery: Duke uses Mission as a PWA on his phone, and Paseo's app drains the battery by rendering again and
+   again. Mission draws a part again only when its own data changes; a streaming reply redraws at most once a frame;
+   nothing ticks or listens while the app is hidden. A render-count bench in this repo shows it, beside the same
+   steps in Paseo. Duke, 2026-12-11.
+10. Fast: "freaking fast, highly optimized strategically" (Duke, 2026-12-11). Each screen's first data is in the HTML,
+    the start JS stays small (heavy parts such as the plugin runtime load on first use), the PWA opens from a
+    service-worker cache, long lists draw only what is on screen. The bench measures first screen, input delay and
+    start JS on a phone-class CPU profile, beside Paseo's app.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
