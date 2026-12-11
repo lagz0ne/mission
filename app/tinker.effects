@@ -1,4 +1,6 @@
 # tinker.effects 1
+ledgers.detail found writes{}
+ledgers.detail missing writes{}
 ledgers.focus value writes{}
 ledgers.leadState value writes{}
 ledgers.mission value writes{}

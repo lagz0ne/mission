@@ -81,7 +81,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       sink,
       // The board: one call, read from the ledgers on each ask.
       store,
-      board.api({ implement: { "board.read": store.read } }),
+      board.api({ implement: { "board.read": store.read, "mission.read": store.detail } }),
       // The live board: the missions, written as the ledgers change, read by each tab.
       board.live({ serve: true }),
       socket,

@@ -131,9 +131,8 @@ function LeadDot({ status }: { status: string }) {
 }
 
 /**
- * The mission's key: its lead's state as a dot, and a link to its lead's chat while one is open in
- * Paseo. Its lead is the agent labelled as this mission's lead, the newest first. Paseo down: no
- * dot, no link.
+ * The mission's key, a link that opens its sheet, after its lead's state as a dot. Its lead is the
+ * agent labelled as this mission's lead, the newest first. Paseo down: no dot.
  */
 function Key({ project, slug, quiet }: { project: string; slug: string; quiet: boolean }) {
   const lead = useData(agents, (list) => {
@@ -157,13 +156,9 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
   return (
     <span className={cn("flex min-w-0 items-center gap-2", quiet && "text-muted-foreground")}>
       <LeadDot status={status} />
-      {id ? (
-        <Link to="/agents/$agent" params={{ agent: id }} className="truncate hover:underline">
-          {name}
-        </Link>
-      ) : (
-        <span className="truncate">{name}</span>
-      )}
+      <Link to="/" search={{ m: `${project}/${slug}` }} className="truncate hover:underline">
+        {name}
+      </Link>
     </span>
   );
 }

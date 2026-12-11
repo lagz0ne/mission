@@ -65,7 +65,52 @@ export const missions = data({
 /** The live board: `missions`, served to each tab that reads it. */
 export const boardLive = remoteData({ missions });
 
-/** The board's one call: the page asks, the server reads the ledgers. */
+/** A note on a leg: when, and what. */
+export const note = z.object({ at: z.string(), text: z.string() });
+
+/** A stream on a leg: open or closed, its last line, its check and the check's last result. */
+export const stream = z.object({
+  stream: z.string(),
+  open: z.boolean(),
+  at: z.string(),
+  last: z.string(),
+  check: z.string(),
+  proof: z.string(),
+  result: z.string(),
+  resultAt: z.string(),
+});
+
+/** A leg in full: its goal (its first text), its last word, its notes (newest first), its streams. */
+export const legDetail = z.object({
+  leg: z.string(),
+  state: legState,
+  goal: z.string(),
+  text: z.string(),
+  since: z.string(),
+  notes: z.array(note),
+  streams: z.array(stream),
+});
+
+export type LegDetail = z.infer<typeof legDetail>;
+
+/** One mission in full, as `mission leg show` reads each of its legs; `missing` for no such ledger. */
+export const detail = z.union([
+  z.object({
+    kind: z.literal("found"),
+    project: z.string(),
+    slug: z.string(),
+    legs: z.array(legDetail),
+  }),
+  z.object({ kind: z.literal("missing") }),
+]);
+
+export type Detail = z.infer<typeof detail>;
+
+/** The board's calls: the whole board, and one mission in full. The server reads the ledgers. */
 export const boardApi = rpc({
   "board.read": { input: z.object({}), output: board },
+  "mission.read": {
+    input: z.object({ project: z.string(), slug: z.string() }),
+    output: detail,
+  },
 });

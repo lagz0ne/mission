@@ -1,4 +1,5 @@
 # tinker.graph 4
+ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
 ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.leadState,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ??} own{7} depth{2} reach{5} weight{13}
@@ -19,6 +20,8 @@ shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.
 view src/board/board-screen.tsx#BoardScreen reads{?,shell.project.get} runs{shell.pick,shell.setPalette}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
+view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
+view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.reach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{?,paseo.agents.get,paseo.chat.feeds.of,paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#Composer reads{paseo.plugins.running.get} runs{paseo.chat.say}
@@ -40,10 +43,10 @@ view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setPalette,shell.toggleTheme}
 view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.toggleTheme}
 capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
-capsule board.api exports{answer=rpc.answer,board.read=board.api/board.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.api exports{answer=rpc.answer,board.read=board.api/board.read,mission.read=board.api/mission.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule ledgers exports{follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
+capsule ledgers exports{detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,listAgents=paseo.agents.list,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{clientId,go,store,url} hooks{start}
 capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,palette=shell.palette,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,toggleTheme=shell.toggleTheme} governs{} config{} hooks{start}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
@@ -51,4 +54,4 @@ hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{33} lines{3872}
+outside tests files{33} lines{3903}

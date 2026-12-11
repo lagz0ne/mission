@@ -304,7 +304,7 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
  * The message box. Enter sends, Shift+Enter breaks the line. A message that starts with a plugin's slash command
  * goes to that plugin, as in Paseo; the commands show under the box.
  */
-function Composer({ agent }: { agent: string }) {
+export function Composer({ agent }: { agent: string }) {
   const send = useRun(say);
   const all = useData(running);
   const pills = Object.values(all).some((one) =>

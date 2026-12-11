@@ -49,8 +49,11 @@ const index = createRoute({
   loader: ({ context }) => {
     void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
   },
+  // `?m=<project>/<slug>` opens that mission in a sheet over the list.
+  validateSearch: (search: Record<string, unknown>): { m?: string } =>
+    typeof search.m === "string" ? { m: search.m } : {},
   // The screen lives in its own module, so Fast Refresh swaps it in place.
-  component: BoardScreen,
+  component: () => <BoardScreen open={index.useSearch().m} />,
 });
 
 const asks = createRoute({

@@ -21,7 +21,7 @@ async function joined(dir: string) {
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       store,
-      board.api({ implement: { "board.read": store.read } }),
+      board.api({ implement: { "board.read": store.read, "mission.read": store.detail } }),
       memory.server({ services: [board.api] }),
     ],
   }).ready;
@@ -81,6 +81,39 @@ test("what waits on the human is every leg in state ask", async () => {
     }),
   );
 
+  await tab.close();
+  await server.close();
+});
+
+test("one mission in full: each leg with its goal, notes and streams; no such ledger is missing", async () => {
+  const { server, tab } = await joined(fixtures);
+  const got = await tab.run(board.api["mission.read"], {
+    input: { project: "alpha", slug: "temuro-gozako" },
+  });
+  if (got.kind !== "found") throw new Error(`temuro-gozako: ${got.kind}`);
+
+  const wonago = got.legs.find((l) => l.leg === "wonago");
+  expect(wonago).toEqual(
+    expect.objectContaining({
+      state: "now",
+      // the leg's first text is its goal, as `mission leg show` prints it; its last word is `text`
+      goal: "B1: Wonago (794) cahe KI.Wonago.B5-B7; fojo .wonago tu puvel, mire, nelag, digabe, jetoma",
+    }),
+  );
+  // its own stream, and one named for it by the tools' word rule (`<x>.wonago`)
+  expect(wonago?.streams.map((s) => [s.stream, s.open, s.check, s.result])).toEqual([
+    ["wonago.wuca", true, "true 7634447126", ""],
+    ["lodu.wonago", true, "true 5647977324", "ok"],
+  ]);
+  expect(got.legs.map((l) => l.leg)).toContain("civow-ratotes");
+
+  for (const slug of ["no-such-one", "reporter"]) {
+    expect(await tab.run(board.api["mission.read"], { input: { project: "alpha", slug } })).toEqual(
+      {
+        kind: "missing",
+      },
+    );
+  }
   await tab.close();
   await server.close();
 });

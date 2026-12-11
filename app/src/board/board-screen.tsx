@@ -1,5 +1,6 @@
 import { useData, useRun } from "@tinkered/react";
 import { RotateCcw, Search } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -9,8 +10,12 @@ import { TopBar } from "@/shell/top-bar";
 import { order } from "./list";
 import { MissionRow } from "./mission-row";
 
+const MissionSheet = lazy(() =>
+  import("./mission-sheet").then((m) => ({ default: m.MissionSheet })),
+);
+
 /** Missions: one list in three bands (asks, moving, quiet), a hairline of ink where a band starts. */
-export function BoardScreen() {
+export function BoardScreen({ open }: { open?: string }) {
   const shown = useData(project);
   const lines = useData(order({ project: shown }));
   const choose = useRun(pick);
@@ -93,6 +98,11 @@ export function BoardScreen() {
           </ul>
         )}
       </div>
+      {open ? (
+        <Suspense fallback={null}>
+          <MissionSheet open={open} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

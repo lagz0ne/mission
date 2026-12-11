@@ -1,7 +1,7 @@
 import { watch } from "node:fs";
 
 import { host } from "@repo/src/mission/deps.ts";
-import { legs, readLedger } from "@repo/src/mission/ledger.ts";
+import { legOf, legs, legSpan, lstate, readLedger } from "@repo/src/mission/ledger.ts";
 import { text } from "@repo/src/mission/text.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -74,7 +74,7 @@ export const missionOf = operation({
       .filter(
         (l) => l.by !== "mission" && (l.leg === now || String(l.stream).split(".")[0] === now),
       )
-      .map((l) => d.text.S(l.text))
+      .map((l) => d.text.txt(l.text))
       .findLast((t) => t !== "");
 
     return {
@@ -133,6 +133,59 @@ export const readBoard = operation({
       ),
     );
     return { projects, asks };
+  },
+});
+
+/** One mission in full: each leg with its goal, last word, notes and streams, as `mission leg show`. */
+export const detailOf = operation({
+  label: "ledgers.detail",
+  input: boardApi["mission.read"].input,
+  depends: {
+    dir: ledgerDir,
+    host: host.required,
+    readLedger,
+    legs,
+    legSpan,
+    lstate,
+    legOf,
+    text,
+    stateOf,
+  },
+  run: (d, { input }) => {
+    const there =
+      d.host.get().list(`${d.dir}/${input.project}`)?.includes(`${input.slug}.jsonl`) ?? false;
+    if (!there || input.slug === "reporter") return { kind: "missing" } as const;
+
+    const lines = d.readLedger.run({ input: `${d.dir}/${input.project}/${input.slug}.jsonl` });
+    const streams = d.lstate.run({ input: lines }).map((x) => ({
+      leg: x.leg,
+      stream: x.stream,
+      open: x.open,
+      at: x.at,
+      last: d.text.txt(x.last),
+      check: x.check,
+      proof: x.proof,
+      result: x.res,
+      resultAt: x.res_at,
+    }));
+    const road = d.legs.run({ input: lines }).map((g) => {
+      const span = d.legSpan.run({ input: { lines, leg: g.leg } });
+      return {
+        leg: g.leg,
+        state: d.stateOf.run({ input: g.state }),
+        goal: d.text.txt(lines[span.seg]?.text ?? g.text),
+        text: d.text.txt(g.text),
+        since: g.since,
+        notes: span.notes.map((n) => ({ at: d.text.txt(n.t), text: d.text.txt(n.text) })).reverse(),
+        streams: streams
+          .filter((x) =>
+            d.legOf.run({ input: { stream: x.stream, leg: g.leg, by: "mine", streamLeg: x.leg } }),
+          )
+          .map(({ leg: _leg, ...x }) => x),
+      };
+    });
+
+    return { kind: "found", project: input.project, slug: input.slug, legs: road } as const;
   },
 });
 
@@ -211,13 +264,13 @@ export const follow = resource({
 
 /**
  * The ledgers on the server. The cmd gives the folder and the host of the mission tools, and
- * fills the board's call with `read`: `board.api({ implement: { "board.read": ledgers.read } })`.
+ * fills the board's calls: `board.api({ implement: { "board.read": ledgers.read, "mission.read": ledgers.detail } })`.
  * From its start it keeps the live board (`board.live`) as the ledgers change.
  */
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard, follow },
+  exports: { read: readBoard, detail: detailOf, follow },
   hooks: {
     async start({ next, load }) {
       const done = await next();

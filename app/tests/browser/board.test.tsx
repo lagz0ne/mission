@@ -127,11 +127,14 @@ test("the Missions list: three bands, a row that follows its mission, and a link
     true,
   ]);
 
-  // A lead that runs: its dot, and the key opens its chat.
+  // A lead that runs: its dot. Each key opens its mission's sheet, with a lead or not.
   const app = element.querySelector("[data-mission='mission/app']");
   expect(app?.querySelector("[aria-label='Lead running']")).not.toBeNull();
-  expect(app?.querySelector("a")?.getAttribute("href")).toBe("/agents/lead-1");
-  expect(element.querySelector("[data-mission='mission/asks'] a")).toBeNull();
+  expect(app?.querySelector("a")?.getAttribute("href")).toBe("/?m=mission%2Fapp");
+  expect(element.querySelector("[data-mission='mission/asks'] a")?.getAttribute("href")).toBe(
+    "/?m=mission%2Fasks",
+  );
+  expect(element.querySelector("[data-mission='mission/asks'] [aria-label^='Lead']")).toBeNull();
 
   // The server writes the mission again: its row says the new line.
   await act(async () => write.set(mission("app", "now", "2026-12-11T12:05:00Z", "rows draw once")));
