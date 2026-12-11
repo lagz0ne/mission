@@ -102,7 +102,10 @@ Shapes:
   Differs from the spec, to tell create's lead: MT2 counts a worktree only behind origin/main as landed (the spec
   said 0 behind); MT7 moves no tag at once: mission worktree writes "worktree made: <dir> on <branch>; ...", the live
   lead keeps its folder until it retires, and the next start takes the worktree (its old workspace is archived by
-  retire as before). Not pushed. Subagents: no rule (the
+  retire as before). LIVE 12-11 06:01 (the human's yes): config worktrees.create (setup bun install --frozen-lockfile;
+  backup config.json.bak.wt-20261211), bin built from 40880da, switch.ts to. Undo: take the worktrees line out of the
+  config (switch.ts back goes to the bash CLI). m: throughput told: mission start makes the worktree, spawn.sh calls it.
+  Push waits on mission/app's word (its 4 commits are on the same main). Subagents: no rule (the
   human 12-11); depth 1 in settings.json is the guard; 7-day use in work tmp agents-research/.
 - note-kinds: live since 12-04 04:29 UTC (bin 12fc83a via switch.ts, the human's yes). ~/.local/bin/lead-ledger.sh prints
   the now leg's card after a compaction (leads only, `MISSION_VIA=hook`, 5 s, if-form; backup in the work tmp folder).
