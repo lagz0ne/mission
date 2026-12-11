@@ -40,6 +40,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   Bench, median of 5, Lighthouse's phone profile, rough: chat ready 2.6 s vs Paseo 38.3 s (cached 1.8 vs 8.8);
   start JS 176 KB vs 4 MB; hidden 10 s: 0 React commits vs 5. Numbers in the bench leg's notes.
 
+- Sign-in gate (3164897): a built server makes a random password at its first start (APP_PASSWORD_FILE,
+  default the user's config folder, mission/app-password, mode 600; it prints the path, never the password);
+  HMAC-signed cookie, 30 days; screens go to /login, socket calls are refused without it.
+  `scripts/check-gate.ts` proves it on the built server. HOST sets the listen address (c9422d1).
+
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 
@@ -47,8 +52,9 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. host (Done when 11): the built server as a service on its own subdomain (asked of the hub; the name is
-   in the hub request), behind a password the server makes at first start.
+2. host (Done when 11): asked of the hub in the queue (`hubq mine --from mission`); the hub runs the binary
+   as a service, routes the subdomain to it and gives Duke the password. When it is closed: run the stream's
+   check (`mission ledger mission/app --verify`) and the phone-profile bench against the live origin.
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
@@ -66,6 +72,7 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - A message to a running agent steers (Paseo's default); tests that expect `agent.send` need an idle agent.
 - A module the start code imports must not import a lazy one: `seed` lives in `state.ts`, not `feed.ts`
   (importing it from the feed put the feed in the start code, +2.8 KB).
+- A built server has the gate on: a local run (the bench, check-sw) sets APP_GATE=off.
 - A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
   run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
 
