@@ -53,6 +53,8 @@ async function start(collector: string) {
       OTEL_SERVICE_NAME: "binary-test",
       VICTORIA_TRACES_URL: `${collector}/traces`,
       VICTORIA_LOGS_URL: `${collector}/logs`,
+      // no daemon here: the server starts and serves while its link to Paseo waits
+      PASEO_URL: "ws://127.0.0.1:9/ws",
     },
     stdout: "pipe",
     stderr: "inherit",

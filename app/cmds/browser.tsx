@@ -10,6 +10,7 @@ import { telemetry } from "~/components/telemetry";
 
 import { board } from "@/board";
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
 import { routeTree } from "@/routes";
 
 import "@/style.css";
@@ -31,6 +32,9 @@ const app = createScope({
     board.api({ remote: ws.client }),
     // The frame: the project shown and the theme.
     shell(),
+    // Paseo through the server: its agents live, and its calls.
+    bridge.live({ read: ws.client }),
+    bridge.api({ remote: ws.client }),
     // Paseo: its daemon through this origin, and its plugins.
     paseo({
       url: `${location.origin.replace(/^http/, "ws")}/paseo/ws`,

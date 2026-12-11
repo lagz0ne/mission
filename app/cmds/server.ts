@@ -11,6 +11,8 @@ import { telemetry } from "~/components/telemetry/index.server";
 
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
+import { bridge } from "@/paseo/bridge";
+import { paseoServer } from "@/paseo/bridge.server";
 
 import { pages } from "./pages";
 
@@ -22,6 +24,8 @@ import { pages } from "./pages";
 const defaults = {
   PORT: "4318",
   APP_LEDGER_DIR: new URL("../../test/fixtures/ledgers", import.meta.url).pathname,
+  /** Paseo's daemon at its own default port; the server holds the one link to it. */
+  PASEO_URL: "ws://127.0.0.1:6767/ws",
 };
 
 /** The host starts the server; importing this command opens nothing. */
@@ -52,7 +56,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
 
   const socket = ws.server({
     path: "/rpc",
-    services: [board.api, board.live],
+    services: [board.api, board.live, bridge.api, bridge.live],
     origin,
   });
   const table = routes({
@@ -67,6 +71,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
   });
+  // Paseo: the server holds the one link to the daemon (`PASEO_URL`); tabs get what they need.
+  const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL });
   const app = createScope({
     signal,
     capsules: [
@@ -81,9 +87,19 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       sink,
       // The board: one call, read from the ledgers on each ask.
       store,
-      board.api({ implement: { "board.read": store.read, "mission.read": store.detail, "ask.answer": store.answer } }),
+      board.api({
+        implement: {
+          "board.read": store.read,
+          "mission.read": store.detail,
+          "ask.answer": store.answer,
+        },
+      }),
       // The live board: the missions, written as the ledgers change, read by each tab.
       board.live({ serve: true }),
+      // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
+      daemonSide,
+      bridge.api({ implement: { "agent.send": daemonSide.send } }),
+      bridge.live({ serve: true }),
       socket,
       table,
     ],

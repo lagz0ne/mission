@@ -17,10 +17,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
-import { agents, type Agent } from "./chat";
+import { bridge } from "./bridge";
+import { agents } from "./chat";
+import type { Agent } from "./contract";
 import { feeds, follow, order, say, shown, type Block, type Line } from "./feed";
 import { Heading } from "./screens";
-import { reach, running, type Of, type Running } from "./state";
+import { running, type Of, type Running } from "./state";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
 const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
@@ -44,7 +46,7 @@ function Dot({ agent }: { agent: Agent }) {
 /** The daemon's agents, newest first; a row opens its chat. */
 export function AgentsScreen() {
   const list = useData(agents);
-  const out = useData(reach, (state) => state === "out");
+  const out = useData(bridge.live.reach, (state) => state === "out");
   return (
     <>
       <TopBar>

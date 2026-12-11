@@ -9,9 +9,6 @@ export type CatalogEntry = Awaited<ReturnType<DaemonClient["getPluginCatalog"]>>
 /** A plugin as the daemon lists it: its name, status and version. */
 export type PluginInfo = Awaited<ReturnType<DaemonClient["listPlugins"]>>[number];
 
-/** An agent as the daemon lists it, with its project. */
-export type AgentEntry = Awaited<ReturnType<DaemonClient["fetchAgents"]>>["entries"][number];
-
 /** The newest page of an agent's timeline, its items whole (the daemon's projection). */
 export type TimelinePage = Awaited<ReturnType<DaemonClient["fetchAgentTimeline"]>>;
 
@@ -23,11 +20,9 @@ export type TimelineMessage = Parameters<Parameters<DaemonClient["subscribeAgent
 
 /** What Mission asks of the Paseo daemon. A test fakes this shape, not the client. */
 export type Daemon = {
-  agents(): Promise<readonly AgentEntry[]>;
   timeline(agent: string, limit: number): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
   follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
-  send(agent: string, text: string): Promise<unknown>;
   catalog(): Promise<readonly CatalogEntry[]>;
   plugins(): Promise<readonly PluginInfo[]>;
   invoke(plugin: string, method: string, input: unknown): Promise<unknown>;
@@ -57,8 +52,6 @@ export const daemon = resource({
     defer(() => client.close());
     await client.connect().catch(() => undefined);
     return {
-      agents: async () =>
-        (await client.fetchAgents({ sort: [{ key: "updated_at", direction: "desc" }] })).entries,
       timeline: (agent, limit) =>
         client.fetchAgentTimeline(agent, { direction: "tail", limit, projection: "projected" }),
       follow: (agent, listener) => {
@@ -67,7 +60,6 @@ export const daemon = resource({
         followed.ready.catch(() => undefined);
         return followed;
       },
-      send: (agent, text) => client.sendAgentMessage(agent, text),
       catalog: () => client.getPluginCatalog(),
       plugins: () => client.listPlugins(),
       invoke: (plugin, method, input) => client.invokePluginRpc(plugin, method, input),

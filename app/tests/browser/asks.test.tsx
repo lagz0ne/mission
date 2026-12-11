@@ -20,6 +20,8 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
+
 const leg = (name: string, state: Mission["legs"][number]["state"], text = `${name} text`) => ({
   leg: name,
   state,
@@ -36,8 +38,28 @@ const mission = (slug: string, legs: Mission["legs"], last: string): Mission => 
   focus: { leg: "x", text: "x", more: 0 },
 });
 
-// One lead in Paseo, the lead of mission/app; it keeps what it is sent.
-const sent: string[][] = [];
+// One lead in Paseo, the lead of mission/app, as the server's link to the daemon lists it; it keeps
+// what it is sent.
+const lead = fakeLink(
+  JSON.parse(
+    JSON.stringify([
+      {
+        agent: {
+          id: "lead-1",
+          title: "m: mission/app",
+          status: "idle",
+          provider: "claude",
+          workspaceId: "w1",
+          cwd: "/repo",
+          createdAt: "2026-12-11T10:00:00Z",
+          updatedAt: "2026-12-11T12:00:00Z",
+          labels: { role: "lead", project: "mission", mission: "app" },
+        },
+        project: { projectName: "mission" },
+      },
+    ]),
+  ),
+);
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -48,31 +70,8 @@ const daemon: Daemon = {
   },
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  agents: async () =>
-    JSON.parse(
-      JSON.stringify([
-        {
-          agent: {
-            id: "lead-1",
-            title: "m: mission/app",
-            status: "idle",
-            provider: "claude",
-            workspaceId: "w1",
-            cwd: "/repo",
-            createdAt: "2026-12-11T10:00:00Z",
-            updatedAt: "2026-12-11T12:00:00Z",
-            labels: { role: "lead", project: "mission", mission: "app" },
-          },
-          project: { projectName: "mission" },
-        },
-      ]),
-    ),
   timeline: () => Promise.reject(new Error("no timelines in this test")),
   follow: () => () => undefined,
-  send: async (agent, text) => {
-    if (text.endsWith("unsent")) throw new Error("Paseo is down");
-    sent.push([agent, text]);
-  },
 };
 
 // The server's side of the calls: answers kept here; "too late" is refused, as for a leg moved on.
@@ -108,12 +107,15 @@ const api = board.api({
 });
 
 test("Asks: every ask leg, answered on its leg and to its mission's lead", async () => {
+  const paseoSide = serverSide(lead.link);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
       api,
-      memory.server({ services: [board.live, board.api] }),
+      ...paseoSide.capsules,
+      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
     ],
+    presets: paseoSide.presets,
   }).ready;
   const write = server.controller(missions);
   write.set(
@@ -137,13 +139,13 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
       exits({ store: localStorage }),
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
+      ...tabSide(),
       board.api({ remote: memory.client }),
       shell(),
       backend,
     ],
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
-  expect(await tab.run(backend.listAgents)).toEqual({ kind: "listed", agents: 1 });
 
   const root = createRootRoute();
   const router = createRouter({
@@ -185,14 +187,14 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await reply(0, "yes, keep it");
   await expect.poll(() => ask(0).textContent).toContain("Sent");
   expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
-  expect(sent).toEqual([
-    ["lead-1", "Answer to ask logo (on the leg as a human: note): yes, keep it"],
+  expect(lead.sent).toEqual([
+    "lead-1: Answer to ask logo (on the leg as a human: note): yes, keep it",
   ]);
 
   // No lead: it stays on the leg for the next one; nothing is sent.
   await reply(2, "the narrow one");
   await expect.poll(() => ask(2).textContent).toContain("On the leg, for its next lead");
-  expect(sent).toHaveLength(1);
+  expect(lead.sent).toHaveLength(1);
 
   // On the leg, but Paseo did not take it; and a leg the server refuses.
   await reply(1, "unsent");

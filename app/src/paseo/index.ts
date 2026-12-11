@@ -1,6 +1,6 @@
 import { capsule } from "@tinkered/core";
 
-import { agents, listAgents } from "./chat";
+import { agents, copyAgents } from "./chat";
 import { clientId, daemon, url } from "./daemon";
 import { host } from "./host";
 import { approvalsKey, approve, launch, revoke, sync } from "./plugins";
@@ -31,11 +31,12 @@ export const paseo = capsule({
     approve,
     revoke,
     agents,
-    listAgents,
   },
   hooks: {
-    async start({ next, run, config }) {
+    async start({ next, run, load, config }) {
       await next();
+      // The agents, live from Mission's server; the board, asks and chats read them.
+      await load(copyAgents, { role: "worker", explain: "Keeps the agents as the server says" });
       // Approved plugins start beside the first screen, which waits for no socket. No approval, no socket.
       if ((config.store.getItem(approvalsKey) ?? "[]") === "[]") return;
       void run(sync, {}, { role: "worker", explain: "Start the approved plugins" }).catch(

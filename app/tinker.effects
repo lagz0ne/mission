@@ -9,8 +9,6 @@ ledgers.mission value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.stateOf value writes{}
-paseo.agents.list listed writes{paseo.agents,paseo.reach}
-paseo.agents.list unreachable writes{paseo.reach}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
@@ -21,6 +19,9 @@ paseo.plugins.revoke revoked writes{paseo.plugins.approved}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
+paseo.server.agent value writes{}
+paseo.server.send failed writes{}
+paseo.server.send sent writes{}
 shell.flipPalette value writes{shell.palette}
 shell.pick value writes{shell.project}
 shell.setPalette value writes{shell.palette}

@@ -1,13 +1,15 @@
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { feeds, follow, order, say, screen, shown, type Screen } from "@/paseo/feed";
 import type { Host } from "@/paseo/host";
 import { running } from "@/paseo/state";
+
+import { fakeLink, joined } from "./browser/paseo-side";
 
 // The daemon's shapes, as JSON: a test gives the fields a chat reads, not all the daemon sends.
 const entry = JSON.parse(
@@ -59,8 +61,9 @@ const timeline = (item: object) => ({ type: "timeline", provider: "claude", item
 /** A daemon with one agent; `emit` sends a stream event to whoever follows it. */
 function fakeDaemon(down = false) {
   const listeners = new Set<(message: TimelineMessage) => void>();
-  const sent: string[] = [];
   const reads = { timeline: 0 };
+  // the server's link to it: the agents list and the messages
+  const side = fakeLink([entry], down);
 
   const fail = () => Promise.reject(new Error("connect ECONNREFUSED"));
   const daemon: Daemon = {
@@ -73,7 +76,6 @@ function fakeDaemon(down = false) {
     api: () => {
       throw new Error("no Paseo API in this test");
     },
-    agents: async () => (down ? fail() : [entry]),
     timeline: async () => {
       reads.timeline += 1;
       return down ? fail() : page;
@@ -82,13 +84,9 @@ function fakeDaemon(down = false) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    send: async (agent, text) => {
-      if (text === "boom") throw new Error("agent a1 is closed");
-      sent.push(`${agent}: ${text}`);
-    },
   };
   const emit = (message: TimelineMessage) => listeners.forEach((listener) => listener(message));
-  return { daemon, sent, reads, listeners, emit };
+  return { daemon, sent: side.sent, reads, listeners, emit, link: side.link, tell: side.tell };
 }
 
 /** A tab whose frames run when the test draws, and that the test hides and shows. */
@@ -135,22 +133,35 @@ const noHost: Host = {
   stop: async () => undefined,
 };
 
-async function start(daemon: Daemon, tab = fakeScreen()) {
+async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen()) {
   const backend = paseo({
     url: "ws://test/paseo/ws",
     clientId: "test",
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
   });
-  const live = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), backend],
+  const live = await joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [backend],
     presets: [
-      preset(backend.daemon, async () => daemon),
+      preset(backend.daemon, async (): Promise<Daemon> => fake.daemon),
       preset(backend.host, async () => noHost),
       preset(screen, () => tab.screen),
     ],
-  }).ready;
+  });
   return { backend, live, tab };
+}
+
+/** What a live cell of the server says once it says `want`; reading it holds its stream open. */
+async function says<T>(
+  live: Awaited<ReturnType<typeof start>>["live"],
+  cell: { get(): T; watch(listener: () => void): () => void },
+  want: T,
+) {
+  const stop = cell.watch(() => undefined);
+  await expect.poll(() => cell.get()).toEqual(want);
+  stop();
+  void live;
 }
 
 /** Opens a chat as its screen does: reading the feed holds it. */
@@ -162,38 +173,42 @@ function openChat(live: Awaited<ReturnType<typeof start>>["live"]) {
   return { release, order: ids, line };
 }
 
-test("the agents list comes from the daemon; out of reach, it says so", async () => {
-  const { backend, live } = await start(fakeDaemon().daemon);
-  expect(await live.run(backend.listAgents)).toEqual({ kind: "listed", agents: 1 });
-  expect(live.resolve(backend.agents).get()).toEqual([
-    {
-      id: "a1",
-      title: "m: mission/app",
-      status: "running",
-      provider: "claude",
-      project: "mission",
-      workspaceId: "w1",
-      cwd: "/repo",
-      model: "a-model",
-      createdAt: "2026-12-11T10:00:00Z",
-      updatedAt: "2026-12-11T12:00:00Z",
-      attention: false,
-      labels: { role: "lead", project: "mission", mission: "app" },
-    },
-  ]);
-  expect(live.resolve(backend.reach).get()).toBe("on");
+test("the agents come live from the server's link to the daemon; out of reach, it says so", async () => {
+  const fake = fakeDaemon();
+  const { backend, live } = await start(fake);
+  const row = {
+    id: "a1",
+    title: "m: mission/app",
+    status: "running",
+    provider: "claude",
+    project: "mission",
+    workspaceId: "w1",
+    cwd: "/repo",
+    model: "a-model",
+    createdAt: "2026-12-11T10:00:00Z",
+    updatedAt: "2026-12-11T12:00:00Z",
+    attention: false,
+    labels: { role: "lead", project: "mission", mission: "app" },
+  };
+  await expect.poll(() => live.resolve(backend.agents).get()).toEqual([row]);
+  await says(live, live.resolve(bridge.live.reach), "on");
+
+  // the daemon says an agent changed, then that one went
+  fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
+  await expect.poll(() => live.resolve(backend.agents).get()).toEqual([{ ...row, status: "idle" }]);
+  fake.tell({ kind: "remove", id: "a1" });
+  await expect.poll(() => live.resolve(backend.agents).get()).toEqual([]);
   await live.close();
 
-  const down = await start(fakeDaemon(true).daemon);
-  const answer = await down.live.run(down.backend.listAgents);
-  expect(answer.kind === "unreachable" && answer.error).toContain("ECONNREFUSED");
-  expect(down.live.resolve(down.backend.reach).get()).toBe("out");
+  const down = await start(fakeDaemon(true));
+  await says(down.live, down.live.resolve(bridge.live.reach), "out");
+  expect(down.live.resolve(down.backend.agents).get()).toEqual([]);
   await down.live.close();
 });
 
 test("a message goes to its agent; a refusal says why", async () => {
   const fake = fakeDaemon();
-  const { live } = await start(fake.daemon);
+  const { live } = await start(fake);
 
   expect(await live.run(say, { input: { agent: "a1", text: "Go on" } })).toEqual({
     kind: "sent",
@@ -206,7 +221,7 @@ test("a message goes to its agent; a refusal says why", async () => {
 
 test("a chat reads the newest items, then draws streamed chunks once a frame", async () => {
   const fake = fakeDaemon();
-  const { live, tab } = await start(fake.daemon);
+  const { live, tab } = await start(fake);
   const chat = openChat(live);
 
   // Nothing is read in the build itself: the first read waits for a frame.
@@ -279,7 +294,7 @@ test("a chat reads the newest items, then draws streamed chunks once a frame", a
 
 test("a hidden tab follows nothing; shown again, it reads the timeline again", async () => {
   const fake = fakeDaemon();
-  const { live, tab } = await start(fake.daemon);
+  const { live, tab } = await start(fake);
   const chat = openChat(live);
   await tab.draw();
   expect(fake.listeners.size).toBe(1);
@@ -301,7 +316,7 @@ test("a hidden tab follows nothing; shown again, it reads the timeline again", a
 });
 
 test("a chat out of reach says why", async () => {
-  const { live, tab } = await start(fakeDaemon(true).daemon);
+  const { live, tab } = await start(fakeDaemon(true));
   const chat = openChat(live);
   await tab.draw();
 
@@ -311,7 +326,7 @@ test("a chat out of reach says why", async () => {
 });
 
 test("a plugin's transformer turns a line into its blocks; a throw leaves the line as it was", async () => {
-  const { live, tab } = await start(fakeDaemon().daemon);
+  const { live, tab } = await start(fakeDaemon());
   const chat = openChat(live);
   await tab.draw();
 
@@ -362,8 +377,8 @@ test("a plugin's transformer turns a line into its blocks; a throw leaves the li
 
 test("a slash command goes to its plugin, told of the agent; a throw says why", async () => {
   const fake = fakeDaemon();
-  const { backend, live } = await start(fake.daemon);
-  await live.run(backend.listAgents);
+  const { backend, live } = await start(fake);
+  await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
 
   const told: object[] = [];
   live.controller(running).set({

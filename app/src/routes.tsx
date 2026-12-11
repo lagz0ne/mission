@@ -47,10 +47,6 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  // Each mission's lead, from Paseo: not waited for, so the list shows from the ledgers first.
-  loader: ({ context }) => {
-    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
-  },
   // `?m=<project>/<slug>` opens that mission in a sheet over the list.
   validateSearch: (search: Record<string, unknown>): { m?: string } =>
     typeof search.m === "string" ? { m: search.m } : {},
@@ -62,19 +58,13 @@ const index = createRoute({
 const asks = createRoute({
   getParentRoute: () => root,
   path: "/asks",
-  loader: ({ context }) => {
-    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
-  },
   component: () => <AsksScreen />,
 });
 
-// Agents: each visit reads the daemon's list again. The page shows at once; the list fills in.
+// Agents: the daemon's list, live from Mission's server.
 const agents = createRoute({
   getParentRoute: () => root,
   path: "/agents",
-  loader: ({ context }) => {
-    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
-  },
   component: () => <AgentsScreen />,
 });
 
@@ -82,9 +72,6 @@ const agents = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: "/agents/$agent",
-  loader: ({ context }) => {
-    void context.scope.run(paseo.listAgents, {}).catch(() => undefined);
-  },
   component: () => <ChatScreen {...chat.useParams()} />,
 });
 

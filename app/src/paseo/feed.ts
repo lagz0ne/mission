@@ -1,6 +1,7 @@
 import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { daemon, type TimelineItem, type TimelineMessage, type TimelinePage } from "./daemon";
 import { running } from "./state";
@@ -349,8 +350,8 @@ export const say = operation({
     agent: z.string().check(z.minLength(1)),
     text: z.string().check(z.minLength(1)),
   }),
-  depends: { daemon, running, agents },
-  run: async ({ daemon, running, agents }, { input }) => {
+  depends: { send: bridge.api["agent.send"], running, agents },
+  run: async ({ send, running, agents }, { input }) => {
     const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input.text) ?? [];
     const command = Object.values(running)
       .flatMap((one) =>
@@ -435,10 +436,7 @@ export const say = operation({
         : ({ kind: "failed", error: failed } as const);
     }
 
-    const error = await daemon.send(input.agent, input.text).then(
-      () => undefined,
-      (failed: unknown) => String(failed),
-    );
-    return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
+    // through Mission's server, as `mission send` sends it
+    return send.run({ input: { agent: input.agent, text: input.text } });
   },
 });

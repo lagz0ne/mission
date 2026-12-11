@@ -1,11 +1,12 @@
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import type { Bundle, Host } from "@/paseo/host";
+
+import { fakeLink, joined } from "./browser/paseo-side";
 
 const genui = { id: "genui", clientBundle: "(function(require){})", clientBundleHash: "a1" };
 
@@ -30,10 +31,8 @@ function fakeDaemon(down = false): Daemon {
             { id: "metrics", path: "/p/metrics", enabled: true, status: "running" },
           ],
     invoke: async () => undefined,
-    agents: async () => [],
     timeline: () => Promise.reject(new Error("no timelines in this test")),
     follow: () => () => undefined,
-    send: async () => undefined,
     subscribe: () => () => {
       throw new Error("no subscriptions in this test");
     },
@@ -76,10 +75,11 @@ async function start(daemon: Daemon, host: Host, store = memoryStore()) {
     store,
     go: () => undefined,
   });
-  const live = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), backend],
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon), preset(backend.host, async () => host)],
-  }).ready;
+  });
   return { backend, live, store };
 }
 

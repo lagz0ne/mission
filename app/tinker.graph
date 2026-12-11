@@ -1,5 +1,5 @@
 # tinker.graph 4
-board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer || if paseo.chat.say ?:} own{3} depth{3} reach{2} weight{13}
+board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer || if paseo.chat.say ?:} own{3} depth{3} reach{3} weight{12}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
@@ -8,13 +8,14 @@ ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger
 ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{6} weight{26}
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{7} weight{40}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
-paseo.agents.list exits{listed,unreachable} faults{} reads{} writes{paseo.agents.set,paseo.reach.set} calls{} uses{paseo.daemon} tree{.catch if .map(?? ?? ?? ?? ?? ??)} own{1} depth{1} reach{0} weight{1}
-paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.plugins.running.get} writes{} calls{} uses{paseo.daemon} tree{?? .flatMap(.flatMap(&& ?:)) .find && if(|| .then .then .then ?:) .then .then ?:} own{10} depth{3} reach{0} weight{10}
+paseo.chat.say exits{command,failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.plugins.running.get} writes{} calls{paseo.bridge.api/agent.send} uses{} tree{?? .flatMap(.flatMap(&& ?:)) .find && if(|| .then .then .then ?:) paseo.bridge.api/agent.send} own{9} depth{3} reach{1} weight{9}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
+paseo.server.agent exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?? ?? ?? ?? ??} own{0} depth{0} reach{0} weight{0}
+paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -27,7 +28,7 @@ view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
 view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
-view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.reach.get} runs{}
+view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{?,paseo.agents.get,paseo.chat.feeds.of,paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#Composer reads{paseo.plugins.running.get} runs{paseo.chat.say}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
@@ -52,11 +53,17 @@ capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,boar
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
-capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,listAgents=paseo.agents.list,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{clientId,go,store,url} hooks{start}
+capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{clientId,go,store,url} hooks{start}
+capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
+capsule paseo.bridge.api exports{agent.send=paseo.bridge.api/agent.send,answer=rpc.answer,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule paseo.bridge.live exports{agents=paseo.live.agents,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,reach=paseo.live.reach,states=remoteData.states} governs{agents,reach} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule paseo.bridge.live.wire exports{agents.ask=paseo.bridge.live.wire/agents.ask,agents=paseo.bridge.live.wire/agents,answer=remoteData.answer,reach=paseo.bridge.live.wire/reach,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule paseo.server exports{link=paseo.server.link,mirror=paseo.server.mirror,send=paseo.server.send} governs{} config{url} hooks{start}
 capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,palette=shell.palette,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,toggleTheme=shell.toggleTheme} governs{} config{} hooks{start}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
-hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{}
+hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
+hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{7} lines{124}
-outside tests files{34} lines{4153}
+outside tests files{35} lines{4232}

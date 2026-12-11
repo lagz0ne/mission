@@ -1,5 +1,4 @@
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -9,6 +8,8 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { ComposerPills } from "@/paseo/pills";
+
+import { fakeLink, joined } from "./paseo-side";
 
 /** What a test reads of a plugin's registration: Paseo's `update` and `remove`. */
 type Registration = { update(patch: object): void; remove(): void };
@@ -40,10 +41,8 @@ const daemon: Daemon = {
   // The plugin here calls no Paseo API: its parts, empty.
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-  agents: async () => [],
   timeline: () => Promise.reject(new Error("no timelines in this test")),
   follow: () => () => undefined,
-  send: async () => undefined,
 };
 
 function registration(): Registration {
@@ -62,11 +61,11 @@ test("a plugin's composer pill shows for its agent, changes in place, and goes o
     store: localStorage,
     go: () => undefined,
   });
-  const scope = createScope({
-    capsules: [exits({ store: localStorage }), backend],
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
-  const live = await scope.ready;
 
   expect(
     await live.run(backend.launch, {
@@ -79,7 +78,7 @@ test("a plugin's composer pill shows for its agent, changes in place, and goes o
   const root = createRoot(element);
   await act(async () => {
     root.render(
-      <ScopeProvider scope={scope}>
+      <ScopeProvider scope={live}>
         <ComposerPills agent="a1" />
       </ScopeProvider>,
     );
