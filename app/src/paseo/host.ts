@@ -1,10 +1,12 @@
 import type { PluginText } from "@getpaseo/plugin";
 import type {
+  PluginAgentPanelProps,
   PluginButtonContentProps,
   PluginScreenProps,
   PluginSidebarItemProps,
   PluginSurfaceProps,
   PluginTimelineItemProps,
+  PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import { resource } from "@tinkered/core";
 import type { ComponentType } from "react";
@@ -462,8 +464,18 @@ export const host = resource({
           addSidebarItem: none,
           addSidebarView: none,
           addWorkspaceRowBadgeItem: none,
-          addWorkspacePanel: none,
-          addAgentPanel: none,
+          addWorkspacePanel: (raw: unknown) =>
+            z.object({ context: z.enum(["workspace", "agent"]).default("workspace") }).parse(raw)
+              .context === "agent"
+              ? self.panel(plugin, raw)
+              : self.add(plugin, {
+                  slot: "panel",
+                  context: "workspace",
+                  ...self.panelBase
+                    .extend({ Component: self.component<PluginWorkspacePanelProps>() })
+                    .parse(raw),
+                }),
+          addAgentPanel: (raw: unknown) => self.panel(plugin, raw),
           addFilePanel: none,
           addAction: none,
           addKeybinding: none,
@@ -511,6 +523,26 @@ export const host = resource({
           },
         };
       },
+      /** What every panel gives (SDKC/contracts.ts PluginWorkspacePanelBase). */
+      panelBase: z.object({
+        id: z.string().regex(idPattern),
+        title: text,
+        icon: z.unknown(),
+        params: z
+          .custom<{ safeParse(data: unknown): { success: boolean } }>(
+            (value) => typeof value === "object" && value !== null && "safeParse" in value,
+          )
+          .optional(),
+      }),
+      /** An agent panel: Paseo gives it the agent's id in its params. */
+      panel: (plugin: string, raw: unknown) =>
+        self.add(plugin, {
+          slot: "panel",
+          context: "agent",
+          ...self.panelBase
+            .extend({ Component: self.component<PluginAgentPanelProps>() })
+            .parse(raw),
+        }),
       /** A schema for a component a plugin hands over: a function, as React takes it. */
       component: <P>() => z.custom<ComponentType<P>>((value) => typeof value === "function"),
       /** Keeps one contribution; the remover takes it away again, once. */

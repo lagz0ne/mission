@@ -1,11 +1,13 @@
 import type { PluginText } from "@getpaseo/plugin";
 import type {
+  PluginAgentPanelProps,
   PluginButtonContentProps,
   PluginClientContext,
   PluginScreenProps,
   PluginSidebarItemProps,
   PluginSurfaceProps,
   PluginTimelineItemProps,
+  PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import type {
   PluginClientStateSource,
@@ -65,8 +67,20 @@ export type Installation = {
 
 type Screen = { id: string; title: PluginText | ((params: Record<string, string>) => PluginText) };
 
+/** A panel beside a chat: for the agent's workspace, or for the agent itself. */
+type Panel = {
+  slot: "panel";
+  id: string;
+  title: PluginText;
+  icon: unknown;
+  /** Its params schema: Mission opens a panel with no caller params, so it shows one that takes none. */
+  params?: { safeParse(data: unknown): { success: boolean } };
+};
+
 /** What a plugin adds to Mission, by the slot it fills. */
 export type Contribution =
+  | (Panel & { context: "workspace"; Component: ComponentType<PluginWorkspacePanelProps> })
+  | (Panel & { context: "agent"; Component: ComponentType<PluginAgentPanelProps> })
   | (Screen & { slot: "screen"; Component: ComponentType<PluginScreenProps> })
   | {
       slot: "settings";

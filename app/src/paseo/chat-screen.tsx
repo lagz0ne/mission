@@ -27,6 +27,8 @@ const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.Plu
 
 const ComposerPills = lazy(() => import("./pills").then((m) => ({ default: m.ComposerPills })));
 
+const ChatPanels = lazy(() => import("./panels").then((m) => ({ default: m.ChatPanels })));
+
 const dots: Record<string, string> = {
   running: "bg-leg-now",
   error: "bg-destructive",
@@ -84,9 +86,25 @@ export function ChatScreen({ agent }: { agent: string }) {
   const ids = useData(order({ agent }));
   const feed = useData(feeds.of({ agent }));
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+
+  const workspace = useData(
+    agents,
+    (list) => list.find((one) => one.id === agent)?.workspaceId ?? "",
+  );
+  const panels = useData(running, (all) =>
+    Object.values(all).some((one) => one.items.some((item) => item.slot === "panel")),
+  );
   return (
     <>
-      <TopBar>
+      <TopBar
+        actions={
+          panels ? (
+            <Suspense fallback={null}>
+              <ChatPanels agent={agent} workspace={workspace} />
+            </Suspense>
+          ) : null
+        }
+      >
         <Heading>
           <Link to="/agents" className="font-normal text-muted-foreground hover:text-foreground">
             Agents
