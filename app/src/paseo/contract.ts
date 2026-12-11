@@ -15,6 +15,11 @@ export type Permit = Awaited<
 /** The human's answer to a permission: allow (with an action, or the answers to a question) or deny. */
 export type PermitAnswer = Parameters<DaemonClient["respondToPermission"]>[2];
 
+/** A feature of the agent's provider: a toggle, or a choice among options. */
+export type Feature = NonNullable<
+  Awaited<ReturnType<DaemonClient["fetchAgents"]>>["entries"][number]["agent"]["features"]
+>[number];
+
 /** An agent in the list: what a row and the chat's bar show, and what a slash command is told. */
 export type Agent = {
   id: string;
@@ -30,6 +35,8 @@ export type Agent = {
   modes?: readonly { id: string; label: string; description?: string }[] | null;
   /** How hard it thinks: one of its model's thinking options. */
   thinking?: string | null;
+  /** Its provider's features, as it runs them now. */
+  features?: readonly Feature[];
   createdAt: string;
   updatedAt: string;
   attention: boolean;

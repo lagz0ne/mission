@@ -56,6 +56,25 @@ export const loadModels = operation({
   },
 });
 
+/** Sets one of the agent's provider features: a toggle on or off, a choice by its id. */
+export const feature = operation({
+  label: "paseo.chat.feature",
+  input: z.object({
+    agent: z.string(),
+    provider: z.string(),
+    id: z.string(),
+    value: z.union([z.boolean(), z.string()]),
+  }),
+  depends: { call: bridge.api["daemon.call"] },
+  run: ({ call }, { input: { agent, provider, id, value } }) =>
+    call.run({
+      input: {
+        method: "setAgentFeature",
+        args: [agent, id, value, { expectedProvider: provider }],
+      },
+    }),
+});
+
 /** The client's call for each control. */
 const setters = {
   mode: "setAgentMode",

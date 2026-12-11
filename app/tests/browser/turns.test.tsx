@@ -1,0 +1,134 @@
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
+
+import { paseo } from "@/paseo";
+import { Composer } from "@/paseo/chat-screen";
+import type { Daemon } from "@/paseo/daemon";
+
+import { fakeLink, joined } from "./paseo-side";
+
+// A running agent, as Paseo's composer treats it: a message steers its turn, Ctrl+Enter (or ⌘+Enter)
+// queues one after it. And the provider's features, set from the same controls as the model.
+
+/** The agent as the daemon lists it, running, with two features. */
+const entry = JSON.parse(
+  JSON.stringify({
+    agent: {
+      id: "a1",
+      title: "m: mission/app",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      model: "m1",
+      features: [
+        { type: "toggle", id: "fast", label: "Fast", value: false },
+        {
+          type: "select",
+          id: "effort",
+          label: "Effort",
+          value: "medium",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "medium", label: "Medium" },
+          ],
+        },
+      ],
+      createdAt: "2026-12-11T10:00:00Z",
+      updatedAt: "2026-12-11T12:00:00Z",
+      requiresAttention: false,
+      labels: {},
+      pendingPermissions: [],
+    },
+    project: { projectName: "mission" },
+  }),
+);
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** The element `selector` finds in `host`, of type `kind`. */
+function the<T extends Element>(host: Element, selector: string, kind: new () => T): T {
+  const found = host.querySelector(selector);
+  if (!(found instanceof kind)) throw new Error(`no ${selector}`);
+  return found;
+}
+
+test("to a running agent a message steers, Ctrl+Enter queues; its features are set from the controls", async () => {
+  const calls: string[] = [];
+  let down = false;
+  const fake = fakeLink([entry], false, {
+    call: async (method, args) => {
+      if (down) throw new Error("Paseo is down");
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      return method === "listProviderModels" ? { provider: "claude", models: [] } : null;
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <Composer agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+  await expect.poll(() => host.querySelector('[aria-label="Stop"]')).not.toBeNull();
+  const text = the(host, "textarea", HTMLTextAreaElement);
+
+  text.value = "Look at the tests too";
+  text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  text.value = "Then ship it";
+  text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  await expect
+    .poll(() => calls)
+    .toEqual([
+      'sendAgentMessage ["a1","Look at the tests too",{"images":[],"activeTurnBehavior":"steer"}]',
+      'sendAgentMessage ["a1","Then ship it",{"images":[],"activeTurnBehavior":"queue"}]',
+    ]);
+
+  the(host, "[data-controls] > summary", HTMLElement).click();
+  const fast = the(host, '[data-controls] input[type="checkbox"]', HTMLInputElement);
+  fast.click();
+  const effort = [...host.querySelectorAll("[data-controls] label")].find((one) =>
+    one.textContent?.startsWith("Effort"),
+  );
+  const choice = effort?.querySelector("select");
+  if (!choice) throw new Error("no Effort");
+  await userEvent.selectOptions(choice, "low");
+  await expect
+    .poll(() => calls.filter((one) => one.startsWith("setAgentFeature")))
+    .toEqual([
+      'setAgentFeature ["a1","fast",true,{"expectedProvider":"claude"}]',
+      'setAgentFeature ["a1","effort","low",{"expectedProvider":"claude"}]',
+    ]);
+
+  // Paseo down: the feature says so
+  down = true;
+  fast.click();
+  await expect.poll(() => host.textContent).toContain("Not changed: Paseo is down");
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});

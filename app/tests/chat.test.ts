@@ -213,7 +213,11 @@ test("the agents come live from the server's link to the daemon; out of reach, i
 
 test("a message goes to its agent; a refusal says why", async () => {
   const fake = fakeDaemon();
-  const { live } = await start(fake);
+  const { backend, live } = await start(fake);
+  await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
+  // an idle agent: its message goes as `mission send` sends it
+  fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
+  await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("idle");
 
   expect(await live.run(say, { input: { agent: "a1", text: "Go on" } })).toEqual({
     kind: "sent",
@@ -463,7 +467,9 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
   const broken = await live.run(say, { input: { agent: "a1", text: "/broken" } });
   expect(broken.kind === "failed" && broken.error).toContain("broken command");
 
-  // A slash that no plugin has is a message like any other.
+  // A slash that no plugin has is a message like any other: to an idle agent, as `mission send` sends it.
+  fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
+  await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("idle");
   expect(await live.run(say, { input: { agent: "a1", text: "/compact" } })).toEqual({
     kind: "sent",
   });

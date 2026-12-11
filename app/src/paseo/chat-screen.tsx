@@ -25,7 +25,7 @@ import { TopBar } from "@/shell/top-bar";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import type { Agent } from "./contract";
+import type { Agent, Feature } from "./contract";
 import {
   attach,
   feeds,
@@ -45,7 +45,7 @@ import { Heading } from "./screens";
 import { loadSlashes, slashes, unslashed, type Command } from "./slash";
 import { running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
-import { loadModels, models, tune, unlisted, type Model } from "./tune";
+import { feature, loadModels, models, tune, unlisted, type Model } from "./tune";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
 const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
@@ -431,6 +431,54 @@ function Choose({
   ) : null;
 }
 
+/** One of the provider's features: a toggle as a box to tick, a choice as a select. */
+function Switchable({ row, one }: { row: Agent; one: Feature }) {
+  const set = useRun(feature);
+  const input = { agent: row.id, provider: row.provider, id: one.id };
+  return (
+    <>
+      <label className="flex items-center gap-3">
+        <span className="w-16 truncate text-muted-foreground" title={one.label}>
+          {one.label}
+        </span>
+        {one.type === "toggle" ? (
+          <input
+            type="checkbox"
+            checked={one.value}
+            onChange={(event) =>
+              set.run({ input: { ...input, value: event.currentTarget.checked } })
+            }
+          />
+        ) : (
+          <select
+            value={one.value ?? ""}
+            onChange={(event) => set.run({ input: { ...input, value: event.currentTarget.value } })}
+            className="min-w-0 flex-1 rounded-sm border bg-transparent px-1.5 py-1 font-mono"
+          >
+            {one.options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </label>
+      <Failed answer={set.data} />
+    </>
+  );
+}
+
+/** The provider's features the agent runs with, each its own control. */
+function Features({ row }: { row: Agent }) {
+  return (
+    <>
+      {row.features?.map((one) => (
+        <Switchable key={one.id} row={row} one={one} />
+      ))}
+    </>
+  );
+}
+
 /** Why the provider listed no models, when it did not. */
 function Unlisted({ provider }: { provider: string }) {
   const why = useData(unlisted, (all) => all[provider]);
@@ -479,6 +527,7 @@ function Tune({ row }: { row: Agent }) {
           value={row.thinking ?? null}
           options={model?.thinkingOptions ?? nothing}
         />
+        <Features row={row} />
         <Unlisted provider={row.provider} />
       </div>
     </details>
@@ -592,9 +641,14 @@ export function Composer({ agent }: { agent: string }) {
             placeholder="Message"
             className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              const form = event.currentTarget.form;
+              const plain = event.shiftKey || event.nativeEvent.isComposing;
+              if (event.key !== "Enter" || plain || !form) return;
               event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+
+              // Ctrl+Enter (⌘+Enter): after the running turn, as in Paseo
+              const later = form.elements.namedItem(event.ctrlKey || event.metaKey ? "queue" : "");
+              form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
             }}
             onPaste={(event) => {
               const files = [...event.clipboardData.files];

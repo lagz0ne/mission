@@ -413,8 +413,9 @@ export const unattach = operation({
 });
 
 /**
- * A message as it goes: plain text through Mission's server, as `mission send` sends it; with images, or to wait for the
- * agent's turn to end, through Paseo's own call. Paseo's default for a human is to interrupt the turn.
+ * A message as it goes: to an idle agent, plain text through Mission's server, as `mission send` sends it. With images,
+ * to wait for the agent's turn to end, or to a running agent (it steers the turn, Paseo's default), through Paseo's own
+ * call.
  */
 export const deliver = operation({
   label: "paseo.chat.deliver",
@@ -423,12 +424,15 @@ export const deliver = operation({
     send: bridge.api["agent.send"],
     call: bridge.api["daemon.call"],
     pictures: pictures.controller,
+    agents,
   },
-  run: async ({ send, call, pictures }, { input: { agent, text, queue } }) => {
+  run: async ({ send, call, pictures, agents }, { input: { agent, text, queue } }) => {
     const images = pictures.get()[agent] ?? [];
-    if (!images.length && !queue) return send.run({ input: { agent, text } });
+    const running = agents.some((one) => one.id === agent && one.status === "running");
+    const behavior = queue ? "queue" : running ? "steer" : undefined;
+    if (!images.length && !behavior) return send.run({ input: { agent, text } });
 
-    const options = { images, activeTurnBehavior: queue ? "queue" : undefined };
+    const options = { images, activeTurnBehavior: behavior };
     const answer = await call.run({
       input: { method: "sendAgentMessage", args: [agent, text, options] },
     });
