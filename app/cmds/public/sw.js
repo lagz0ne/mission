@@ -1,7 +1,8 @@
 // Mission's service worker: the app opens from its cache, as an app shell. It is Workbox's precache and
 // stale-while-revalidate written out by hand, so there is no build step. The shell is "/" plus the files it
 // names. Any other /assets/ file is kept the first time it loads; a hashed name never changes. Calls to
-// /api and /rpc go straight to the network.
+// /api and /rpc go straight to the network. A sign-in in front of the app (the server's own /login, or a proxy's
+// /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the page reloads.
 const CACHE = "mission-shell-v1";
 const SHELL = "/";
 
@@ -35,9 +36,34 @@ const keep = async (response) => {
   if (old && fresh.length) await prune(cache, files);
 };
 
+/** The shell as the network has it now. A redirect stays a redirect, so a sign-in shows as one. */
+const ask = () => fetch(SHELL, { cache: "no-cache", redirect: "manual" });
+
+/** The network sent the shell to a sign-in: the session is gone. */
+const out = (response) =>
+  response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
+
+/** Drops the shell and tells each page to reload: the one this open makes too, which may not have run yet
+ * (clients.get waits until it is ready). */
+const signedOut = async (event) => {
+  const cache = await caches.open(CACHE);
+  await cache.delete(SHELL);
+
+  const opened = await self.clients.get(event.resultingClientId);
+  const pages = new Map(
+    (await self.clients.matchAll({ type: "window" })).map((one) => [one.id, one]),
+  );
+  if (opened) {
+    pages.set(opened.id, opened);
+  }
+  for (const page of pages.values()) {
+    page.postMessage("signed-out");
+  }
+};
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    fetch(SHELL, { cache: "no-cache" })
+    ask()
       .then(keep)
       .then(() => self.skipWaiting()),
   );
@@ -48,15 +74,15 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 /** A page opens from the cached shell at once; the network updates the shell for the next open. */
 const shell = async (event) => {
   const cached = await caches.match(SHELL);
-  const fresh = fetch(SHELL, { cache: "no-cache" }).then(async (response) => {
-    await keep(response.clone());
-    return response;
-  });
-  if (!cached) return fresh.catch(() => fetch(event.request));
+  if (!cached) return fetch(event.request);
 
+  const fresh = ask().then((response) => (out(response) ? signedOut(event) : keep(response)));
   event.waitUntil(fresh.catch(() => undefined));
   return cached;
 };
+
+/** The server's sign-in page and a proxy's sign-in steps go to the network as they are. */
+const signIn = (path) => path === "/login" || path.startsWith("/oauth2/");
 
 /** A hashed file: from the cache, else from the network, and kept. */
 const asset = async (request) => {
@@ -76,7 +102,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  // The sign-in page is the server's own, not the app's shell.
-  if (request.mode === "navigate" && url.pathname !== "/login") event.respondWith(shell(event));
+  if (request.mode === "navigate" && !signIn(url.pathname)) event.respondWith(shell(event));
   else if (url.pathname.startsWith("/assets/")) event.respondWith(asset(request));
 });

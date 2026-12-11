@@ -15,6 +15,8 @@ const server = Bun.spawn(["dist/server"], {
     ...process.env,
     PORT: "0",
     NODE_ENV: "production",
+    // A service worker needs a secure context: 127.0.0.1 is one, the 0.0.0.0 a bare HOST gives is not.
+    HOST: "127.0.0.1",
     // The sign-in gate is checked on its own (scripts/check-gate.ts).
     APP_GATE: "off",
     APP_LEDGER_DIR: ledgers,

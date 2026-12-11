@@ -1,6 +1,7 @@
 // Proof of the sign-in gate on the built server (Done when 11). It starts dist/server with a gate and a fresh password
 // file, then checks: a screen with no session goes to the sign-in page; a call on the socket with no session is
-// refused; a wrong password goes back to the form; the right one gets a cookie that opens the screens and the socket.
+// refused; a wrong password goes back to the form; the right one gets a cookie that opens the screens and the socket;
+// when the session is gone, an open from the service worker's cached shell ends on the sign-in page.
 //   bun scripts/check-gate.ts
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +16,8 @@ const server = Bun.spawn(["dist/server"], {
     ...process.env,
     PORT: "0",
     NODE_ENV: "production",
+    // A service worker needs a secure context: 127.0.0.1 is one, the 0.0.0.0 a bare HOST gives is not.
+    HOST: "127.0.0.1",
     APP_PASSWORD_FILE: file,
     APP_LEDGER_DIR: folder,
     OTEL_SERVICE_NAME: "mission-check-gate",
@@ -114,6 +117,34 @@ expect(
   !answer.includes("refused") && answer !== "socket error",
   "with the cookie, the socket refused: " + answer.slice(0, 120),
 );
+
+// Signed in, the worker keeps the shell. With the cookie gone, the next open shows the cached shell, the worker finds
+// the redirect to the sign-in, and the page reloads onto it.
+const again = await browser.newContext();
+await again.addCookies([{ name: "mission", value: cookie.split("=")[1] ?? "", url: url.origin }]);
+const tab = await again.newPage();
+await tab.goto(url.href);
+
+await tab.evaluate(
+  "navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller || new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done)))",
+);
+
+const kept = await tab.evaluate(
+  "(async () => { for (let i = 0; i < 20; i++) { if (await caches.match('/')) return true; await new Promise((done) => setTimeout(done, 250)); } return false; })()",
+);
+
+expect(kept === true, "signed in, the worker kept no shell");
+
+await again.clearCookies();
+await tab.goto(url.href);
+
+const landed = await tab
+  .waitForURL((now) => now.pathname === "/login", { timeout: 15_000 })
+  .then(() => true)
+  .catch(() => false);
+
+expect(landed, "signed out, the cached shell did not go to the sign-in: " + tab.url());
+await again.close();
 
 await browser.close();
 server.kill();

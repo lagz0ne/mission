@@ -109,5 +109,5 @@ hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.ag
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
-outside scripts files{10} lines{568}
+outside scripts files{10} lines{589}
 outside tests files{48} lines{5793}

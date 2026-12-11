@@ -93,4 +93,11 @@ createRoot(document.getElementById("app")!).render(<RouterProvider router={route
 // takes nothing from the start.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js"));
+
+  // The worker found the session gone: the reload goes to the network, which sends it to the sign-in.
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data === "signed-out") {
+      location.reload();
+    }
+  });
 }
