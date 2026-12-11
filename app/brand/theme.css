@@ -1,0 +1,96 @@
+/* Mission theme for shadcn (Tailwind v4, current tokens). Generated from the doop canvas "mission · App" tokens:
+   the canvas holds the values, this file is their copy. Mood: a flight-strip bay. Red (--signal) only for what needs the human. */
+:root {
+  --radius: 6px;
+  --background: oklch(0.951 0.004 121.6);
+  --foreground: oklch(0.204 0.009 264.4);
+  --card: oklch(0.979 0.014 93.0);
+  --card-foreground: oklch(0.204 0.009 264.4);
+  --popover: oklch(0.979 0.014 93.0);
+  --popover-foreground: oklch(0.204 0.009 264.4);
+  --primary: oklch(0.204 0.009 264.4);
+  --primary-foreground: oklch(0.979 0.014 93.0);
+  --secondary: oklch(0.911 0.005 117.9);
+  --secondary-foreground: oklch(0.204 0.009 264.4);
+  --muted: oklch(0.920 0.005 117.9);
+  --muted-foreground: oklch(0.499 0.014 264.4);
+  --accent: oklch(0.920 0.005 117.9);
+  --accent-foreground: oklch(0.204 0.009 264.4);
+  --destructive: oklch(0.551 0.190 27.2);
+  --border: oklch(0.870 0.008 121.6);
+  --input: oklch(0.845 0.008 121.7);
+  --ring: oklch(0.516 0.176 263.4);
+  --signal: oklch(0.582 0.195 29.4);
+  --signal-foreground: oklch(1.000 0.000 0);
+  --leg-done: oklch(0.535 0.098 149.9);
+  --leg-now: oklch(0.516 0.176 263.4);
+  --leg-next: oklch(0.646 0.011 261.8);
+  --leg-ask: oklch(0.582 0.195 29.4);
+  --leg-cut: oklch(0.744 0.008 260.7);
+}
+
+.dark {
+  --background: oklch(0.191 0.009 264.3);
+  --foreground: oklch(0.915 0.022 92.5);
+  --card: oklch(0.230 0.012 264.3);
+  --card-foreground: oklch(0.915 0.022 92.5);
+  --popover: oklch(0.244 0.014 267.0);
+  --popover-foreground: oklch(0.915 0.022 92.5);
+  --primary: oklch(0.915 0.022 92.5);
+  --primary-foreground: oklch(0.191 0.009 264.3);
+  --secondary: oklch(0.272 0.016 264.3);
+  --secondary-foreground: oklch(0.915 0.022 92.5);
+  --muted: oklch(0.259 0.014 261.7);
+  --muted-foreground: oklch(0.659 0.015 262.4);
+  --accent: oklch(0.283 0.016 259.8);
+  --accent-foreground: oklch(0.915 0.022 92.5);
+  --destructive: oklch(0.662 0.186 27.8);
+  --border: oklch(0.304 0.016 259.8);
+  --input: oklch(0.340 0.021 262.6);
+  --ring: oklch(0.687 0.142 264.6);
+  --signal: oklch(0.661 0.194 27.9);
+  --signal-foreground: oklch(0.162 0.022 30.6);
+  --leg-done: oklch(0.699 0.099 151.7);
+  --leg-now: oklch(0.687 0.142 264.6);
+  --leg-next: oklch(0.558 0.015 262.3);
+  --leg-ask: oklch(0.661 0.194 27.9);
+  --leg-cut: oklch(0.448 0.016 262.3);
+}
+
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-leg-done: var(--leg-done);
+  --color-leg-now: var(--leg-now);
+  --color-leg-next: var(--leg-next);
+  --color-leg-ask: var(--leg-ask);
+  --color-leg-cut: var(--leg-cut);
+}
