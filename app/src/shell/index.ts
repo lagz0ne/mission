@@ -1,6 +1,24 @@
 import { capsule } from "@tinkered/core";
 
-import { dark, pick, project, toggleTheme } from "./state";
+import { dark, flipPalette, palette, pick, project, setPalette, toggleTheme } from "./state";
 
-/** The app's frame in the tab: the project shown and the theme. Pages read the cells and run the ops. */
-export const shell = capsule({ label: "shell", exports: { project, dark, pick, toggleTheme } });
+/** The app's frame in the tab: the project shown, the theme and the ⌘K palette. Pages read the cells and run the ops. */
+export const shell = capsule({
+  label: "shell",
+  exports: { project, dark, palette, pick, toggleTheme, setPalette, flipPalette },
+  hooks: {
+    async start({ next, run, closing }) {
+      // ⌘K (Ctrl+K off a Mac) anywhere in the tab. The listener goes when the scope closes.
+      globalThis.document?.addEventListener(
+        "keydown",
+        (event) => {
+          if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+          event.preventDefault();
+          void run(flipPalette, {}, { role: "handler", explain: "The palette key" });
+        },
+        { signal: closing },
+      );
+      await next();
+    },
+  },
+});

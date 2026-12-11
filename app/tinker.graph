@@ -4,15 +4,19 @@ ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger
 ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{5} weight{18}
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{6} weight{29}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 view src/board/board-screen.tsx#BoardScreen reads{shell.project.get} runs{shell.pick}
-view src/shell/sidebar.tsx#Sidebar reads{shell.project.get} runs{shell.pick}
+view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
+view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setPalette,shell.toggleTheme}
 view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.toggleTheme}
 capsule board exports{api=board.api} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,board.read=board.api/board.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule ledgers exports{read=ledgers.read} governs{} config{dir,host} hooks{}
-capsule shell exports{dark=shell.dark,pick=shell.pick,project=shell.project,toggleTheme=shell.toggleTheme} governs{} config{} hooks{}
-outside . files{1} lines{106}
+capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,palette=shell.palette,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,toggleTheme=shell.toggleTheme} governs{} config{} hooks{start}
+hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
+outside . files{1} lines{107}
 outside scripts files{7} lines{124}
-outside tests files{28} lines{2914}
+outside tests files{28} lines{2929}

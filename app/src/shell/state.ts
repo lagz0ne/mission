@@ -31,3 +31,28 @@ export const toggleTheme = operation({
     return next;
   },
 });
+
+/** The ⌘K palette: open or shut. */
+export const palette = data({ label: "shell.palette", initial: false });
+
+/** Opens or shuts the palette, as the dialog asks. */
+export const setPalette = operation({
+  label: "shell.setPalette",
+  input: z.boolean(),
+  depends: { palette: palette.controller },
+  run: ({ palette }, { input }) => {
+    palette.set(input);
+    return input;
+  },
+});
+
+/** ⌘K or Ctrl+K: the palette opens, or shuts when it is open. */
+export const flipPalette = operation({
+  label: "shell.flipPalette",
+  depends: { palette: palette.controller },
+  run: ({ palette }) => {
+    const next = !palette.get();
+    palette.set(next);
+    return next;
+  },
+});

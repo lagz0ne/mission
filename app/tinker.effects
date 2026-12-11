@@ -4,5 +4,7 @@ ledgers.mission value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.stateOf value writes{}
+shell.flipPalette value writes{shell.palette}
 shell.pick value writes{shell.project}
+shell.setPalette value writes{shell.palette}
 shell.toggleTheme value writes{shell.dark}
