@@ -38,6 +38,7 @@ export const paseoLink = resource({
           setWorkspaceMetadata: (i, m) => p.setWorkspaceMetadata(i, m).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           setWorkspaceTitle: (i, t) => p.setWorkspaceTitle(i, t).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           archiveWorkspace: (i) => p.archiveWorkspace(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
+          createWorktree: (r) => p.createWorktree(r).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           pauseSchedule: (i) => p.pauseSchedule(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
         };
       },

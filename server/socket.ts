@@ -15,11 +15,11 @@ import type { PaseoPort } from "./core/port.ts";
 import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. */
-export const VERSION = 3;
+export const VERSION = 4;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "run", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
-  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "schedules", "pauseSchedule"];
+  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
 export interface RunRequest { argv: string[]; cfg: Config; agentId: string; taskActor: string }

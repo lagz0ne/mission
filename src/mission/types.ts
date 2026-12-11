@@ -17,6 +17,8 @@ export interface Config {
   claudeHome: string;
   /** where the tools keep what they can read again (no ledger, nothing that must last) */
   cacheDir: string;
+  /** the projects whose missions each work in their own git worktree, with the command that readies a new one */
+  worktrees: Record<string, { setup: string }>;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -73,6 +75,7 @@ export interface PortWorkspace { id: string; name: string; dir: string; createdA
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string }
 export type View = "ls" | "all";
+export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
@@ -85,6 +88,9 @@ export interface PaseoPort {
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
   archiveWorkspace(id: string): Promise<string>;
+  /** makes a Paseo worktree of the repo with its workspace: branch off base into a new branch, or check out a branch that
+   *  is there (fresh: false). Gives the workspace id and the folder. */
+  createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
 }

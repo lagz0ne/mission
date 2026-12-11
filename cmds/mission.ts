@@ -34,6 +34,14 @@ for (const [k, v] of Object.entries(raw)) if (typeof v === "string" && v !== "")
 const projects: Record<string, string> = {};
 if (raw.projects !== null && typeof raw.projects === "object") for (const [k, v] of Object.entries(raw.projects)) if (typeof v === "string") projects[k] = v.replace(tilde, home);
 const ctxMax = Number(env.MISSION_CTX_MAX ?? raw.ctxMax ?? 400000);
+// "worktrees": a list of project names, or { <project>: { "setup": "<command>" } } (as server/core/config.ts reads it)
+const worktrees: Record<string, { setup: string }> = {};
+if (Array.isArray(raw.worktrees)) { for (const p of raw.worktrees) if (typeof p === "string" && p !== "") worktrees[p] = { setup: "" }; }
+else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const [p, x] of Object.entries(raw.worktrees)) {
+  if (x === false) continue;
+  const s = x !== null && typeof x === "object" ? (x as Record<string, unknown>).setup : undefined;
+  worktrees[p] = { setup: typeof s === "string" ? s : "" };
+}
 const cfg: Config = {
   projects,
   ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
@@ -48,6 +56,7 @@ const cfg: Config = {
   paseoHome: (env.PASEO_HOME || (words.paseoHome ?? "~/.paseo")).replace(tilde, home),
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
+  worktrees,
 };
 
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.

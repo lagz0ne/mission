@@ -26,7 +26,7 @@ test("agent facts: read once, then from the cache until the file changes", async
   put("b.json", { id: "bbbbbbb-1", labels: {} }, 3_600_000);
   put("c.json", { id: "ccccccc-1", labels: { role: "lead", project: "p", mission: "n" } }, 0);
   const config: Config = { projects: {}, ledgerDir: join(root, "ledgers"), lead: "", mode: "", thinking: "", reporterThinking: "", ctxMax: 1, checkTimeout: "1",
-    checkTimeoutRun: "1", home: root, paseoHome: join(root, "paseo"), claudeHome: join(root, "claude"), cacheDir: join(root, "cache") };
+    checkTimeoutRun: "1", home: root, paseoHome: join(root, "paseo"), claudeHome: join(root, "claude"), cacheDir: join(root, "cache"), worktrees: {} };
   const run = async () => {
     const p = probe({ cfg: config, host: hostOf({ backend: disk }) });
     const live = await createScope({ capsules: [p] }).ready;

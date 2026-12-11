@@ -71,6 +71,13 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
       if (!r.archivedAt) throw new Error("Workspace archive did not return an archive timestamp");
       return r.archivedAt;
     },
+    // as "paseo worktree create" asks: --mode branch-off --new-branch <branch> --base <base>, or --mode checkout-branch
+    createWorktree: (r) => as("Failed to create worktree", async () => {
+      const x = await c.createPaseoWorktree(r.fresh ? { cwd: r.repo, worktreeSlug: r.branch, action: "branch-off", refName: r.base } : { cwd: r.repo, action: "checkout", refName: r.branch });
+      if (!x.workspace?.id || x.error) throw new Error(x.error ?? "no workspace returned");
+      if (!x.workspace.workspaceDirectory) throw new Error("workspace directory missing from daemon response");
+      return { id: x.workspace.id, dir: x.workspace.workspaceDirectory };
+    }),
     schedules: async () => {
       const r = await c.scheduleList();
       if (r.error) throw new Error(r.error);

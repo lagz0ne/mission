@@ -1,11 +1,12 @@
 // A made-up Paseo for the tests. Its state is one JSON file, so the bash CLI (through a "paseo" on its PATH and a
 // copy of mission-meta with this client) and the new core (through the port) see and change the same things.
 // Every change is written down in "calls": a test compares them with what the bash CLI did.
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "../server/core/port.ts";
 
 export interface FakeAgent extends PortAgent { archivedAt: string | null }
-export interface FakeWorkspace extends PortWorkspace { archivedAt: string | null }
+export interface FakeWorkspace extends PortWorkspace { archivedAt: string | null; /** a Paseo worktree: its archive removes the folder, as Paseo does */ worktree?: boolean }
 export interface FakeState {
   agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[];
   /** changes that fail, by their op, with the reason Paseo gives */
@@ -40,7 +41,24 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
     }
     case "ws-meta": Object.assign(ws(call.id).metadata, call.metadata); break;
     case "ws-title": ws(call.id).name = call.title; break;
-    case "ws-archive": ws(call.id).archivedAt = now; out = now; break;
+    case "ws-archive": {
+      const w = ws(call.id);
+      // Paseo removes the folder of a worktree with its uncommitted files; the branch stays (probe 12-11)
+      if (w.worktree) { const g = spawnSync("git", ["-C", w.dir, "worktree", "remove", "--force", w.dir], { encoding: "utf8" }); if (g.status !== 0) throw new Error(g.stderr); }
+      w.archivedAt = now; out = now; break;
+    }
+    case "wt-create": {
+      // a real git worktree, so the git that the commands run sees it
+      let dir = `${call.repo}.worktrees/${call.branch}`;
+      let g = spawnSync("git", ["-C", call.repo, "worktree", "add", "-q", ...(call.fresh ? ["-b", call.branch, dir, call.base] : [dir, call.branch])], { encoding: "utf8" });
+      // as Paseo does: a branch checked out elsewhere gets a new branch <branch>-1 from it
+      if (g.status !== 0 && !call.fresh && /already (checked out|used by worktree)/.test(g.stderr)) { dir = `${dir}-1`; g = spawnSync("git", ["-C", call.repo, "worktree", "add", "-q", "-b", `${call.branch}-1`, dir, call.branch], { encoding: "utf8" }); }
+      if (g.status !== 0) throw new Error(g.stderr.trim());
+      const id = `wks_w${String(++st.seq).padStart(15, "0")}`;
+      st.workspaces.push({ id, name: call.branch, dir, createdAt: now, metadata: {}, background: false, archivedAt: null, worktree: true });
+      out = { id, dir };
+      break;
+    }
     case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
     default: throw new Error(`fake paseo: no such change: ${call.op}`);
   }
@@ -71,6 +89,7 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     setWorkspaceMetadata: async (id, metadata) => { ch({ op: "ws-meta", id, metadata }); },
     setWorkspaceTitle: async (id, title) => { ch({ op: "ws-title", id, title }); },
     archiveWorkspace: async (id) => ch({ op: "ws-archive", id }),
+    createWorktree: async (r) => ch({ op: "wt-create", ...r }),
     schedules: async () => readState(file).schedules,
     pauseSchedule: async (id) => ch({ op: "pause", id }),
   };

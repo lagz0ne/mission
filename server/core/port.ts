@@ -34,6 +34,8 @@ export interface RunRequest {
  *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */
 export type View = "ls" | "all";
 
+export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }
+
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
@@ -49,6 +51,9 @@ export interface PaseoPort {
   setWorkspaceMetadata(id: string, metadata: Record<string, any>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
   archiveWorkspace(id: string): Promise<string>;
+  /** makes a Paseo worktree of the repo with its workspace: branch off base into a new branch, or check out a branch that
+   *  is there (fresh: false). Gives the workspace id and the folder. */
+  createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
 }
@@ -74,6 +79,6 @@ export function remember(p: PaseoPort): PaseoPort {
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),
     createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
-    setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), pauseSchedule: change((i) => p.pauseSchedule(i)),
+    setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i) => p.pauseSchedule(i)),
   };
 }

@@ -2,7 +2,7 @@
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { type Operation, operation } from "@tinkered/core";
 
-import { lsRows, wsFind } from "./agents.ts";
+import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
 import { actor, agentIndex, agentRecords, lfile, type Mission, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
@@ -12,7 +12,7 @@ import { append, missionPage } from "./ledger-cmds.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
-import type { PortAgent } from "./types.ts";
+import type { Host, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -182,16 +182,143 @@ export const spawnLead = operation({
   },
 });
 
+/** git -C dir <args>: its stdout, or null when git fails or takes longer than seconds (stderr apart, so a warning is no
+ *  output; no prompt for a password). */
+const gitRun = async (h: Host, dir: string, args: string[], seconds = "60"): Promise<string | null> => {
+  const r = await h.check(dir, "GIT_TERMINAL_PROMPT=0 " + ["git", ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" ") + " 2>/dev/null", seconds);
+  return r.rc === 0 ? r.out : null;
+};
+const nonEmpty = (s: string): string[] => s.split("\n").filter((l) => l !== "");
+/** origin/main as the remote has it now (a fetch of at most 20 s; offline: the copy from before, said once); "" when it
+ *  resolves, else why not. */
+const freshMain = async (h: Host, dir: string): Promise<string> => {
+  if ((await gitRun(h, dir, ["fetch", "-q", "origin", "main"], "20")) === null) h.err("could not fetch origin/main; using the copy from before\n");
+  return (await gitRun(h, dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) === null ? `origin/main does not resolve in ${dir}` : "";
+};
+
+/** What a worktree holds that origin/main lacks; "" for nothing. Uncommitted files; commits whose change is not on
+ *  origin/main (git cherry: a commit the train rebased counts as landed; a tree that merges into origin/main as no change
+ *  counts as landed too, as after a squash); .env files, which git ignores and so keeps no copy of. Other ignored files
+ *  (builds, caches, node_modules) are made again. */
+export const unlanded = operation({
+  label: "lead.unlanded",
+  depends: { host: host.required },
+  run: async (d, { input: dir }: Operation.Ctx<string>): Promise<string> => {
+    const h = d.host.get(), no = await freshMain(h, dir);
+    if (no !== "") return no;
+    const st = await gitRun(h, dir, ["status", "--porcelain"]), ch = await gitRun(h, dir, ["cherry", "origin/main", "HEAD"]);
+    const ig = await gitRun(h, dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]);
+    if (st === null || ch === null || ig === null) return "git cannot tell what it holds";
+    let k = nonEmpty(ch).filter((l) => l.startsWith("+")).length;
+    if (k > 0) {
+      const merged = ((await gitRun(h, dir, ["merge-tree", "--write-tree", "origin/main", "HEAD"])) ?? "").split("\n")[0] ?? "", main = ((await gitRun(h, dir, ["rev-parse", "origin/main^{tree}"])) ?? "").trim();
+      if (merged !== "" && merged === main) k = 0;
+    }
+    const n = nonEmpty(st).length, e = nonEmpty(ig).filter((f) => !/(^|\/)node_modules\//.test(f)).length;
+    return [n > 0 ? `${n} uncommitted files` : "", k > 0 ? `${k} commits not on origin/main` : "", e > 0 ? `${e} .env files` : ""].filter((x) => x !== "").join(", ");
+  },
+});
+
+/** A mission of a project with worktrees works in its own (create's spec T1502, MT1): Paseo makes it from origin/main on
+ *  branch m-<slug>, or checks out m-<slug> again when that branch is there. A worktree on m-<slug> that git knows and the
+ *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
+ *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. */
+export const worktree = operation({
+  label: "lead.worktree",
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, wsFind, keyOf },
+  run: async (d, { input: m, clock }: Operation.Ctx<Mission>): Promise<Mission> => {
+    const w = d.cfg.worktrees?.[m.p], h = d.host.get(), t = d.text;
+    if (!w || m.s === "reporter" || m.wt) return m;
+    const P = await d.paseo.get().open(), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+    await gitRun(h, m.dir, ["worktree", "prune"]);
+    const W = await P.workspaces("all");
+    // the worktrees git knows; not the repo's own folder (git lists it first)
+    const all = ((await gitRun(h, m.dir, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
+      .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).filter((x) => x.dir !== "").slice(1);
+    // a workspace with the mission's tag: its own worktree (on m-<slug>, or m-<slug>-<n> that Paseo made), taken again;
+    // anything else would make a second one, and every later lookup fail (Fable 12-11)
+    const held = d.wsFind.run({ input: { W, m } }), heldDir = W.find((y) => y.id === held)?.dir;
+    const known = all.find((x) => x.branch === branch0 && h.exists(x.dir)) ?? (held !== "" ? all.find((x) => x.dir === heldDir && h.exists(x.dir)) : undefined);
+    if (held !== "" && heldDir !== known?.dir) {
+      const x = W.find((y) => y.id === held);
+      throw new Die(`${key} has a workspace already: "${t.S(x?.name)}" (${held}) in ${t.S(x?.dir)}. A worktree needs a workspace of its own. Archive that one when nothing in it is needed (paseo workspace archive ${held}; for a worktree this deletes its folder), then start again.`);
+    }
+    let r = { id: "", dir: "" }, how = "";
+    try {
+      if (known) {
+        const there = W.find((y) => y.dir === known.dir), tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
+        if (tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+        r = { id: there?.id ?? "", dir: known.dir };
+        if (r.id === "") r.id = await P.createWorkspace(known.dir, `m: ${key}`, { mission: { key, project: m.p, slug: m.s } });
+        how = " (there already)";
+      } else {
+        const fresh = ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`])) ?? "").trim() === "";
+        r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
+        how = fresh ? " from origin/main" : "";
+      }
+    } catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
+    if (!(await d.meta.run({ input: { kind: "tagWorkspace", m, w: r.id } })).ok) throw new Die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
+    const branch = ((await gitRun(h, r.dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
+    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` } } });
+    h.err(`Made worktree ${r.dir} on ${branch}${how}\n`);
+    if (w.setup !== "") {
+      const s = await h.check(r.dir, w.setup, d.cfg.checkTimeoutRun);
+      h.err(`Setup (${w.setup}): ${s.rc === 0 ? "ok" : `failed, rc ${s.rc}: ${s.out.trim().split("\n").pop() ?? ""}`}\n`);
+    }
+    return { ...m, dir: r.dir, hd: r.dir, wt: r.dir };
+  },
+});
+
+/** The handoff a new lead reads: in its worktree, or, before the worktree is made, on the ref it is made from. "" when it is there. */
+export const noHandoff = operation({
+  label: "lead.noHandoff",
+  depends: { cfg, host: host.required },
+  run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
+    const h = d.host.get();
+    if (d.cfg.worktrees?.[m.p] && m.s !== "reporter" && !m.wt) {
+      const branch = `m-${m.s}`, mine = ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) ?? "").trim() !== "";
+      const no = mine ? "" : await freshMain(h, m.dir);
+      if (no !== "") return no;
+      const ref = mine ? branch : "origin/main";
+      return ((await gitRun(h, m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "" ? ""
+        : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
+    }
+    return h.exists(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
+  },
+});
+
+/** What retire says of a worktree. It is gone only when its folder is (Fable 12-11): Paseo's archive removes the folder of
+ *  a worktree it made; one that it did not (taken "there already") git removes here, as nothing in it is left. Then the
+ *  ledger says so, and its branch goes too when it is the one the ledger named for it (never main). */
+const retireWorktree = async (h: Host, m: Mission, ledger: string, repo: string, keep: string, archived: boolean, branch: string, note: (text: string) => void): Promise<string> => {
+  const wt = m.wt ?? "";
+  let why = keep;
+  if (keep === "" && h.exists(wt) && repo !== "") {
+    const g = await h.check(repo, ["git", "worktree", "remove", wt].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" "), "60");
+    if (g.rc !== 0) why = `git cannot remove it: ${g.out.trim().split("\n")[0] ?? ""}`;
+  }
+  if (keep === "" && !h.exists(wt)) {
+    note(`worktree gone: ${wt}`);
+    const own = branch !== "" && branch !== "HEAD" && (h.read(ledger) ?? "").includes(JSON.stringify(`worktree: ${wt} on ${branch}`));
+    const del = own && repo !== "" && (await gitRun(h, repo, ["branch", "-D", branch])) !== null;
+    return `worktree removed: ${wt}${del ? ` and its branch ${branch}` : ""}`;
+  }
+  if (keep === "") return `worktree kept: ${wt} (${why || (archived ? "its workspace is archived, the folder is still there" : "no workspace of the mission holds it")})`;
+  return `worktree kept: ${wt} (${why}). Ship it, then retire again; or a new lead goes on there: mission start ${m.p}/${m.s}`;
+};
+
 /** start <project/slug>: a new lead from the handoff file */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, split, lock, taken, spawnLead, takeover, nextGen },
+  depends: { host: host.required, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
-    const m = d.split.run({ input: a[0] });
-    if (!d.host.get().exists(`${m.hd}/docs/handoff/${m.s}.md`)) throw new Die(`no ${m.hd}/docs/handoff/${m.s}.md`);
+    let m = d.split.run({ input: a[0] });
+    const no = await d.noHandoff.run({ input: m });
+    if (no !== "") throw new Die(no);
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
+      m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
       return 0;
@@ -202,13 +329,14 @@ export const cmdStart = operation({
 /** new <project/slug> "<goal>": a mission with no handoff file yet */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { split, lock, taken, spawnLead, rules, nextGen },
+  depends: { split, lock, taken, spawnLead, rules, nextGen, worktree },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
-    const m = d.split.run({ input: a[0] });
+    let m = d.split.run({ input: a[0] });
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (!a[1]) throw new Die("give the goal");
+      m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: `${m.s}: ${a[1]}.
 Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
@@ -279,7 +407,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -317,14 +445,20 @@ export const cmdRetire = operation({
     }
     const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
     d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` } } });
-    if (m.dir !== "") {
+    // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said
+    // open. Read before a worktree goes, as its page is there.
+    const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
+    // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
+    // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead
+    const keep = m.wt ? await d.unlanded.run({ input: m.wt }) : "", branch = m.wt ? ((await gitRun(h, m.wt, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() : "";
+    let archived = false;
+    if (m.dir !== "" && keep === "") {
       const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
-      if (w !== "") h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) }));
+      if (w !== "") { h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); archived = true; }
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
+    if (m.wt) h.say(await retireWorktree(h, m, f, d.cfg.projects[m.p] ?? "", keep, archived, branch, (text) => d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text } } })));
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }
-    // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said open
-    const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
     // the first "State:" in the head of the page, before its first ## (the pages say "... Agreed by the human: <date>.
     // State: open."; **State**: open and State: **done** too); one further down is prose
     const head = pg ? (pg.text.split(/^## /m)[0] ?? "") : "";

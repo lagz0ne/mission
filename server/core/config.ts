@@ -23,12 +23,27 @@ export interface Config {
   claudeHome: string;
   /** the socket the running plugin listens on, for the bin */
   socket: string;
+  /** the projects whose missions each work in their own git worktree (create's spec T1502), with the command that
+   *  readies a new one ("" for none) */
+  worktrees: Record<string, { setup: string }>;
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
   env.MISSION_CONFIG || join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "mission", "config.json");
 
 const tilde = (p: string, home: string): string => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
+
+/** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */
+export function worktreesOf(v: unknown): Record<string, { setup: string }> {
+  const out: Record<string, { setup: string }> = {};
+  if (Array.isArray(v)) { for (const p of v) if (typeof p === "string" && p !== "") out[p] = { setup: "" }; return out; }
+  if (v !== null && typeof v === "object") for (const [p, x] of Object.entries(v)) {
+    if (x === false) continue;
+    const s = x !== null && typeof x === "object" ? (x as Record<string, unknown>).setup : undefined;
+    out[p] = { setup: typeof s === "string" ? s : "" };
+  }
+  return out;
+}
 
 /** Reads the config file. The MISSION_* variables of the bash CLI still win, so old habits and tests keep working. */
 export function loadConfig(env: Record<string, string | undefined> = process.env, file = configPath(env)): Config {
@@ -56,5 +71,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     paseoHome,
     claudeHome: tilde(str("claudeHome", "~/.claude"), home),
     socket: tilde(env.MISSION_SOCKET || str("socket", join(paseoHome, "mission.sock")), home),
+    worktrees: worktreesOf(raw.worktrees),
   };
 }
