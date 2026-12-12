@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { ChevronRight, PanelRight } from "lucide-react";
-import { lazy, Suspense } from "react";
 
 import { board } from "@/board";
 import { Button } from "@/components/ui/button";
@@ -11,14 +10,14 @@ import { panel, setPanel } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 
 import { Bar } from "./bar";
+import { Progress, ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
 // A mission's chat (`/m/<project>/<slug>`): its lead's chat under one line of progress. The line opens the
 // progress panel; with no lead, the progress shows in place of the chat.
 
-const Progress = lazy(() => import("./progress").then((m) => ({ default: m.Progress })));
-
-const ProgressPanel = lazy(() => import("./progress").then((m) => ({ default: m.ProgressPanel })));
+// The progress comes with the chat's own code, not lazily: a lazy part that waits shows only after 300 ms, so the
+// panel came late on its first tap and a chat with no lead opened blank.
 
 type Key = { project: string; slug: string };
 
@@ -124,19 +123,13 @@ export function MissionChat({ project, slug }: Key) {
               No lead runs on this mission. An answer here goes on its road, for the next lead.
             </p>
             <div className="mx-auto max-w-3xl">
-              <Suspense fallback={null}>
-                <Progress project={project} slug={slug} lead="" />
-              </Suspense>
+              <Progress project={project} slug={slug} lead="" />
             </div>
           </div>
         )}
       </div>
       {/* Outside the chat's swipe: a finger on the panel moves the panel only. */}
-      {open ? (
-        <Suspense fallback={null}>
-          <ProgressPanel project={project} slug={slug} lead={lead} />
-        </Suspense>
-      ) : null}
+      {open ? <ProgressPanel project={project} slug={slug} lead={lead} /> : null}
     </>
   );
 }

@@ -221,19 +221,20 @@ test("a mission with no lead: its progress line, what waits on you with a box, t
   expect(strip()?.textContent).toContain("waits on you");
   expect(element.textContent).toContain("No lead runs on this mission.");
 
-  // In place of the chat: the ask in full, and a box that answers it for the next lead.
-  await expect
-    .poll(() => element.querySelector("[data-ask='logo']")?.textContent, { timeout: 10_000 })
-    .toContain("Which logo? I pick the round one.");
+  // In place of the chat: the ask in full, and a box that answers it for the next lead. The progress comes with the
+  // chat's code, so it is there with the line, not 300 ms after.
+  expect(element.querySelector("[data-ask='logo']")?.textContent).toContain(
+    "Which logo? I pick the round one.",
+  );
   expect(element.querySelector("[data-ask='logo'] textarea")?.getAttribute("placeholder")).toBe(
     "Answer, for its next lead",
   );
 
-  // The line opens the panel; Escape shuts it.
+  // The line opens the panel at once (two frames); Escape shuts it.
   await act(async () => strip()?.click());
-  await expect
-    .poll(() => document.querySelector("[role='dialog']")?.textContent ?? "", { timeout: 10_000 })
-    .toContain("Waits on you");
+  await new Promise((done) => requestAnimationFrame(done));
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(document.querySelector("[role='dialog']")?.textContent ?? "").toContain("Waits on you");
   expect(document.querySelector("[role='dialog'] [aria-label='Road']")?.textContent).toContain(
     "logo",
   );

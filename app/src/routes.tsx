@@ -1,4 +1,9 @@
-import { createRootRouteWithContext, createRoute, Outlet } from "@tanstack/react-router";
+import {
+  createRootRouteWithContext,
+  createRoute,
+  lazyRouteComponent,
+  Outlet,
+} from "@tanstack/react-router";
 import type { Scope } from "@tinkered/core";
 import { lazy } from "react";
 
@@ -24,17 +29,15 @@ const BoardScreen = lazy(() =>
   import("@/board/board-screen").then((m) => ({ default: m.BoardScreen })),
 );
 
-const MissionChat = lazy(() =>
-  import("@/chats/mission-chat").then((m) => ({ default: m.MissionChat })),
-);
+// A chat's code loads before its route shows (its loader waits on it), so it draws at once: React.lazy would show
+// it blank for 300 ms on the first open (React shows a part that waited on a file only then).
+const MissionChat = lazyRouteComponent(() => import("@/chats/mission-chat"), "MissionChat");
 
 const AgentsScreen = lazy(() =>
   import("@/paseo/chat-screen").then((m) => ({ default: m.AgentsScreen })),
 );
 
-const ChatScreen = lazy(() =>
-  import("@/paseo/chat-screen").then((m) => ({ default: m.ChatScreen })),
-);
+const ChatScreen = lazyRouteComponent(() => import("@/paseo/chat-screen"), "ChatScreen");
 
 const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
@@ -87,6 +90,7 @@ const missionChat = createRoute({
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
+    return MissionChat.preload?.();
   },
   component: () => <MissionChat {...missionChat.useParams()} />,
 });
@@ -129,6 +133,7 @@ const chat = createRoute({
         context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
       )
       .catch(() => undefined);
+    return ChatScreen.preload?.();
   },
   component: () => <ChatScreen {...chat.useParams()} />,
 });

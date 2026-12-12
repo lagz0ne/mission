@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { lazy, memo, Suspense, type ComponentType } from "react";
+import { memo, Suspense, type ComponentType } from "react";
 
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -29,12 +29,10 @@ import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
-import { running, type Of, type Running } from "./state";
+import { ChatPanels, running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
-
-const ChatPanels = lazy(() => import("./panels").then((m) => ({ default: m.ChatPanels })));
 
 const dots: Record<string, string> = {
   running: "bg-leg-now",
@@ -130,6 +128,7 @@ export function ChatActions({ agent }: { agent: string }) {
   );
   return (
     <>
+      {/* loaded with the first plugin (host.ts), so it draws at once; the Suspense only guards a slow load */}
       {panels ? (
         <Suspense fallback={null}>
           <ChatPanels agent={agent} workspace={workspace} />

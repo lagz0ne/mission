@@ -13,6 +13,7 @@ import type { ComponentType } from "react";
 
 import { daemon } from "./daemon";
 import {
+  ChatPanels,
   go,
   running,
   type Contribution,
@@ -41,7 +42,11 @@ export const runtime = resource({
   label: "paseo.runtime",
   factory: async () => {
     // Only what the host uses: the bundler keeps the rest of the file out (Duke, 2026-12-11).
-    const { libs, kit, useSettings, PluginFrame } = await import("./runtime");
+    // the chat's plugin panels come with it, so a chat draws them at once (state.ts ChatPanels)
+    const [{ libs, kit, useSettings, PluginFrame }] = await Promise.all([
+      import("./runtime"),
+      ChatPanels.preload?.(),
+    ]);
     return { libs, kit, useSettings, Frame: PluginFrame };
   },
 });
