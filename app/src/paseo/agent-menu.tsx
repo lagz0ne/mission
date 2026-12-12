@@ -9,7 +9,7 @@ import { archive, fork, rename, rewind } from "./manage";
 // The agent's menu on its chat's bar: a new name, and archive. It opens over the chat.
 
 /** Why an action failed, when it did. */
-function Failed({ answer }: { answer: { kind: string; error?: string } | undefined }) {
+export function Failed({ answer }: { answer: { kind: string; error?: string } | undefined }) {
   return answer?.kind === "failed" ? (
     <p role="alert" className="text-xs text-destructive">
       {answer.error}

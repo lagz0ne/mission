@@ -35,6 +35,10 @@ const ChatScreen = lazy(() =>
   import("@/paseo/chat-screen").then((m) => ({ default: m.ChatScreen })),
 );
 
+const ArchivedScreen = lazy(() =>
+  import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
+);
+
 const AsksScreen = lazy(() =>
   import("@/board/asks-screen").then((m) => ({ default: m.AsksScreen })),
 );
@@ -95,6 +99,18 @@ const agents = createRoute({
   component: () => <AgentsScreen />,
 });
 
+// The archived agents: each visit reads them again; the page shows at once and the list fills in.
+const archived = createRoute({
+  getParentRoute: () => root,
+  path: "/agents/archived",
+  loader: ({ context }) => {
+    void import("@/paseo/resume")
+      .then((m) => context.scope.run(m.loadArchived, { input: { search: "" } }))
+      .catch(() => undefined);
+  },
+  component: () => <ArchivedScreen />,
+});
+
 // One agent's chat: it follows the agent while it shows. The list gives its name.
 const chat = createRoute({
   getParentRoute: () => root,
@@ -147,6 +163,7 @@ export const routeTree = root.addChildren([
   missionChat,
   asks,
   agents,
+  archived,
   chat,
   settings,
   pluginSettings,

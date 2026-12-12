@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
+  Archive,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -48,6 +49,7 @@ import {
 import { find, finds, marks, step, toggleFind } from "./find";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
+import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
 import { loadSlashes, slashes, unslashed, type Command } from "./slash";
 import { running, type Of, type Running } from "./state";
@@ -79,7 +81,21 @@ export function AgentsScreen() {
   const out = useData(bridge.live.reach, (state) => state === "out");
   return (
     <>
-      <TopBar actions={<NewAgent />}>
+      <TopBar
+        actions={
+          <>
+            <Link
+              to="/agents/archived"
+              aria-label="Archived agents"
+              className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <Archive className="size-4" />
+            </Link>
+            <ImportSession />
+            <NewAgent />
+          </>
+        }
+      >
         <Heading>Agents</Heading>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto">
