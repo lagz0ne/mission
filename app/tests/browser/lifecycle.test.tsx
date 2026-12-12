@@ -52,9 +52,23 @@ const agent = (id: string, slug: string, status: string) => ({
   project: { projectName: "mission" },
 });
 
-// mission/app has a lead that waits; mission/busy one that works; mission/alone none.
+// mission/app has a lead that waits; mission/busy one that works; mission/alone none. A lead stopped ends its turn.
+const stopped: string[] = [];
+
 const leads = fakeLink(
   JSON.parse(JSON.stringify([agent("lead-1", "app", "idle"), agent("lead-2", "busy", "running")])),
+  false,
+  {
+    call: async (method, args) => {
+      if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
+      stopped.push(String(args[0]));
+      leads.tell({
+        kind: "upsert",
+        entry: JSON.parse(JSON.stringify(agent("lead-2", "busy", "idle"))),
+      });
+      return true;
+    },
+  },
 );
 
 const daemon: Daemon = {
@@ -113,9 +127,19 @@ const api = board.api({
       input: boardApi["mission.run"].input,
       run: (_, { input }) => {
         asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}`);
+
         if (input.slug === "taken") {
           return { kind: "failed", why: "mission/taken has a lead" } as const;
         }
+
+        if (input.command === "retire" && input.slug === "alone") {
+          return { kind: "failed", why: "mission retire stopped after 60 s" } as const;
+        }
+
+        if (input.command === "retire" && input.slug === "busy") {
+          return { kind: "ran", code: 0, out: "retired mission/busy\n", err: "" } as const;
+        }
+
         if (input.command === "retire") {
           return {
             kind: "ran",
@@ -214,10 +238,6 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     .toContain("lead-9");
   expect(asked).toEqual(['start mission/alone ""']);
 
-  // A lead at work: no retire until it ends its turn.
-  expect(button(lead("busy"), "Retire")?.hasAttribute("disabled")).toBe(true);
-  expect(lead("busy").textContent).toContain("Retire once the lead ends its turn.");
-
   // A lead that waits: retire asks first; Keep does nothing, Retire runs it and shows why it did not go.
   await click(button(lead("app"), "Retire"));
   const sure = () => document.querySelector('[data-slot="alert-dialog-content"]') ?? document.body;
@@ -231,6 +251,26 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   await expect.poll(() => said()?.textContent).toContain("lead lead-1 is running");
   expect(said()?.className).toContain("text-destructive");
   expect(asked[1]).toBe('retire mission/app ""');
+
+  // A lead at work: stop and retire, after a yes; its turn stops first, then the mission retires.
+  expect(lead("busy").textContent).toContain("Its lead works now: it stops its turn first.");
+  await click(button(lead("busy"), "Stop and retire"));
+  await expect.poll(() => sure().textContent).toContain("Stop and retire mission/busy?");
+  await click(button(sure(), "Stop and retire"));
+  await expect
+    .poll(() => lead("busy").querySelector("[data-said]")?.textContent)
+    .toContain("retired mission/busy");
+  expect(stopped).toEqual(["lead-2"]);
+  expect(asked[2]).toBe('retire mission/busy ""');
+
+  // No lead: it retires too, beside a start; a command that could not run says why.
+  await click(button(lead("alone"), "Retire"));
+  await expect.poll(() => sure().textContent).toContain("Retire mission/alone?");
+  await click(button(sure(), "Retire"));
+  await expect
+    .poll(() => lead("alone").querySelector("[data-said]")?.textContent)
+    .toContain("mission retire stopped after 60 s");
+  expect(asked[3]).toBe('retire mission/alone ""');
 
   // A new mission: its project, slug and goal; one the command refuses says why, then one it makes opens.
   await click(element.querySelector<HTMLElement>('[aria-label="New mission"]'));
@@ -254,7 +294,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   await expect
     .poll(() => form()?.querySelector("a")?.getAttribute("href"))
     .toBe("/m/mission/fresh");
-  expect(asked.slice(2)).toEqual(['new mission/taken "a goal"', 'new mission/fresh "a goal"']);
+  expect(asked.slice(4)).toEqual(['new mission/taken "a goal"', 'new mission/fresh "a goal"']);
 
   await act(async () => page.unmount());
   element.remove();

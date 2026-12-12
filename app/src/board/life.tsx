@@ -31,6 +31,7 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
 import { newMission } from "./new-mission";
+import { retireMission } from "./retire";
 
 // A mission's lifecycle in the app: a new mission, a new lead, a retire. Each runs the command line on the server
 // (`mission new|start|retire`), so the app and the terminal do the same thing and say the same words.
@@ -55,10 +56,49 @@ export function Said({ ran }: { ran: Ran }) {
 /** A word on the lead, by its state in Paseo ("" for none). */
 const leadHints: Record<string, string> = {
   "": "No lead runs. A new one reads the handoff.",
-  running: "Retire once the lead ends its turn.",
+  running: "Its lead works now: it stops its turn first.",
 };
 
-/** The mission's lead: start one when none runs; retire the mission when its lead is not working. */
+/**
+ * Retire, after a yes: its leads archived, its streams parked, its claims freed. With a lead at work it says so, and
+ * the lead stops its turn first (retire.ts).
+ */
+function Retire(props: {
+  project: string;
+  slug: string;
+  working: boolean;
+  disabled: boolean;
+  onYes: () => void;
+}) {
+  const label = props.working ? "Stop and retire" : "Retire";
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger render={<Button size="sm" variant="plain" disabled={props.disabled} />}>
+        {label}
+      </AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {label} {props.project}/{props.slug}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {props.working ? "Its lead stops its turn first. " : ""}Its lead is archived, its open
+            streams are parked and its claims are freed. A new lead can start again any time; it
+            reads the handoff.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep</AlertDialogCancel>
+          <AlertDialogCancel variant="danger" onClick={props.onYes}>
+            {label}
+          </AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** The mission's lead: start one when none runs; retire the mission any time, its lead stopped first if it works. */
 export function LeadActions({ project, slug }: { project: string; slug: string }) {
   const lead = useData(
     agents,
@@ -72,9 +112,10 @@ export function LeadActions({ project, slug }: { project: string; slug: string }
       )?.status ?? "",
   );
   const life = useRun(board.api["mission.run"]);
-  const busy = life.status === "pending";
-  const key = { project, slug, goal: "" };
+  const retire = useRun(retireMission);
 
+  const busy = life.status === "pending" || retire.status === "pending";
+  const said = retire.data ?? life.data;
   return (
     <section aria-label="Lead" data-lead={`${project}/${slug}`} className="flex flex-col gap-2">
       <h3 className="text-xs text-muted-foreground">Lead</h3>
@@ -84,43 +125,22 @@ export function LeadActions({ project, slug }: { project: string; slug: string }
             size="sm"
             variant="primary"
             disabled={busy}
-            onClick={() => life.run({ input: { ...key, command: "start" } })}
+            onClick={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
           >
             Start a lead
           </Button>
-        ) : (
-          <AlertDialog>
-            <AlertDialogTrigger
-              render={<Button size="sm" variant="plain" disabled={busy || lead === "running"} />}
-            >
-              Retire
-            </AlertDialogTrigger>
-            <AlertDialogContent size="sm">
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Retire {project}/{slug}?
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  Its lead is archived, its open streams are parked and its claims are freed. A new
-                  lead can start again any time; it reads the handoff.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Keep</AlertDialogCancel>
-                <AlertDialogCancel
-                  variant="danger"
-                  onClick={() => life.run({ input: { ...key, command: "retire" } })}
-                >
-                  Retire
-                </AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
+        ) : null}
+        <Retire
+          project={project}
+          slug={slug}
+          working={lead === "running"}
+          disabled={busy}
+          onYes={() => retire.run({ input: { project, slug } })}
+        />
         {busy ? <Spinner /> : null}
         <span className="text-xs text-muted-foreground">{leadHints[lead]}</span>
       </div>
-      {life.data ? <Said ran={life.data} /> : null}
+      {said ? <Said ran={said} /> : null}
     </section>
   );
 }
