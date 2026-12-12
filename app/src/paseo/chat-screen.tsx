@@ -163,6 +163,7 @@ export function ChatBody({ agent }: { agent: string }) {
               <AlertDescription>{feed.error}</AlertDescription>
             </Alert>
           ) : null}
+          <Older agent={agent} />
           {ids ? (
             ids
               .split(" ")
@@ -188,6 +189,25 @@ export function ChatBody({ agent }: { agent: string }) {
       </div>
       <Composer agent={agent} />
     </>
+  );
+}
+
+/** At the top while the daemon has items older than the chat's first line: a tap reads the page before it. */
+export function Older({ agent }: { agent: string }) {
+  const chat = useData(follow({ agent }));
+  const older = useData(feeds.of({ agent }))?.older ?? "none";
+  return older === "none" ? null : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-older
+      disabled={older === "reading"}
+      className="mx-auto font-mono text-xs text-muted-foreground"
+      onClick={() => void chat.then((feed) => feed.back())}
+    >
+      {older === "reading" ? "Reading…" : "Show older"}
+    </Button>
   );
 }
 

@@ -69,12 +69,20 @@ function fakeDaemon(down = false) {
   const later: object[] = [];
   const asked: unknown[] = [];
   const lost = { reset: false };
+  // the newest page, and the pages before a line, by that line's sequence number; the cursors the chat read before
+  const head = { page };
+  const before: Record<number, object> = {};
+  const behind: unknown[] = [];
   // the server's link to it: the agents list and the messages
   const side = fakeLink([entry], down, {
-    timeline: async (_agent, _limit, after) => {
+    timeline: async (_agent, _limit, after, earlier) => {
       reads.timeline += 1;
       if (down) return fail();
-      if (!after) return page;
+      if (earlier) {
+        behind.push(earlier);
+        return before[earlier.seq];
+      }
+      if (!after) return head.page;
 
       asked.push(after);
       if (lost.reset) return { ...page, reset: true };
@@ -113,6 +121,9 @@ function fakeDaemon(down = false) {
     later,
     asked,
     lost,
+    head,
+    before,
+    behind,
     listeners,
     emit,
     link: side.link,
@@ -271,6 +282,7 @@ test("a chat's feed through the server: the newest items, then streamed chunks o
     agent: "a1",
     state: "live",
     error: "",
+    older: "none",
   });
 
   fake.emit(streamed(12, timeline({ type: "user_message", text: "More", messageId: "u2" })));
@@ -415,6 +427,69 @@ test("a chat the page brought draws at once, then reads only what came after it"
   expect(chat.order()).toBe("10 11");
   await expect.poll(() => fake.asked).toEqual([{ epoch: "e1", seq: 11 }]);
   expect(fake.reads.timeline).toBe(1);
+
+  chat.release();
+  await live.close();
+});
+
+/** A page of the agent's timeline as the daemon gives it: these items, and whether it has older ones. */
+function pageOf(entries: [number, object][], hasOlder: boolean) {
+  return JSON.parse(
+    JSON.stringify({
+      entries: entries.map(([seq, item]) => ({ seqStart: seq, timestamp: `t${seq}`, item })),
+      endCursor: { epoch: "e1", seq: entries.at(-1)?.[0] ?? 0 },
+      reset: false,
+      hasOlder,
+    }),
+  );
+}
+
+const step = (seq: number) => ({
+  type: "tool_call",
+  callId: `c${seq}`,
+  name: "Bash",
+  status: "completed",
+  detail: {},
+  error: null,
+});
+
+test("a chat whose newest page has none of the agent's words reads back until it has; Show older reads the page before", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = pageOf(
+    [
+      [20, step(20)],
+      [21, step(21)],
+    ],
+    true,
+  );
+  fake.before[20] = pageOf(
+    [
+      [18, { type: "assistant_message", text: "Earlier." }],
+      [19, step(19)],
+    ],
+    true,
+  );
+  fake.before[18] = pageOf([[17, { type: "user_message", text: "Go", messageId: "u1" }]], false);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  const state = () => live.resolve(feeds.of({ agent: "a1" })).get();
+  await tab.draw();
+
+  // the newest page is all steps: the chat reads the page before it, and stops at the agent's words
+  await expect.poll(() => chat.order()).toBe("18 19,20,21");
+  expect(fake.behind).toEqual([{ epoch: "e1", seq: 20 }]);
+  expect(state()).toMatchObject({ older: "more" });
+
+  // Show older: the page before the first line, until the daemon has no more
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  expect(await feed.back()).toBe(true);
+  expect(chat.order()).toBe("17 18 19,20,21");
+  expect(state()).toMatchObject({ older: "none" });
+  expect(await feed.back()).toBe(false);
+  expect(fake.behind).toEqual([
+    { epoch: "e1", seq: 20 },
+    { epoch: "e1", seq: 18 },
+  ]);
 
   chat.release();
   await live.close();

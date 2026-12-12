@@ -55,8 +55,16 @@ export const lines = data({
   key: (line: Line) => ({ agent: line.agent, id: line.id }),
 });
 
-/** Whether a chat's feed reached the daemon. No member yet: it is loading. */
-export type Feed = { agent: string; state: "live" | "out"; error: string };
+/**
+ * Whether a chat's feed reached the daemon, and whether the daemon has items older than its first line (`more`), or
+ * reads them now. No member yet: it is loading.
+ */
+export type Feed = {
+  agent: string;
+  state: "live" | "out";
+  error: string;
+  older: "none" | "more" | "reading";
+};
 
 export const feeds = data({
   label: "paseo.chat.feeds",
@@ -102,6 +110,20 @@ export const follow = resource({
     let loaded = false;
     let stop: (() => void) | undefined;
     let cancel: (() => void) | undefined;
+    // the most the chat keeps: more once the human reads older items; whether the daemon has older ones, and the read
+    let cap = keep;
+    let older = false;
+    let reading: Promise<boolean> | undefined;
+    let told: Pick<Feed, "state" | "error"> = { state: "live", error: "" };
+
+    const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
+      agent,
+      id: String(entry.seqStart),
+      at: entry.seqStart,
+      item: entry.item,
+      phase: "complete",
+      time: entry.timestamp,
+    });
 
     // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
     const feed = {
@@ -112,9 +134,18 @@ export const follow = resource({
         lines.set(line);
       },
 
+      // What the chat says of its feed; a change of reach or error, else the same with the older items' state.
+      tell: (change: Partial<Pick<Feed, "state" | "error">> = {}) => {
+        told = { ...told, ...change };
+        feeds.set({ agent, ...told, older: reading ? "reading" : older ? "more" : "none" });
+      },
+
       trim: () => {
-        for (const gone of shown.splice(0, Math.max(0, shown.length - keep))) {
-          lines.delete({ agent, id: gone.id });
+        const gone = shown.splice(0, Math.max(0, shown.length - cap));
+        for (const one of gone) lines.delete({ agent, id: one.id });
+        if (gone.length && !older) {
+          older = true;
+          feed.tell();
         }
       },
 
@@ -185,19 +216,13 @@ export const follow = resource({
 
       replace: (page: TimelinePage) => {
         for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
-        for (const entry of page.entries) {
-          feed.put({
-            agent,
-            id: String(entry.seqStart),
-            at: entry.seqStart,
-            item: entry.item,
-            phase: "complete",
-            time: entry.timestamp,
-          });
-        }
+        for (const entry of page.entries) feed.put(lineOf(entry));
+
         last = page.endCursor?.seq ?? last;
         epoch = page.endCursor?.epoch ?? epoch;
-        feeds.set({ agent, state: "live", error: "" });
+        cap = keep;
+        older = page.hasOlder;
+        feed.tell({ state: "live", error: "" });
       },
 
       // Shown again: what came while the tab hid joins the lines it kept, and those draw nothing again.
@@ -213,7 +238,7 @@ export const follow = resource({
 
         last = page.endCursor?.seq ?? last;
         if (page.agent?.status !== "running") feed.settle();
-        feeds.set({ agent, state: "live", error: "" });
+        feed.tell({ state: "live", error: "" });
       },
 
       ask: (after?: TimelineCursor) =>
@@ -240,7 +265,7 @@ export const follow = resource({
         const caught = await feed.caught();
         const page = caught ?? (await feed.ask());
         if (mine !== opened) return false;
-        if (typeof page === "string") return void feeds.set({ agent, state: "out", error: page });
+        if (typeof page === "string") return void feed.tell({ state: "out", error: page });
 
         if (caught) feed.catchUp(page);
         else feed.replace(page);
@@ -261,7 +286,7 @@ export const follow = resource({
           case "agent_stream":
             return feed.streamed(message.payload);
           case "agent.timeline.error":
-            return feeds.set({ agent, state: "out", error: message.payload.error });
+            return feed.tell({ state: "out", error: message.payload.error });
           // A rewind, a new epoch or a gap: read the newest items again.
           case "agent.timeline.replacement":
           case "agent.timeline.rewind":
@@ -313,13 +338,50 @@ export const follow = resource({
         const mine = opened;
         // a stream that fails says so as the page does: the chat is out of reach
         void feed.listen(mine).catch((error: unknown) => {
-          if (mine === opened) feeds.set({ agent, state: "out", error: String(error) });
+          if (mine === opened) feed.tell({ state: "out", error: String(error) });
         });
 
         if (!(await feed.read(mine))) return;
 
         loaded = true;
         if (pending.length) cancel = screen.frame(feed.flush);
+        await feed.reach();
+      },
+
+      // Show older: the page before the chat's first line goes above it; one read at a time.
+      back: () => {
+        const first = shown[0];
+        if (!older || !first || !epoch) return Promise.resolve(false);
+
+        reading ??= feed.before(first, opened).finally(() => {
+          reading = undefined;
+          feed.tell();
+        });
+        feed.tell();
+        return reading;
+      },
+
+      before: async (first: Line, mine: number) => {
+        const page = await timeline
+          .run({ input: { agent, limit: firstItems, before: { epoch, seq: first.at } } })
+          .catch((error: unknown) => String(error));
+        if (mine !== opened || typeof page === "string" || page.reset) return false;
+
+        const made = page.entries
+          .filter((entry) => !shown.some((kept) => kept.id === String(entry.seqStart)))
+          .map(lineOf);
+        shown.unshift(...made);
+        for (const line of made) lines.set(line);
+        cap += made.length;
+        older = page.hasOlder && made.length > 0;
+        return made.length > 0;
+      },
+
+      // A first look with none of the agent's words reads back until it has some, as far as the chat keeps.
+      reach: async (): Promise<void> => {
+        const said = shown.some((line) => line.item.type === "assistant_message");
+        if (said || shown.length >= keep || !(await feed.back())) return;
+        return feed.reach();
       },
 
       show: () => (screen.visible() ? void feed.open() : feed.pause()),

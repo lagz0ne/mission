@@ -36,8 +36,16 @@ export type Link = {
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
   send(agent: string, text: string): Promise<unknown>;
-  /** The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost). */
-  timeline(agent: string, limit: number, after?: TimelineCursor): Promise<TimelinePage>;
+  /**
+   * The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost),
+   * or with `before` the items before it.
+   */
+  timeline(
+    agent: string,
+    limit: number,
+    after?: TimelineCursor,
+    before?: TimelineCursor,
+  ): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
   follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
   /** The human's answer to a permission an agent waits on. */
@@ -180,13 +188,16 @@ export const link = resource({
         });
       },
       send: (agent: string, text: string) => client.sendAgentMessage(agent, text),
-      timeline: (agent: string, limit: number, after?: TimelineCursor) =>
-        client.fetchAgentTimeline(
-          agent,
-          after
-            ? { direction: "after", cursor: after, limit, projection: "projected" }
-            : { direction: "tail", limit, projection: "projected" },
-        ),
+      timeline: (agent: string, limit: number, after?: TimelineCursor, before?: TimelineCursor) =>
+        client.fetchAgentTimeline(agent, {
+          limit,
+          projection: "projected",
+          ...(after
+            ? { direction: "after", cursor: after }
+            : before
+              ? { direction: "before", cursor: before }
+              : { direction: "tail" }),
+        }),
       follow: (agent: string, listener: (message: TimelineMessage) => void) => {
         const followed = client.subscribeAgentTimeline(agent, listener);
         // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
@@ -297,12 +308,12 @@ export const sendOf = operation({
   },
 });
 
-/** The newest items of an agent's timeline as the chat opens; shown again, what came after its cursor. */
+/** The newest items of an agent's timeline as the chat opens; shown again, what came after its cursor; or older ones. */
 export const timelineOf = operation({
   label: "paseo.server.timeline",
   input: paseoApi["agent.timeline"].input,
   depends: { link },
-  run: ({ link }, { input }) => link.timeline(input.agent, input.limit, input.after),
+  run: ({ link }, { input }) => link.timeline(input.agent, input.limit, input.after, input.before),
 });
 
 /** An agent's timeline as it streams, to the tab that follows it, until that tab leaves. */

@@ -54,6 +54,9 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   opens them. `order` joins a run's ids with commas, `stepsOf` says the line (src/paseo/feed.ts).
 - Socket compression: Tinker's ws.server already agrees permessage-deflate and deflates frames of 1 KB and more;
   `scripts/check-gate.ts` proves the built server agrees it with Chromium.
+- Older items (older): a chat whose newest page has none of the agent's words reads back, a page of 80 at a time, until
+  it has some (up to the 400 it keeps); "Show older" at the top reads the page before its first line (`follow`'s `back`,
+  Paseo's `direction: "before"`). Lines read back raise what the chat keeps, so a new item does not trim them.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

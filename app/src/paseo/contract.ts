@@ -107,6 +107,7 @@ export const paseoApi = rpc({
       agent: z.string(),
       limit: z.number(),
       after: z.optional(z.object({ epoch: z.string(), seq: z.number() })),
+      before: z.optional(z.object({ epoch: z.string(), seq: z.number() })),
     }),
     output: z.custom<TimelinePage>(),
   },
