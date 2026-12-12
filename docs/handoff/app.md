@@ -126,7 +126,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Lifecycle, first part (12-12): board.api "mission.run" runs the live `mission new|start|retire|worktree` on the
   server as the human (src/board/lifecycle.server.ts; APP_MISSION_BIN, else `mission` on the PATH or in the user's
   ~/.local/bin, which a service's PATH lacks). The progress panel has Start a lead (no lead) and Retire (after a yes;
-  off while the lead works); Chats has + New mission (project, slug, goal), then a link to its chat. The terminal's
+  see Retire below); the home has + New mission (project, slug, goal), then a link to its chat. The terminal's
   words show under the button.
 - Lifecycle, second part (12-12): board.api "mission.page" (src/board/page.server.ts) reads the mission config file on
   each call (MISSION_CONFIG, XDG_CONFIG_HOME, HOME, as cmds/mission.ts) and returns docs/missions/<slug>.md where the
@@ -134,7 +134,19 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   worktree: off (project not in "worktrees"), none, made (for the next lead) or in, with the branch. The panel shows
   a Worktree row (Make a worktree runs `mission worktree`) and a folded Mission page that loads when it opens.
 - Home, the human 12-12 ~22:57: the Chats home reads as many threads; missions are few and full of content, so the
-  home should show them, not a meta list. Options A briefs, B one mission per screen, C front page: ask leg home.
+  home should show them, not a meta list. Options A to G on the doop canvas (pages Home · options, Home · needs
+  first); the human, ~23:16: "D over E".
+- Home built (12-12, 901317a): "/" is src/home/home-screen.tsx (KeptHome, kept in the root as KeptChats was; Chats
+  list gone). On top the deck (src/home/deck.ts): permissions of agents, then the asks of every road, the longest
+  waiting first, one card at a time, answered in place (Answer, Permits) or put Later; an answer leaves the deck at
+  once through the cell board.answered (the leg stays ask until its lead moves it); none: "All clear." Under it the
+  journal: each mission's `landed` (ledgers.landed in ledgers.server.ts: closed streams but dw.*, titled by their
+  last open line, with result and proof; done legs), newest first, by day in the local calendar, to 8 per mission.
+  The start budget is 205 KB (200.9 KB): the deck's answer box and permission card draw with no pop-in.
+- Retire (12-12, 82921e7; the human: "Not able to retire a mission yet"): `mission retire` refuses a running lead,
+  so the button was always grey, and with no live lead it was not shown. src/board/retire.ts: "Stop and retire"
+  cancels the lead's turn (daemon.call cancelAgent, as the chat's stop), waits up to 20 s for idle, then retires;
+  with no lead, Retire is beside Start.
 - Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.
