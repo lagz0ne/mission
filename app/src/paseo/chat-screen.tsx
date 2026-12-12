@@ -386,11 +386,12 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
+          className="group flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
         >
           {view.blocks.map((block) => (
             <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
           ))}
+          <ForkBar line={view.line} />
         </div>
       );
   }
@@ -453,17 +454,34 @@ function You({ line }: { line: Line }) {
   );
 }
 
-/** The agent's reply; below it on hover, fork the chat from here. */
+/** Under the agent's reply, drawn by Mission or by a plugin: fork the chat from here (on hover; always on a phone). */
+function ForkBar({ line }: { line: Line }) {
+  const item = line.item;
+  return item.type === "assistant_message" && item.messageId ? (
+    <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
+      <Fork agent={line.agent} message={item.messageId} />
+    </div>
+  ) : null;
+}
+
+/** A `ui` or `app` block: the Generative UI plugin draws it, when it runs in this tab. */
+const generative = /^```(?:ui|app)[ \t]*$/m;
+
+/** The agent's reply; under it, fork the chat from here. A Generative UI block with no plugin to draw it says why. */
 function Reply({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
     <div className="group flex flex-col gap-1">
       <Markdown>{item.text}</Markdown>
-      {item.messageId ? (
-        <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
-          <Fork agent={line.agent} message={item.messageId} />
-        </div>
+      {generative.test(item.text) ? (
+        <p data-genui-off className="text-xs text-muted-foreground">
+          The Generative UI plugin draws the <code>ui</code> blocks here.{" "}
+          <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
+            Turn it on in Settings
+          </Link>
+        </p>
       ) : null}
+      <ForkBar line={line} />
     </div>
   ) : null;
 }

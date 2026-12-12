@@ -1,0 +1,150 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { paseo } from "@/paseo";
+import { Row } from "@/paseo/chat-screen";
+import type { Daemon } from "@/paseo/daemon";
+import { lines, type Line } from "@/paseo/feed";
+
+import genui from "./genui/client.bundle.txt?raw";
+import { fakeLink, joined } from "./paseo-side";
+
+// The Generative UI plugin, its real client bundle as Paseo serves it (genui/client.bundle.txt), in Mission's chat. Its spec:
+// a transformer on `assistant_message` splits a reply at its ```ui and ```app fences into genui-text and
+// genui-block items, and its renderers draw them; a fence still streaming draws as it comes. The reply keeps its fork.
+// With the plugin off in this tab, the reply shows as text and says where to turn it on.
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+const fence = "```";
+
+const reply = (phase: "streaming" | "complete", text: string): Line =>
+  JSON.parse(
+    JSON.stringify({
+      agent: "a1",
+      id: "7",
+      at: 7,
+      item: { type: "assistant_message", text, messageId: "m7" },
+      phase,
+      time: "t7",
+    }),
+  );
+
+const said = [
+  "Here is the pick.",
+  "",
+  `${fence}ui`,
+  'Card("Pick one", [Button("Yes", variant: "primary"), Button("No")])',
+  fence,
+  "",
+  "WAITING: human - pick one",
+].join("\n");
+
+const open = async (launch: boolean) => {
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  if (launch) {
+    const started = await live.run(backend.launch, {
+      input: [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+    });
+    expect(started).toEqual({ kind: "launched", running: 1, failed: 0 });
+  }
+
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => <Row agent="a1" id="7" />,
+      }),
+      createRoute({ getParentRoute: () => root, path: "/settings", component: () => null }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+
+  return {
+    host,
+    write: (line: Line) => live.controller(lines).set(line),
+    close: async () => {
+      await act(async () => page.unmount());
+      host.remove();
+      await live.close();
+    },
+  };
+};
+
+const buttons = (host: HTMLElement) =>
+  [...host.querySelectorAll("button, [role=button]")].map((one) => one.textContent?.trim());
+
+test("the Generative UI plugin draws a reply's ui block, as it streams and once done; the reply keeps its fork", async () => {
+  const chat = await open(true);
+
+  // streaming: the prose shows, the open fence is not drawn as code
+  chat.write(reply("streaming", said.slice(0, said.indexOf('Button("No")'))));
+  await expect.poll(() => chat.host.innerText).toContain("Here is the pick.");
+  expect(chat.host.innerText).not.toContain('Card("Pick one"');
+
+  chat.write(reply("complete", said));
+  await expect.poll(() => buttons(chat.host)).toEqual(expect.arrayContaining(["Yes", "No"]));
+  expect(chat.host.innerText).toContain("Pick one");
+  expect(chat.host.innerText).toContain("WAITING: human - pick one");
+  expect(chat.host.innerText).not.toContain('Card("Pick one"');
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  expect(chat.host.querySelector('summary[aria-label="Fork from here"]')).not.toBeNull();
+
+  await chat.close();
+});
+
+test("with the plugin off in this tab, a ui reply shows as text and says where to turn it on", async () => {
+  const chat = await open(false);
+  chat.write(reply("complete", said));
+
+  await expect
+    .poll(() => chat.host.querySelector("[data-genui-off]")?.textContent)
+    .toBe("The Generative UI plugin draws the ui blocks here. Turn it on in Settings");
+  expect(chat.host.querySelector("[data-genui-off] a")?.getAttribute("href")).toBe("/settings");
+  expect(chat.host.querySelector("pre code")?.textContent).toContain('Card("Pick one"');
+  expect(chat.host.querySelector('summary[aria-label="Fork from here"]')).not.toBeNull();
+
+  // a reply with no ui block says nothing of the plugin
+  chat.write(reply("complete", "Plain words."));
+  await expect.poll(() => chat.host.innerText).toContain("Plain words.");
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+
+  await chat.close();
+});
