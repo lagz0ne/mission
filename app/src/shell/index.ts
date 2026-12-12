@@ -1,11 +1,38 @@
 import { capsule } from "@tinkered/core";
 
-import { dark, flipPalette, palette, pick, project, setPalette, toggleTheme } from "./state";
+import {
+  dark,
+  flipPalette,
+  keepChat,
+  palette,
+  panel,
+  pick,
+  project,
+  setPalette,
+  setPanel,
+  store,
+  toggleTheme,
+} from "./state";
 
-/** The app's frame in the tab: the project shown, the theme and the ⌘K palette. Pages read the cells and run the ops. */
+/**
+ * The app's frame in the tab: the project shown, the theme, the ⌘K palette, the progress panel and the last chat.
+ * Pages read the cells and run the ops.
+ */
 export const shell = capsule({
   label: "shell",
-  exports: { project, dark, palette, pick, toggleTheme, setPalette, flipPalette },
+  config: { store: store.optional },
+  exports: {
+    project,
+    dark,
+    palette,
+    pick,
+    toggleTheme,
+    setPalette,
+    flipPalette,
+    panel,
+    setPanel,
+    keepChat,
+  },
   hooks: {
     async start({ next, run, closing }) {
       // ⌘K (Ctrl+K off a Mac) anywhere in the tab. The listener goes when the scope closes.

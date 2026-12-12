@@ -1,18 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, Flag, List, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { MessagesSquare, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/brand/logo";
 import { PluginRail } from "@/paseo/slots";
 
 import { ThemeToggle } from "./theme-toggle";
 
-type Place = { to: "/" | "/asks" | "/agents" | "/settings"; label: string; icon: LucideIcon };
+type Place = { to: "/" | "/settings"; label: string; icon: LucideIcon };
 
-const places: readonly Place[] = [
-  { to: "/", label: "Missions", icon: List },
-  { to: "/asks", label: "Asks", icon: Flag },
-  { to: "/agents", label: "Agents", icon: Bot },
-];
+// Chat first (Duke, 2026-12-12): one place for the chats. Missions, Asks and Agents are in ⌘K and a mission's panel.
+const places: readonly Place[] = [{ to: "/", label: "Chats", icon: MessagesSquare }];
 
 const settings: Place = { to: "/settings", label: "Settings", icon: SlidersHorizontal };
 
@@ -41,8 +38,8 @@ function RailLink({ place }: { place: Place }) {
 }
 
 /**
- * The Rail: the mark, the three places, then dark and settings at the foot. Under 640 px it is the bottom bar with
- * four tabs; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
+ * The Rail: the mark, the chats, then dark and settings at the foot. Under 640 px it is the bottom bar with
+ * two tabs; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
  */
 export function Rail() {
   return (

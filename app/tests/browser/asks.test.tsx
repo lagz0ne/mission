@@ -184,7 +184,7 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     .poll(() => asks().map((one) => one.getAttribute("data-ask")))
     .toEqual(["mission/app logo", "mission/app build", "mission/alone scope"]);
   expect(ask(0).textContent).toContain("Keep the mark? Pick: yes");
-  expect(ask(0).querySelector("a")?.getAttribute("href")).toBe("/?m=mission%2Fapp");
+  expect(ask(0).querySelector("a")?.getAttribute("href")).toBe("/m/mission/app");
 
   // An agent that waits on a permission comes first: its name to its chat, the permission, its answers.
   const waits = element.querySelector('[data-agent-ask="lead-1"]');

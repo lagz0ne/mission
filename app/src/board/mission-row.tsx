@@ -152,7 +152,11 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
   return (
     <span className={cn("flex min-w-0 items-center gap-2", quiet && "text-muted-foreground")}>
       <LeadDot status={status} />
-      <Link to="/" search={{ m: `${project}/${slug}` }} className="truncate hover:underline">
+      <Link
+        to="/missions"
+        search={{ m: `${project}/${slug}` }}
+        className="truncate hover:underline"
+      >
         {name}
       </Link>
     </span>

@@ -102,10 +102,10 @@ test("the Missions list: three bands, a row that follows its mission, and a link
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/", component: BoardScreen }),
+      createRoute({ getParentRoute: () => root, path: "/missions", component: BoardScreen }),
       createRoute({ getParentRoute: () => root, path: "/agents/$agent", component: () => null }),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: ["/missions"] }),
   });
   const element = document.createElement("div");
   document.body.append(element);
@@ -132,9 +132,9 @@ test("the Missions list: three bands, a row that follows its mission, and a link
   // A lead that runs: its dot. Each key opens its mission's sheet, with a lead or not.
   const app = element.querySelector("[data-mission='mission/app']");
   await expect.poll(() => app?.querySelector("[aria-label='Lead running']")).not.toBeNull();
-  expect(app?.querySelector("a")?.getAttribute("href")).toBe("/?m=mission%2Fapp");
+  expect(app?.querySelector("a")?.getAttribute("href")).toBe("/missions?m=mission%2Fapp");
   expect(element.querySelector("[data-mission='mission/asks'] a")?.getAttribute("href")).toBe(
-    "/?m=mission%2Fasks",
+    "/missions?m=mission%2Fasks",
   );
   expect(element.querySelector("[data-mission='mission/asks'] [aria-label^='Lead']")).toBeNull();
 

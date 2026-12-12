@@ -15,6 +15,7 @@ import { routeTree } from "@/routes";
 
 import "@/style.css";
 import { shell } from "@/shell";
+import { lastChatKey } from "@/shell/state";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -27,6 +28,14 @@ const stop = new AbortController();
 
 /** The tab's history, made before the scope: a plugin moves the tab with it, and the router reads it. */
 const history = createBrowserHistory();
+
+// The app opens on the last chat it showed (Duke, 2026-12-12). Only a fresh open of the home: Chats in the tab
+// shows the list.
+const lastChat = localStorage.getItem(lastChatKey);
+
+if (location.pathname === "/" && location.search === "" && lastChat) {
+  history.replace(lastChat);
+}
 
 const app = createScope({
   signal: stop.signal,
@@ -41,8 +50,8 @@ const app = createScope({
         : {},
     }),
     board.api({ remote: ws.client }),
-    // The frame: the project shown and the theme.
-    shell(),
+    // The frame: the project shown, the theme, the progress panel and the last chat.
+    shell({ store: localStorage }),
     // Paseo through the server: its agents live, and its calls.
     bridge.live({
       read: ws.client,

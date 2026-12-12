@@ -5,8 +5,9 @@ import { lazy } from "react";
 import { baseVersion } from "~/components/health";
 
 import { board } from "@/board";
-import { BoardScreen } from "@/board/board-screen";
+import { ChatsScreen } from "@/chats/chats-screen";
 import { paseo } from "@/paseo";
+import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
@@ -16,6 +17,14 @@ const SettingsScreen = lazy(() =>
 
 const PluginSettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
+);
+
+const BoardScreen = lazy(() =>
+  import("@/board/board-screen").then((m) => ({ default: m.BoardScreen })),
+);
+
+const MissionChat = lazy(() =>
+  import("@/chats/mission-chat").then((m) => ({ default: m.MissionChat })),
 );
 
 const AgentsScreen = lazy(() =>
@@ -43,15 +52,33 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   ),
 });
 
-// Missions: the live board. The server writes it as the ledgers change; the screen reads it.
+// Chats, the home: each mission's chat, then the agents on no mission. The tab opens on the last chat instead
+// (cmds/browser.tsx).
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
+  // The screen lives in its own module, so Fast Refresh swaps it in place.
+  component: () => <ChatsScreen />,
+});
+
+// Missions: the live board. The server writes it as the ledgers change; the screen reads it.
+const missions = createRoute({
+  getParentRoute: () => root,
+  path: "/missions",
   // `?m=<project>/<slug>` opens that mission in a sheet over the list.
   validateSearch: (search: Record<string, unknown>): { m?: string } =>
     typeof search.m === "string" ? { m: search.m } : {},
-  // The screen lives in its own module, so Fast Refresh swaps it in place.
-  component: () => <BoardScreen open={index.useSearch().m} />,
+  component: () => <BoardScreen open={missions.useSearch().m} />,
+});
+
+// A mission's chat: its lead's chat under a line of progress. Shown, it is the chat the tab opens on next.
+const missionChat = createRoute({
+  getParentRoute: () => root,
+  path: "/m/$project/$slug",
+  loader: ({ context, location, preload }) => {
+    if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+  },
+  component: () => <MissionChat {...missionChat.useParams()} />,
 });
 
 // Asks: what waits on the human, from the live board; each answer goes to the mission's lead.
@@ -72,6 +99,9 @@ const agents = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: "/agents/$agent",
+  loader: ({ context, location, preload }) => {
+    if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+  },
   component: () => <ChatScreen {...chat.useParams()} />,
 });
 
@@ -113,6 +143,8 @@ const tinker = createRoute({
 
 export const routeTree = root.addChildren([
   index,
+  missions,
+  missionChat,
   asks,
   agents,
   chat,

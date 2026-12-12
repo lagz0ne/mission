@@ -146,7 +146,7 @@ export function MissionSheet({ open }: { open: string }) {
   return (
     <Sheet
       open
-      onOpenChange={(next) => (next ? undefined : void navigate({ to: "/", search: {} }))}
+      onOpenChange={(next) => (next ? undefined : void navigate({ to: "/missions", search: {} }))}
     >
       <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
         <SheetHeader className="border-b px-6 max-sm:px-4">

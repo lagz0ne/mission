@@ -1,0 +1,111 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import { cn } from "cn";
+
+import { board } from "@/board";
+import { Answer } from "@/board/asks-screen";
+import { legFill } from "@/board/road";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { setPanel } from "@/shell/state";
+
+import { Bar } from "./bar";
+
+// A mission's progress, on demand: it loads when the panel opens, or when a mission has no lead to chat with. It
+// reads the live board only; a leg's notes and streams are on the Missions screen.
+
+type Props = { project: string; slug: string; lead: string };
+
+/** How far the road is, what waits on you with a box to answer, the leg that moves now, and the road folded. */
+export function Progress({ project, slug, lead }: Props) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  if (!mission) {
+    return (
+      <p className="px-6 py-4 text-sm text-muted-foreground max-sm:px-4">
+        No mission {project}/{slug}.
+      </p>
+    );
+  }
+
+  const total = mission.legs.filter((leg) => leg.state !== "cut").length;
+  const done = mission.legs.filter((leg) => leg.state === "done").length;
+  const asks = mission.legs.filter((leg) => leg.state === "ask");
+  const now = mission.legs.filter((leg) => leg.state === "now");
+
+  return (
+    <div className="flex flex-col gap-5 px-6 py-4 text-sm max-sm:px-4">
+      <section aria-label="How far" className="flex flex-col gap-2">
+        <span className="flex items-baseline justify-between text-xs text-muted-foreground">
+          <span>Progress</span>
+          <span className="font-mono tabular-nums">
+            {done} of {total} legs
+          </span>
+        </span>
+        <Bar legs={mission.legs} className="h-1.5" />
+      </section>
+      {asks.length > 0 ? (
+        <section aria-label="Waits on you" className="flex flex-col gap-3">
+          <h3 className="text-xs text-muted-foreground">Waits on you</h3>
+          {asks.map((leg) => (
+            <div key={leg.leg} data-ask={leg.leg} className="flex flex-col gap-2">
+              <span className="font-mono text-xs text-signal">{leg.leg}</span>
+              <p className="break-words whitespace-pre-wrap">{leg.text}</p>
+              <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {now.length > 0 ? (
+        <section aria-label="Now" className="flex flex-col gap-1">
+          <h3 className="text-xs text-muted-foreground">Now</h3>
+          {now.map((leg) => (
+            <p key={leg.leg} className="break-words">
+              <span className="font-mono text-xs">{leg.leg}</span> {leg.text}
+            </p>
+          ))}
+        </section>
+      ) : null}
+      <details>
+        <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+          Road · {mission.legs.length} legs
+        </summary>
+        <ol aria-label="Road" className="mt-2 flex flex-col gap-1.5">
+          {mission.legs.map((leg) => (
+            <li key={leg.leg} className="flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className={cn("size-1.5 shrink-0 rounded-full", legFill[leg.state])}
+              />
+              <span className="shrink-0 font-mono text-xs">{leg.leg}</span>
+              <span className="truncate text-muted-foreground">{leg.text}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+      <Link
+        to="/missions"
+        search={{ m: `${project}/${slug}` }}
+        className="text-xs text-muted-foreground hover:underline"
+      >
+        All missions
+      </Link>
+    </div>
+  );
+}
+
+/** The progress as a panel: at the side on a wide screen, from the bottom on a phone. */
+export function ProgressPanel(props: Props) {
+  const shut = useRun(setPanel);
+  return (
+    <Sheet open onOpenChange={(next) => (next ? undefined : shut.run({ input: false }))}>
+      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[420px] max-sm:top-auto! max-sm:h-[80dvh]! max-sm:rounded-t-xl max-sm:border-t max-sm:border-l-0!">
+        <SheetHeader className="border-b px-6 max-sm:px-4">
+          <SheetTitle>
+            <span className="text-muted-foreground">{props.project}/</span>
+            {props.slug}
+          </SheetTitle>
+        </SheetHeader>
+        <Progress {...props} />
+      </SheetContent>
+    </Sheet>
+  );
+}

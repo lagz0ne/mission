@@ -49,7 +49,7 @@ function Outcome({ done }: { done: Done }) {
  * The answer box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the
  * lead (`agent`) when one runs; with none, the next lead finds it there.
  */
-function Answer({
+export function Answer({
   ask,
   agent,
 }: {
@@ -111,7 +111,11 @@ function Ask({
       className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4"
     >
       <span className="flex items-baseline gap-3 text-sm">
-        <Link to="/" search={{ m: `${project}/${slug}` }} className="truncate hover:underline">
+        <Link
+          to="/m/$project/$slug"
+          params={{ project, slug }}
+          className="truncate hover:underline"
+        >
           <span className="text-muted-foreground">{project}/</span>
           <span className="font-medium">{slug}</span>
         </Link>

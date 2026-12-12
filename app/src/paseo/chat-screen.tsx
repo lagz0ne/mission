@@ -106,14 +106,27 @@ export function AgentsScreen() {
   );
 }
 
-/** One agent's chat: its lines, newest at the bottom, and the composer. */
+/** One agent's chat: its name over its lines and the composer. */
 export function ChatScreen({ agent }: { agent: string }) {
-  // Reading the feed holds it: it follows the agent while this screen shows, and stops when it goes.
-  void useData(follow({ agent }));
-  const ids = useData(order({ agent }));
-  const feed = useData(feeds.of({ agent }));
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  return (
+    <>
+      <TopBar actions={<ChatActions agent={agent} />}>
+        <Heading>
+          <Link to="/" className="font-normal text-muted-foreground hover:text-foreground">
+            Chats
+          </Link>
+          <ChevronRight className="size-3.5 text-muted-foreground" />
+          <span className="truncate">{title || "Agent"}</span>
+        </Heading>
+      </TopBar>
+      <ChatBody agent={agent} />
+    </>
+  );
+}
 
+/** A chat's actions in its bar: the plugins' panels, when one has any, and the agent's menu. */
+export function ChatActions({ agent }: { agent: string }) {
   const workspace = useData(
     agents,
     (list) => list.find((one) => one.id === agent)?.workspaceId ?? "",
@@ -123,26 +136,24 @@ export function ChatScreen({ agent }: { agent: string }) {
   );
   return (
     <>
-      <TopBar
-        actions={
-          <>
-            {panels ? (
-              <Suspense fallback={null}>
-                <ChatPanels agent={agent} workspace={workspace} />
-              </Suspense>
-            ) : null}
-            <AgentMenu agent={agent} />
-          </>
-        }
-      >
-        <Heading>
-          <Link to="/agents" className="font-normal text-muted-foreground hover:text-foreground">
-            Agents
-          </Link>
-          <ChevronRight className="size-3.5 text-muted-foreground" />
-          <span className="truncate">{title || "Agent"}</span>
-        </Heading>
-      </TopBar>
+      {panels ? (
+        <Suspense fallback={null}>
+          <ChatPanels agent={agent} workspace={workspace} />
+        </Suspense>
+      ) : null}
+      <AgentMenu agent={agent} />
+    </>
+  );
+}
+
+/** A chat's lines, newest at the bottom, and the composer. */
+export function ChatBody({ agent }: { agent: string }) {
+  // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
+  void useData(follow({ agent }));
+  const ids = useData(order({ agent }));
+  const feed = useData(feeds.of({ agent }));
+  return (
+    <>
       {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4 max-sm:px-4">
