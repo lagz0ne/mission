@@ -204,13 +204,14 @@ test("a mission with no lead: its progress line, what waits on you with a box, t
   const { element, close } = await open("/m/mission/asks");
   const strip = () => element.querySelector<HTMLButtonElement>("[aria-label='Show progress']");
 
-  await expect.poll(() => strip()?.textContent).toContain("1 of 2");
+  // The mission's chat and its progress load lazily: a busy test host takes longer than a second for the first.
+  await expect.poll(() => strip()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
   expect(strip()?.textContent).toContain("waits on you");
   expect(element.textContent).toContain("No lead runs on this mission.");
 
   // In place of the chat: the ask in full, and a box that answers it for the next lead.
   await expect
-    .poll(() => element.querySelector("[data-ask='logo']")?.textContent)
+    .poll(() => element.querySelector("[data-ask='logo']")?.textContent, { timeout: 10_000 })
     .toContain("Which logo? I pick the round one.");
   expect(element.querySelector("[data-ask='logo'] textarea")?.getAttribute("placeholder")).toBe(
     "Answer, for its next lead",
@@ -219,7 +220,7 @@ test("a mission with no lead: its progress line, what waits on you with a box, t
   // The line opens the panel; Escape shuts it.
   await act(async () => strip()?.click());
   await expect
-    .poll(() => document.querySelector("[role='dialog']")?.textContent ?? "")
+    .poll(() => document.querySelector("[role='dialog']")?.textContent ?? "", { timeout: 10_000 })
     .toContain("Waits on you");
   expect(document.querySelector("[role='dialog'] [aria-label='Road']")?.textContent).toContain(
     "logo",
