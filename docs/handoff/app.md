@@ -48,6 +48,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   sign-in proxy (one allowed account); the app's own gate is off there (APP_GATE=off). Service, restart command
   and the proxy are in the hub's answer to the request (`hubq mine --from mission`). A signed-out open from the
   worker's cache goes to the sign-in (5c08c66).
+- Chat first (Done when 12, 5355965): / is Chats (`src/chats/`), `/m/<project>/<slug>` a mission's chat with its
+  progress line and panel, the board at /missions; the tab opens on the last chat (`shell.keepChat`, cmds/browser.tsx).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -80,6 +82,9 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
   at the end of the offload run), rename `dist` away (outside the repo, or tinker checks it), rename `dist-new`
   to `dist`, then restart the service.
 - A service worker needs a secure context: the checks set HOST=127.0.0.1 (a bare HOST is 0.0.0.0, not secure).
+- A Playwright script outside `app/` finds another Playwright with no browser: run a one-off script from `app/`
+  (and delete it after), or keep it in `scripts/`.
+- tinker/react-state: no useState or useEffect in page code; a panel's open state is a cell (`shell.panel`).
 - A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
   run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
 

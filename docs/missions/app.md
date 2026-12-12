@@ -44,6 +44,11 @@ Duke has not yet agreed to this page.
     never in the repo. Duke, 2026-12-11, later: "Let's setup github auth so i can use my account to login": a
     GitHub sign-in in front (the host's proxy, one allowed account) replaces the password there; the server's own
     password stays for a host with no such proxy.
+12. Chat first (Duke, 2026-12-12): "chat still the main driven, most of interaction are there"; he cares about
+    overall progress and context, and the legs only when he unblocks one. The home is Chats: one row per mission
+    (its lead's chat, how far, the line that matters, a mark when it waits on him), then the agents on no mission.
+    The app opens on the last chat. A mission's chat has one progress line; a tap opens the progress panel
+    (side on a wide screen, bottom on a phone) with what waits on him and a box to answer.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
