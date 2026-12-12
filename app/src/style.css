@@ -89,7 +89,15 @@
   }
 }
 
-/* A chat's swipe (src/chats/swipe.ts) moves it by an inline transform; a phone set to reduce motion keeps it still. */
+/* A chat's swipe (src/chats/swipe.ts) moves it by an inline transform; a phone set to reduce motion keeps it still.
+   Going back, Chats shows under it (KeptChats, src/chats/chats-screen.tsx), with a hairline at the chat's edge. */
+body:has([data-moved]) [data-under] {
+  visibility: visible;
+}
+[data-swipe][data-moved] {
+  box-shadow: -1px 0 0 var(--border);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-swipe] {
     transform: none !important;

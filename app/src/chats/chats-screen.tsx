@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Search } from "lucide-react";
@@ -199,5 +199,34 @@ export function ChatsScreen() {
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * Chats, kept: the home on "/", and under a mission's chat as the screen a swipe goes back to. While the chat moves off
+ * (src/chats/swipe.ts marks it), style.css shows this list under it: the list as it was, not a blank that fills in
+ * after. Back home it is the same list, so its scroll and its folds stay.
+ */
+export function KeptChats() {
+  const place = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/"
+        ? "home"
+        : state.location.pathname.startsWith("/m/")
+          ? "under"
+          : "",
+  });
+  if (place === "") return null;
+
+  return (
+    <div
+      data-under={place === "under" ? "" : undefined}
+      className={cn(
+        "flex min-h-0 flex-col",
+        place === "home" ? "flex-1" : "invisible fixed inset-0 sm:left-12",
+      )}
+    >
+      <ChatsScreen />
+    </div>
   );
 }

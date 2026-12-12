@@ -112,6 +112,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   do not animate (seen too often; a chat's history would all move at once). tests/browser/motion.test.tsx.
 - Theme kept (12-12): the light/dark toggle writes localStorage mission.theme; an inline script in cmds/index.html sets
   the class before the first paint, and shell.keptTheme sets the cell at the start.
+- Swipe back without a flash (12-12): Chats is kept in the root (KeptChats, src/chats/chats-screen.tsx), home on "/"
+  and hidden under a mission's chat; the swipe marks the chat data-moved and style.css shows the list under it, so
+  the chat slides off the real list (before: a blank, then the list). Back home it is the same list (scroll kept).
+  tests/oauth.test.ts tokens live 1 s now: at 150 ms a busy vibea2 saw two refreshes.
 - Lifecycle, first part (12-12): board.api "mission.run" runs the live `mission new|start|retire|worktree` on the
   server as the human (src/board/lifecycle.server.ts; APP_MISSION_BIN, else `mission` on the PATH or in the user's
   ~/.local/bin, which a service's PATH lacks). The progress panel has Start a lead (no lead) and Retire (after a yes;

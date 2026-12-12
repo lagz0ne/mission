@@ -23,6 +23,8 @@ export const swipe = resource({
   label: "chats.swipe",
   factory: () => {
     let touch: Touch | null = null;
+    // the chat came back after a short swipe: the list under it hides once it covers it again
+    let settling: ReturnType<typeof setTimeout> | undefined;
     // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
     const still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -33,6 +35,7 @@ export const swipe = resource({
         // a part inside the surface that scrolls or takes text is not a swipe; a dialog the surface is itself is
         const mine =
           !inner || inner === event.currentTarget || !event.currentTarget.contains(inner);
+        clearTimeout(settling);
         touch =
           finger && event.touches.length === 1 && mine
             ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0 }
@@ -55,6 +58,8 @@ export const swipe = resource({
         const shift = dx > 0 ? dx : dx / 4;
         event.currentTarget.style.transition = "none";
         event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
+        // going back, the screen it goes back to shows under it (KeptChats, style.css)
+        event.currentTarget.toggleAttribute("data-moved", shift > 0);
       },
 
       end: (event: TouchEvent<HTMLElement>, back: () => void, detail: () => void) => {
@@ -74,6 +79,7 @@ export const swipe = resource({
         }
 
         chat.style.transform = "";
+        settling = setTimeout(() => chat.toggleAttribute("data-moved", false), 180);
         if (counts) detail();
       },
     };

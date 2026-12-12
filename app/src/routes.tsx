@@ -5,7 +5,7 @@ import { lazy } from "react";
 import { baseVersion } from "~/components/health";
 
 import { board } from "@/board";
-import { ChatsScreen } from "@/chats/chats-screen";
+import { KeptChats } from "@/chats/chats-screen";
 import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
@@ -48,10 +48,12 @@ const PluginScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
 );
 
-// Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts.
+// Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts. Chats is kept
+// in the frame, not in its route: it waits under a mission's chat, so a swipe back shows it with no flash.
 const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   component: () => (
     <Frame>
+      <KeptChats />
       <Outlet />
     </Frame>
   ),
@@ -62,8 +64,8 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  // The screen lives in its own module, so Fast Refresh swaps it in place.
-  component: () => <ChatsScreen />,
+  // The root draws it (KeptChats, in its own module, so Fast Refresh swaps it in place).
+  component: () => null,
 });
 
 // Missions: the live board. The server writes it as the ledgers change; the screen reads it.

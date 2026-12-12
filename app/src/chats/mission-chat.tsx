@@ -77,7 +77,7 @@ export function MissionChat({ project, slug }: Key) {
     <>
       <div
         data-swipe
-        className="flex min-h-0 flex-1 touch-pan-y flex-col"
+        className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
         onTouchStart={swiper.begin}
         onTouchMove={swiper.move}
         onTouchEnd={(event) =>

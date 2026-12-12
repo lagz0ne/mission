@@ -122,10 +122,11 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   expect(said).toEqual([]);
   expect(surface.style.transform).toBe("");
 
-  // a short sideways move springs back
+  // a short sideways move springs back; the list under it hides again once the chat is back
   await drag(part("text"), [100, 300], [130, 302]);
   expect(said).toEqual([]);
   expect(surface.style.transform).toBe("");
+  await expect.poll(() => surface.hasAttribute("data-moved")).toBe(false);
 
   // in code, a sideways move scrolls the code
   await drag(part("code"), [20, 300], [300, 300]);
@@ -134,6 +135,7 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   // from the left: the chat goes with the finger, then back
   await drag(part("text"), [10, 300], [250, 310]);
   expect(surface.style.transform).toBe("translate3d(390px, 0px, 0px)");
+  expect(surface.hasAttribute("data-moved")).toBe(true);
   await expect.poll(() => said).toEqual(["back"]);
 
   // from the right: the detail
@@ -141,6 +143,7 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   await drag(part("text"), [370, 300], [120, 305]);
   expect(said).toEqual(["back", "detail"]);
   expect(surface.style.transform).toBe("");
+  expect(surface.hasAttribute("data-moved")).toBe(false);
 
   // a sheet over the chat (the agent's settings) is not the chat's to swipe
   await drag(part("inner"), [10, 300], [250, 300]);

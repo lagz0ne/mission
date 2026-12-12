@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -15,12 +16,14 @@ import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
-import { ChatsScreen } from "@/chats/chats-screen";
+import { KeptChats } from "@/chats/chats-screen";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { keepChat, lastChatKey } from "@/shell/state";
+
+import "@/style.css";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
@@ -120,7 +123,15 @@ const open = async (path: string) => {
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
 
-  const root = createRootRoute();
+  // As the app's: Chats is kept in the root, home on "/" and under a mission's chat (src/routes.tsx).
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <KeptChats />
+        <Outlet />
+      </>
+    ),
+  });
   const chat = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
@@ -128,7 +139,7 @@ const open = async (path: string) => {
   });
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/", component: ChatsScreen }),
+      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
       chat,
       createRoute({ getParentRoute: () => root, path: "/agents/$agent", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/missions", component: () => null }),
@@ -149,6 +160,7 @@ const open = async (path: string) => {
   return {
     tab,
     element,
+    router,
     close: async () => {
       page.unmount();
       element.remove();
@@ -250,6 +262,31 @@ test("a chat shown is the one the tab opens on next; a path that is no chat is n
 
   expect(await tab.run(keepChat, { input: "/settings" })).toEqual({ kind: "other" });
   expect(localStorage.getItem(lastChatKey)).toBe("/agents/a1");
+
+  await close();
+});
+
+test("a mission's chat keeps Chats under it: a swipe back shows the same list, not a blank", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  const under = element.querySelector("[data-under]");
+  const list = element.querySelector('[aria-label="Missions"]');
+  const chat = element.querySelector("[data-swipe]");
+  if (!(under instanceof HTMLElement) || !list || !(chat instanceof HTMLElement)) {
+    throw new Error("no list under the chat");
+  }
+
+  expect(getComputedStyle(under).visibility).toBe("hidden");
+  expect(list.querySelector('[data-chat="mission/app"]')).not.toBeNull();
+
+  // the chat moves with the finger (src/chats/swipe.ts marks it): the list shows under it
+  chat.toggleAttribute("data-moved", true);
+  expect(getComputedStyle(under).visibility).toBe("visible");
+
+  // back home it is the same list, now the screen itself
+  await act(() => router.navigate({ to: "/" }));
+  expect(element.querySelector('[aria-label="Missions"]')).toBe(list);
+  expect(element.querySelector("[data-under]")).toBeNull();
+  expect(element.querySelector("[data-swipe]")).toBeNull();
 
   await close();
 });
