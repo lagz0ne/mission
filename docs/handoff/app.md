@@ -50,6 +50,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   worker's cache goes to the sign-in (5c08c66).
 - Chat first (Done when 12, 5355965): / is Chats (`src/chats/`), `/m/<project>/<slug>` a mission's chat with its
   progress line and panel, the board at /missions; the tab opens on the last chat (`shell.keepChat`, cmds/browser.tsx).
+- Steps fold (chat-fold): two or more tool calls or thinking in a row show as one line ("4 steps · Bash, Read"); a tap
+  opens them. `order` joins a run's ids with commas, `stepsOf` says the line (src/paseo/feed.ts).
+- Socket compression: Tinker's ws.server already agrees permessage-deflate and deflates frames of 1 KB and more;
+  `scripts/check-gate.ts` proves the built server agrees it with Chromium.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -58,8 +62,7 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. Later: websocket compression (permessage-deflate; the socket sends JSON as is), then P2 (fork, search,
-   resume, import, labels, workspaces/git/terminals/files), then P3 (settings).
+2. Later: P2 (fork, search, resume, import, labels, workspaces/git/terminals/files), then P3 (settings).
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.

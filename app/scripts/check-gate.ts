@@ -1,7 +1,8 @@
 // Proof of the sign-in gate on the built server (Done when 11). It starts dist/server with a gate and a fresh password
 // file, then checks: a screen with no session goes to the sign-in page; a call on the socket with no session is
 // refused; a wrong password goes back to the form; the right one gets a cookie that opens the screens and the socket;
-// when the session is gone, an open from the service worker's cached shell ends on the sign-in page.
+// when the session is gone, an open from the service worker's cached shell ends on the sign-in page. The socket
+// compresses its frames (permessage-deflate) for a browser that offers it.
 //   bun scripts/check-gate.ts
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -112,6 +113,29 @@ expect(
 );
 
 const answer = await call(cookie);
+
+// What the socket agreed with the browser on: Chromium offers permessage-deflate.
+const signedIn = await browser.newContext();
+
+await signedIn.addCookies([
+  { name: "mission", value: cookie.split("=")[1] ?? "", url: url.origin },
+]);
+
+const probe = await signedIn.newPage();
+
+await probe.goto(new URL("/login", url).href);
+
+const agreed = await probe.evaluate(
+  "new Promise((done) => { const s = new WebSocket(location.origin.replace('http', 'ws') + '/rpc'); " +
+    "s.onopen = () => { done(s.extensions); s.close(); }; s.onerror = () => done('socket error'); })",
+);
+
+await signedIn.close();
+
+expect(
+  String(agreed).startsWith("permessage-deflate"),
+  "the socket is not compressed: " + String(agreed),
+);
 
 expect(
   !answer.includes("refused") && answer !== "socket error",
