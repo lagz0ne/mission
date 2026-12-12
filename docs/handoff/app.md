@@ -97,6 +97,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
     folder's top files (`src/paseo/warm.ts`).
   - Layout shift on opening a chat went from 0.70 to 0.
   - The progress panel swipes off to the right. A sheet focuses itself, not its first field.
+- PWA install (12-12): the manifest link sends the sign-in cookie (crossorigin=use-credentials). The hub lets the six
+  install files through without sign-in (Traefik router mission-pwa: GET/HEAD, exact paths). A new icon or install
+  file path needs a new hub request.
+- Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
+  worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
+  CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
