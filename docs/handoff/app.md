@@ -114,6 +114,9 @@ In the ledger: `mission ledger mission/app --verify`.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- The server is dist/host.js, run by the installed Bun through the launcher dist/server (scripts/build-server.ts);
+  the client is read from dist/client beside it. A deploy writes about 42 MB. Keep two old dists, no more (vibea's
+  HDDs, work/perf 12-12).
 - Load ahead of use (the human, 12-12): read what a screen will show from its route's loader, which also runs on hover
   or touch, not when the human opens the part. Keep a row's space before its data comes, so nothing shifts.
 - On vibea, run `tinker check`, `tsc -p .` and browser tests only through offload (work/perf, 12-12: the HDDs and the
