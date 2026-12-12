@@ -227,24 +227,26 @@ test("each transport on its own path: /public answers the auth check, /api the r
   expect(await first("/public", "note.add", '"x"')).toBe(404);
 });
 
+// A token lives 1 s, and a wait of 1.1 s makes it old: a refresh and its retry fit well inside one life, even on a
+// busy host (at 150 ms a slow retry outlived the new token, and the count saw two refreshes).
 test("the access token expires: one refresh, the call tries once more and works", async () => {
-  const { url, sessions } = await boot(150);
+  const { url, sessions } = await boot(1000);
   sessions.set("s2", "ann");
   const { scope } = await client(url, "s2");
   const before = { ...counts };
 
   expect(await scope.run(api["note.add"], { input: "one" })).toBe(1);
-  await tick(200); // the access token is now old
+  await tick(1100); // the access token is now old
   expect(await scope.run(api["note.add"], { input: "two" })).toBe(2);
   expect([counts.status - before.status, counts.refresh - before.refresh]).toEqual([0, 1]);
 });
 
 test("10 calls refused at once: ONE refresh (single flight); all 10 work", async () => {
-  const { url, sessions } = await boot(150);
+  const { url, sessions } = await boot(1000);
   sessions.set("s3", "bo");
   const { scope } = await client(url, "s3");
   await scope.run(api["note.add"], { input: "warm" });
-  await tick(200);
+  await tick(1100);
   const before = counts.refresh;
   const all = await Promise.all(
     Array.from({ length: 10 }, (_, i) => scope.run(api["note.add"], { input: `n${i}` })),
@@ -255,13 +257,13 @@ test("10 calls refused at once: ONE refresh (single flight); all 10 work", async
 });
 
 test("signed out (session and refresh token gone): the retry asks to sign in, and that is the answer", async () => {
-  const { url, sessions, refreshes } = await boot(150);
+  const { url, sessions, refreshes } = await boot(1000);
   sessions.set("s4", "cy");
   const { scope } = await client(url, "s4");
   await scope.run(api["note.add"], { input: "warm" });
   sessions.delete("s4");
   refreshes.clear();
-  await tick(200);
+  await tick(1100);
   const error = await scope.run(api["note.add"], { input: "late" }).then(
     () => null,
     (e: unknown) => e,
@@ -274,11 +276,11 @@ test("signed out (session and refresh token gone): the retry asks to sign in, an
 });
 
 test("one trace: the call, its refused try, the refresh on /public, the retry on /api", async () => {
-  const server = await boot(150);
+  const server = await boot(1000);
   server.sessions.set("s5", "dee");
   const { scope, spans } = await client(server.url, "s5");
   await scope.run(api["note.add"], { input: "warm" });
-  await tick(200);
+  await tick(1100);
   spans.length = 0;
   server.spans.length = 0;
   await scope.run(api["note.add"], { input: "after" });
