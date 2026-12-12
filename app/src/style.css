@@ -23,3 +23,9 @@
     @apply font-sans;
   }
 }
+
+/* Find in a chat: the match's words (src/paseo/chat-screen.tsx, marks). */
+::highlight(find) {
+  background-color: color-mix(in oklab, var(--primary) 35%, transparent);
+  color: inherit;
+}

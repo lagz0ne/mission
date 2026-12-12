@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import {
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   CircleAlert,
   CircleCheck,
   CircleDashed,
@@ -9,6 +11,7 @@ import {
   ImagePlus,
   ListEnd,
   SendHorizontal,
+  Search,
   Slash,
   SlidersHorizontal,
   Square,
@@ -42,6 +45,7 @@ import {
   type Line,
   type Picture,
 } from "./feed";
+import { find, finds, marks, step, toggleFind } from "./find";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { Heading } from "./screens";
@@ -142,6 +146,7 @@ export function ChatActions({ agent }: { agent: string }) {
           <ChatPanels agent={agent} workspace={workspace} />
         </Suspense>
       ) : null}
+      <FindButton agent={agent} />
       <AgentMenu agent={agent} />
     </>
   );
@@ -155,6 +160,7 @@ export function ChatBody({ agent }: { agent: string }) {
   const feed = useData(feeds.of({ agent }));
   return (
     <>
+      <FindBar agent={agent} />
       {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4 max-sm:px-4">
@@ -185,6 +191,7 @@ export function ChatBody({ agent }: { agent: string }) {
             <Spinner className="mx-auto" />
           )}
           <Permits agent={agent} />
+          <Newest agent={agent} away={feed?.away ?? false} />
         </div>
       </div>
       <Composer agent={agent} />
@@ -211,6 +218,136 @@ export function Older({ agent }: { agent: string }) {
   );
 }
 
+/** Find in the chat: opens its bar, or closes it. */
+function FindButton({ agent }: { agent: string }) {
+  const mark = useResource(marks);
+  const toggle = useRun(toggleFind);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Find in chat"
+      onClick={() => {
+        mark.clear();
+        toggle.run({ input: { agent } });
+      }}
+    >
+      <Search className="size-4" />
+    </Button>
+  );
+}
+
+/** The chat's find bar while open: what to look for, which match of how many, the one before or after, close. */
+export function FindBar({ agent }: { agent: string }) {
+  const found = useData(finds.of({ agent }));
+  const chat = useData(follow({ agent }));
+  const mark = useResource(marks);
+  const toggle = useRun(toggleFind);
+  const search = useRun(find);
+  const move = useRun(step);
+  if (!found) return null;
+
+  const count =
+    found.state === "searching"
+      ? "…"
+      : found.state === "failed"
+        ? found.error
+        : found.hits.length
+          ? `${found.at + 1}/${found.hits.length}`
+          : found.state === "done"
+            ? "No match"
+            : "";
+  return (
+    <form
+      data-find
+      className="mx-auto flex w-full max-w-3xl items-center gap-1 border-b px-6 py-1.5 max-sm:px-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const value = new FormData(event.currentTarget).get("query");
+        const query = typeof value === "string" ? value.trim() : "";
+        if (!query) return;
+        void search
+          .runAsync({ input: { agent, query } })
+          .then((answer) => mark.go(chat, answer, query));
+      }}
+    >
+      <input
+        name="query"
+        aria-label="Find"
+        placeholder="Find in chat"
+        defaultValue={found.query}
+        autoFocus
+        className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none"
+      />
+      <span data-count className="font-mono text-xs text-muted-foreground">
+        {count}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Older match"
+        disabled={found.hits.length < 2}
+        onClick={() =>
+          void move
+            .runAsync({ input: { agent, by: -1 } })
+            .then((answer) => mark.go(chat, answer, found.query))
+        }
+      >
+        <ChevronUp className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Newer match"
+        disabled={found.hits.length < 2}
+        onClick={() =>
+          void move
+            .runAsync({ input: { agent, by: 1 } })
+            .then((answer) => mark.go(chat, answer, found.query))
+        }
+      >
+        <ChevronDown className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Close find"
+        onClick={() => {
+          mark.clear();
+          toggle.run({ input: { agent } });
+        }}
+      >
+        <X className="size-4" />
+      </Button>
+    </form>
+  );
+}
+
+/** Away at a find's match: back to the newest items, and what came meanwhile. */
+export function Newest({ agent, away }: { agent: string; away: boolean }) {
+  const chat = useData(follow({ agent }));
+  const mark = useResource(marks);
+  return away ? (
+    <Button
+      type="button"
+      variant="plain"
+      size="sm"
+      data-newest
+      className="mx-auto text-xs"
+      onClick={() => {
+        mark.clear();
+        void chat.then((feed) => feed.open());
+      }}
+    >
+      Back to newest
+    </Button>
+  ) : null;
+}
+
 /** One line; it draws again only when its own item changes. Off screen, the browser skips it. */
 export const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
   const view = useData(shown({ agent, id }));
@@ -219,13 +356,16 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return null;
     case "plain":
       return (
-        <div className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto]">
+        <div data-at={id} className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto]">
           <Plain line={view.line} />
         </div>
       );
     case "plugin":
       return (
-        <div className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]">
+        <div
+          data-at={id}
+          className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+        >
           {view.blocks.map((block) => (
             <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
           ))}

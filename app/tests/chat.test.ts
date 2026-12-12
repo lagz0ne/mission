@@ -283,6 +283,7 @@ test("a chat's feed through the server: the newest items, then streamed chunks o
     state: "live",
     error: "",
     older: "none",
+    away: false,
   });
 
   fake.emit(streamed(12, timeline({ type: "user_message", text: "More", messageId: "u2" })));

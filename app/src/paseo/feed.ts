@@ -64,6 +64,8 @@ export type Feed = {
   state: "live" | "out";
   error: string;
   older: "none" | "more" | "reading";
+  /** The chat shows the items at a find's match, not the newest: new items wait until it goes back to them. */
+  away: boolean;
 };
 
 export const feeds = data({
@@ -115,6 +117,7 @@ export const follow = resource({
     let older = false;
     let reading: Promise<boolean> | undefined;
     let told: Pick<Feed, "state" | "error"> = { state: "live", error: "" };
+    let away = false;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
       agent,
@@ -137,7 +140,7 @@ export const follow = resource({
       // What the chat says of its feed; a change of reach or error, else the same with the older items' state.
       tell: (change: Partial<Pick<Feed, "state" | "error">> = {}) => {
         told = { ...told, ...change };
-        feeds.set({ agent, ...told, older: reading ? "reading" : older ? "more" : "none" });
+        feeds.set({ agent, ...told, older: reading ? "reading" : older ? "more" : "none", away });
       },
 
       trim: () => {
@@ -254,7 +257,7 @@ export const follow = resource({
       // What came after the chat's cursor, if it has one and the daemon gives all of it: no more than the chat keeps,
       // and a cursor the daemon still knows.
       caught: async () => {
-        const after = epoch && shown.length ? { epoch, seq: last } : undefined;
+        const after = epoch && shown.length && !away ? { epoch, seq: last } : undefined;
         const page = after ? await feed.ask(after) : undefined;
         return typeof page === "object" && !page.reset && !page.hasNewer ? page : undefined;
       },
@@ -275,7 +278,7 @@ export const follow = resource({
       streamed: (payload: Extract<TimelineMessage, { type: "agent_stream" }>["payload"]) => {
         const { event, seq, timestamp } = payload;
         if (event.type !== "timeline") return ends.has(event.type) ? feed.settle() : undefined;
-        if (seq !== undefined && seq <= last) return undefined;
+        if (away || (seq !== undefined && seq <= last)) return undefined;
 
         last = seq ?? last + 1;
         return feed.place(event.item, last, timestamp);
@@ -343,6 +346,8 @@ export const follow = resource({
 
         if (!(await feed.read(mine))) return;
 
+        away = false;
+        feed.tell();
         loaded = true;
         if (pending.length) cancel = screen.frame(feed.flush);
         await feed.reach();
@@ -382,6 +387,29 @@ export const follow = resource({
         const said = shown.some((line) => line.item.type === "assistant_message");
         if (said || shown.length >= keep || !(await feed.back())) return;
         return feed.reach();
+      },
+
+      // A find's match: a line the chat has shows; else the chat reads the items from the match on, as Paseo's find does,
+      // and is away from the newest until it opens again. Reading back to an old match could be thousands of items.
+      jump: async (seq: number) => {
+        if (feed.has(seq)) return true;
+        return epoch ? feed.window(seq, opened) : false;
+      },
+
+      has: (seq: number) => {
+        const first = shown[0];
+        return first !== undefined && first.at <= seq && seq <= (shown.at(-1)?.at ?? 0);
+      },
+
+      window: async (seq: number, mine: number) => {
+        const page = await timeline
+          .run({ input: { agent, limit: firstItems, after: { epoch, seq: seq - 1 } } })
+          .catch((error: unknown) => String(error));
+        if (mine !== opened || typeof page === "string" || page.reset) return false;
+
+        away = true;
+        feed.replace(page);
+        return true;
       },
 
       show: () => (screen.visible() ? void feed.open() : feed.pause()),
