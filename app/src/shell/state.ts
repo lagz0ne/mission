@@ -1,13 +1,20 @@
 import { data, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-// The tab's own state: which project the board shows, and the theme. No server: a reload starts over.
+// The tab's own state: which project the board shows, and the theme. No server: the theme and the last chat stay in
+// the tab's local storage; the rest starts over at a reload.
 
 /** The project the board shows; "all" for every project. */
 export const project = data({ label: "shell.project", initial: "all" });
 
-/** Dark is the default look: `cmds/index.html` starts with `class="dark"` on html. */
+/** Dark is the default look: `cmds/index.html` starts with `class="dark"` on html, unless the tab kept light. */
 export const dark = data({ label: "shell.dark", initial: true });
+
+/** Where the tab keeps its look, "light" or "dark"; `cmds/index.html` reads it before the first paint. */
+export const themeKey = "mission.theme";
+
+/** The tab's local storage in the page; none in a test that does not give it. */
+export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.store" });
 
 /** Shows one project (its name) or every project ("all"). */
 export const pick = operation({
@@ -20,15 +27,27 @@ export const pick = operation({
   },
 });
 
-/** Light to dark and back: the cell, then the class on html that the theme's `.dark` block reads. */
+/** Light to dark and back: the cell, the class on html that the theme's `.dark` block reads, and the tab keeps it. */
 export const toggleTheme = operation({
   label: "shell.toggleTheme",
-  depends: { dark: dark.controller },
-  run: ({ dark }) => {
+  depends: { dark: dark.controller, store: store.optional },
+  run: ({ dark, store }) => {
     const next = !dark.get();
     dark.set(next);
     globalThis.document?.documentElement.classList.toggle("dark", next);
+    if (store.present) store.value.setItem(themeKey, next ? "dark" : "light");
     return next;
+  },
+});
+
+/** The look the tab kept, read at the start: the cell follows it (the page's class is set already). */
+export const keptTheme = operation({
+  label: "shell.keptTheme",
+  depends: { dark: dark.controller, store: store.optional },
+  run: ({ dark, store }) => {
+    const light = store.present && store.value.getItem(themeKey) === "light";
+    dark.set(!light);
+    return !light;
   },
 });
 
@@ -48,9 +67,6 @@ export const setPalette = operation({
 
 /** Where the tab keeps the last chat it showed: the app opens on it (Duke, 2026-12-12). */
 export const lastChatKey = "mission.chat.last";
-
-/** The tab's local storage in the page; none in a test that does not give it. */
-export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.store" });
 
 /** A chat's path: a mission's (`/m/<project>/<slug>`) or an agent's (`/agents/<id>`). */
 const chatPath = /^\/(m\/[^/]+\/[^/]+|agents\/[^/]+)$/;

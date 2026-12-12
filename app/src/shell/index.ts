@@ -4,6 +4,7 @@ import {
   dark,
   flipPalette,
   keepChat,
+  keptTheme,
   palette,
   panel,
   pick,
@@ -27,6 +28,7 @@ export const shell = capsule({
     palette,
     pick,
     toggleTheme,
+    keptTheme,
     setPalette,
     flipPalette,
     panel,
@@ -35,6 +37,9 @@ export const shell = capsule({
   },
   hooks: {
     async start({ next, run, closing }) {
+      await next();
+      // the look the tab kept: the page has its class already (cmds/index.html), the cell follows
+      await run(keptTheme, {}, { role: "handler", explain: "The kept theme" });
       // ⌘K (Ctrl+K off a Mac) anywhere in the tab. The listener goes when the scope closes.
       globalThis.document?.addEventListener(
         "keydown",
@@ -45,7 +50,6 @@ export const shell = capsule({
         },
         { signal: closing },
       );
-      await next();
     },
   },
 });

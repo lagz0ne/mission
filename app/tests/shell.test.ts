@@ -33,6 +33,30 @@ test("the theme starts dark and flips each time", async () => {
   await live.close();
 });
 
+test("the tab keeps the theme: a light one comes back light at the next start", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = shell({ store });
+  const tab = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), first] })
+    .ready;
+  expect(tab.resolve(first.dark).get()).toBe(true);
+  expect(await tab.run(first.toggleTheme)).toBe(false);
+  expect(kept.get("mission.theme")).toBe("light");
+  await tab.close();
+
+  const again = shell({ store });
+  const next = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), again] })
+    .ready;
+  expect(next.resolve(again.dark).get()).toBe(false);
+  expect(await next.run(again.keptTheme)).toBe(false);
+  expect(await next.run(again.toggleTheme)).toBe(true);
+  expect(kept.get("mission.theme")).toBe("dark");
+  await next.close();
+});
+
 test("the palette opens, shuts, and flips on its key", async () => {
   const frame = shell();
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
