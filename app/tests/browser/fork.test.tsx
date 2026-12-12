@@ -108,6 +108,10 @@ test("a reply forks with a prompt and the fork's chat opens; a fork's history fo
   const open = forks[0];
   if (!(open instanceof HTMLElement)) throw new Error("no fork");
   await act(async () => open.click());
+  // the open menu is not painted over: its line drops the off-screen skip while it is open
+  const row = open.closest("[data-at]");
+  if (!(row instanceof HTMLElement)) throw new Error("no line");
+  expect(getComputedStyle(row).contentVisibility).toBe("visible");
   const prompt = host.querySelector('textarea[name="prompt"]');
   if (!(prompt instanceof HTMLTextAreaElement)) throw new Error("no prompt");
   await userEvent.fill(prompt, "Try the other way");

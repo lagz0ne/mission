@@ -348,7 +348,10 @@ export function Newest({ agent, away }: { agent: string; away: boolean }) {
   ) : null;
 }
 
-/** One line; it draws again only when its own item changes. Off screen, the browser skips it. */
+/**
+ * One line; it draws again only when its own item changes. Off screen, the browser skips it; a line with a menu open
+ * (rewind, fork) is drawn whole, since the skip's containment would paint the next line over the menu.
+ */
 export const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
   const view = useData(shown({ agent, id }));
   switch (view.kind) {
@@ -356,7 +359,10 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return null;
     case "plain":
       return (
-        <div data-at={id} className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto]">
+        <div
+          data-at={id}
+          className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
+        >
           <Plain line={view.line} />
         </div>
       );
@@ -364,7 +370,7 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
+          className="flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
         >
           {view.blocks.map((block) => (
             <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
