@@ -1,6 +1,7 @@
 # tinker.graph 4
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer || if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
 board.newMission exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run} own{0} depth{0} reach{1} weight{0}
+board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: && ?:} own{5} depth{1} reach{2} weight{8}
 gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} uses{} tree{gate.signedIn ?? ?:} own{1} depth{1} reach{1} weight{3}
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
@@ -16,6 +17,11 @@ ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
 lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program} uses{} tree{?: lifecycle.program if catch(?:)} own{5} depth{2} reach{1} weight{7}
+page.read exits{value} faults{} reads{?} writes{} calls{page.where,page.worktree} uses{?} tree{page.where ?? && ?:(page.worktree) ?:(?:) ??} own{5} depth{4} reach{4} weight{48}
+page.step exits{value} faults{} reads{} writes{} calls{page.stepText} uses{} tree{page.stepText if if ?: ?? ??} own{3} depth{1} reach{1} weight{6}
+page.stepText exits{value} faults{} reads{} writes{} calls{} uses{} tree{if catch ?:} own{3} depth{1} reach{0} weight{3}
+page.where exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? ||(||) ?? catch ?: .map ?:(.filter .flatMap(?:))} own{8} depth{3} reach{0} weight{8}
+page.worktree exits{value} faults{} reads{?} writes{} calls{page.step} uses{?} tree{if for(page.step if(|| ?:))} own{8} depth{3} reach{2} weight{22}
 paseo.agent.archive exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.agent.fork exits{failed,forked} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if} own{4} depth{1} reach{1} weight{4}
 paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
@@ -83,6 +89,7 @@ view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
 view src/board/board-screen.tsx#BoardScreen reads{?,shell.project.get} runs{shell.pick,shell.setPalette}
 view src/board/life.tsx#LeadActions reads{paseo.agents.get} runs{board.api/mission.run}
 view src/board/life.tsx#NewMission reads{?} runs{board.newMission}
+view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
@@ -92,8 +99,11 @@ view src/chats/chats-screen.tsx#ChatsScreen reads{?,paseo.agents.get} runs{shell
 view src/chats/chats-screen.tsx#MissionChat reads{board.missions.of,paseo.agents.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.panel.get} runs{shell.setPanel}
 view src/chats/mission-chat.tsx#Strip reads{board.missions.of} runs{shell.setPanel}
+view src/chats/progress.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
+view src/chats/progress.tsx#PageText reads{?} runs{}
 view src/chats/progress.tsx#Progress reads{board.missions.of} runs{}
 view src/chats/progress.tsx#ProgressPanel reads{} runs{shell.setPanel}
+view src/chats/progress.tsx#WorktreeRow reads{?} runs{}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
@@ -147,13 +157,14 @@ view src/shell/frame.tsx#SignedOut reads{?} runs{}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setPalette,shell.toggleTheme}
 view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.toggleTheme}
 capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
-capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.read=board.api/mission.read,mission.run=board.api/mission.run,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule first exports{} governs{} config{shell} hooks{}
 capsule gate exports{guard=gate.guard,signedIn=gate.signedIn} governs{} config{env,say} hooks{start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule lifecycle exports{run=lifecycle.run} governs{} config{cli} hooks{}
+capsule page exports{read=page.read} governs{} config{env,host,ledgers} hooks{}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
 capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
@@ -172,4 +183,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{64} lines{8165}
+outside tests files{65} lines{8443}

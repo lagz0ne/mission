@@ -127,7 +127,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   server as the human (src/board/lifecycle.server.ts; APP_MISSION_BIN, else `mission` on the PATH or in the user's
   ~/.local/bin, which a service's PATH lacks). The progress panel has Start a lead (no lead) and Retire (after a yes;
   off while the lead works); Chats has + New mission (project, slug, goal), then a link to its chat. The terminal's
-  words show under the button. Still to do on the leg: a worktree button, the mission page in the panel.
+  words show under the button.
+- Lifecycle, second part (12-12): board.api "mission.page" (src/board/page.server.ts) reads the mission config file on
+  each call (MISSION_CONFIG, XDG_CONFIG_HOME, HOME, as cmds/mission.ts) and returns docs/missions/<slug>.md where the
+  mission works (its worktree while the ledger names one, as `mission start` reads it), cut at 60 000 signs, and its
+  worktree: off (project not in "worktrees"), none, made (for the next lead) or in, with the branch. The panel shows
+  a Worktree row (Make a worktree runs `mission worktree`) and a folded Mission page that loads when it opens.
+- Home, the human 12-12 ~22:57: the Chats home reads as many threads; missions are few and full of content, so the
+  home should show them, not a meta list. Options A briefs, B one mission per screen, C front page: ask leg home.
 - Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.

@@ -27,7 +27,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
 
-import { goalMax, type Ran } from "./contract";
+import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
 import { newMission } from "./new-mission";
@@ -119,6 +119,58 @@ export function LeadActions({ project, slug }: { project: string; slug: string }
         )}
         {busy ? <Spinner /> : null}
         <span className="text-xs text-muted-foreground">{leadHints[lead]}</span>
+      </div>
+      {life.data ? <Said ran={life.data} /> : null}
+    </section>
+  );
+}
+
+/** A word on the worktree, by where the mission works. */
+const worktreeHints = {
+  none: "Make one, and the next lead works there, on a branch of its own.",
+  made: "Made, on {branch}: the next lead starts there.",
+  in: "It works in its worktree, on {branch}.",
+};
+
+/**
+ * The mission's worktree, when its project has worktrees in the config: make one for its next lead (`mission
+ * worktree`), or where it works.
+ */
+export function Worktree({
+  project,
+  slug,
+  state,
+  branch,
+}: {
+  project: string;
+  slug: string;
+  state: Exclude<Page["worktree"], "off">;
+  branch: string;
+}) {
+  const life = useRun(board.api["mission.run"]);
+  const busy = life.status === "pending";
+  return (
+    <section
+      aria-label="Worktree"
+      data-worktree={`${project}/${slug}`}
+      className="flex flex-col gap-2"
+    >
+      <h3 className="text-xs text-muted-foreground">Worktree</h3>
+      <div className="flex items-center gap-3">
+        {state === "none" ? (
+          <Button
+            size="sm"
+            variant="plain"
+            disabled={busy}
+            onClick={() => life.run({ input: { project, slug, goal: "", command: "worktree" } })}
+          >
+            Make a worktree
+          </Button>
+        ) : null}
+        {busy ? <Spinner /> : null}
+        <span className="text-xs text-muted-foreground">
+          {worktreeHints[state].replace("{branch}", branch)}
+        </span>
       </div>
       {life.data ? <Said ran={life.data} /> : null}
     </section>

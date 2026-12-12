@@ -7,7 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { createScope, operation } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
-import { missions, type Mission } from "@/board/contract";
+import { boardApi, missions, type Mission } from "@/board/contract";
 import { KeptChats } from "@/chats/chats-screen";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
@@ -83,14 +83,52 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
+/** The board's calls, for the progress a chat shows: no page, no worktrees; the others are not asked here. */
+const api = board.api({
+  implement: {
+    "board.read": operation({
+      label: "test.chats.read",
+      input: boardApi["board.read"].input,
+      run: () => ({ projects: [], asks: [] }),
+    }),
+    "mission.read": operation({
+      label: "test.chats.detail",
+      input: boardApi["mission.read"].input,
+      run: () => ({ kind: "missing" }) as const,
+    }),
+    "ask.answer": operation({
+      label: "test.chats.answer",
+      input: boardApi["ask.answer"].input,
+      run: () => ({ kind: "noted" }) as const,
+    }),
+    "mission.run": operation({
+      label: "test.chats.run",
+      input: boardApi["mission.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
+    "mission.page": operation({
+      label: "test.chats.page",
+      input: boardApi["mission.page"].input,
+      run: (_, { input }) =>
+        ({
+          page: "",
+          path: `docs/missions/${input.slug}.md`,
+          worktree: "off",
+          branch: "",
+        }) as const,
+    }),
+  },
+});
+
 /** A tab on a server with three missions and two agents, on `path`. */
 const open = async (path: string) => {
   const paseoSide = serverSide(link.link);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
+      api,
       ...paseoSide.capsules,
-      memory.server({ services: [board.live, ...paseoSide.services] }),
+      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
     ],
     presets: paseoSide.presets,
   }).ready;
@@ -116,6 +154,7 @@ const open = async (path: string) => {
       exits({ store: localStorage }),
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
+      board.api({ remote: memory.client }),
       ...tabSide(),
       shell({ store: localStorage }),
       backend,

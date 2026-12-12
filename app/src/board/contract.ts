@@ -135,7 +135,29 @@ export const ran = z.union([
 
 export type Ran = z.infer<typeof ran>;
 
-/** The board's calls: the whole board, one mission in full, the human's answer to an ask, and a lifecycle command. */
+/**
+ * Where a mission works, for the worktree row of its panel: its project has no worktrees in the config ("off"), it
+ * has none ("none"), one waits for its next lead ("made"), or it works in one ("in").
+ */
+export const worktreeStates = ["off", "none", "made", "in"] as const;
+
+/**
+ * A mission's page, `docs/missions/<slug>.md` where it works ("" for none, cut at its start when long), and its
+ * worktree with the branch ("" for none).
+ */
+export const page = z.object({
+  page: z.string(),
+  path: z.string(),
+  worktree: z.enum(worktreeStates),
+  branch: z.string(),
+});
+
+export type Page = z.infer<typeof page>;
+
+/**
+ * The board's calls: the whole board, one mission in full, the human's answer to an ask, a lifecycle command, and a
+ * mission's page with its worktree.
+ */
 export const boardApi = rpc({
   "board.read": { input: z.object({}), output: board },
   "mission.read": {
@@ -160,4 +182,5 @@ export const boardApi = rpc({
     }),
     output: ran,
   },
+  "mission.page": { input: z.object({ project: word, slug: word }), output: page },
 });

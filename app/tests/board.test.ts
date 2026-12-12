@@ -35,6 +35,11 @@ async function joined(dir: string) {
           "board.read": store.read,
           "mission.read": store.detail,
           "ask.answer": store.answer,
+          "mission.page": operation({
+            label: "test.board.page",
+            input: boardApi["mission.page"].input,
+            run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
+          }),
           "mission.run": operation({
             label: "test.board.run",
             input: boardApi["mission.run"].input,

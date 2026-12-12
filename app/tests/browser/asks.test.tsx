@@ -111,6 +111,11 @@ const api = board.api({
         return { kind: "noted" } as const;
       },
     }),
+    "mission.page": operation({
+      label: "test.asks.page",
+      input: boardApi["mission.page"].input,
+      run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
+    }),
     "mission.run": operation({
       label: "test.mission.run",
       input: boardApi["mission.run"].input,

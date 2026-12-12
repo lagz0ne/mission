@@ -12,6 +12,7 @@ import { telemetry } from "~/components/telemetry/index.server";
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
 import { missionLife } from "@/board/lifecycle.server";
+import { missionPage } from "@/board/page.server";
 import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { bridge } from "@/paseo/bridge";
@@ -91,6 +92,12 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
   });
+  // A mission's page and worktree, for its panel: where the mission config file puts its project.
+  const page = missionPage({
+    env,
+    ledgers: { ...defaults, ...env }.APP_LEDGER_DIR,
+    host: hostOf({ backend: disk }),
+  });
   // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
   // (APP_MISSION_BIN, else `mission` where the user has it).
   const life = missionLife({ cli: { argv: [], seconds: 120, env } });
@@ -115,12 +122,14 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The board: one call, read from the ledgers on each ask.
       store,
       life,
+      page,
       board.api({
         implement: {
           "board.read": store.read,
           "mission.read": store.detail,
           "ask.answer": store.answer,
           "mission.run": life.run,
+          "mission.page": page.read,
         },
         onStart,
       }),

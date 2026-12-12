@@ -18,6 +18,11 @@ ledgers.stateOf value writes{}
 lifecycle.program value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
+page.read value writes{}
+page.step value writes{}
+page.stepText value writes{}
+page.where value writes{}
+page.worktree value writes{}
 paseo.agent.fork failed writes{}
 paseo.agent.fork forked writes{}
 paseo.agent.resume failed writes{}

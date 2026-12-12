@@ -1,21 +1,72 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
+import { Suspense, use, useDeferredValue } from "react";
 
 import { board } from "@/board";
 import { Answer } from "@/board/asks-screen";
-import { LeadActions } from "@/board/life";
+import { LeadActions, Worktree } from "@/board/life";
+import { missionPageOf, pageShown, showPage } from "@/board/page";
 import { legFill } from "@/board/road";
+import { Markdown } from "@/components/markdown";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import { setPanel } from "@/shell/state";
 
 import { Bar } from "./bar";
 import { swipe } from "./swipe";
 
 // A mission's progress, on demand: it loads when the panel opens, or when a mission has no lead to chat with. It
-// reads the live board only; a leg's notes and streams are on the Missions screen.
+// reads the live board, and its page and worktree from the server; a leg's notes and streams are on the Missions
+// screen.
 
 type Props = { project: string; slug: string; lead: string };
+
+type Key = { project: string; slug: string; last: string };
+
+/** The worktree row, for a project with worktrees in the config; nothing for the others. */
+function WorktreeRow({ project, slug, last }: Key) {
+  const got = use(useDeferredValue(useData(missionPageOf({ project, slug, last }))));
+  return got.worktree === "off" ? null : (
+    <Worktree project={project} slug={slug} state={got.worktree} branch={got.branch} />
+  );
+}
+
+/** The mission page as the lead wrote it, where the mission works. */
+function PageText({ project, slug, last }: Key) {
+  const got = use(useDeferredValue(useData(missionPageOf({ project, slug, last }))));
+  return got.page === "" ? (
+    <p className="mt-2 text-muted-foreground">No {got.path} yet.</p>
+  ) : (
+    <div data-page className="mt-2 min-w-0 break-words">
+      <Markdown>{got.page}</Markdown>
+    </div>
+  );
+}
+
+/** The mission page, folded; it loads when it opens, and stays open from one mission to the next. */
+function MissionPage(key: Key) {
+  const shown = useData(pageShown);
+  const show = useRun(showPage);
+  return (
+    <details
+      open={shown}
+      onToggle={(event) => {
+        const open = event.currentTarget.open;
+        if (open !== shown) show.run({ input: open });
+      }}
+    >
+      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+        Mission page
+      </summary>
+      {shown ? (
+        <Suspense fallback={<Spinner className="mt-2" />}>
+          <PageText {...key} />
+        </Suspense>
+      ) : null}
+    </details>
+  );
+}
 
 /** How far the road is, what waits on you with a box to answer, the leg that moves now, and the road folded. */
 export function Progress({ project, slug, lead }: Props) {
@@ -84,6 +135,10 @@ export function Progress({ project, slug, lead }: Props) {
           ))}
         </ol>
       </details>
+      <Suspense fallback={null}>
+        <WorktreeRow project={project} slug={slug} last={mission.last} />
+      </Suspense>
+      <MissionPage project={project} slug={slug} last={mission.last} />
       <Link
         to="/missions"
         search={{ m: `${project}/${slug}` }}

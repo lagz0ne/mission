@@ -9,13 +9,14 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { LeadActions, NewMission } from "@/board/life";
+import { Progress } from "@/chats/progress";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -86,6 +87,26 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    // app has no worktree yet and a page; busy has a worktree made for its next lead; alone's project has none
+    "mission.page": operation({
+      label: "test.life.page",
+      input: boardApi["mission.page"].input,
+      run: (_, { input }) => {
+        const path = `docs/missions/${input.slug}.md`;
+        if (input.slug === "app") {
+          return {
+            page: "# The app\n\nWhat it is for.",
+            path,
+            worktree: "none",
+            branch: "",
+          } as const;
+        }
+        if (input.slug === "busy") {
+          return { page: "", path, worktree: "made", branch: "m-busy" } as const;
+        }
+        return { page: "", path, worktree: "off", branch: "" } as const;
+      },
+    }),
     // as the command line answers: a start names the lead, a retire with a running lead says why, a slug taken fails
     "mission.run": operation({
       label: "test.life.run",
@@ -109,7 +130,8 @@ const api = board.api({
   },
 });
 
-test("a lead starts where none runs, a mission retires after a yes, and a new mission opens its chat", async () => {
+/** The stand-in server with three missions, and a tab that shows `view` at "/". */
+async function mount(view: () => ReactNode) {
   const paseoSide = serverSide(leads.link);
   const server = await createScope({
     capsules: [
@@ -140,19 +162,9 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({
-        getParentRoute: () => root,
-        path: "/",
-        component: () => (
-          <>
-            <LeadActions project="mission" slug="app" />
-            <LeadActions project="mission" slug="busy" />
-            <LeadActions project="mission" slug="alone" />
-            <NewMission />
-          </>
-        ),
-      }),
+      createRoute({ getParentRoute: () => root, path: "/", component: view }),
       createRoute({ getParentRoute: () => root, path: "/m/$project/$slug", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/missions", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
@@ -166,17 +178,32 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
       </ScopeProvider>,
     );
   });
+  return { server, tab, element, page };
+}
+
+/** A button or a link by its words. */
+const button = (within: ParentNode, name: string) =>
+  [...within.querySelectorAll<HTMLElement>("button, a, summary")].find(
+    (one) => one.textContent?.trim() === name,
+  );
+
+const click = async (one: HTMLElement | null | undefined) => {
+  if (!one) throw new Error("nothing to click");
+  await act(async () => one.click());
+};
+
+test("a lead starts where none runs, a mission retires after a yes, and a new mission opens its chat", async () => {
+  const { server, tab, element, page } = await mount(() => (
+    <>
+      <LeadActions project="mission" slug="app" />
+      <LeadActions project="mission" slug="busy" />
+      <LeadActions project="mission" slug="alone" />
+      <NewMission />
+    </>
+  ));
 
   const lead = (slug: string) =>
     element.querySelector(`[data-lead="mission/${slug}"]`) ?? document.createElement("section");
-  const button = (within: ParentNode, name: string) =>
-    [...within.querySelectorAll<HTMLElement>("button, a")].find(
-      (one) => one.textContent?.trim() === name,
-    );
-  const click = async (one: HTMLElement | null | undefined) => {
-    if (!one) throw new Error("nothing to click");
-    await act(async () => one.click());
-  };
   await expect.poll(() => button(lead("alone"), "Start a lead")).toBeDefined();
 
   // No lead: a new one starts, and the app says what the command said.
@@ -228,6 +255,51 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     .poll(() => form()?.querySelector("a")?.getAttribute("href"))
     .toBe("/m/mission/fresh");
   expect(asked.slice(2)).toEqual(['new mission/taken "a goal"', 'new mission/fresh "a goal"']);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("the panel shows a mission's page when it opens, and makes a worktree where its project has them", async () => {
+  const { server, tab, element, page } = await mount(() => (
+    <>
+      <div data-at="app">
+        <Progress project="mission" slug="app" lead="lead-1" />
+      </div>
+      <div data-at="busy">
+        <Progress project="mission" slug="busy" lead="lead-2" />
+      </div>
+      <div data-at="alone">
+        <Progress project="mission" slug="alone" lead="" />
+      </div>
+    </>
+  ));
+  const at = (slug: string) =>
+    element.querySelector(`[data-at="${slug}"]`) ?? document.createElement("div");
+  await expect.poll(() => button(at("app"), "Make a worktree")).toBeDefined();
+
+  // No worktree yet: one is made for the next lead, and the app says what the command said.
+  expect(at("app").textContent).toContain("Make one, and the next lead works there");
+  await click(button(at("app"), "Make a worktree"));
+  await expect.poll(() => at("app").querySelector("[data-said]")?.textContent).toContain("lead-9");
+  expect(asked.at(-1)).toBe('worktree mission/app ""');
+
+  // One made already: where the next lead starts, and no button. A project with no worktrees: no row.
+  await expect
+    .poll(() => at("busy").textContent)
+    .toContain("Made, on m-busy: the next lead starts there.");
+  expect(button(at("busy"), "Make a worktree")).toBeUndefined();
+  expect(at("alone").querySelector("[data-worktree]")).toBeNull();
+
+  // The page is folded and not read until it opens; then it shows as the lead wrote it, or says it is not there.
+  expect(element.querySelector("[data-page]")).toBeNull();
+  await click(button(at("app"), "Mission page"));
+  await expect.poll(() => at("app").querySelector("[data-page] h1")?.textContent).toBe("The app");
+  expect(at("app").querySelector("[data-page]")?.textContent).toContain("What it is for.");
+  // open stays open, for every mission's panel
+  await expect.poll(() => at("alone").textContent).toContain("No docs/missions/alone.md yet.");
 
   await act(async () => page.unmount());
   element.remove();
