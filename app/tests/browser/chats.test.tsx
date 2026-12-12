@@ -16,8 +16,8 @@ import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
-import { KeptChats } from "@/chats/chats-screen";
 import { MissionChat } from "@/chats/mission-chat";
+import { KeptHome } from "@/home/home-screen";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -162,11 +162,11 @@ const open = async (path: string) => {
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
 
-  // As the app's: Chats is kept in the root, home on "/" and under a mission's chat (src/routes.tsx).
+  // As the app's: the home is kept in the root, on "/" and under a mission's chat (src/routes.tsx).
   const root = createRootRoute({
     component: () => (
       <>
-        <KeptChats />
+        <KeptHome />
         <Outlet />
       </>
     ),
@@ -182,6 +182,7 @@ const open = async (path: string) => {
       chat,
       createRoute({ getParentRoute: () => root, path: "/agents/$agent", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/missions", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/agents", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -208,48 +209,6 @@ const open = async (path: string) => {
     },
   };
 };
-
-test("Chats: what waits on you first, the quiet folded, then the agents on no mission", async () => {
-  const { element, close } = await open("/");
-  const keys = () =>
-    [...element.querySelectorAll("[data-chat]")].map((one) => one.getAttribute("data-chat"));
-
-  await expect.poll(keys).toEqual(["mission/asks", "mission/app", "mission/old"]);
-  // The quiet ones folded, shut.
-  expect(element.querySelector("details:not([open])")?.textContent).toContain("Quiet · 1");
-
-  // Each mission opens its chat; the one that waits on you says so, the one whose lead runs has its dot.
-  const asks = "[data-chat='mission/asks']";
-  expect(element.querySelector(`${asks} a`)?.getAttribute("href")).toBe("/m/mission/asks");
-  expect(element.querySelector(`${asks} [aria-label='Waits on you']`)).not.toBeNull();
-  expect(element.querySelector(asks)?.textContent).toContain("which logo?");
-  expect(element.querySelector(`${asks} [role='progressbar']`)?.getAttribute("aria-label")).toBe(
-    "1 of 2 legs done",
-  );
-
-  await close();
-});
-
-test("Chats: a mission whose lead runs has its dot; the agents are the ones on no mission", async () => {
-  const { element, close } = await open("/");
-  await expect
-    .poll(() => element.querySelector("[data-chat='mission/app'] [aria-label='Lead running']"))
-    .not.toBeNull();
-
-  // The agents: only the one on no mission, to its chat.
-  await expect
-    .poll(() =>
-      [...element.querySelectorAll("[data-agent-chat]")].map((one) =>
-        one.getAttribute("data-agent-chat"),
-      ),
-    )
-    .toEqual(["a1"]);
-  expect(element.querySelector("[data-agent-chat='a1'] a")?.getAttribute("href")).toBe(
-    "/agents/a1",
-  );
-
-  await close();
-});
 
 test("a mission with no lead: its progress line, what waits on you with a box, the panel on a tap", async () => {
   const { element, close } = await open("/m/mission/asks");
@@ -306,25 +265,26 @@ test("a chat shown is the one the tab opens on next; a path that is no chat is n
   await close();
 });
 
-test("a mission's chat keeps Chats under it: a swipe back shows the same list, not a blank", async () => {
+test("a mission's chat keeps the home under it: a swipe back shows the same home, not a blank", async () => {
   const { element, router, close } = await open("/m/mission/app");
+  await expect.poll(() => element.querySelector('[aria-label="To decide"]')).not.toBeNull();
   const under = element.querySelector("[data-under]");
-  const list = element.querySelector('[aria-label="Missions"]');
+  const list = element.querySelector('[aria-label="To decide"]');
   const chat = element.querySelector("[data-swipe]");
   if (!(under instanceof HTMLElement) || !list || !(chat instanceof HTMLElement)) {
-    throw new Error("no list under the chat");
+    throw new Error("no home under the chat");
   }
 
   expect(getComputedStyle(under).visibility).toBe("hidden");
-  expect(list.querySelector('[data-chat="mission/app"]')).not.toBeNull();
+  expect(list.querySelector('[data-card="mission/asks logo"]')).not.toBeNull();
 
-  // the chat moves with the finger (src/chats/swipe.ts marks it): the list shows under it
+  // the chat moves with the finger (src/chats/swipe.ts marks it): the home shows under it
   chat.toggleAttribute("data-moved", true);
   expect(getComputedStyle(under).visibility).toBe("visible");
 
-  // back home it is the same list, now the screen itself
+  // back home it is the same home, now the screen itself
   await act(() => router.navigate({ to: "/" }));
-  expect(element.querySelector('[aria-label="Missions"]')).toBe(list);
+  expect(element.querySelector('[aria-label="To decide"]')).toBe(list);
   expect(element.querySelector("[data-under]")).toBeNull();
   expect(element.querySelector("[data-swipe]")).toBeNull();
 

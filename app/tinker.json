@@ -37,8 +37,8 @@
   "tests": "bun run test",
   "budgets": {
     "cmds/index.html": {
-      "limit": "200 KB",
-      "reason": "The first screen (Board) is shadcn on Base UI: tabs, tooltips and the scroll area draw at start, so Base UI is start code (191 KB gzip on 2026-12-11)."
+      "limit": "205 KB",
+      "reason": "The first screen (the home) is shadcn on Base UI, and its deck answers asks and permissions in place, so the answer box and the permission card draw at start with no pop-in (191 KB gzip on 2026-12-11; 200.9 KB with the home's deck on 2026-12-12)."
     }
   }
 }

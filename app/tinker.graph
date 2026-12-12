@@ -1,5 +1,5 @@
 # tinker.graph 4
-board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer || if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
+board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.answered.get} writes{board.answered.set} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer if if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
 board.newMission exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run} own{0} depth{0} reach{1} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: && ?:} own{5} depth{1} reach{2} weight{8}
@@ -7,13 +7,15 @@ gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} u
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
 gate.page exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password} tree{gate.signedIn ?? || if ?:} own{3} depth{1} reach{1} weight{5}
 gate.signedIn exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{if ?? &&} own{2} depth{1} reach{0} weight{2}
+home.putLater exits{value} faults{} reads{home.later.get} writes{home.later.set} calls{} uses{} tree{.filter} own{0} depth{1} reach{0} weight{0}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
+ledgers.landed exits{value} faults{} reads{?} writes{} calls{ledger.lstate} uses{mission.text} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .sort(?:)} own{7} depth{2} reach{1} weight{7}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
-ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.leadState,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ??} own{7} depth{2} reach{5} weight{13}
-ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{6} weight{26}
-ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{7} weight{40}
+ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.landed,ledgers.leadState,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ?? ledgers.landed} own{7} depth{2} reach{7} weight{20}
+ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{8} weight{36}
+ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{9} weight{53}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
 lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program} uses{} tree{?: lifecycle.program if catch(?:)} own{5} depth{2} reach{1} weight{7}
@@ -94,9 +96,6 @@ view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
 view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
-view src/chats/chats-screen.tsx#AgentChat reads{paseo.agents.get} runs{}
-view src/chats/chats-screen.tsx#ChatsScreen reads{?,paseo.agents.get} runs{shell.setPalette}
-view src/chats/chats-screen.tsx#MissionChat reads{board.missions.of,paseo.agents.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.panel.get} runs{shell.setPanel}
 view src/chats/mission-chat.tsx#Strip reads{board.missions.of} runs{shell.setPanel}
 view src/chats/progress.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
@@ -104,6 +103,12 @@ view src/chats/progress.tsx#PageText reads{?} runs{}
 view src/chats/progress.tsx#Progress reads{board.missions.of} runs{}
 view src/chats/progress.tsx#ProgressPanel reads{} runs{shell.setPanel}
 view src/chats/progress.tsx#WorktreeRow reads{?} runs{}
+view src/home/home-screen.tsx#AskCard reads{paseo.agents.get} runs{}
+view src/home/home-screen.tsx#Deck reads{?,board.answered.get,home.later.get,paseo.agents.get} runs{home.putLater}
+view src/home/home-screen.tsx#HomeScreen reads{} runs{shell.setPalette}
+view src/home/home-screen.tsx#Journal reads{?} runs{}
+view src/home/home-screen.tsx#PermitCard reads{paseo.agents.get} runs{}
+view src/home/home-screen.tsx#Question reads{board.missions.of} runs{}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
@@ -183,4 +188,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{65} lines{8443}
+outside tests files{66} lines{8808}

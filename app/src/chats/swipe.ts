@@ -58,7 +58,7 @@ export const swipe = resource({
         const shift = dx > 0 ? dx : dx / 4;
         event.currentTarget.style.transition = "none";
         event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
-        // going back, the screen it goes back to shows under it (KeptChats, style.css)
+        // going back, the screen it goes back to shows under it (KeptHome, style.css)
         event.currentTarget.toggleAttribute("data-moved", shift > 0);
       },
 

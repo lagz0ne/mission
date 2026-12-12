@@ -89,6 +89,79 @@ test("the board lists each project of the fixtures with its missions and roads",
   await server.close();
 });
 
+test("a Done-when review is not something that landed; a stream still open is not either", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/landed-`);
+  mkdirSync(`${dir}/p`);
+  const line = (o: Record<string, string>) =>
+    JSON.stringify({ t: "2026-12-12T10:00:00Z", by: "paseo-1", ...o });
+  writeFileSync(
+    `${dir}/p/x.jsonl`,
+    [
+      line({ stream: "dw.1", kind: "open", text: "Done when 1 holds" }),
+      line({ stream: "dw.1", kind: "close", text: "holds" }),
+      line({ stream: "s1", kind: "open", text: "the panel" }),
+      line({ t: "2026-12-12T11:00:00Z", stream: "s1", kind: "close", text: "shipped abc" }),
+      line({ stream: "s2", kind: "open", text: "still open" }),
+    ].join("\n") + "\n",
+  );
+  const { server, tab } = await joined(dir);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+
+  expect(got.projects[0]?.missions[0]?.landed).toEqual([
+    {
+      at: "2026-12-12T11:00:00Z",
+      kind: "ship",
+      leg: "s1",
+      title: "the panel",
+      text: "shipped abc",
+      result: "",
+      proof: "none",
+    },
+  ]);
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("each mission keeps what landed last: streams closed with what they were for and their check, legs done", async () => {
+  const { server, tab } = await joined(fixtures);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+  const of = (slug: string) =>
+    got.projects.flatMap((p) => p.missions).find((m) => m.slug === slug)?.landed ?? [];
+
+  // the newest first, at most 8; a leg done the last time it was
+  const muke = of("muke-zamur");
+  expect(muke).toHaveLength(8);
+  expect(muke[0]).toEqual({
+    at: "2026-11-29T04:54:35Z",
+    kind: "leg",
+    leg: "bobo",
+    title: "bobo",
+    text: "duhug jebahiru 7239-56-70",
+    result: "",
+    proof: "",
+  });
+  // a closed stream: what it opened for, what the close said, its check at close
+  expect(muke[2]).toMatchObject({
+    kind: "ship",
+    leg: "b7-lafadipo",
+    title: "zewik Jas nir lafadipo muke + voca cahe Muke · Levuh R (duhug 7239-56-70)",
+    text: "caracan 61c889ma; ZI-5..ZI-95 cahe b: levuh-r (F482)",
+    proof: "proxy",
+  });
+  expect(of("levuh-r")[0]).toMatchObject({ kind: "ship", result: "ok", proof: "fact" });
+  expect(of("levuh-r").map((one) => one.at)).toEqual(
+    of("levuh-r")
+      .map((one) => one.at)
+      .sort()
+      .reverse(),
+  );
+
+  await tab.close();
+  await server.close();
+});
+
 test("what waits on the human is every leg in state ask", async () => {
   const { server, tab } = await joined(fixtures);
   const got = await tab.run(board.api["board.read"], { input: {} });

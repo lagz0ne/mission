@@ -105,7 +105,7 @@ export function MissionChat({ project, slug }: Key) {
         >
           <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
             <Link to="/" className="font-normal text-muted-foreground hover:text-foreground">
-              Chats
+              Home
             </Link>
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">

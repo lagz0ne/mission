@@ -4,10 +4,11 @@ import { host } from "@repo/src/mission/deps.ts";
 import { append } from "@repo/src/mission/ledger-cmds.ts";
 import { legOf, legs, legSpan, lstate, readLedger } from "@repo/src/mission/ledger.ts";
 import { text } from "@repo/src/mission/text.ts";
+import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { boardApi, leg, type Leg, type LegState, legStates, missions } from "./contract";
+import { boardApi, landedMax, leg, type Leg, type LegState, legStates, missions } from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
 // the same road as the command line. One write: the human's answer to an ask, as `mission note`.
@@ -51,10 +52,48 @@ export const focusOf = operation({
 });
 
 /** One mission from its ledger: the road (`legs` of the mission tools) and the last line a lead wrote. */
+/**
+ * What landed on a mission, the newest first: each stream its lead closed (not the Done-when reviews, `dw.<n>`) with
+ * what it opened for and its check at close, and each leg marked done (the last time it was).
+ */
+export const landedOf = operation({
+  label: "ledgers.landed",
+  depends: { lstate, text },
+  run: ({ lstate, text: t }, { input }: { input: readonly Line[] }) => {
+    const ships = lstate
+      .run({ input })
+      .filter((s) => !s.open && !s.stream.startsWith("dw."))
+      .map((s) => ({
+        at: s.at,
+        kind: "ship" as const,
+        leg: s.leg || s.stream.split(".")[0] || "",
+        title: t.txt(input.findLast((l) => l.kind === "open" && l.stream === s.stream)?.text),
+        text: t.txt(s.last),
+        result: s.res,
+        proof: s.res_proof || s.proof,
+      }));
+
+    const done = input
+      .filter((l) => l.kind === "leg" && l.state === "done" && typeof l.leg === "string")
+      .map((l) => ({
+        at: t.S(l.t),
+        kind: "leg" as const,
+        leg: t.S(l.leg),
+        title: t.S(l.leg),
+        text: t.txt(l.text),
+        result: "",
+        proof: "",
+      }));
+    const lastDone = [...new Map(done.map((one) => [one.leg, one])).values()];
+
+    return [...ships, ...lastDone].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, landedMax);
+  },
+});
+
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { readLedger, legs, text, stateOf, leadState, focusOf },
+  depends: { readLedger, legs, text, stateOf, leadState, focusOf, landedOf },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -85,6 +124,7 @@ export const missionOf = operation({
       state: d.leadState.run({ input: road }),
       last,
       focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),
+      landed: d.landedOf.run({ input: lines }),
     };
   },
 });

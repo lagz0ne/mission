@@ -23,7 +23,29 @@ export type Leg = z.infer<typeof leg>;
  */
 export const focus = z.object({ leg: z.string(), text: z.string(), more: z.number() });
 
-/** One mission of a project: its road, the state its row shows, its last ledger time, its focus. */
+/**
+ * Something that landed on a mission, for the home's journal: a stream its lead closed (what it was for, what the
+ * close says, the check's result and proof at close) or a leg it marked done (its name and text).
+ */
+export const landed = z.object({
+  at: z.string(),
+  kind: z.enum(["ship", "leg"]),
+  leg: z.string(),
+  title: z.string(),
+  text: z.string(),
+  result: z.string(),
+  proof: z.string(),
+});
+
+export type Landed = z.infer<typeof landed>;
+
+/** How many landed entries each mission keeps, the newest. */
+export const landedMax = 8;
+
+/**
+ * One mission of a project: its road, the state its row shows, its last ledger time, its focus, and what landed on it
+ * last (none for a board that does not read it).
+ */
 export const mission = z.object({
   project: z.string(),
   slug: z.string(),
@@ -31,6 +53,7 @@ export const mission = z.object({
   state: legState,
   last: z.string(),
   focus,
+  landed: z.optional(z.array(landed)),
 });
 
 export type Mission = z.infer<typeof mission>;

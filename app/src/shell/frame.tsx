@@ -17,7 +17,7 @@ const chatPath = /^\/(m\/|agents\/(?!archived\/?$)[^/]+)/;
 
 /**
  * The app frame: the Rail (the bottom bar on a phone), the screen, and the ⌘K palette while it is open. On a phone a
- * chat takes the whole screen, as chat apps do: no bottom bar; a swipe or the bar's "Chats" goes back.
+ * chat takes the whole screen, as chat apps do: no bottom bar; a swipe or the bar's "Home" goes back.
  */
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
