@@ -7,6 +7,7 @@ import { baseVersion } from "~/components/health";
 import { board } from "@/board";
 import { ChatsScreen } from "@/chats/chats-screen";
 import { paseo } from "@/paseo";
+import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
 
@@ -136,6 +137,7 @@ const settings = createRoute({
   path: "/settings",
   loader: ({ context }) => {
     void context.scope.run(paseo.sync, {}).catch(() => undefined);
+    void context.scope.run(readPush, {}).catch(() => undefined);
   },
   component: () => <SettingsScreen />,
 });

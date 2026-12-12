@@ -15,6 +15,8 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
+import { push } from "@/push";
+import { pushServer } from "@/push/push.server";
 
 import { pages, shellPage } from "./pages";
 
@@ -71,7 +73,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
 
   const socket = ws.server({
     path: "/rpc",
-    services: [board.api, board.live, bridge.api, bridge.live],
+    services: [board.api, board.live, bridge.api, bridge.live, push.api],
     origin,
   });
   const table = routes({
@@ -90,6 +92,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   });
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL });
+  const pushed = pushServer({ env });
   const app = createScope({
     signal,
     capsules: [
@@ -131,6 +134,17 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         onStart,
       }),
       bridge.live({ serve: true, onStart }),
+      // Push: a key pair the server makes at the first start, the devices that subscribed, and the notifications
+      // when a mission asks or a lead's turn ends.
+      pushed,
+      push.api({
+        implement: {
+          "push.key": pushed.key,
+          "push.subscribe": pushed.subscribe,
+          "push.unsubscribe": pushed.unsubscribe,
+        },
+        onStart,
+      }),
       // The gate: a password the server makes at the first start, kept in the machine's config.
       gate({ env, say: stdout }),
       ...firstScreens.capsules,

@@ -53,6 +53,15 @@ paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.s
 paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then(?:) ?:} own{3} depth{2} reach{0} weight{3}
 paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
+push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
+push.device.enable exits{away,blocked,failed,on,unsupported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.key,push.api/push.subscribe} uses{push.device} tree{if if push.api/push.key if .from .then .then if push.api/push.subscribe} own{4} depth{1} reach{2} weight{4}
+push.device.read exits{blocked,off,on,unsupported} faults{} reads{} writes{push.state.set} calls{} uses{push.device} tree{if if ?: ?:} own{4} depth{1} reach{0} weight{4}
+push.key exits{off,on} faults{} reads{} writes{} calls{} uses{push.keys} tree{if} own{1} depth{1} reach{0} weight{1}
+push.notify exits{off,sent} faults{} reads{} writes{} calls{} uses{push.devices,push.keys} tree{|| if .map(.catch) .filter(||) .map .filter} own{3} depth{2} reach{0} weight{3}
+push.scan.asks exits{told} faults{} reads{board.missions.get} writes{} calls{push.notify} uses{push.seen} tree{.flatMap(.filter .map) for(push.notify)} own{1} depth{3} reach{1} weight{6}
+push.scan.leads exits{told} faults{} reads{paseo.live.agents.get} writes{} calls{push.notify} uses{push.seen} tree{.filter .flatMap for(push.notify)} own{1} depth{3} reach{1} weight{6}
+push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
+push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.keepChat exits{kept,other} faults{} reads{} writes{} calls{} uses{} tree{if if} own{2} depth{1} reach{0} weight{2}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -117,6 +126,7 @@ view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} 
 view src/paseo/resume-screen.tsx#SessionRow reads{} runs{paseo.import}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
+view src/paseo/screens.tsx#NotifyRow reads{push.state.get} runs{push.device.disable,push.device.enable}
 view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.approved.get,paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
 view src/paseo/screens.tsx#PluginScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get} runs{}
@@ -140,12 +150,16 @@ capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agen
 capsule paseo.bridge.live exports{agents=paseo.live.agents,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,reach=paseo.live.reach,states=remoteData.states} governs{agents,reach} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule paseo.bridge.live.wire exports{agents.ask=paseo.bridge.live.wire/agents.ask,agents=paseo.bridge.live.wire/agents,answer=remoteData.answer,reach=paseo.bridge.live.wire/reach,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,link=paseo.server.link,mirror=paseo.server.mirror,observe=paseo.server.observe,permit=paseo.server.permit,send=paseo.server.send,timeline=paseo.server.timeline} governs{} config{url} hooks{start}
+capsule push exports{api=push.api} governs{} config{} hooks{}
+capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
 capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
+hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
-outside scripts files{10} lines{627}
-outside tests files{58} lines{7297}
+outside scripts files{11} lines{757}
+outside tests files{60} lines{7672}

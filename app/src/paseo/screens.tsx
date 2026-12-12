@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
+import { disablePush, enablePush, pushState } from "@/push/device";
 import { dark, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
@@ -162,6 +163,40 @@ function PluginRow({ id }: { id: string }) {
   );
 }
 
+/** What the Notify row says under its label, for each state of push on this device. */
+const pushHints = {
+  unknown: "When a mission asks you, or a lead's turn ends.",
+  off: "When a mission asks you, or a lead's turn ends.",
+  on: "When a mission asks you, or a lead's turn ends.",
+  unsupported:
+    "This browser can't. On an iPhone, add Mission to the Home Screen and open it from there.",
+  blocked: "Notifications are blocked for this site in the browser's settings.",
+  away: "This server sends no notifications.",
+  failed: "The browser's push service said no. Try again.",
+} as const;
+
+/** Notify this device: on subscribes it (the browser asks first), off lets it go. */
+export function NotifyRow() {
+  const state = useData(pushState);
+  const enable = useRun(enablePush);
+  const disable = useRun(disablePush);
+  const busy = enable.status === "pending" || disable.status === "pending";
+  const stuck = state === "unsupported" || state === "blocked" || state === "away";
+
+  return (
+    <SettingsRow label="Notify this device" hint={pushHints[state]}>
+      <Switch
+        aria-label="Notify this device"
+        checked={state === "on"}
+        disabled={busy || stuck}
+        onCheckedChange={(on) =>
+          void (on ? enable.runAsync() : disable.runAsync()).catch(() => undefined)
+        }
+      />
+    </SettingsRow>
+  );
+}
+
 /** Settings: the plugins the daemon runs, and which may run their code in this tab. */
 export function SettingsScreen() {
   const plugins = useData(installed, (all) => all.map((one) => one.id).join("\n"));
@@ -186,6 +221,7 @@ export function SettingsScreen() {
           </SettingsSection>
           <SettingsSection title="App">
             <SettingsCard>
+              <NotifyRow />
               <SettingsRow
                 label="Update now"
                 hint="Clears what this device keeps of the app and opens the newest build."

@@ -100,6 +100,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - PWA install (12-12): the manifest link sends the sign-in cookie (crossorigin=use-credentials). The hub lets the six
   install files through without sign-in (Traefik router mission-pwa: GET/HEAD, exact paths). A new icon or install
   file path needs a new hub request.
+- Push (12-12): Web Push with VAPID through web-push (src/push). The server makes its key pair at the first call and
+  keeps it, with the devices, in the user's config folder (mission/vapid.json, mission/push.json, mode 600; APP_PUSH_DIR
+  for tests). Settings → Notify this device subscribes. A note goes out when a leg turns ask (made since the server
+  started), and when a lead's turn ends, fails, or it waits on a new permission. A device a push service drops (404/410)
+  is dropped. An iPhone gets push only in the app added to the Home Screen.
 - Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.

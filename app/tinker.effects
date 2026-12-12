@@ -47,6 +47,16 @@ paseo.server.permit sent writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
 paseo.server.timeline value writes{}
+push.key off writes{}
+push.key on writes{}
+push.notify off writes{}
+push.notify sent writes{}
+push.scan.asks told writes{}
+push.scan.leads told writes{}
+push.subscribe kept writes{}
+push.subscribe off writes{}
+push.unsubscribe dropped writes{}
+push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}
 shell.pick value writes{shell.project}
 shell.setPalette value writes{shell.palette}

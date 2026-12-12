@@ -11,6 +11,7 @@ import { telemetry } from "~/components/telemetry";
 import { board } from "@/board";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
+import { push } from "@/push";
 import { routeTree } from "@/routes";
 
 import "@/style.css";
@@ -60,6 +61,8 @@ const app = createScope({
         : {},
     }),
     bridge.api({ remote: ws.client }),
+    // Push: the server's key, and this device kept or dropped.
+    push.api({ remote: ws.client }),
     // Paseo: its chats and its plugins, through the server.
     paseo({
       store: localStorage,

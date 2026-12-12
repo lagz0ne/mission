@@ -3,6 +3,7 @@
 // names. Any other /assets/ file is kept the first time it loads; a hashed name never changes. Calls to
 // /api and /rpc go straight to the network. A sign-in in front of the app (the server's own /login, or a proxy's
 // /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the page reloads.
+// It also shows the server's push notifications, and a tap on one opens its screen.
 const CACHE = "mission-shell-v1";
 const SHELL = "/";
 
@@ -108,6 +109,36 @@ const asset = async (request) => {
   }
   return response;
 };
+
+// Push (src/push): the server sends { title, body, url, tag }. A newer note with the same tag replaces the older one,
+// so a mission shows one line, its latest.
+self.addEventListener("push", (event) => {
+  const note = event.data?.json() ?? {};
+  event.waitUntil(
+    self.registration.showNotification(note.title ?? "Mission", {
+      body: note.body ?? "",
+      tag: note.tag,
+      renotify: Boolean(note.tag),
+      icon: "/icon-192.png",
+      data: { url: note.url ?? "/" },
+    }),
+  );
+});
+
+/** A tap on a note opens its screen: in a window of the app that is open already, else in a new one. */
+const open = async (url) => {
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const page = pages.find((one) => "focus" in one);
+  if (!page) return self.clients.openWindow(url);
+
+  await page.focus();
+  return page.navigate(url).catch(() => self.clients.openWindow(url));
+};
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(open(new URL(event.notification.data?.url ?? "/", self.location.origin).href));
+});
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
