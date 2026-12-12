@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { memo } from "react";
 
 import { board } from "@/board";
+import { NewMission } from "@/board/life";
 import { order } from "@/board/list";
 import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
@@ -133,15 +134,18 @@ export function ChatsScreen() {
     <>
       <TopBar
         actions={
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Find"
-            title="Find (⌘K)"
-            onClick={() => find.run({ input: true })}
-          >
-            <Search />
-          </Button>
+          <>
+            <NewMission />
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Find"
+              title="Find (⌘K)"
+              onClick={() => find.run({ input: true })}
+            >
+              <Search />
+            </Button>
+          </>
         }
       >
         <h1 className="flex items-center text-sm font-medium">Chats</h1>

@@ -110,6 +110,13 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   200 ms out); the composer's Agent settings sheet rises in (@starting-style, works inside details); menus and
   popovers 150 ms in, 100 ms out. Only transform and opacity; reduced motion keeps the fades. Lists and chat lines
   do not animate (seen too often; a chat's history would all move at once). tests/browser/motion.test.tsx.
+- Theme kept (12-12): the light/dark toggle writes localStorage mission.theme; an inline script in cmds/index.html sets
+  the class before the first paint, and shell.keptTheme sets the cell at the start.
+- Lifecycle, first part (12-12): board.api "mission.run" runs the live `mission new|start|retire|worktree` on the
+  server as the human (src/board/lifecycle.server.ts; APP_MISSION_BIN, else `mission` on the PATH or in the user's
+  ~/.local/bin, which a service's PATH lacks). The progress panel has Start a lead (no lead) and Retire (after a yes;
+  off while the lead works); Chats has + New mission (project, slug, goal), then a link to its chat. The terminal's
+  words show under the button. Still to do on the leg: a worktree button, the mission page in the panel.
 - Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.

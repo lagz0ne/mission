@@ -4,6 +4,7 @@ import { cn } from "cn";
 
 import { board } from "@/board";
 import { Answer } from "@/board/asks-screen";
+import { LeadActions } from "@/board/life";
 import { legFill } from "@/board/road";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { setPanel } from "@/shell/state";
@@ -65,6 +66,7 @@ export function Progress({ project, slug, lead }: Props) {
           ))}
         </section>
       ) : null}
+      <LeadActions project={project} slug={slug} />
       <details>
         <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
           Road · {mission.legs.length} legs

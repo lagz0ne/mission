@@ -1,0 +1,215 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import { cn } from "cn";
+import { Plus } from "lucide-react";
+
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import { agents } from "@/paseo/chat";
+
+import { goalMax, type Ran } from "./contract";
+import { board } from "./index";
+import { order } from "./list";
+import { newMission } from "./new-mission";
+
+// A mission's lifecycle in the app: a new mission, a new lead, a retire. Each runs the command line on the server
+// (`mission new|start|retire`), so the app and the terminal do the same thing and say the same words.
+
+/** What a command said, as the terminal shows it; red when it did not end well. */
+export function Said({ ran }: { ran: Ran }) {
+  const bad = ran.kind === "failed" || ran.code !== 0;
+  const words = ran.kind === "failed" ? ran.why : `${ran.err}${ran.out}`.trim();
+  return (
+    <pre
+      data-said
+      className={cn(
+        "max-h-48 overflow-auto rounded-md border px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground",
+        bad && "border-destructive/40 text-destructive",
+      )}
+    >
+      {words || "Done."}
+    </pre>
+  );
+}
+
+/** A word on the lead, by its state in Paseo ("" for none). */
+const leadHints: Record<string, string> = {
+  "": "No lead runs. A new one reads the handoff.",
+  running: "Retire once the lead ends its turn.",
+};
+
+/** The mission's lead: start one when none runs; retire the mission when its lead is not working. */
+export function LeadActions({ project, slug }: { project: string; slug: string }) {
+  const lead = useData(
+    agents,
+    (list) =>
+      list.find(
+        (agent) =>
+          agent.labels.role === "lead" &&
+          agent.labels.project === project &&
+          agent.labels.mission === slug &&
+          agent.status !== "closed",
+      )?.status ?? "",
+  );
+  const life = useRun(board.api["mission.run"]);
+  const busy = life.status === "pending";
+  const key = { project, slug, goal: "" };
+
+  return (
+    <section aria-label="Lead" data-lead={`${project}/${slug}`} className="flex flex-col gap-2">
+      <h3 className="text-xs text-muted-foreground">Lead</h3>
+      <div className="flex items-center gap-3">
+        {lead === "" ? (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => life.run({ input: { ...key, command: "start" } })}
+          >
+            Start a lead
+          </Button>
+        ) : (
+          <AlertDialog>
+            <AlertDialogTrigger
+              render={<Button size="sm" variant="plain" disabled={busy || lead === "running"} />}
+            >
+              Retire
+            </AlertDialogTrigger>
+            <AlertDialogContent size="sm">
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  Retire {project}/{slug}?
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  Its lead is archived, its open streams are parked and its claims are freed. A new
+                  lead can start again any time; it reads the handoff.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep</AlertDialogCancel>
+                <AlertDialogCancel
+                  variant="danger"
+                  onClick={() => life.run({ input: { ...key, command: "retire" } })}
+                >
+                  Retire
+                </AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+        {busy ? <Spinner /> : null}
+        <span className="text-xs text-muted-foreground">{leadHints[lead]}</span>
+      </div>
+      {life.data ? <Said ran={life.data} /> : null}
+    </section>
+  );
+}
+
+/** A new mission: its project, a short slug and its goal. A lead starts on it, and its chat is a tap away. */
+export function NewMission() {
+  const lines = useData(order({ project: "all" }));
+  const projects = (lines.split("\n")[1] ?? "").split(" ").filter((one) => one !== "");
+  const life = useRun(newMission);
+  const made = life.data?.kind === "ran" && life.data.code === 0 ? life.data : null;
+
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button size="icon-sm" variant="ghost" aria-label="New mission" title="New mission" />
+        }
+      >
+        <Plus />
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New mission</DialogTitle>
+          <DialogDescription>
+            A lead starts on it, writes the mission page and asks you to agree.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) =>
+              String(form.get(name) ?? "").trim(),
+            );
+            life.run({ input: { project, slug, goal } });
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Project
+            <select
+              name="project"
+              required
+              className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
+            >
+              {projects.map((one) => (
+                <option key={one}>{one}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Slug
+            <Input
+              name="slug"
+              required
+              pattern="[a-z0-9][a-z0-9._\-]{0,63}"
+              placeholder="short-name"
+              autoComplete="off"
+              autoCapitalize="none"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Goal
+            <Textarea
+              name="goal"
+              required
+              rows={3}
+              maxLength={goalMax}
+              placeholder="What it is for, in a line"
+            />
+          </label>
+          {life.data ? <Said ran={life.data} /> : null}
+          {made ? (
+            <Button
+              variant="primary"
+              render={
+                <Link to="/m/$project/$slug" params={{ project: made.project, slug: made.slug }} />
+              }
+            >
+              Open {made.project}/{made.slug}
+            </Button>
+          ) : (
+            <Button type="submit" variant="primary" disabled={life.status === "pending"}>
+              {life.status === "pending" ? <Spinner /> : null}
+              Start
+            </Button>
+          )}
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
