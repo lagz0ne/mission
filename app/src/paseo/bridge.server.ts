@@ -63,6 +63,7 @@ export type Link = {
 const calls = new Set([
   "archiveAgent",
   "archiveWorkspace",
+  "buildAgentForkContext",
   "cancelAgent",
   "createAgent",
   "createWorkspace",
@@ -97,6 +98,7 @@ const calls = new Set([
   "refreshProvidersSnapshot",
   "respondToPermission",
   "rewindAgent",
+  "searchAgentTimeline",
   "sendAgentMessage",
   "setAgentFeature",
   "setAgentMetadata",

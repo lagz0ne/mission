@@ -57,6 +57,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Older items (older): a chat whose newest page has none of the agent's words reads back, a page of 80 at a time, until
   it has some (up to the 400 it keeps); "Show older" at the top reads the page before its first line (`follow`'s `back`,
   Paseo's `direction: "before"`). Lines read back raise what the chat keeps, so a new item does not trim them.
+- Fork (fork): "Fork from here" under each of the agent's replies, as Paseo's app has it: the daemon's
+  `buildAgentForkContext` (boundary: the reply's messageId; Paseo forks after an assistant reply, not a human message)
+  gives the chat so far as one text attachment (about 100 KB at most, the daemon drops the oldest), and `createAgent`
+  starts a new agent with the source's provider, folder, workspace, mode, model and thinking, that attachment and the
+  prompt. Paseo writes the attachment into the fork's first message text: the chat folds the
+  `<chat-history-summary>` part into one line above the prompt.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -65,7 +71,8 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. Later: P2 (fork, search, resume, import, labels, workspaces/git/terminals/files), then P3 (settings).
+2. P2: search next (leg search; its notes have the daemon's shapes), then resume, import, labels,
+   workspaces/git/terminals/files; then P3 (settings).
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.

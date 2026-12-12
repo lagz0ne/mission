@@ -14,6 +14,7 @@ ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} u
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{7} weight{40}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 paseo.agent.archive exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
+paseo.agent.fork exits{failed,forked} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if} own{4} depth{1} reach{1} weight{4}
 paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.agent.rewind exits{failed,rewound} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call switch(case case(?:(??)))} own{3} depth{2} reach{1} weight{3}
 paseo.chat.attach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{.filter .map(Promise(.addEventListener .addEventListener)) ??} own{0} depth{3} reach{0} weight{0}
@@ -63,6 +64,7 @@ view src/chats/mission-chat.tsx#Strip reads{board.missions.of} runs{shell.setPan
 view src/chats/progress.tsx#Progress reads{board.missions.of} runs{}
 view src/chats/progress.tsx#ProgressPanel reads{} runs{shell.setPanel}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
+view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
 view src/paseo/chat-screen.tsx#AddPicture reads{} runs{paseo.chat.attach}
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.live.reach.get} runs{}
@@ -123,4 +125,4 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{10} lines{604}
-outside tests files{51} lines{6241}
+outside tests files{53} lines{6458}

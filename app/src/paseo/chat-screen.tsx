@@ -23,7 +23,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
-import { AgentMenu, Rewind } from "./agent-menu";
+import { AgentMenu, Fork, Rewind } from "./agent-menu";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
@@ -212,7 +212,7 @@ export function Older({ agent }: { agent: string }) {
 }
 
 /** One line; it draws again only when its own item changes. Off screen, the browser skips it. */
-const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
+export const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
   const view = useData(shown({ agent, id }));
   switch (view.kind) {
     case "gone":
@@ -255,25 +255,55 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
   );
 });
 
-/** A message from the human; beside it on hover, rewind to before it. */
-function You({ line }: { line: Line }) {
-  const item = line.item;
-  return item.type === "user_message" ? (
-    <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
-      {item.messageId ? (
-        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
-          <Rewind agent={line.agent} message={item.messageId} />
-        </div>
-      ) : null}
-      <div className="rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">{item.text}</div>
-    </div>
+/** The chat a fork began with, folded: Paseo sends it in the first message, before what the fork does. */
+function History({ text }: { text: string }) {
+  return text ? (
+    <details data-history className="ml-auto max-w-[85%] text-xs text-muted-foreground">
+      <summary className="cursor-pointer text-right select-none">
+        Forked with the chat so far · {text.split("\n").length} lines
+      </summary>
+      <pre className="mt-1 max-h-96 overflow-auto font-mono whitespace-pre-wrap">{text}</pre>
+    </details>
   ) : null;
 }
 
-/** The agent's reply. */
+/** A fork's history at the start of a message, and what follows it. */
+const forked = /^<chat-history-summary>\n([^]*)\n<\/chat-history-summary>\n*([^]*)$/;
+
+/** A message from the human; beside it on hover, rewind to before it. A fork's first message folds its history. */
+function You({ line }: { line: Line }) {
+  const item = line.item;
+  if (item.type !== "user_message") return null;
+
+  const [, history = "", said = item.text] = forked.exec(item.text) ?? [];
+  return (
+    <div className="flex flex-col gap-1">
+      <History text={history} />
+      <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
+        {item.messageId ? (
+          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
+            <Rewind agent={line.agent} message={item.messageId} />
+          </div>
+        ) : null}
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">{said}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The agent's reply; below it on hover, fork the chat from here. */
 function Reply({ line }: { line: Line }) {
   const item = line.item;
-  return item.type === "assistant_message" ? <Markdown>{item.text}</Markdown> : null;
+  return item.type === "assistant_message" ? (
+    <div className="group flex flex-col gap-1">
+      <Markdown>{item.text}</Markdown>
+      {item.messageId ? (
+        <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
+          <Fork agent={line.agent} message={item.messageId} />
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 }
 
 /** The agent's thinking, folded. */

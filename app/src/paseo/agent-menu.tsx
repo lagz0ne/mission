@@ -1,10 +1,10 @@
 import { useData, useRun } from "@tinkered/react";
-import { Ellipsis, History } from "lucide-react";
+import { Ellipsis, GitFork, History } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 import { agents } from "./chat";
-import { archive, rename, rewind } from "./manage";
+import { archive, fork, rename, rewind } from "./manage";
 
 // The agent's menu on its chat's bar: a new name, and archive. It opens over the chat.
 
@@ -51,6 +51,43 @@ export function Rewind({ agent, message }: { agent: string; message: string }) {
         </div>
         <Failed answer={back.data} />
       </div>
+    </details>
+  );
+}
+
+/** Fork the chat after the agent's reply: a new agent gets the chat up to here, then what to do. */
+export function Fork({ agent, message }: { agent: string; message: string }) {
+  const forked = useRun(fork);
+  return (
+    <details className="relative">
+      <summary
+        aria-label="Fork from here"
+        className="grid size-6 cursor-pointer list-none place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+      >
+        <GitFork className="size-3.5" />
+      </summary>
+      <form
+        className="absolute top-full left-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-md border bg-popover p-2 text-xs shadow-md"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("prompt");
+          const prompt = typeof value === "string" ? value.trim() : "";
+          if (prompt) forked.run({ input: { agent, message, prompt } });
+        }}
+      >
+        <p className="text-muted-foreground">A new agent gets the chat up to here, then:</p>
+        <textarea
+          name="prompt"
+          aria-label="What the fork does"
+          rows={3}
+          required
+          className="resize-none rounded-sm border bg-transparent px-2 py-1 text-sm"
+        />
+        <Button type="submit" size="sm" variant="primary" disabled={forked.status === "pending"}>
+          Fork
+        </Button>
+        <Failed answer={forked.data} />
+      </form>
     </details>
   );
 }

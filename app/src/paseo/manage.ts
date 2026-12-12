@@ -1,10 +1,12 @@
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agents } from "./chat";
 import { go } from "./state";
 
-// An agent's own actions, as Paseo has them: a new name, archive, and rewind to before a message.
+// An agent's own actions, as Paseo has them: a new name, archive, rewind to before a message, and fork after a reply.
 
 /** Gives the agent a new name, as Paseo's rename does; the list and the chat take it from the daemon. */
 export const rename = operation({
@@ -53,5 +55,68 @@ export const archive = operation({
     const answer = await call.run({ input: { method: "archiveAgent", args: [agent] } });
     if (answer.kind === "done") go("/agents");
     return answer;
+  },
+});
+
+/** The chat up to a reply, as the daemon gives it for a fork: one text attachment, or none. */
+type Context = Awaited<ReturnType<DaemonClient["buildAgentForkContext"]>>;
+
+const context = z.custom<Context>();
+
+/** The agent Paseo made. */
+const made = z.custom<{ id: string }>();
+
+/**
+ * Forks the chat after the agent's reply `message`, as Paseo's fork does: a new agent with the same provider, folder,
+ * workspace, mode, model and thinking is given the chat up to that reply, then `prompt`. The tab opens its chat.
+ */
+export const fork = operation({
+  label: "paseo.agent.fork",
+  input: z.object({
+    agent: z.string(),
+    message: z.string(),
+    prompt: z.string().check(z.minLength(1)),
+  }),
+  depends: { call: bridge.api["daemon.call"], agents: agents.controller, go },
+  run: async ({ call, agents, go }, { input: { agent, message, prompt } }) => {
+    const source = agents.get().find((one) => one.id === agent);
+    if (!source) return { kind: "failed", error: "This agent is no longer listed" } as const;
+
+    const read = await call.run({
+      input: { method: "buildAgentForkContext", args: [agent, { boundaryMessageId: message }] },
+    });
+    if (read.kind === "failed") return read;
+
+    const attachment = context.parse(read.value).attachment;
+    if (!attachment) return { kind: "failed", error: "Paseo gave no chat to fork" } as const;
+
+    // what the source runs with; a setting it does not have is left to the provider
+    const setup = Object.fromEntries(
+      Object.entries({
+        workspaceId: source.workspaceId,
+        modeId: source.mode,
+        model: source.model,
+        thinkingOptionId: source.thinking,
+      }).filter(([, value]) => value),
+    );
+    const answer = await call.run({
+      input: {
+        method: "createAgent",
+        args: [
+          {
+            ...setup,
+            provider: source.provider,
+            cwd: source.cwd,
+            initialPrompt: prompt,
+            attachments: [attachment],
+          },
+        ],
+      },
+    });
+    if (answer.kind === "failed") return answer;
+
+    const id = made.parse(answer.value).id;
+    go(`/agents/${id}`);
+    return { kind: "forked", id } as const;
   },
 });
