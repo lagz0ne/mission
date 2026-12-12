@@ -77,6 +77,7 @@ view src/paseo/chat-screen.tsx#Pictures reads{paseo.chat.pictures.get} runs{pase
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/chat-screen.tsx#Slashes reads{paseo.chat.slashes.get,paseo.chat.unslashed.get} runs{paseo.chat.slashes.load}
+view src/paseo/chat-screen.tsx#Steps reads{?} runs{}
 view src/paseo/chat-screen.tsx#Switchable reads{} runs{paseo.chat.feature}
 view src/paseo/chat-screen.tsx#Tune reads{paseo.chat.models.get} runs{paseo.chat.models.load}
 view src/paseo/chat-screen.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
@@ -120,5 +121,5 @@ hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.ag
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
-outside scripts files{10} lines{589}
-outside tests files{49} lines{6013}
+outside scripts files{10} lines{604}
+outside tests files{50} lines{6087}

@@ -333,7 +333,13 @@ export const follow = resource({
   },
 });
 
-/** A chat's line ids in order, as one text: the list draws again only when a line comes or goes. */
+/** The agent's steps between its words: two or more in a row fold into one line of the chat. */
+const steps = new Set<TimelineItem["type"]>(["tool_call", "reasoning"]);
+
+/**
+ * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
+ * lines; the ids of a run of steps are joined by commas, and the chat draws the run as one line.
+ */
 export const order = resource({
   label: "paseo.chat.order",
   config: { agent: agentId.required },
@@ -341,8 +347,45 @@ export const order = resource({
   factory: ({ part }) =>
     [...part.get()]
       .sort((a, b) => a.at - b.at)
-      .map((line) => line.id)
+      .reduce<{ step: boolean; ids: string[] }[]>((runs, line) => {
+        const step = steps.has(line.item.type);
+        const last = runs.at(-1);
+        if (step && last?.step) {
+          last.ids.push(line.id);
+        } else {
+          runs.push({ step, ids: [line.id] });
+        }
+
+        return runs;
+      }, [])
+      .map((run) => run.ids.join(","))
       .join(" "),
+});
+
+const runIds = tag<string>({ label: "paseo.chat.run" });
+
+/** A run of steps in a few words: how many, its tools by how often, and whether one still runs. */
+export const stepsOf = resource({
+  label: "paseo.chat.steps",
+  config: { agent: agentId.required, ids: runIds.required },
+  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
+  factory: ({ part }, { config }) => {
+    const ids = new Set(config.ids.split(","));
+    const calls = [...part.get()].flatMap((line) =>
+      ids.has(line.id) && line.item.type === "tool_call" ? [line.item] : [],
+    );
+    const counts = new Map<string, number>();
+    for (const call of calls) {
+      counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
+    }
+
+    const names = [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+    const more = names.length > 3 ? ` +${names.length - 3}` : "";
+    const busy = calls.some((call) => call.status === "running") ? "running" : "";
+    return [`${ids.size} steps`, names.slice(0, 3).join(", ") + more, busy]
+      .filter(Boolean)
+      .join(" · ");
+  },
 });
 
 /** What a plugin's transformer gives back: plugin items, each drawn by a renderer. */

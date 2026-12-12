@@ -323,7 +323,8 @@ test("a chat's feed through the server: the newest items, then streamed chunks o
   fake.emit(streamed(18, { type: "turn_completed", provider: "claude" }));
   await expect.poll(() => tab.pending()).toBe(1);
   await tab.draw();
-  expect(chat.order()).toBe("10 11 12 13 15 17");
+  // the tool call and the thinking after it: a run of steps, drawn as one line
+  expect(chat.order()).toBe("10 11 12 13 15,17");
   expect(chat.line("15")).toMatchObject({
     line: { item: { status: "completed" }, phase: "complete" },
   });

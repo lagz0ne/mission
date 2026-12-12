@@ -35,6 +35,7 @@ import {
   pictures,
   say,
   shown,
+  stepsOf,
   stop,
   unattach,
   type Block,
@@ -163,7 +164,15 @@ export function ChatBody({ agent }: { agent: string }) {
             </Alert>
           ) : null}
           {ids ? (
-            ids.split(" ").map((id) => <Row key={id} agent={agent} id={id} />)
+            ids
+              .split(" ")
+              .map((run) =>
+                run.includes(",") ? (
+                  <Steps key={run.split(",")[0]} agent={agent} ids={run} />
+                ) : (
+                  <Row key={run} agent={agent} id={run} />
+                ),
+              )
           ) : feed ? (
             <Empty>
               <EmptyHeader>
@@ -203,6 +212,27 @@ const Row = memo(function Row({ agent, id }: { agent: string; id: string }) {
         </div>
       );
   }
+});
+
+/** A run of the agent's steps as one line: how many, which tools; a tap opens each. Closed, the browser lays out none. */
+export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: string }) {
+  const said = useData(stepsOf({ agent, ids }));
+  return (
+    <details
+      data-steps
+      className="group [contain-intrinsic-size:auto_1.25rem] [content-visibility:auto]"
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
+        {said}
+      </summary>
+      <div className="mt-2 flex flex-col gap-3 border-l pl-3">
+        {ids.split(",").map((id) => (
+          <Row key={id} agent={agent} id={id} />
+        ))}
+      </div>
+    </details>
+  );
 });
 
 /** A message from the human; beside it on hover, rewind to before it. */
