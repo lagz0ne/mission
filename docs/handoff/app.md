@@ -76,6 +76,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   `fetchRecentProviderSessions` (one folder about 4 s; every folder about 42 s here, so a folder is the way) and
   `importAgent` makes the agent; a session of an archived agent comes back as that same agent. Paseo's own Resume
   (copy `claude --resume <id>`) and "Resume agents after restart" (settings) are not this.
+- Generative UI (genui): `tests/browser/genui.test.tsx` runs the plugin's real client bundle (0.3.3, as the daemon
+  serves it, in `tests/browser/genui/`) through Mission's host. A plugin runs only after this browser allows it
+  (Settings, kept in localStorage), so a reply with a `ui` fence and no plugin says where to turn it on. A reply the
+  plugin draws keeps its fork (`ForkBar`). To refresh the bundle: `getPluginCatalog()` on the daemon, entry `genui`.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -84,7 +88,9 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. P2: labels, then workspaces/git/terminals/files; then P3 (settings).
+2. The human's order, 12-12: motion (Emil Kowalski's skills `emil-design-eng`, `animate`), then the full mission
+   lifecycle in the UI (new, start, retire, start again, through the same `cmd.*` core), then P2: workspaces with
+   their labels, git, terminals, files; then P3 (settings).
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
