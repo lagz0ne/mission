@@ -6,7 +6,7 @@ import { Suspense, use, useDeferredValue } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { agents } from "@/paseo/chat";
-import { Composer } from "@/paseo/chat-screen";
+import { Composer } from "@/paseo/composer";
 
 import type { LegDetail } from "./contract";
 import { detailOf } from "./detail";

@@ -29,8 +29,10 @@ export const swipe = resource({
     return {
       begin: (event: TouchEvent<HTMLElement>) => {
         const finger = event.touches[0];
-        const target = event.target;
-        const mine = target instanceof Element && target.closest(own) === null;
+        const inner = event.target instanceof Element ? event.target.closest(own) : null;
+        // a part inside the surface that scrolls or takes text is not a swipe; a dialog the surface is itself is
+        const mine =
+          !inner || inner === event.currentTarget || !event.currentTarget.contains(inner);
         touch =
           finger && event.touches.length === 1 && mine
             ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0 }

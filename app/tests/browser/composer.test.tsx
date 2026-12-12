@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
-import { Composer } from "@/paseo/chat-screen";
+import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
 
 import { fakeLink, joined } from "./paseo-side";

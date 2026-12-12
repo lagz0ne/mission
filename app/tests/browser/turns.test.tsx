@@ -7,7 +7,7 @@ import { expect, test } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
-import { Composer } from "@/paseo/chat-screen";
+import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
 
 import { fakeLink, joined } from "./paseo-side";

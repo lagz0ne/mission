@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 
 import { board } from "@/board";
@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { setPanel } from "@/shell/state";
 
 import { Bar } from "./bar";
+import { swipe } from "./swipe";
 
 // A mission's progress, on demand: it loads when the panel opens, or when a mission has no lead to chat with. It
 // reads the live board only; a leg's notes and streams are on the Missions screen.
@@ -95,9 +96,23 @@ export function Progress({ project, slug, lead }: Props) {
 /** The progress as a panel from the right, where a swipe on the chat brings it; the whole width on a phone. */
 export function ProgressPanel(props: Props) {
   const shut = useRun(setPanel);
+  const swiper = useResource(swipe);
   return (
     <Sheet open onOpenChange={(next) => (next ? undefined : shut.run({ input: false }))}>
-      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[420px]">
+      {/* A swipe to the right takes it back off, as it came. */}
+      <SheetContent
+        data-swipe
+        className="touch-pan-y gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[420px]"
+        onTouchStart={swiper.begin}
+        onTouchMove={swiper.move}
+        onTouchEnd={(event) =>
+          swiper.end(
+            event,
+            () => shut.run({ input: false }),
+            () => undefined,
+          )
+        }
+      >
         <SheetHeader className="border-b px-6 max-sm:px-4">
           <SheetTitle>
             <span className="text-muted-foreground">{props.project}/</span>

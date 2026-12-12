@@ -76,6 +76,7 @@ const calls = new Set([
   "fetchWorkspaces",
   "findWorkspace",
   "getDaemonConfig",
+  "getDirectorySuggestions",
   "getLastServerInfoMessage",
   "getPluginCatalog",
   "getProviderDiagnostic",

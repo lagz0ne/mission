@@ -4,15 +4,19 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
-import { Composer } from "@/paseo/chat-screen";
+import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
+import { stepOffer } from "@/paseo/suggest";
+import { warmChat } from "@/paseo/warm";
 
 import { fakeLink, joined } from "./paseo-side";
 
-// The agent's own slash commands and skills in its chat, as Paseo's composer lists them: read when
-// the list first opens, and a click puts one in the box.
+// What the box offers while you type, as Paseo's composer: / at the start lists the agent's own
+// commands (read once), @ in a word lists files of its folder (the daemon's search; an answer a later
+// key made old is dropped). Enter, Tab or a tap puts one in place of the word; Escape closes the list.
 
 /** An agent as the daemon lists it. */
 const entry = (id: string) =>
@@ -63,11 +67,26 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
-test("the agent's commands are read when the list opens, once; a click puts one in the box; a failure says why", async () => {
+/** The daemon's file search: a path for the words; "slow" answers late, "bad" fails. */
+const search = async (query: string) => {
+  if (query === "bad") throw new Error("Paseo is down");
+  if (query === "slow") await new Promise((done) => setTimeout(done, 400));
+  return {
+    entries: [
+      { path: `src/${query}.ts`, kind: "file" },
+      { path: "src", kind: "directory" },
+    ],
+    error: null,
+  };
+};
+
+test("/ lists the agent's commands as you type, read once; @ lists files; the keys choose; a failure says why", async () => {
   const calls: string[] = [];
   const fake = fakeLink([entry("a1"), entry("a2")], false, {
     call: async (method, args) => {
       calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "getDirectorySuggestions") return search(String(Object(args[0]).query));
+      if (method === "listProviderModels") return { provider: "claude", models: [] };
       if (JSON.stringify(args).includes("a2")) throw new Error("Paseo is down");
       return listed;
     },
@@ -94,28 +113,96 @@ test("the agent's commands are read when the list opens, once; a click puts one 
     ),
   );
   const chat = the(host, '[data-chat="a1"]', HTMLDivElement);
-  const open = the(chat, 'summary[aria-label="Commands"]', HTMLElement);
+  const text = the(chat, "textarea", HTMLTextAreaElement);
+  const hints = () => [...chat.querySelectorAll("[data-hint]")].map((one) => one.textContent);
+  const commands = () => calls.filter((one) => one.startsWith("listCommands"));
 
-  open.click();
+  // nothing shows until you type it
+  expect(chat.querySelector("[role=listbox]")).toBeNull();
+  expect(text.placeholder).toBe("Message, @files, /commands");
+
+  await userEvent.type(text, "/");
+  await expect.poll(hints).toEqual(["/compactCompact the context", "/reviewReview a pull request"]);
+  expect(commands()).toEqual(['listCommands [{"agentId":"a1"}]']);
+
+  // the keys move in the list and choose
+  await userEvent.keyboard("{ArrowDown}");
   await expect
-    .poll(() => [...chat.querySelectorAll("details[open] button")].map((one) => one.textContent))
-    .toEqual(["/compact Compact the context", "/review <pr>Review a pull request"]);
-  expect(calls).toEqual(['listCommands [{"agentId":"a1"}]']);
+    .poll(() => chat.querySelector("[data-hint][aria-selected=true]")?.textContent)
+    .toBe("/reviewReview a pull request");
+  await userEvent.keyboard("{Enter}");
+  expect(text.value).toBe("/review ");
+  await expect.poll(() => chat.querySelector("[role=listbox]")).toBeNull();
 
-  the(chat, "details[open] button:nth-of-type(2)", HTMLButtonElement).click();
-  expect(the(chat, "textarea", HTMLTextAreaElement).value).toBe("/review ");
-  expect(chat.querySelector("details[open]")).toBeNull();
+  // the words narrow it; read once; Escape closes it
+  await userEvent.clear(text);
+  await userEvent.type(text, "/co");
+  await expect.poll(hints).toEqual(["/compactCompact the context"]);
+  expect(commands()).toHaveLength(1);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => chat.querySelector("[role=listbox]")).toBeNull();
+  expect(await live.run(stepOffer, { input: 1 })).toEqual({ kind: "none" });
 
-  // open again: not read again
-  open.click();
-  await expect.poll(() => chat.querySelector("details[open]")).not.toBeNull();
-  expect(calls).toHaveLength(1);
+  // @ in a word: the files of the agent's folder; an answer a later key made old is dropped
+  await userEvent.clear(text);
+  await userEvent.type(text, "see @slow");
+  await userEvent.type(text, "x");
+  await expect.poll(hints).toEqual(["src/slowx.ts", "src/"]);
+  await new Promise((done) => setTimeout(done, 500));
+  expect(hints()).toEqual(["src/slowx.ts", "src/"]);
+  the(chat, "[data-hint]", HTMLButtonElement).click();
+  expect(text.value).toBe("see @src/slowx.ts ");
+  expect(calls).toContain(
+    'getDirectorySuggestions [{"query":"slow","cwd":"/repo","includeFiles":true,"includeDirectories":true,"matchMode":"fuzzy","limit":20}]',
+  );
 
+  // a search that fails says why
+  await userEvent.type(text, "@bad");
+  await expect.poll(() => chat.textContent).toContain("Paseo is down");
+
+  // commands that do not come say why
   const other = the(host, '[data-chat="a2"]', HTMLDivElement);
-  the(other, 'summary[aria-label="Commands"]', HTMLElement).click();
-  await expect.poll(() => other.textContent).toContain("Commands: Paseo is down");
+  await userEvent.type(the(other, "textarea", HTMLTextAreaElement), "/");
+  await expect.poll(() => other.textContent).toContain("Paseo is down");
 
   await act(async () => root.unmount());
   host.remove();
+  await live.close();
+});
+
+test("a chat reads ahead what its box shows: the models, the agent's commands and its folder's files", async () => {
+  const calls: string[] = [];
+  const fake = fakeLink([entry("a1")], false, {
+    call: async (method, args) => {
+      calls.push(method);
+      if (method === "getDirectorySuggestions") return search(String(Object(args[0]).query));
+      if (method === "listProviderModels") return { provider: "claude", models: [] };
+      return listed;
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  expect(await live.run(warmChat, { input: { agent: "none", project: "", slug: "" } })).toEqual({
+    kind: "none",
+  });
+  // once the agents are listed (a run before that reads nothing)
+  await expect
+    .poll(() => live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } }))
+    .toEqual({ kind: "warmed", agent: "a1" });
+  expect(calls.toSorted()).toEqual([
+    "getDirectorySuggestions",
+    "listCommands",
+    "listProviderModels",
+  ]);
+
+  // again: all kept, nothing read
+  await live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } });
+  expect(calls).toHaveLength(3);
+
   await live.close();
 });

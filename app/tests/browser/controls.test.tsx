@@ -4,16 +4,15 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
-import { Composer } from "@/paseo/chat-screen";
+import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
 
 import { fakeLink, joined } from "./paseo-side";
 
-// The agent's mode, model and thinking, set from its chat as in Paseo's composer: one line under the
-// box that opens to choose. The models are read when it first opens.
+// The agent's mode, model and thinking, set from its chat as in Paseo's composer: a chip under the
+// words ("Model One High") that opens the agent's settings. The models are read when it first opens.
 
 /** An agent as the daemon lists it. */
 const entry = (id: string, provider: string, agent: object = {}) =>
@@ -80,17 +79,14 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
-/** The control named `label` in `host`. */
-function control(host: Element, label: string) {
-  const found = [...host.querySelectorAll("label")].find((one) =>
-    one.textContent?.startsWith(label),
-  );
-  const select = found?.querySelector("select");
-  if (!select) throw new Error(`no control ${label}`);
-  return select;
+/** The button in `host` whose words are `label`. */
+function button(host: Element, label: string) {
+  const found = [...host.querySelectorAll("button")].find((one) => one.textContent === label);
+  if (!found) throw new Error(`no button ${label}`);
+  return found;
 }
 
-test("mode, model and thinking are set from the chat; the models are read once; a failure says why", async () => {
+test("mode, model and thinking are set from the chat's settings; the models are read once; a failure says why", async () => {
   const calls: string[] = [];
   let down = false;
   const fake = fakeLink([entry("a1", "claude"), entry("a2", "codex")], false, {
@@ -122,21 +118,22 @@ test("mode, model and thinking are set from the chat; the models are read once; 
     ),
   );
   const chat = the(host, '[data-chat="a1"]', HTMLDivElement);
+  const chip = () => chat.querySelector("[data-controls] > summary")?.textContent;
 
-  // closed: the mode and the model's id; open: the models come, by name
-  await expect
-    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
-    .toBe("Default · m1");
+  // closed: the model's id; open: the models come, by name, with how hard it thinks
+  await expect.poll(chip).toBe("m1");
   the(chat, "[data-controls] > summary", HTMLElement).click();
-  await expect
-    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
-    .toBe("Default · Model One");
+  await expect.poll(chip).toBe("Model One High");
   expect(calls).toEqual(['listProviderModels ["claude",{"cwd":"/repo"}]']);
-  expect(control(chat, "Thinking").value).toBe("high");
+  const sheet = the(chat, '[data-controls] [role="dialog"]', HTMLDivElement);
+  expect(
+    sheet.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("aria-label"),
+  ).toBe("High");
+  expect(button(sheet, "Default").getAttribute("aria-pressed")).toBe("true");
 
-  await userEvent.selectOptions(control(chat, "Mode"), "plan");
-  await userEvent.selectOptions(control(chat, "Model"), "m2");
-  await userEvent.selectOptions(control(chat, "Thinking"), "low");
+  button(sheet, "Plan").click();
+  button(sheet, "Model Two").click();
+  the(sheet, '[role="radio"][aria-label="Low"]', HTMLButtonElement).click();
   await expect
     .poll(() => calls.slice(1))
     .toEqual([
@@ -145,24 +142,22 @@ test("mode, model and thinking are set from the chat; the models are read once; 
       'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
     ]);
 
-  // the daemon says what changed; open again, the models are not read again
+  // the daemon says what changed; closed and open again, the models are not read again
   fake.tell({
     kind: "upsert",
     entry: entry("a1", "claude", { currentModeId: "plan", model: "m2" }),
   });
-  await expect
-    .poll(() => chat.querySelector("[data-controls] > summary")?.textContent)
-    .toBe("Plan · Model Two");
+  await expect.poll(chip).toBe("Model Two");
+  expect(button(sheet, "Plan").getAttribute("aria-pressed")).toBe("true");
+  the(sheet, 'button[aria-label="Close"]', HTMLButtonElement).click();
+  expect(the(chat, "[data-controls]", HTMLDetailsElement).open).toBe(false);
   the(chat, "[data-controls] > summary", HTMLElement).click();
-  the(chat, "[data-controls] > summary", HTMLElement).click();
-  await expect
-    .poll(() => chat.querySelector<HTMLDetailsElement>("[data-controls]")?.open)
-    .toBe(true);
+  await expect.poll(() => the(chat, "[data-controls]", HTMLDetailsElement).open).toBe(true);
   expect(calls.filter((one) => one.startsWith("listProviderModels"))).toHaveLength(1);
 
   // Paseo down: the change says so; a provider whose models do not come says why
   down = true;
-  await userEvent.selectOptions(control(chat, "Mode"), "default");
+  button(sheet, "Default").click();
   await expect.poll(() => chat.textContent).toContain("Not changed: Paseo is down");
   const other = the(host, '[data-chat="a2"]', HTMLDivElement);
   the(other, "[data-controls] > summary", HTMLElement).click();

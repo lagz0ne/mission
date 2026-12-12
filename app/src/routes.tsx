@@ -79,8 +79,11 @@ const missions = createRoute({
 const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
-  loader: ({ context, location, preload }) => {
+  loader: ({ context, location, params, preload }) => {
     if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+    void import("@/paseo/warm")
+      .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
+      .catch(() => undefined);
   },
   component: () => <MissionChat {...missionChat.useParams()} />,
 });
@@ -115,8 +118,14 @@ const archived = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: "/agents/$agent",
-  loader: ({ context, location, preload }) => {
+  // Pointed at or touched, the chat reads ahead what its box shows (src/paseo/warm.ts).
+  loader: ({ context, location, params, preload }) => {
     if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+    void import("@/paseo/warm")
+      .then((m) =>
+        context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
+      )
+      .catch(() => undefined);
   },
   component: () => <ChatScreen {...chat.useParams()} />,
 });

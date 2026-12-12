@@ -7,6 +7,7 @@ import { expect, test } from "vite-plus/test";
 
 import { swipe } from "@/chats/swipe";
 import { Markdown } from "@/components/markdown";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { forceUpdate } from "@/shell/update";
 
 import "@/style.css";
@@ -35,6 +36,32 @@ function Surface() {
     >
       <p data-text>Hello</p>
       <pre data-code>wide code</pre>
+      <div role="dialog" data-inner>
+        a sheet over the chat
+      </div>
+    </div>
+  );
+}
+
+/** A panel that is a dialog itself, as the progress panel: a swipe to the right takes it off. */
+function Panel() {
+  const swiper = useResource(swipe);
+  return (
+    <div
+      role="dialog"
+      data-panel
+      style={{ width: "390px", height: "300px" }}
+      onTouchStart={swiper.begin}
+      onTouchMove={swiper.move}
+      onTouchEnd={(event) =>
+        swiper.end(
+          event,
+          () => said.push("panel off"),
+          () => said.push("panel detail"),
+        )
+      }
+    >
+      <p data-panel-text>Progress</p>
     </div>
   );
 }
@@ -64,6 +91,7 @@ const open = async () => {
     root.render(
       <ScopeProvider scope={scope}>
         <Surface />
+        <Panel />
       </ScopeProvider>,
     ),
   );
@@ -114,6 +142,14 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   expect(said).toEqual(["back", "detail"]);
   expect(surface.style.transform).toBe("");
 
+  // a sheet over the chat (the agent's settings) is not the chat's to swipe
+  await drag(part("inner"), [10, 300], [250, 300]);
+  expect(said).toEqual(["back", "detail"]);
+
+  // the panel, a dialog itself, goes off with a swipe to the right
+  await drag(part("panel-text"), [10, 100], [250, 100]);
+  await expect.poll(() => said).toEqual(["back", "detail", "panel off"]);
+
   await close();
 });
 
@@ -144,6 +180,28 @@ test("a reply's code fence is coloured by the language it names; an unnamed one 
   expect(named.querySelector(".hljs-number")?.textContent).toBe("1");
   expect(getComputedStyle(keyword).color).not.toBe(getComputedStyle(named).color);
   expect(plain.querySelector("span")).toBeNull();
+
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test("a sheet that opens takes the focus itself, not its first field: no keyboard comes up on a phone", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <Sheet open>
+        <SheetContent data-sheet>
+          <SheetTitle>Progress</SheetTitle>
+          <textarea aria-label="Answer" />
+        </SheetContent>
+      </Sheet>,
+    ),
+  );
+
+  await expect.poll(() => document.activeElement?.hasAttribute("data-sheet")).toBe(true);
+  expect(document.activeElement?.tagName).not.toBe("TEXTAREA");
 
   await act(async () => root.unmount());
   host.remove();

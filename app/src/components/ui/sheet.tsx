@@ -39,15 +39,21 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  initialFocus,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
 }) {
+  // The panel itself takes the focus, not its first field: a phone's keyboard would come up and move the page, and
+  // what the human looks at first is theirs to pick.
+  const self = React.useRef<HTMLDivElement>(null);
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Popup
+        ref={self}
+        initialFocus={initialFocus ?? self}
         data-slot="sheet-content"
         data-side={side}
         className={cn(

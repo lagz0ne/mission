@@ -31,6 +31,12 @@ paseo.chat.slashes.load exits{failed,kept,read} faults{decode,encode,failed,inva
 paseo.chat.stop exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.tune exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.unattach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{?? .filter} own{0} depth{1} reach{0} weight{0}
+paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{} tree{.find(|| &&) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{4} depth{3} reach{4} weight{21}
+paseo.composer.commands exits{commands} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get,paseo.plugins.running.get} writes{paseo.composer.offer.set} calls{paseo.chat.slashes.load} uses{} tree{paseo.chat.slashes.load ?? .map .flatMap(.flatMap(?:)) .filter .sort ??} own{3} depth{3} reach{2} weight{7}
+paseo.composer.files exits{failed,files,stale} faults{} reads{paseo.composer.offer.get,paseo.composer.seen.get} writes{paseo.composer.offer.set} calls{paseo.composer.files.read} uses{} tree{?? paseo.composer.files.read if if} own{2} depth{2} reach{2} weight{6}
+paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.composer.seen.get} writes{paseo.composer.seen.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if .map(?:)} own{4} depth{2} reach{1} weight{4}
+paseo.composer.step exits{moved,none} faults{} reads{paseo.composer.offer.get} writes{paseo.composer.offer.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
+paseo.composer.unoffer exits{value} faults{} reads{} writes{paseo.composer.offer.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.import exits{failed,imported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.import.sessions.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: ?: if .map(??(??)) ?? .map} own{3} depth{1} reach{1} weight{3}
 paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.new.providers.get} writes{paseo.new.providers.set,paseo.new.unprovided.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call switch(case case(.filter .map))} own{2} depth{2} reach{1} weight{2}
@@ -74,28 +80,30 @@ view src/chats/progress.tsx#ProgressPanel reads{} runs{shell.setPanel}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
-view src/paseo/chat-screen.tsx#AddPicture reads{} runs{paseo.chat.attach}
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.live.reach.get} runs{}
-view src/paseo/chat-screen.tsx#Busy reads{paseo.agents.get} runs{paseo.chat.stop}
 view src/paseo/chat-screen.tsx#ChatActions reads{paseo.agents.get,paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#ChatBody reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{paseo.agents.get} runs{}
-view src/paseo/chat-screen.tsx#Choose reads{} runs{paseo.chat.tune}
-view src/paseo/chat-screen.tsx#Composer reads{paseo.plugins.running.get} runs{paseo.chat.attach,paseo.chat.say}
-view src/paseo/chat-screen.tsx#Controls reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#FindBar reads{?,paseo.chat.finds.of} runs{paseo.chat.find,paseo.chat.find.step,paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#FindButton reads{} runs{paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
-view src/paseo/chat-screen.tsx#Pictures reads{paseo.chat.pictures.get} runs{paseo.chat.unattach}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#Row reads{?} runs{}
-view src/paseo/chat-screen.tsx#Slashes reads{paseo.chat.slashes.get,paseo.chat.unslashed.get} runs{paseo.chat.slashes.load}
 view src/paseo/chat-screen.tsx#Steps reads{?} runs{}
-view src/paseo/chat-screen.tsx#Switchable reads{} runs{paseo.chat.feature}
-view src/paseo/chat-screen.tsx#Tune reads{paseo.chat.models.get} runs{paseo.chat.models.load}
-view src/paseo/chat-screen.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
+view src/paseo/composer.tsx#Act reads{paseo.agents.get} runs{paseo.chat.stop}
+view src/paseo/composer.tsx#AddPicture reads{} runs{paseo.chat.attach}
+view src/paseo/composer.tsx#AgentSettings reads{paseo.agents.get} runs{paseo.chat.models.load}
+view src/paseo/composer.tsx#Chip reads{paseo.chat.models.get} runs{}
+view src/paseo/composer.tsx#Composer reads{paseo.agents.get,paseo.composer.offer.get,paseo.plugins.running.get} runs{paseo.chat.attach,paseo.chat.say,paseo.composer.commands,paseo.composer.files,paseo.composer.step,paseo.composer.unoffer}
+view src/paseo/composer.tsx#ModelRow reads{paseo.chat.models.get} runs{paseo.chat.tune}
+view src/paseo/composer.tsx#Modes reads{} runs{paseo.chat.tune}
+view src/paseo/composer.tsx#Offered reads{paseo.composer.offer.get} runs{paseo.composer.unoffer}
+view src/paseo/composer.tsx#Pictures reads{paseo.chat.pictures.get} runs{paseo.chat.unattach}
+view src/paseo/composer.tsx#Thinking reads{paseo.chat.models.get} runs{paseo.chat.tune}
+view src/paseo/composer.tsx#Toggle reads{} runs{paseo.chat.feature}
+view src/paseo/composer.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
 view src/paseo/new-agent.tsx#Folders reads{paseo.agents.get} runs{}
 view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.providers.load,paseo.new.start}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
@@ -140,4 +148,4 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{10} lines{604}
-outside tests files{58} lines{7180}
+outside tests files{58} lines{7294}

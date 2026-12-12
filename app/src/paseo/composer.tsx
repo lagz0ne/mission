@@ -1,0 +1,634 @@
+import { useData, useRun } from "@tinkered/react";
+import {
+  ArrowUp,
+  Asterisk,
+  Bot,
+  Brain,
+  Check,
+  ChevronRight,
+  ListEnd,
+  Plus,
+  Shield,
+  ShieldEllipsis,
+  ShieldOff,
+  ShieldPlus,
+  Sparkles,
+  Square,
+  Workflow,
+  X,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import { lazy, Suspense } from "react";
+
+import { Spinner } from "@/components/ui/spinner";
+
+import { agents } from "./chat";
+import type { Agent, Feature } from "./contract";
+import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
+import { running } from "./state";
+import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
+import { feature, loadModels, models, tune, unlisted, type Model } from "./tune";
+
+// The message box, as Paseo's own: one rounded box, the words on top; under them add, the agent's model (it opens the
+// agent's settings), and send, which is stop while the agent works and the box is empty. / at the start and @ in a
+// word list commands and files over the box, only while you type them.
+
+// Composer pills: they load with the plugin runtime, when a plugin adds one.
+const ComposerPills = lazy(() => import("./pills").then((m) => ({ default: m.ComposerPills })));
+
+const noPictures: readonly Picture[] = [];
+const noModels: readonly Model[] = [];
+const noOptions: readonly { id: string; label: string }[] = [];
+const noFeatures: readonly Feature[] = [];
+
+/** The provider's mark beside its model, as in Paseo's chip. */
+const marks: Readonly<Record<string, LucideIcon>> = { claude: Asterisk };
+
+/** Each mode's shield, as Paseo draws them. */
+const shields: Readonly<Record<string, LucideIcon>> = {
+  plan: ShieldEllipsis,
+  default: Shield,
+  acceptEdits: ShieldPlus,
+  bypassPermissions: ShieldOff,
+};
+
+/** A feature's mark, by its name. */
+const signs: Readonly<Record<string, LucideIcon>> = { fast: Zap, ultracode: Workflow };
+
+/** The round buttons at the box's right. */
+const round = "grid size-8 shrink-0 place-items-center rounded-full";
+
+/**
+ * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
+ * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
+ */
+export function Composer({ agent }: { agent: string }) {
+  const send = useRun(say);
+  const add = useRun(attach);
+  const commands = useRun(offerCommands);
+  const files = useRun(offerFiles);
+  const hide = useRun(unoffer);
+  const move = useRun(stepOffer);
+  const cwd = useData(agents, (list) => list.find((one) => one.id === agent)?.cwd ?? "");
+  const listed = useData(offer, (one) => one?.agent === agent);
+  const pills = useData(running, (all) =>
+    Object.values(all).some((one) =>
+      one.items.some((item) => item.slot === "pill" && item.agentId === agent),
+    ),
+  );
+
+  return (
+    <form
+      data-composer
+      className="shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const value = new FormData(form).get("text");
+        const text = typeof value === "string" ? value.trim() : "";
+        if (!text) return;
+
+        const submitter =
+          event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+        form.reset();
+        hide.run();
+        send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
+      }}
+    >
+      <div className="mx-auto flex max-w-3xl flex-col gap-1.5">
+        {send.data?.kind === "failed" ? (
+          <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
+        ) : null}
+        <Pictures agent={agent} />
+        <div
+          className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
+          onKeyDownCapture={(event) => {
+            // the list over the box takes the keys that move in it and choose from it
+            const chosen = event.currentTarget.querySelector("[data-hint][aria-selected=true]");
+            if (!(chosen instanceof HTMLButtonElement) || event.shiftKey) return;
+
+            const act = new Map<string, () => void>([
+              ["Enter", () => chosen.click()],
+              ["Tab", () => chosen.click()],
+              ["ArrowDown", () => move.run({ input: 1 })],
+              ["ArrowUp", () => move.run({ input: -1 })],
+              ["Escape", () => hide.run()],
+            ]).get(event.key);
+            if (!act || event.nativeEvent.isComposing) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+            act();
+          }}
+        >
+          <Offered agent={agent} />
+          <textarea
+            name="text"
+            rows={1}
+            aria-label="Message"
+            placeholder="Message, @files, /commands"
+            className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
+            onInput={(event) => {
+              const field = event.currentTarget;
+              const before = field.value.slice(0, field.selectionStart);
+              const slash = /^\/(\S*)$/.exec(before);
+              const file = /(?:^|\s)@(\S*)$/.exec(before);
+              if (slash) {
+                commands.run({ input: { agent, query: slash[1] ?? "", to: before.length } });
+              } else if (file) {
+                files.run({ input: { agent, cwd, query: file[1] ?? "", to: before.length } });
+              } else if (listed) {
+                hide.run();
+              }
+            }}
+            onKeyDown={(event) => {
+              const form = event.currentTarget.form;
+              const plain = event.shiftKey || event.nativeEvent.isComposing;
+              if (event.key !== "Enter" || plain || !form) return;
+              event.preventDefault();
+
+              // Ctrl+Enter (⌘+Enter): after the running turn, as in Paseo
+              const later = form.elements.namedItem(event.ctrlKey || event.metaKey ? "queue" : "");
+              form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
+            }}
+            onPaste={(event) => {
+              const pasted = [...event.clipboardData.files];
+              if (!pasted.some((one) => one.type.startsWith("image/"))) return;
+              event.preventDefault();
+              add.run({ input: { agent, files: pasted } });
+            }}
+          />
+          <div className="flex items-center gap-1 pt-1">
+            <AddPicture agent={agent} />
+            <AgentSettings agent={agent} />
+            {pills ? (
+              <Suspense fallback={null}>
+                <ComposerPills agent={agent} />
+              </Suspense>
+            ) : null}
+            <span className="flex-1" />
+            <Act agent={agent} pending={send.status === "pending"} />
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/** The commands or files for the word being typed, over the box; a tap puts one in place of the word. */
+function Offered({ agent }: { agent: string }) {
+  const shown = useData(offer, (one) => (one?.agent === agent ? one : null));
+  const hide = useRun(unoffer);
+  if (!shown || (!shown.hints.length && !shown.error)) return null;
+
+  return (
+    <div
+      role="listbox"
+      aria-label="Suggestions"
+      className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col overflow-y-auto rounded-2xl border bg-popover p-1 shadow-md"
+    >
+      {shown.hints.map((hint, at) => (
+        <button
+          key={hint.key}
+          type="button"
+          data-hint
+          role="option"
+          aria-selected={at === shown.at}
+          className="flex flex-col items-start rounded-xl px-3 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-muted"
+          // the box keeps the focus, so the keyboard stays up on a phone
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            const field = event.currentTarget.form?.elements.namedItem("text");
+            if (!(field instanceof HTMLTextAreaElement)) return;
+
+            field.setRangeText(hint.insert, shown.from, shown.to, "end");
+            field.focus();
+            hide.run();
+          }}
+        >
+          <span className="max-w-full truncate font-mono text-[13px]">{hint.text}</span>
+          {hint.about ? (
+            <span className="line-clamp-1 text-xs text-muted-foreground">{hint.about}</span>
+          ) : null}
+        </button>
+      ))}
+      {shown.error ? <p className="px-3 py-1 text-xs text-destructive">{shown.error}</p> : null}
+    </div>
+  );
+}
+
+/** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
+function Act({ agent, pending }: { agent: string; pending: boolean }) {
+  const busy = useData(agents, (list) =>
+    list.some((one) => one.id === agent && one.status === "running"),
+  );
+  const halt = useRun(stop);
+  return (
+    <>
+      {halt.data?.kind === "failed" ? (
+        <p className="text-xs text-destructive">Not stopped: {halt.data.error}</p>
+      ) : null}
+      {busy ? (
+        <>
+          <Spinner aria-label="Working" className="mx-1.5 size-5 text-muted-foreground" />
+          <button
+            type="submit"
+            name="queue"
+            aria-label="Send after this turn"
+            className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
+          >
+            <ListEnd className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Stop"
+            className={`${round} bg-destructive text-white group-has-[textarea:not(:placeholder-shown)]/box:hidden`}
+            onClick={() => halt.run({ input: { agent } })}
+          >
+            <Square className="size-3.5 fill-current" />
+          </button>
+        </>
+      ) : null}
+      <button
+        type="submit"
+        aria-label="Send"
+        disabled={pending}
+        className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
+      >
+        <ArrowUp className="size-4" />
+      </button>
+    </>
+  );
+}
+
+/** The images on the next message, each with its own way off. */
+function Pictures({ agent }: { agent: string }) {
+  const shown = useData(pictures, (all) => all[agent] ?? noPictures);
+  const drop = useRun(unattach);
+  return shown.length ? (
+    <div className="flex flex-wrap gap-2 px-2">
+      {shown.map((one, at) => (
+        <div key={at} data-picture className="relative">
+          <img
+            src={`data:${one.mimeType};base64,${one.data}`}
+            alt=""
+            className="size-14 rounded-md border object-cover"
+          />
+          <button
+            type="button"
+            aria-label="Remove the image"
+            className="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+            onClick={() => drop.run({ input: { agent, at } })}
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ))}
+    </div>
+  ) : null;
+}
+
+/** An image from a file: + opens the picker; what is picked goes on the next message. */
+function AddPicture({ agent }: { agent: string }) {
+  const add = useRun(attach);
+  return (
+    <>
+      <input
+        type="file"
+        name="images"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          add.run({ input: { agent, files: [...(event.currentTarget.files ?? [])] } });
+          event.currentTarget.value = "";
+        }}
+      />
+      <button
+        type="button"
+        aria-label="Add an image"
+        className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
+        onClick={(event) => {
+          const field = event.currentTarget.form?.elements.namedItem("images");
+          if (field instanceof HTMLInputElement) field.click();
+        }}
+      >
+        <Plus className="size-5" />
+      </button>
+    </>
+  );
+}
+
+/**
+ * The agent's model and how hard it thinks, as a chip; it opens the agent's settings: a sheet from the bottom on a
+ * phone, a panel over the chip on a wide screen. Model, thinking, the provider's features, then the mode.
+ */
+function AgentSettings({ agent }: { agent: string }) {
+  const row = useData(agents, (list) => list.find((one) => one.id === agent));
+  const load = useRun(loadModels);
+  if (!row) return null;
+
+  return (
+    <details
+      data-controls
+      className="min-w-0 sm:relative"
+      onToggle={(event) => {
+        if (event.currentTarget.open) load.run({ input: { provider: row.provider, cwd: row.cwd } });
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.currentTarget.open = false;
+      }}
+    >
+      <summary
+        aria-label="Agent settings"
+        className="flex h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+      >
+        <Chip row={row} />
+      </summary>
+      <div
+        aria-hidden
+        className="fixed inset-0 z-40 bg-black/50 sm:hidden"
+        onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
+      />
+      <div
+        role="dialog"
+        aria-label="Agent settings"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-popover pb-[max(1rem,env(safe-area-inset-bottom))] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:max-h-[70vh] sm:w-96 sm:rounded-2xl sm:border sm:pb-3 sm:shadow-lg"
+      >
+        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40 sm:hidden" />
+        <div className="flex items-center justify-between px-5 pt-3 pb-3">
+          <h2 className="text-base font-medium">Agent settings</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground`}
+            onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="flex flex-col gap-3 px-4">
+          <ModelRow row={row} />
+          <Thinking row={row} />
+          <Toggles row={row} />
+          <Modes row={row} />
+          <Unlisted provider={row.provider} />
+        </div>
+      </div>
+    </details>
+  );
+}
+
+/** The model by its name, then how hard it thinks, as Paseo's chip: "✳ Opus 5.5 High". */
+function Chip({ row }: { row: Agent }) {
+  const name = useData(
+    models,
+    (all) =>
+      (all[row.provider] ?? noModels).find((one) => one.id === row.model)?.label ??
+      row.model ??
+      row.provider,
+  );
+  const thinking = useData(
+    models,
+    (all) =>
+      (all[row.provider] ?? noModels)
+        .find((one) => one.id === row.model)
+        ?.thinkingOptions?.find((one) => one.id === row.thinking)?.label ?? "",
+  );
+  const Mark = marks[row.provider] ?? Bot;
+  return (
+    <>
+      <Mark className="size-4 shrink-0" />
+      <span className="truncate text-foreground/85">{name}</span>
+      {thinking ? <span className="shrink-0"> {thinking}</span> : null}
+    </>
+  );
+}
+
+/** The model: its name in a row that opens the provider's models. */
+function ModelRow({ row }: { row: Agent }) {
+  const all = useData(models, (each) => each[row.provider] ?? noModels);
+  const set = useRun(tune);
+  const now = all.find((one) => one.id === row.model);
+  return all.length ? (
+    <details className="group/model rounded-2xl border bg-card">
+      <summary className="flex h-12 cursor-pointer list-none items-center gap-3 px-4 text-sm [&::-webkit-details-marker]:hidden">
+        <span className="flex-1">Model</span>
+        <span className="max-w-[55%] truncate text-muted-foreground">
+          {now?.label ?? row.model}
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/model:rotate-90" />
+      </summary>
+      <div className="flex flex-col border-t p-1">
+        {all.map((one) => (
+          <Choice
+            key={one.id}
+            label={one.label}
+            chosen={one.id === row.model}
+            onChoose={() =>
+              set.run({
+                input: { agent: row.id, provider: row.provider, what: "model", id: one.id },
+              })
+            }
+          />
+        ))}
+      </div>
+      <Failed answer={set.data} />
+    </details>
+  ) : null;
+}
+
+/** One choice in a list: its name, and a check when it is the one now. */
+function Choice({
+  label,
+  chosen,
+  onChoose,
+  Icon,
+}: {
+  label: string;
+  chosen: boolean;
+  onChoose: () => void;
+  Icon?: LucideIcon;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-muted"
+      onClick={onChoose}
+    >
+      {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
+      <span className="flex-1">{label}</span>
+      {chosen ? <Check className="size-4 shrink-0" /> : null}
+    </button>
+  );
+}
+
+/** How hard the model thinks: its options as stops on one track, the least at the left. */
+function Thinking({ row }: { row: Agent }) {
+  const options = useData(
+    models,
+    (each) =>
+      (each[row.provider] ?? noModels).find((one) => one.id === row.model)?.thinkingOptions ??
+      noOptions,
+  );
+  const set = useRun(tune);
+  const at = options.findIndex((one) => one.id === row.thinking);
+  return options.length ? (
+    <div data-thinking className="rounded-2xl border bg-card px-4 py-3">
+      <div className="flex items-center gap-3 text-sm">
+        <Brain className="size-4 text-muted-foreground" />
+        <span className="flex-1">Thinking</span>
+        <span className="text-muted-foreground">{options[at]?.label}</span>
+      </div>
+      <div role="radiogroup" aria-label="Thinking" className="mt-3 flex h-8 rounded-full bg-muted">
+        {options.map((one, index) => (
+          <Stop
+            key={one.id}
+            label={one.label}
+            index={index}
+            at={at}
+            onChoose={() =>
+              set.run({
+                input: { agent: row.id, provider: row.provider, what: "thinking", id: one.id },
+              })
+            }
+          />
+        ))}
+      </div>
+      <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
+        <span>{options[0]?.label}</span>
+        <span>{options.at(-1)?.label}</span>
+      </div>
+      <Failed answer={set.data} />
+    </div>
+  ) : null;
+}
+
+/** One stop on the thinking track: filled up to the one chosen, which holds the knob. */
+function Stop({
+  label,
+  index,
+  at,
+  onChoose,
+}: {
+  label: string;
+  index: number;
+  at: number;
+  onChoose: () => void;
+}) {
+  const fill = index <= at ? "bg-primary" : "";
+  const ends = `${index === 0 ? "rounded-l-full" : ""} ${index === at ? "rounded-r-full" : ""}`;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={index === at}
+      aria-label={label}
+      className={`flex flex-1 items-center justify-center ${fill} ${ends}`}
+      onClick={onChoose}
+    >
+      <span
+        className={
+          index === at
+            ? "size-6 rounded-full bg-background shadow"
+            : "size-1.5 rounded-full bg-foreground/40"
+        }
+      />
+    </button>
+  );
+}
+
+/** The provider's features the agent runs with: a toggle as a switch, a choice as a select. */
+function Toggles({ row }: { row: Agent }) {
+  const shown = row.features ?? noFeatures;
+  return shown.length ? (
+    <div className="divide-y rounded-2xl border bg-card">
+      {shown.map((one) => (
+        <Toggle key={one.id} row={row} one={one} />
+      ))}
+    </div>
+  ) : null;
+}
+
+function Toggle({ row, one }: { row: Agent; one: Feature }) {
+  const set = useRun(feature);
+  const input = { agent: row.id, provider: row.provider, id: one.id };
+  const Sign = signs[one.label.toLowerCase()] ?? Sparkles;
+  return (
+    <>
+      <label className="flex min-h-12 items-center gap-3 px-4 text-sm">
+        <Sign className="size-4 shrink-0 text-muted-foreground" />
+        <span className="flex-1 truncate">{one.label}</span>
+        {one.type === "toggle" ? (
+          <span className="relative inline-flex h-6 w-10 shrink-0">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={one.value}
+              onChange={(event) =>
+                set.run({ input: { ...input, value: event.currentTarget.checked } })
+              }
+              className="peer absolute inset-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors checked:bg-primary"
+            />
+            <span className="pointer-events-none absolute top-0.5 left-0.5 size-5 rounded-full bg-foreground shadow transition-transform peer-checked:translate-x-4 peer-checked:bg-background" />
+          </span>
+        ) : (
+          <select
+            value={one.value ?? ""}
+            onChange={(event) => set.run({ input: { ...input, value: event.currentTarget.value } })}
+            className="min-w-0 rounded-md border bg-transparent px-1.5 py-1"
+          >
+            {one.options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </label>
+      <Failed answer={set.data} />
+    </>
+  );
+}
+
+/** The provider's modes, each with its shield; the one now has a check. */
+function Modes({ row }: { row: Agent }) {
+  const set = useRun(tune);
+  const list = row.modes ?? noOptions;
+  return list.length ? (
+    <section className="flex flex-col gap-2">
+      <h3 className="px-1 text-sm text-muted-foreground">Mode</h3>
+      <div className="flex flex-col rounded-2xl border bg-card p-1">
+        {list.map((one) => (
+          <Choice
+            key={one.id}
+            label={one.label}
+            Icon={shields[one.id] ?? Shield}
+            chosen={one.id === row.mode}
+            onChoose={() =>
+              set.run({
+                input: { agent: row.id, provider: row.provider, what: "mode", id: one.id },
+              })
+            }
+          />
+        ))}
+      </div>
+      <Failed answer={set.data} />
+    </section>
+  ) : null;
+}
+
+/** Why a control was not changed, when it was not. */
+function Failed({ answer }: { answer: { kind: string; error?: string } | undefined }) {
+  return answer?.kind === "failed" ? (
+    <p className="px-1 text-xs text-destructive">Not changed: {answer.error}</p>
+  ) : null;
+}
+
+/** Why the provider listed no models, when it did not. */
+function Unlisted({ provider }: { provider: string }) {
+  const why = useData(unlisted, (all) => all[provider]);
+  return why ? <p className="px-1 text-xs text-destructive">Models: {why}</p> : null;
+}
