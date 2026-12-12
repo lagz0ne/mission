@@ -55,7 +55,8 @@ test("a plugin's Paseo calls go through Mission's server, and come back with the
 
   // Paseo's own API, as genui calls it: `paseo.agents.ref(id).send(text)`
   await daemon.api(new AbortController().signal).agents.ref("a1").send("hi");
-  expect(asked.some((line) => line.startsWith('sendAgentMessage ["a1","hi"'))).toBe(true);
+  // no options: none goes on the wire (JSON would make it null, which Paseo's client does not default)
+  expect(asked).toContain('sendAgentMessage ["a1","hi"]');
 
   // the connection is the server's: a tab may not close it
   await expect(client.close()).rejects.toThrow("Mission does not pass close to Paseo");

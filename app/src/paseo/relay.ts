@@ -56,7 +56,10 @@ export const relay = resource({
         const plain = args.map((arg) =>
           arg instanceof Object && "signal" in arg ? { ...arg, signal: undefined } : arg,
         );
-        const answer = await call.run({ input: { method, args: plain } });
+        // The wire is JSON: an argument left out would come to the server as null, and Paseo's client fills only a
+        // missing one with its default. `agents.ref(id).send(text)` (a genui button) would read null.sourceAgentId.
+        const given = plain.slice(0, plain.findLastIndex((arg) => arg !== undefined) + 1);
+        const answer = await call.run({ input: { method, args: given } });
         if (answer.kind === "failed") throw new Error(answer.error);
         return answer.value;
       },
