@@ -70,6 +70,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   the chat is `away`: new items wait, "Back to newest" opens the feed again. Reading back to an old match could be
   thousands of items, so it is a window, as Paseo's app does. The words light up with the CSS highlight API
   (`marks` in src/paseo/find.ts: one Highlight, ranges change; no new nodes).
+- Resume and import (resume): the agents' bar has Archived (/agents/archived: the daemon's `fetchAgentHistory`,
+  archived only, newest archive first, 50 a page, `search` matches titles and prompts) and Import session. Resume is
+  Paseo's Unarchive, which is `refreshAgent`: it unarchives and reloads the agent, which is listed again. Import reads
+  `fetchRecentProviderSessions` (one folder about 4 s; every folder about 42 s here, so a folder is the way) and
+  `importAgent` makes the agent; a session of an archived agent comes back as that same agent. Paseo's own Resume
+  (copy `claude --resume <id>`) and "Resume agents after restart" (settings) are not this.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -78,7 +84,7 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. P2: resume, import, labels, then workspaces/git/terminals/files; then P3 (settings).
+2. P2: labels, then workspaces/git/terminals/files; then P3 (settings).
 
 ## Waiting on the human
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
@@ -87,6 +93,7 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - tinker/plain flags a helper called by name unless it closes over state: make steps members of
   one object the factory returns (see `src/paseo/feed.ts`), or inline them.
 - A Tinker keyed resource's build must not write a cell: the chat's first read waits for a frame.
+- A server test reads a plain `data` cell with `live.resolve(cell)`: that is its value (no `.get()`).
 - Rolldown splits start code per lazy-chunk set unless the `$initial` group in `vite.config.ts` stays.
 - gh in this repo: `git gh <args>` (a repo-local alias), not plain `gh`.
 - A new rpc call on a running dev server faults `missing`: restart the dev server after adding one.
