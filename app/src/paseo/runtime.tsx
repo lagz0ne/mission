@@ -363,7 +363,7 @@ function PluginFault({ error }: ErrorComponentProps) {
   );
 }
 
-type FrameProps = {
+export type FrameProps = {
   installation: Installation;
   children: (host: PluginHostProps) => React.ReactNode;
 };

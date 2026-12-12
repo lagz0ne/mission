@@ -516,6 +516,7 @@ test("a plugin's transformer turns a line into its blocks; a throw leaves the li
     genui: {
       plugin: "genui",
       installation: JSON.parse("{}"),
+      Frame: () => null,
       capabilities: {},
       items: [
         {
@@ -566,6 +567,7 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
     genui: {
       plugin: "genui",
       installation: JSON.parse("{}"),
+      Frame: () => null,
       capabilities: { rpc: "the plugin's rpc" },
       items: [
         {

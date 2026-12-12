@@ -19,6 +19,7 @@ import { data, tag } from "@tinkered/core";
 import type { ComponentType } from "react";
 
 import type { TimelinePage } from "./daemon";
+import type { FrameProps } from "./runtime";
 
 /**
  * A chat's newest items that came in the page's HTML (src/first.server.ts): the chat draws them before the socket
@@ -173,6 +174,11 @@ export type Of<S extends Contribution["slot"]> = Extract<Contribution, { slot: S
 export type Running = {
   plugin: string;
   installation: Installation;
+  /**
+   * What goes around each of its parts (runtime.tsx PluginFrame), loaded with the plugin. A part draws in it at once:
+   * through React.lazy it would wait 300 ms on its first draw (React shows a part that waited only then).
+   */
+  Frame: ComponentType<FrameProps>;
   capabilities: object;
   items: readonly Contribution[];
 };

@@ -41,8 +41,8 @@ export const runtime = resource({
   label: "paseo.runtime",
   factory: async () => {
     // Only what the host uses: the bundler keeps the rest of the file out (Duke, 2026-12-11).
-    const { libs, kit, useSettings } = await import("./runtime");
-    return { libs, kit, useSettings };
+    const { libs, kit, useSettings, PluginFrame } = await import("./runtime");
+    return { libs, kit, useSettings, Frame: PluginFrame };
   },
 });
 
@@ -119,6 +119,7 @@ export const host = resource({
           [bundle.id]: {
             plugin: bundle.id,
             installation,
+            Frame: rt.Frame,
             capabilities: context.capabilities,
             items: [],
           },

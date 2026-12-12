@@ -33,7 +33,6 @@ import { running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
-const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
 
 const ChatPanels = lazy(() => import("./panels").then((m) => ({ default: m.ChatPanels })));
 
@@ -522,18 +521,17 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
     );
   if (!found) return <Plain line={line} />;
   const { one, item } = found;
+  // the plugin's own Frame, loaded with it: the block draws at once, never blank behind a Suspense
   return (
-    <Suspense fallback={null}>
-      <PluginFrame installation={one.installation}>
-        {(host) => (
-          <item.Component
-            {...host}
-            agentId={agent}
-            item={{ type: "plugin", kind: block.kind, version: block.version, data: block.data }}
-            timestamp={new Date(line.time)}
-          />
-        )}
-      </PluginFrame>
-    </Suspense>
+    <one.Frame installation={one.installation}>
+      {(host) => (
+        <item.Component
+          {...host}
+          agentId={agent}
+          item={{ type: "plugin", kind: block.kind, version: block.version, data: block.data }}
+          timestamp={new Date(line.time)}
+        />
+      )}
+    </one.Frame>
   );
 }

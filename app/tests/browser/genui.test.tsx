@@ -148,3 +148,16 @@ test("with the plugin off in this tab, a ui reply shows as text and says where t
 
   await chat.close();
 });
+
+test("a ui reply draws at once when its chat opens: no blank while code loads", async () => {
+  const chat = await open(true);
+  chat.write(reply("complete", said));
+
+  // React shows a part that waited on a file only after 300 ms; the plugin's frame comes with the plugin instead
+  await new Promise((done) => requestAnimationFrame(done));
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(chat.host.innerText).toContain("Here is the pick.");
+  expect(chat.host.innerText).toContain("Pick one");
+
+  await chat.close();
+});

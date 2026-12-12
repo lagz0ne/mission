@@ -4,8 +4,8 @@ import { lazy, Suspense } from "react";
 
 import { running } from "./state";
 
-// The plugin slots in the frame, start code: small, and the plugin runtime loads only once a plugin runs.
-const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
+// The plugin slots in the frame, start code: small, and the plugin runtime loads only once a plugin runs. Each part
+// draws in its plugin's own Frame, loaded with it, so it shows at once.
 const PluginLayer = lazy(() => import("./runtime").then((m) => ({ default: m.PluginLayer })));
 
 /** Plugin places in the Rail, under Mission's own; a phone keeps to its four tabs. */
@@ -19,24 +19,22 @@ export function PluginRail() {
   return (
     <div className="mt-2 flex flex-col items-center gap-1 border-t pt-2 max-sm:hidden">
       {rows.map(({ one, item }) => (
-        <Suspense key={`${one.plugin}/${item.id}`} fallback={null}>
-          <PluginFrame installation={one.installation}>
-            {(host) => (
-              <item.Component
-                {...host}
-                currentScreen={null}
-                openScreen={({ screenId, params }) =>
-                  void navigate({
-                    to: "/plugins/$plugin/$screen",
-                    params: { plugin: one.plugin, screen: screenId },
-                    search: params ?? {},
-                  })
-                }
-                openPopover={() => undefined}
-              />
-            )}
-          </PluginFrame>
-        </Suspense>
+        <one.Frame key={`${one.plugin}/${item.id}`} installation={one.installation}>
+          {(host) => (
+            <item.Component
+              {...host}
+              currentScreen={null}
+              openScreen={({ screenId, params }) =>
+                void navigate({
+                  to: "/plugins/$plugin/$screen",
+                  params: { plugin: one.plugin, screen: screenId },
+                  search: params ?? {},
+                })
+              }
+              openPopover={() => undefined}
+            />
+          )}
+        </one.Frame>
       ))}
     </div>
   );

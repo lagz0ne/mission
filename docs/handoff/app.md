@@ -116,6 +116,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   and hidden under a mission's chat; the swipe marks the chat data-moved and style.css shows the list under it, so
   the chat slides off the real list (before: a blank, then the list). Back home it is the same list (scroll kept).
   tests/oauth.test.ts tokens live 1 s now: at 150 ms a busy vibea2 saw two refreshes.
+- Plugin parts draw at once (12-12): a part behind React.lazy that suspends shows only after ~300 ms (React's
+  Suspense reveal throttle), so a genui reply was blank for that long on a chat's first open. Running carries the
+  plugin's Frame (runtime.tsx PluginFrame, loaded with the plugin by host.ts); chat-screen and the rail use it with no
+  lazy and no Suspense. Other lazy parts (Progress strip, ChatPanels) still pop once per session.
 - Lifecycle, first part (12-12): board.api "mission.run" runs the live `mission new|start|retire|worktree` on the
   server as the human (src/board/lifecycle.server.ts; APP_MISSION_BIN, else `mission` on the PATH or in the user's
   ~/.local/bin, which a service's PATH lacks). The progress panel has Start a lead (no lead) and Retire (after a yes;
