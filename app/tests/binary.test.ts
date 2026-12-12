@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,8 +10,8 @@ import { afterAll, afterEach, expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 
-// The built server is one binary: Vite's client, its files and the telemetry worker are inside it.
-// It runs from any folder, with nothing beside it.
+// The built server is a bundle the installed Bun runs, through its launcher; Vite's client sits beside it in
+// `client`, as dist/client beside dist/host.js. It runs from any folder.
 
 const out = mkdtempSync(join(tmpdir(), "binary-"));
 const children: Subprocess[] = [];
@@ -41,6 +41,11 @@ async function build() {
     stderr: "inherit",
   });
   expect(await made.exited).toBe(0);
+
+  // the client beside the bundle, as in dist
+  cpSync(new URL("../dist/client", import.meta.url).pathname, join(out, "client"), {
+    recursive: true,
+  });
 }
 
 /** Runs the binary from an empty folder; resolves once it listens. */

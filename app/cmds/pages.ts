@@ -1,6 +1,7 @@
 /**
- * The client files the build put inside the binary. `NODE_ENV` here is the build's `--define`, not
- * the runtime env: only the binary loads them. Dev and tests have none (Vite serves the page).
+ * The client files of the build, by their paths in dist/client (scripts/embed-client.ts). `NODE_ENV` here is the
+ * build's `define`, not the runtime env: only the built server loads them. Dev and tests have none (Vite serves the
+ * page).
  */
 const files: Record<string, string> =
   process.env.NODE_ENV === "production" ? (await import("./client-files.gen")).default : {};
