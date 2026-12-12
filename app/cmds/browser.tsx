@@ -98,6 +98,15 @@ declare module "@tanstack/react-router" {
 
 createRoot(document.getElementById("app")!).render(<RouterProvider router={router} />);
 
+// The chat screens' code loads a second after the first screen, so the first switch to a chat waits for
+// no file. Once; it runs nothing.
+window.addEventListener("load", () => {
+  setTimeout(
+    () => void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]),
+    1000,
+  );
+});
+
 // The next open comes from the service worker's cache (cmds/public/sw.js). It registers after the load, so it
 // takes nothing from the start.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
@@ -110,3 +119,18 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     }
   });
 }
+
+// A deploy replaced the code this tab runs, and a screen's file of the old build is gone: the worker takes the new
+// page, then the tab reloads on it (Vite's advice for `vite:preloadError`). Once a minute at most, so a file that
+// is really broken shows its error instead of a loop.
+window.addEventListener("vite:preloadError", (event) => {
+  if (Date.now() - Number(sessionStorage.getItem("mission.reloaded") ?? 0) < 60_000) return;
+
+  event.preventDefault();
+  sessionStorage.setItem("mission.reloaded", String(Date.now()));
+  const worker = navigator.serviceWorker?.controller;
+  worker?.postMessage("refresh");
+  const reload = () => location.reload();
+  navigator.serviceWorker?.addEventListener("message", reload, { once: true });
+  setTimeout(reload, worker ? 2000 : 0);
+});

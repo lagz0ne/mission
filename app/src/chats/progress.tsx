@@ -92,12 +92,12 @@ export function Progress({ project, slug, lead }: Props) {
   );
 }
 
-/** The progress as a panel: at the side on a wide screen, from the bottom on a phone. */
+/** The progress as a panel from the right, where a swipe on the chat brings it; the whole width on a phone. */
 export function ProgressPanel(props: Props) {
   const shut = useRun(setPanel);
   return (
     <Sheet open onOpenChange={(next) => (next ? undefined : shut.run({ input: false }))}>
-      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[420px] max-sm:top-auto! max-sm:h-[80dvh]! max-sm:rounded-t-xl max-sm:border-t max-sm:border-l-0!">
+      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[420px]">
         <SheetHeader className="border-b px-6 max-sm:px-4">
           <SheetTitle>
             <span className="text-muted-foreground">{props.project}/</span>

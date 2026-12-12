@@ -34,6 +34,12 @@ for (const [path, file] of Object.entries(files)) {
 
 if (pages["/index.html"]) {
   pages["/*"] = pages["/index.html"].clone();
+  // A file of an older build is gone: it is not the page. A tab still on that build sees a failed import and
+  // reloads on the new one (cmds/browser.tsx), instead of running HTML as code.
+  pages["/assets/*"] = new Response("Not found", {
+    status: 404,
+    headers: { "cache-control": "no-store", "content-type": "text/plain" },
+  });
 }
 
 /** The built page as text: the server's screens put their first data in it (src/first.server.ts). None in dev. */

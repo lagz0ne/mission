@@ -53,6 +53,7 @@ shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPanel exits{value} faults{} reads{} writes{shell.panel.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
@@ -111,7 +112,7 @@ view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
 view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.approved.get,paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
 view src/paseo/screens.tsx#PluginScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get} runs{}
-view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.dark.get} runs{shell.toggleTheme}
+view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.dark.get} runs{shell.toggleTheme,shell.update}
 view src/paseo/slots.tsx#PluginRail reads{paseo.plugins.running.get} runs{}
 view src/paseo/slots.tsx#PluginToasts reads{paseo.plugins.running.get} runs{}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
@@ -139,4 +140,4 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{10} lines{604}
-outside tests files{57} lines{7061}
+outside tests files{58} lines{7180}

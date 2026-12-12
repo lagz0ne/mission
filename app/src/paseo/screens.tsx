@@ -5,10 +5,12 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { dark, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
+import { forceUpdate } from "@/shell/update";
 
 import { approve, revoke } from "./plugins";
 import { approved, failures, installed, reach, running, type Of } from "./state";
@@ -166,6 +168,8 @@ export function SettingsScreen() {
   const state = useData(reach);
   const isDark = useData(dark);
   const theme = useRun(toggleTheme);
+  const update = useRun(forceUpdate);
+
   return (
     <>
       <TopBar>
@@ -177,6 +181,23 @@ export function SettingsScreen() {
             <SettingsCard>
               <SettingsRow label="Dark">
                 <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
+              </SettingsRow>
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="App">
+            <SettingsCard>
+              <SettingsRow
+                label="Update now"
+                hint="Clears what this device keeps of the app and opens the newest build."
+              >
+                <Button
+                  size="sm"
+                  variant="plain"
+                  disabled={update.status === "pending"}
+                  onClick={() => void update.runAsync().then(() => location.reload())}
+                >
+                  Update
+                </Button>
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>

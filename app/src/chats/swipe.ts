@@ -1,0 +1,79 @@
+import { resource } from "@tinkered/core";
+import type { TouchEvent } from "react";
+
+// Swipes on a mission's chat, on a phone. From the left (the finger goes right) the chat follows the finger and goes
+// back to all the missions; from the right (the finger goes left) the mission's detail slides in. The chat moves by
+// its transform only, written straight to the element: no render while the finger moves (skills animate and
+// animation-performance: composite-only, ease-out, interruptible). A vertical move is the scroll's, never a swipe.
+
+/** Where a touch began, and what it is so far. */
+type Touch = { x: number; y: number; t: number; axis: "x" | "y" | null; dx: number };
+
+/** A swipe counts past this share of the screen's width, or this fast (px a ms). */
+const far = 0.3;
+const quick = 0.45;
+
+/** The curve and time of the chat's move when the finger lifts. */
+const settle = "transform 180ms cubic-bezier(0.23, 1, 0.32, 1)";
+
+/** Parts of a chat that scroll or take text sideways: a swipe never starts there. */
+const own = "pre, table, input, textarea, select, [data-no-swipe], [role=dialog]";
+
+export const swipe = resource({
+  label: "chats.swipe",
+  factory: () => {
+    let touch: Touch | null = null;
+    // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+    return {
+      begin: (event: TouchEvent<HTMLElement>) => {
+        const finger = event.touches[0];
+        const target = event.target;
+        const mine = target instanceof Element && target.closest(own) === null;
+        touch =
+          finger && event.touches.length === 1 && mine
+            ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0 }
+            : null;
+      },
+
+      move: (event: TouchEvent<HTMLElement>) => {
+        const finger = event.touches[0];
+        if (!touch || !finger) return;
+
+        const dx = finger.clientX - touch.x;
+        const dy = finger.clientY - touch.y;
+        // once the finger went 10 px, the move is sideways (a swipe) or up and down (the scroll's)
+        const sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+        touch.axis ??= Math.hypot(dx, dy) < 10 ? null : sideways ? "x" : "y";
+        if (touch.axis !== "x") return;
+
+        touch.dx = dx;
+        // back follows the finger; toward the detail the chat only gives a little, as the panel comes over it
+        const shift = dx > 0 ? dx : dx / 4;
+        event.currentTarget.style.transition = "none";
+        event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
+      },
+
+      end: (event: TouchEvent<HTMLElement>, back: () => void, detail: () => void) => {
+        const done = touch;
+        touch = null;
+        const chat = event.currentTarget;
+        if (!done || done.axis !== "x") return;
+
+        const width = chat.clientWidth;
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        const counts = Math.abs(done.dx) > width * far || Math.abs(speed) > quick;
+        chat.style.transition = settle;
+        if (counts && done.dx > 0) {
+          chat.style.transform = `translate3d(${width}px, 0, 0)`;
+          setTimeout(back, still.matches ? 0 : 160);
+          return;
+        }
+
+        chat.style.transform = "";
+        if (counts) detail();
+      },
+    };
+  },
+});

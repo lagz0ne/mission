@@ -24,7 +24,7 @@ function RailLink({ place }: { place: Place }) {
       to={place.to}
       aria-label={place.label}
       activeOptions={{ exact: place.to === "/" }}
-      className="group relative grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground max-sm:h-12 max-sm:w-full max-sm:rounded-none max-sm:data-[status=active]:bg-transparent max-sm:data-[status=active]:shadow-[inset_0_1px_0_var(--foreground)]"
+      className="group relative grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground max-sm:h-10 max-sm:w-full max-sm:rounded-none max-sm:data-[status=active]:bg-transparent max-sm:data-[status=active]:shadow-[inset_0_1px_0_var(--foreground)]"
     >
       <Icon className="size-4" />
       <span
@@ -39,13 +39,13 @@ function RailLink({ place }: { place: Place }) {
 
 /**
  * The Rail: the mark, the chats, then dark and settings at the foot. Under 640 px it is the bottom bar with
- * two tabs; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
+ * two tabs (45 px), hidden in a chat; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
  */
-export function Rail() {
+export function Rail({ chat }: { chat: boolean }) {
   return (
     <nav
       aria-label="Places"
-      className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-background pt-2 pb-3 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:w-auto max-sm:flex-row max-sm:gap-0 max-sm:border-t max-sm:border-r-0 max-sm:pt-0 max-sm:pb-5"
+      className={`flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-background pt-2 pb-3 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:w-auto max-sm:flex-row max-sm:gap-0 max-sm:border-t max-sm:border-r-0 max-sm:pt-0 max-sm:pb-1 ${chat ? "max-sm:hidden" : ""}`}
     >
       <Link to="/" aria-label="Mission" className="mb-3 grid h-7 place-items-center max-sm:hidden">
         <Logo word={false} />

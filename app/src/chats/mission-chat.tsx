@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { ChevronRight, PanelRight } from "lucide-react";
 import { lazy, Suspense } from "react";
 
@@ -11,6 +11,7 @@ import { panel, setPanel } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 
 import { Bar } from "./bar";
+import { swipe } from "./swipe";
 
 // A mission's chat (`/m/<project>/<slug>`): its lead's chat under one line of progress. The line opens the
 // progress panel; with no lead, the progress shows in place of the chat.
@@ -34,7 +35,7 @@ function Strip({ project, slug }: Key) {
       type="button"
       aria-label="Show progress"
       onClick={() => open.run({ input: true })}
-      className="flex h-9 shrink-0 items-center gap-3 border-b px-6 text-left text-xs text-muted-foreground hover:bg-muted max-sm:px-4"
+      className="flex h-9 shrink-0 items-center gap-3 border-b px-6 text-left text-xs text-muted-foreground hover:bg-muted max-sm:h-8 max-sm:px-3"
     >
       <Bar legs={mission.legs} className="w-14 shrink-0" />
       <span className="shrink-0 font-mono tabular-nums">
@@ -68,9 +69,23 @@ export function MissionChat({ project, slug }: Key) {
   );
   const open = useData(panel);
   const show = useRun(setPanel);
+  const swiper = useResource(swipe);
+  const navigate = useNavigate();
 
   return (
-    <>
+    <div
+      data-swipe
+      className="flex min-h-0 flex-1 touch-pan-y flex-col"
+      onTouchStart={swiper.begin}
+      onTouchMove={swiper.move}
+      onTouchEnd={(event) =>
+        swiper.end(
+          event,
+          () => void navigate({ to: "/" }),
+          () => show.run({ input: true }),
+        )
+      }
+    >
       <TopBar
         actions={
           <>
@@ -118,6 +133,6 @@ export function MissionChat({ project, slug }: Key) {
           <ProgressPanel project={project} slug={slug} lead={lead} />
         </Suspense>
       ) : null}
-    </>
+    </div>
   );
 }

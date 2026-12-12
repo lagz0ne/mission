@@ -71,6 +71,17 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// A page on an older build found a file gone: it asks for the new shell before it reloads (cmds/browser.tsx).
+self.addEventListener("message", (event) => {
+  if (event.data !== "refresh") return;
+  event.waitUntil(
+    ask()
+      .then(keep)
+      .catch(() => undefined)
+      .then(() => event.source?.postMessage("refreshed")),
+  );
+});
+
 /** A page opens from the cached shell at once; the network updates the shell for the next open. */
 const shell = async (event) => {
   const cached = await caches.match(SHELL);
@@ -90,7 +101,8 @@ const asset = async (request) => {
   if (cached) return cached;
 
   const response = await fetch(request);
-  if (response.ok) {
+  // Only the file itself is kept: never an error, a sign-in or a page sent in its place.
+  if (response.ok && !response.headers.get("content-type")?.startsWith("text/html")) {
     const cache = await caches.open(CACHE);
     await cache.put(request, response.clone());
   }

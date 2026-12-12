@@ -1,11 +1,64 @@
+import bash from "highlight.js/lib/languages/bash";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import go from "highlight.js/lib/languages/go";
+import ini from "highlight.js/lib/languages/ini";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import rust from "highlight.js/lib/languages/rust";
+import shell from "highlight.js/lib/languages/shell";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
 import ReactMarkdown from "react-markdown";
+import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
-/** Markdown as Mission draws it. No raw HTML: react-markdown leaves it out. */
+/**
+ * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
+ * that names one is coloured: no guessing, which costs a pass over every grammar on each reply.
+ */
+const highlight: Options = {
+  detect: false,
+  languages: {
+    bash,
+    css,
+    diff,
+    dockerfile,
+    go,
+    ini,
+    javascript,
+    json,
+    markdown,
+    python,
+    rust,
+    shell,
+    sql,
+    typescript,
+    xml,
+    yaml,
+  },
+  aliases: {
+    bash: ["sh", "zsh", "console"],
+    ini: ["toml"],
+    javascript: ["js", "jsx", "mjs", "cjs"],
+    typescript: ["ts", "tsx", "mts"],
+    xml: ["html", "svg"],
+    yaml: ["yml"],
+  },
+};
+
+/** Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. */
 export function Markdown({ children }: { children: string }) {
   return (
     <div className="text-sm leading-relaxed [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, highlight]]}>
+        {children}
+      </ReactMarkdown>
     </div>
   );
 }

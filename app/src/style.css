@@ -29,3 +29,52 @@
   background-color: color-mix(in oklab, var(--primary) 35%, transparent);
   color: inherit;
 }
+
+/* Code in replies, coloured by highlight.js classes (src/components/markdown.tsx). A few quiet hues mixed from the
+   theme's own colours, so light and dark both read; no theme file to load. */
+.hljs-keyword,
+.hljs-built_in,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword {
+  color: color-mix(in oklab, var(--primary) 55%, oklch(0.62 0.17 300));
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attr-value {
+  color: oklch(0.62 0.13 150);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol {
+  color: oklch(0.66 0.14 60);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: oklch(0.64 0.13 250);
+}
+.hljs-attr,
+.hljs-property,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type {
+  color: oklch(0.64 0.11 210);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+.hljs-deletion {
+  color: var(--destructive);
+}
+
+/* A chat's swipe (src/chats/swipe.ts) moves it by an inline transform; a phone set to reduce motion keeps it still. */
+@media (prefers-reduced-motion: reduce) {
+  [data-swipe] {
+    transform: none !important;
+    transition: none !important;
+  }
+}

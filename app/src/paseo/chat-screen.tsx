@@ -179,7 +179,7 @@ export function ChatBody({ agent }: { agent: string }) {
       <FindBar agent={agent} />
       {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4 max-sm:px-4">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
           {feed?.state === "out" ? (
             <Alert>
               <AlertDescription>{feed.error}</AlertDescription>
@@ -894,7 +894,7 @@ export function Composer({ agent }: { agent: string }) {
 
   return (
     <form
-      className="shrink-0 border-t px-6 py-3 max-sm:px-4"
+      className="shrink-0 border-t px-6 py-3 max-sm:px-3 max-sm:py-2"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -908,7 +908,7 @@ export function Composer({ agent }: { agent: string }) {
         send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
       }}
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-2">
+      <div className="mx-auto flex max-w-3xl flex-col gap-2 max-sm:gap-1.5">
         {send.data?.kind === "failed" ? (
           <p className="text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}
@@ -943,7 +943,7 @@ export function Composer({ agent }: { agent: string }) {
             <SendHorizontal />
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
           <Slashes agent={agent} />
           <Controls agent={agent} />
           {pills ? (

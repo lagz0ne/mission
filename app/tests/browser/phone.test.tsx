@@ -1,0 +1,150 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { ScopeProvider, useResource } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { swipe } from "@/chats/swipe";
+import { Markdown } from "@/components/markdown";
+import { forceUpdate } from "@/shell/update";
+
+import "@/style.css";
+
+// A mission's chat on a phone: a swipe from the left goes back to all missions, one from the right opens its detail;
+// the chat follows the finger by its transform. A move up or down, a short one, or one that starts in code is not a
+// swipe. Settings' Update now drops the app's cache and workers. A reply's code fence is coloured by its language.
+
+const said: string[] = [];
+
+function Surface() {
+  const swiper = useResource(swipe);
+  return (
+    <div
+      data-surface
+      style={{ width: "390px", height: "600px" }}
+      onTouchStart={swiper.begin}
+      onTouchMove={swiper.move}
+      onTouchEnd={(event) =>
+        swiper.end(
+          event,
+          () => said.push("back"),
+          () => said.push("detail"),
+        )
+      }
+    >
+      <p data-text>Hello</p>
+      <pre data-code>wide code</pre>
+    </div>
+  );
+}
+
+const finger = (target: Element, x: number, y: number) =>
+  new Touch({ identifier: 1, target, clientX: x, clientY: y });
+
+/** A finger from (x0, y0) to (x1, y1) in four steps 40 ms apart (a calm move, not a flick), then up. */
+const drag = async (target: Element, [x0, y0]: [number, number], [x1, y1]: [number, number]) => {
+  target.dispatchEvent(
+    new TouchEvent("touchstart", { bubbles: true, touches: [finger(target, x0, y0)] }),
+  );
+  for (const step of [0.25, 0.5, 0.75, 1]) {
+    const at = finger(target, x0 + (x1 - x0) * step, y0 + (y1 - y0) * step);
+    await new Promise((done) => setTimeout(done, 40));
+    target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at] }));
+  }
+  target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+};
+
+const open = async () => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={scope}>
+        <Surface />
+      </ScopeProvider>,
+    ),
+  );
+  const part = (name: string) => {
+    const found = host.querySelector(`[data-${name}]`);
+    if (!found) throw new Error(`no ${name}`);
+    return found;
+  };
+
+  return {
+    scope,
+    part,
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await scope.close();
+    },
+  };
+};
+
+test("a swipe from the left goes back, one from the right opens the detail; scrolls and code are left alone", async () => {
+  const { part, close } = await open();
+  const surface = part("surface");
+  if (!(surface instanceof HTMLElement)) throw new Error("no surface");
+
+  // up and down is the scroll's
+  await drag(part("text"), [200, 400], [210, 100]);
+  expect(said).toEqual([]);
+  expect(surface.style.transform).toBe("");
+
+  // a short sideways move springs back
+  await drag(part("text"), [100, 300], [130, 302]);
+  expect(said).toEqual([]);
+  expect(surface.style.transform).toBe("");
+
+  // in code, a sideways move scrolls the code
+  await drag(part("code"), [20, 300], [300, 300]);
+  expect(said).toEqual([]);
+
+  // from the left: the chat goes with the finger, then back
+  await drag(part("text"), [10, 300], [250, 310]);
+  expect(surface.style.transform).toBe("translate3d(390px, 0px, 0px)");
+  await expect.poll(() => said).toEqual(["back"]);
+
+  // from the right: the detail
+  surface.style.transform = "";
+  await drag(part("text"), [370, 300], [120, 305]);
+  expect(said).toEqual(["back", "detail"]);
+  expect(surface.style.transform).toBe("");
+
+  await close();
+});
+
+test("Update now drops the app's caches and workers on this device", async () => {
+  const { scope, close } = await open();
+  await caches.open("mission-shell-v1").then((cache) => cache.put("/x", new Response("x")));
+
+  const answer = await scope.run(forceUpdate, {});
+  expect(answer).toMatchObject({ kind: "cleared", workers: 0 });
+  expect(answer.caches).toBeGreaterThanOrEqual(1);
+  expect(await caches.keys()).toEqual([]);
+
+  await close();
+});
+
+test("a reply's code fence is coloured by the language it names; an unnamed one stays plain", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const text = ["```ts", "const x: number = 1;", "```", "", "```", "plain words", "```"].join("\n");
+  await act(async () => root.render(<Markdown>{text}</Markdown>));
+
+  const [named, plain] = [...host.querySelectorAll("pre code")];
+  const keyword = named?.querySelector(".hljs-keyword");
+  if (!named || !plain || !keyword) throw new Error("no code");
+  expect(named.className).toContain("language-ts");
+  expect(keyword.textContent).toBe("const");
+  expect(named.querySelector(".hljs-number")?.textContent).toBe("1");
+  expect(getComputedStyle(keyword).color).not.toBe(getComputedStyle(named).color);
+  expect(plain.querySelector("span")).toBeNull();
+
+  await act(async () => root.unmount());
+  host.remove();
+});
