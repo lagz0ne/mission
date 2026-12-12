@@ -80,6 +80,7 @@ async function server(env: Record<string, string>) {
           "push.key": pushed.key,
           "push.subscribe": pushed.subscribe,
           "push.unsubscribe": pushed.unsubscribe,
+          "push.test": pushed.test,
         },
       }),
       memory.server({ services: [push.api] }),
@@ -103,6 +104,7 @@ test("a server with no push folder sends nothing and says so", async () => {
   });
   const note = { title: "t", body: "b", url: "/", tag: "x" };
   expect(await live.run(pushed.notify, { input: note })).toEqual({ kind: "off" });
+  expect(await tab.run(push.api["push.test"], { input: {} })).toEqual({ kind: "off" });
   await tab.close();
   await live.close();
 });
@@ -171,6 +173,12 @@ test("the key pair is made once, for this user only; a note reaches each device 
     kind: "dropped",
   });
   expect(await again.live.run(again.pushed.notify, { input: note })).toEqual({
+    kind: "sent",
+    sent: 0,
+    dropped: 0,
+  });
+  // A test note from Settings goes the same way: no device left, none sent.
+  expect(await again.tab.run(push.api["push.test"], { input: {} })).toEqual({
     kind: "sent",
     sent: 0,
     dropped: 0,

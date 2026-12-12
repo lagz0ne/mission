@@ -117,6 +117,13 @@ export const enablePush = operation({
   },
 });
 
+/** Sends a test note to every subscribed device, this one with them. */
+export const testPush = operation({
+  label: "push.device.test",
+  depends: { test: push.api["push.test"] },
+  run: ({ test }) => test.run({ input: {} }),
+});
+
 /** This device leaves: the server drops it, then the push service. */
 export const disablePush = operation({
   label: "push.device.disable",

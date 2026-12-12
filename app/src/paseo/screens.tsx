@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
-import { disablePush, enablePush, pushState } from "@/push/device";
+import { disablePush, enablePush, pushState, testPush } from "@/push/device";
 import { dark, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
@@ -175,6 +175,32 @@ const pushHints = {
   failed: "The browser's push service said no. Try again.",
 } as const;
 
+/** A test note, once this device is on: it should show within seconds. */
+function TestPush() {
+  const test = useRun(testPush);
+  const sent = test.data?.kind === "sent" ? test.data.sent : null;
+
+  return (
+    <SettingsRow
+      label="Send a test"
+      hint={
+        sent === null
+          ? "A note to every device that is on."
+          : `Sent to ${sent} device${sent === 1 ? "" : "s"}.`
+      }
+    >
+      <Button
+        size="sm"
+        variant="plain"
+        disabled={test.status === "pending"}
+        onClick={() => test.run()}
+      >
+        Send
+      </Button>
+    </SettingsRow>
+  );
+}
+
 /** Notify this device: on subscribes it (the browser asks first), off lets it go. */
 export function NotifyRow() {
   const state = useData(pushState);
@@ -184,16 +210,19 @@ export function NotifyRow() {
   const stuck = state === "unsupported" || state === "blocked" || state === "away";
 
   return (
-    <SettingsRow label="Notify this device" hint={pushHints[state]}>
-      <Switch
-        aria-label="Notify this device"
-        checked={state === "on"}
-        disabled={busy || stuck}
-        onCheckedChange={(on) =>
-          void (on ? enable.runAsync() : disable.runAsync()).catch(() => undefined)
-        }
-      />
-    </SettingsRow>
+    <>
+      <SettingsRow label="Notify this device" hint={pushHints[state]}>
+        <Switch
+          aria-label="Notify this device"
+          checked={state === "on"}
+          disabled={busy || stuck}
+          onCheckedChange={(on) =>
+            void (on ? enable.runAsync() : disable.runAsync()).catch(() => undefined)
+          }
+        />
+      </SettingsRow>
+      {state === "on" ? <TestPush /> : null}
+    </>
   );
 }
 

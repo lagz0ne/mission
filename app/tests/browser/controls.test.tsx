@@ -11,6 +11,8 @@ import type { Daemon } from "@/paseo/daemon";
 
 import { fakeLink, joined } from "./paseo-side";
 
+import "@/style.css";
+
 // The agent's mode, model and thinking, set from its chat as in Paseo's composer: a chip under the
 // words ("Model One High") that opens the agent's settings. The models are read when it first opens.
 
@@ -123,6 +125,10 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   // closed: the model's id; open: the models come, by name, with how hard it thinks
   await expect.poll(chip).toBe("m1");
   the(chat, "[data-controls] > summary", HTMLElement).click();
+  // it rises from the bottom on a phone, grows from the chip on a wide screen: a transition from its starting style
+  await expect
+    .poll(() => the(chat, '[data-controls] [role="dialog"]', HTMLDivElement).getAnimations().length)
+    .toBeGreaterThan(0);
   await expect.poll(chip).toBe("Model One High");
   expect(calls).toEqual(['listProviderModels ["claude",{"cwd":"/repo"}]']);
   const sheet = the(chat, '[data-controls] [role="dialog"]', HTMLDivElement);

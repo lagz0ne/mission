@@ -142,6 +142,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "push.key": pushed.key,
           "push.subscribe": pushed.subscribe,
           "push.unsubscribe": pushed.unsubscribe,
+          "push.test": pushed.test,
         },
         onStart,
       }),

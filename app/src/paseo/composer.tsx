@@ -57,7 +57,8 @@ const shields: Readonly<Record<string, LucideIcon>> = {
 const signs: Readonly<Record<string, LucideIcon>> = { fast: Zap, ultracode: Workflow };
 
 /** The round buttons at the box's right. */
-const round = "grid size-8 shrink-0 place-items-center rounded-full";
+const round =
+  "grid size-8 shrink-0 place-items-center rounded-full transition-[color,background-color,scale] duration-150 ease-out";
 
 /**
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
@@ -348,13 +349,13 @@ function AgentSettings({ agent }: { agent: string }) {
       </summary>
       <div
         aria-hidden
-        className="fixed inset-0 z-40 bg-black/50 sm:hidden"
+        className="fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ease-out starting:opacity-0 sm:hidden"
         onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
       />
       <div
         role="dialog"
         aria-label="Agent settings"
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-popover pb-[max(1rem,env(safe-area-inset-bottom))] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:max-h-[70vh] sm:w-96 sm:rounded-2xl sm:border sm:pb-3 sm:shadow-lg"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-popover pb-[max(1rem,env(safe-area-inset-bottom))] transition-[translate,scale,opacity] duration-300 ease-drawer starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:max-h-[70vh] sm:w-96 sm:origin-bottom-left sm:rounded-2xl sm:border sm:pb-3 sm:shadow-lg sm:duration-150 sm:ease-out sm:starting:translate-y-0 sm:starting:scale-[0.96] sm:starting:opacity-0"
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40 sm:hidden" />
         <div className="flex items-center justify-between px-5 pt-3 pb-3">

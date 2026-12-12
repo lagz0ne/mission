@@ -55,6 +55,8 @@ push.scan.asks told writes{}
 push.scan.leads told writes{}
 push.subscribe kept writes{}
 push.subscribe off writes{}
+push.test off writes{}
+push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}

@@ -25,6 +25,14 @@ export const pushApi = rpc({
     input: subscription,
     output: z.union([z.object({ kind: z.literal("kept") }), z.object({ kind: z.literal("off") })]),
   },
+  /** A test note to each device: how many took it, how many were gone. */
+  "push.test": {
+    input: z.object({}),
+    output: z.union([
+      z.object({ kind: z.literal("sent"), sent: z.number(), dropped: z.number() }),
+      z.object({ kind: z.literal("off") }),
+    ]),
+  },
   "push.unsubscribe": {
     input: z.object({ endpoint: z.string() }),
     output: z.union([

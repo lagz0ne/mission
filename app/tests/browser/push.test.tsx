@@ -8,7 +8,7 @@ import { expect, test } from "vite-plus/test";
 
 import { NotifyRow } from "@/paseo/screens";
 import { push } from "@/push";
-import { device, disablePush, enablePush, pushState, readPush } from "@/push/device";
+import { device, disablePush, enablePush, pushState, readPush, testPush } from "@/push/device";
 
 // Notify this device, in Settings: the switch, on a fake browser (its push manager and its permission) and a server
 // whose push calls keep what they are given. The browser's own push service is not in a test.
@@ -74,6 +74,14 @@ async function open(options: Options = {}) {
             label: "push.test.subscribe",
             input: push.api["push.subscribe"].input,
             run: (_, { input }) => (kept.push(input.endpoint), { kind: "kept" } as const),
+          }),
+          "push.test": operation({
+            label: "push.test.test",
+            input: push.api["push.test"].input,
+            run: () =>
+              options.off
+                ? ({ kind: "off" } as const)
+                : ({ kind: "sent", sent: kept.length, dropped: 0 } as const),
           }),
           "push.unsubscribe": operation({
             label: "push.test.unsubscribe",
@@ -186,6 +194,7 @@ test("no push here, blocked, a server with none, and a refused subscribe each sa
 
   const away = await open({ off: true });
   expect(await away.tab.run(enablePush, {})).toEqual({ kind: "away" });
+  expect(await away.tab.run(testPush, {})).toEqual({ kind: "off" });
   expect(away.host.textContent).toContain("sends no notifications");
   await away.close();
 
@@ -195,4 +204,17 @@ test("no push here, blocked, a server with none, and a refused subscribe each sa
   expect(refused.tab.resolve(pushState)).toBe("failed");
   expect(refused.host.textContent).toContain("Try again");
   await refused.close();
+});
+
+test("on, a test note goes to every device that is on, and the row says how many", async () => {
+  const page = await open();
+  await act(async () => page.toggle().click());
+  await expect.poll(() => page.host.textContent).toContain("Send a test");
+  expect(page.host.textContent).toContain("A note to every device that is on.");
+
+  const send = [...page.host.querySelectorAll("button")].find((one) => one.textContent === "Send");
+  if (!send) throw new Error("no Send");
+  await act(async () => send.click());
+  await expect.poll(() => page.host.textContent).toContain("Sent to 1 device.");
+  await page.close();
 });

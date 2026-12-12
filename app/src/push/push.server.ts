@@ -180,6 +180,22 @@ export const notify = operation({
 
 type Note = z.infer<typeof note>;
 
+/** A test note, from Settings: the human sees at once that this device gets notes. */
+export const testOf = operation({
+  label: "push.test",
+  input: pushApi["push.test"].input,
+  depends: { notify },
+  run: ({ notify }) =>
+    notify.run({
+      input: {
+        title: "Mission",
+        body: "Notifications reach this device.",
+        url: "/settings",
+        tag: "test",
+      },
+    }),
+});
+
 /**
  * What the alerts saw last: the open asks, when the first scan ran (the server's start), each lead's status and
  * permissions.
@@ -310,7 +326,16 @@ export const alerts = resource({
 export const pushServer = capsule({
   label: "push.server",
   config: { env },
-  exports: { key: keyOf, subscribe, unsubscribe, notify, alerts, scanAsks, scanLeads },
+  exports: {
+    key: keyOf,
+    subscribe,
+    unsubscribe,
+    test: testOf,
+    notify,
+    alerts,
+    scanAsks,
+    scanLeads,
+  },
   hooks: {
     async start({ next, load }) {
       const done = await next();

@@ -105,6 +105,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   for tests). Settings → Notify this device subscribes. A note goes out when a leg turns ask (made since the server
   started), and when a lead's turn ends, fails, or it waits on a new permission. A device a push service drops (404/410)
   is dropped. An iPhone gets push only in the app added to the Home Screen.
+- Motion (12-12, Emil Kowalski's design engineering): curves in style.css (@theme --ease-out, --ease-in-out,
+  --ease-drawer); a button gives under a press (scale 0.97, 150 ms); sheets slide fully on the drawer curve (300 ms in,
+  200 ms out); the composer's Agent settings sheet rises in (@starting-style, works inside details); menus and
+  popovers 150 ms in, 100 ms out. Only transform and opacity; reduced motion keeps the fades. Lists and chat lines
+  do not animate (seen too often; a chat's history would all move at once). tests/browser/motion.test.tsx.
 - Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.
