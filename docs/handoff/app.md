@@ -80,6 +80,15 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   serves it, in `tests/browser/genui/`) through Mission's host. A plugin runs only after this browser allows it
   (Settings, kept in localStorage), so a reply with a `ui` fence and no plugin says where to turn it on. A reply the
   plugin draws keeps its fork (`ForkBar`). To refresh the bundle: `getPluginCatalog()` on the daemon, entry `genui`.
+- Phone feel (258baaa):
+  - In a mission's chat, a swipe from the left (the finger goes right) goes back to all missions, and one from the
+    right opens the progress panel (`src/chats/swipe.ts`). It moves only the transform, and `style.css` holds
+    `[data-swipe]` still when the phone asks for less motion.
+  - The dock is 45 px, and hidden in a chat.
+  - A code fence is coloured when it names its language (rehype-highlight).
+  - Settings → App → Update now clears the caches and workers.
+  - After a deploy, a gone `/assets/*` file is a 404, not the page, and the tab reloads once onto the new build.
+  - The mission's spec in the detail panel waits for the lifecycle leg.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -88,7 +97,8 @@ In the ledger: `mission ledger mission/app --verify`.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
-2. The human's order, 12-12: motion (Emil Kowalski's skills `emil-design-eng`, `animate`), then the full mission
+2. The human's order, 12-12: Web Push with VAPID (leg push-notify; the key pair in the machine config, never the
+   repo), motion (Emil Kowalski's skills `emil-design-eng`, `animate`), then the full mission
    lifecycle in the UI (new, start, retire, start again, through the same `cmd.*` core), then P2: workspaces with
    their labels, git, terminals, files; then P3 (settings).
 
@@ -96,6 +106,8 @@ In the ledger: `mission ledger mission/app --verify`.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- On vibea, run `tinker check`, `tsc -p .` and browser tests only through offload (work/perf, 12-12: the HDDs and the
+  live apps). Only single-file lint and fmt run locally.
 - tinker/plain flags a helper called by name unless it closes over state: make steps members of
   one object the factory returns (see `src/paseo/feed.ts`), or inline them.
 - A Tinker keyed resource's build must not write a cell: the chat's first read waits for a frame.
