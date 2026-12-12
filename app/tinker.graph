@@ -13,6 +13,8 @@ ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger
 ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{6} weight{26}
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.flatMap(.filter .map))} own{1} depth{4} reach{7} weight{40}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
+lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program} uses{} tree{?: lifecycle.program if catch(?:)} own{5} depth{2} reach{1} weight{7}
 paseo.agent.archive exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.agent.fork exits{failed,forked} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if} own{4} depth{1} reach{1} weight{4}
 paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
@@ -66,10 +68,11 @@ push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} tr
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.keepChat exits{kept,other} faults{} reads{} writes{} calls{} uses{} tree{if if} own{2} depth{1} reach{0} weight{2}
+shell.keptTheme exits{value} faults{} reads{} writes{shell.dark.set} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPanel exits{value} faults{} reads{} writes{shell.panel.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{if(?:)} own{3} depth{2} reach{0} weight{3}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
@@ -141,12 +144,13 @@ view src/shell/frame.tsx#SignedOut reads{?} runs{}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setPalette,shell.toggleTheme}
 view src/shell/theme-toggle.tsx#ThemeToggle reads{shell.dark.get} runs{shell.toggleTheme}
 capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
-capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.read=board.api/mission.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.read=board.api/mission.read,mission.run=board.api/mission.run,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule first exports{} governs{} config{shell} hooks{}
 capsule gate exports{guard=gate.guard,signedIn=gate.signedIn} governs{} config{env,say} hooks{start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
+capsule lifecycle exports{run=lifecycle.run} governs{} config{cli} hooks{}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
 capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
@@ -156,13 +160,13 @@ capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,l
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
-capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
+capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptTheme=shell.keptTheme,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
-hook shell#start reads{} writes{} runs{shell.flipPalette} wraps{} uses{}
+hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{61} lines{7762}
+outside tests files{63} lines{7915}

@@ -1,0 +1,137 @@
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { memory } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { board } from "@/board";
+import { boardApi } from "@/board/contract";
+import { type Cli, missionLife } from "@/board/lifecycle.server";
+
+// The lifecycle runs the command line itself; here a stand-in for it says its words and who ran it.
+
+const fake = new URL("./fixtures/fake-mission.ts", import.meta.url).pathname;
+
+/** A server with the lifecycle on `cli`, and a tab joined to it by the memory transport. */
+async function joined(cli: Partial<Cli>) {
+  const life = missionLife({
+    cli: {
+      argv: [process.execPath, fake],
+      seconds: 20,
+      env: { ...process.env, PASEO_AGENT_ID: "a1" },
+      ...cli,
+    },
+  });
+  const server = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      life,
+      board.api({
+        implement: {
+          // the board's other calls: not asked here
+          "board.read": operation({
+            label: "test.life.read",
+            input: boardApi["board.read"].input,
+            run: () => ({ projects: [], asks: [] }),
+          }),
+          "mission.read": operation({
+            label: "test.life.detail",
+            input: boardApi["mission.read"].input,
+            run: () => ({ kind: "missing" }) as const,
+          }),
+          "ask.answer": operation({
+            label: "test.life.answer",
+            input: boardApi["ask.answer"].input,
+            run: () => ({ kind: "noted" }) as const,
+          }),
+          "mission.run": life.run,
+        },
+      }),
+      memory.server({ services: [board.api] }),
+    ],
+  }).ready;
+  const tab = await createScope({
+    capsules: [memory.client({ peer: server }), board.api({ remote: memory.client })],
+  }).ready;
+  return { server, tab };
+}
+
+const call = { project: "mission", slug: "app", goal: "" };
+
+test("a new mission runs `mission new` with its goal, as the human, and says what the command said", async () => {
+  const { server, tab } = await joined({});
+
+  const made = await tab.run(board.api["mission.run"], {
+    input: { ...call, command: "new", goal: "  a box for every leg  " },
+  });
+  expect(made).toEqual({
+    kind: "ran",
+    code: 0,
+    out: 'new mission/app ["a box for every leg"] by human\n',
+    err: "Using workspace w1\n",
+  });
+
+  // a start takes no goal; a command that ends with a code still ran
+  const started = await tab.run(board.api["mission.run"], {
+    input: { ...call, command: "start", goal: "x" },
+  });
+  expect(started).toMatchObject({ kind: "ran", code: 0, out: "start mission/app [] by human\n" });
+  const retired = await tab.run(board.api["mission.run"], {
+    input: { ...call, command: "retire" },
+  });
+  expect(retired).toMatchObject({ kind: "ran", code: 1 });
+
+  await tab.close();
+  await server.close();
+});
+
+test("with no words of its own it finds `mission` where the user installs it, or names it in APP_MISSION_BIN", async () => {
+  const home = mkdtempSync(`${tmpdir()}/life-`);
+  const bin = `${home}/.local/bin`;
+  await Bun.write(`${bin}/mission`, `#!/bin/sh\necho "found $1 $2"\n`);
+  chmodSync(`${bin}/mission`, 0o755);
+  const found = await joined({ argv: [], env: { PATH: "/usr/bin:/bin", HOME: home } });
+
+  const said = await found.tab.run(board.api["mission.run"], {
+    input: { ...call, command: "start" },
+  });
+  expect(said).toMatchObject({ kind: "ran", code: 0, out: "found start mission/app\n" });
+
+  await found.tab.close();
+  await found.server.close();
+  const named = await joined({ argv: [], env: { APP_MISSION_BIN: "/nowhere/mission" } });
+
+  const none = await named.tab.run(board.api["mission.run"], {
+    input: { ...call, command: "start" },
+  });
+  expect(none.kind === "failed" ? none.why : "").toContain("cannot run mission");
+
+  await named.tab.close();
+  await named.server.close();
+  rmSync(home, { recursive: true });
+});
+
+test("a key that would read as an option is refused before anything runs", async () => {
+  const { server, tab } = await joined({});
+
+  await expect(
+    tab.run(board.api["mission.run"], { input: { ...call, slug: "--all", command: "start" } }),
+  ).rejects.toThrow();
+
+  await tab.close();
+  await server.close();
+});
+
+test("a command that takes too long fails with why", async () => {
+  const { server, tab } = await joined({ seconds: 0.3 });
+
+  const slow = await tab.run(board.api["mission.run"], {
+    input: { ...call, slug: "slow", command: "worktree" },
+  });
+  expect(slow).toEqual({ kind: "failed", why: "mission worktree stopped after 0.3 s" });
+
+  await tab.close();
+  await server.close();
+});

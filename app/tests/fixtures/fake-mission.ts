@@ -1,0 +1,12 @@
+// A stand-in for the mission command line: it says its words and who runs it, and ends as they ask. "slow" waits.
+const [command = "", key = "", ...rest] = process.argv.slice(2);
+if (key.endsWith("/slow")) await new Promise((done) => setTimeout(done, 10_000));
+
+process.stdout.write(
+  `${command} ${key} ${JSON.stringify(rest)} by ${process.env.PASEO_AGENT_ID ?? "human"}\n`,
+);
+
+process.stderr.write("Using workspace w1\n");
+process.exit(command === "retire" ? 1 : 0);
+
+export {};

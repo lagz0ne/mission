@@ -15,6 +15,9 @@ ledgers.mission value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.stateOf value writes{}
+lifecycle.program value writes{}
+lifecycle.run failed writes{}
+lifecycle.run ran writes{}
 paseo.agent.fork failed writes{}
 paseo.agent.fork forked writes{}
 paseo.agent.resume failed writes{}
@@ -60,6 +63,7 @@ push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}
+shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setPalette value writes{shell.palette}
 shell.toggleTheme value writes{shell.dark}

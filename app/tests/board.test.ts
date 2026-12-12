@@ -12,11 +12,12 @@ import { tmpdir } from "node:os";
 import { disk } from "@repo/cmds/host.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { createScope, operation } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
+import { boardApi } from "@/board/contract";
 import { ledgers } from "@/board/ledgers.server";
 
 // The board reads the scrubbed fixture ledgers of the repo (never a real ledger folder).
@@ -34,6 +35,11 @@ async function joined(dir: string) {
           "board.read": store.read,
           "mission.read": store.detail,
           "ask.answer": store.answer,
+          "mission.run": operation({
+            label: "test.board.run",
+            input: boardApi["mission.run"].input,
+            run: () => ({ kind: "failed", why: "not here" }) as const,
+          }),
         },
       }),
       memory.server({ services: [board.api] }),

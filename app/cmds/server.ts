@@ -11,6 +11,7 @@ import { telemetry } from "~/components/telemetry/index.server";
 
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
+import { missionLife } from "@/board/lifecycle.server";
 import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { bridge } from "@/paseo/bridge";
@@ -90,6 +91,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
   });
+  // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
+  // (APP_MISSION_BIN, else `mission` where the user has it).
+  const life = missionLife({ cli: { argv: [], seconds: 120, env } });
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL });
   const pushed = pushServer({ env });
@@ -110,11 +114,13 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       sink,
       // The board: one call, read from the ledgers on each ask.
       store,
+      life,
       board.api({
         implement: {
           "board.read": store.read,
           "mission.read": store.detail,
           "ask.answer": store.answer,
+          "mission.run": life.run,
         },
         onStart,
       }),

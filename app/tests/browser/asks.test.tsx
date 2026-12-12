@@ -111,6 +111,11 @@ const api = board.api({
         return { kind: "noted" } as const;
       },
     }),
+    "mission.run": operation({
+      label: "test.mission.run",
+      input: boardApi["mission.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
   },
 });
 

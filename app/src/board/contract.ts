@@ -115,7 +115,27 @@ export const answered = z.union([
 /** An answer is a note: `mission note` keeps at most 1000 signs, and "human: " takes 7 of them. */
 export const answerMax = 993;
 
-/** The board's calls: the whole board, one mission in full, and the human's answer to an ask. */
+/** A mission's lifecycle, as the command line runs it: a new mission with its goal, a new lead from its handoff, a
+ *  retire, a worktree. */
+export const lifecycle = ["new", "start", "retire", "worktree"] as const;
+
+export type Lifecycle = (typeof lifecycle)[number];
+
+/** A project or a slug as the command line takes it: no slash, and no dash first (it would read as an option). */
+const word = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}$/));
+
+/** A goal: `mission new` takes one line of words. */
+export const goalMax = 400;
+
+/** What a command came to: it ran, with its exit code and what it said; or it could not run, or ran out of time. */
+export const ran = z.union([
+  z.object({ kind: z.literal("ran"), code: z.number(), out: z.string(), err: z.string() }),
+  z.object({ kind: z.literal("failed"), why: z.string() }),
+]);
+
+export type Ran = z.infer<typeof ran>;
+
+/** The board's calls: the whole board, one mission in full, the human's answer to an ask, and a lifecycle command. */
 export const boardApi = rpc({
   "board.read": { input: z.object({}), output: board },
   "mission.read": {
@@ -130,5 +150,14 @@ export const boardApi = rpc({
       text: z.string().check(z.trim(), z.minLength(1), z.maxLength(answerMax)),
     }),
     output: answered,
+  },
+  "mission.run": {
+    input: z.object({
+      command: z.enum(lifecycle),
+      project: word,
+      slug: word,
+      goal: z.string().check(z.trim(), z.maxLength(goalMax)),
+    }),
+    output: ran,
   },
 });
