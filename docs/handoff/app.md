@@ -89,6 +89,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   - Settings → App → Update now clears the caches and workers.
   - After a deploy, a gone `/assets/*` file is a 404, not the page, and the tab reloads once onto the new build.
   - The mission's spec in the detail panel waits for the lifecycle leg.
+- Chat box (e9a4440): Paseo's own composer (`src/paseo/composer.tsx`):
+  - One box. Under the words: +, the model chip, a spinner, and send, which turns into stop.
+  - The chip opens Agent settings: a bottom sheet on a phone, a panel on a wide screen.
+  - / and @ list only while you type them (`src/paseo/suggest.ts`; @ is the daemon's `getDirectorySuggestions`).
+  - Read ahead: a chat route's loader, which also runs on hover or touch, loads the models, the commands and the
+    folder's top files (`src/paseo/warm.ts`).
+  - Layout shift on opening a chat went from 0.70 to 0.
+  - The progress panel swipes off to the right. A sheet focuses itself, not its first field.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -106,6 +114,8 @@ In the ledger: `mission ledger mission/app --verify`.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- Load ahead of use (the human, 12-12): read what a screen will show from its route's loader, which also runs on hover
+  or touch, not when the human opens the part. Keep a row's space before its data comes, so nothing shifts.
 - On vibea, run `tinker check`, `tsc -p .` and browser tests only through offload (work/perf, 12-12: the HDDs and the
   live apps). Only single-file lint and fmt run locally.
 - tinker/plain flags a helper called by name unless it closes over state: make steps members of
