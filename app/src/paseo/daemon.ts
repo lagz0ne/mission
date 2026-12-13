@@ -32,17 +32,26 @@ export type Daemon = {
   api(signal: AbortSignal): PaseoApi;
 };
 
+/** Paseo's API on a client, loaded on first use. The page build has no DaemonClient in it (vite.config.ts). */
+const paseoApiModule = resource({
+  label: "module:@getpaseo/client",
+  factory: async () => {
+    const { createPaseoApi } = await import("@getpaseo/client");
+    return { createPaseoApi };
+  },
+});
+
 /**
  * The daemon, through Mission's server (`relay`), opened on first use: Paseo's API code loads then, not at start. While
  * the daemon is away, its calls fail, and the caller says the daemon is out of reach.
  */
 export const daemon = resource({
   label: "paseo.daemon",
-  depends: { relay },
-  factory: async ({ relay }): Promise<Daemon> => {
+  depends: { relay, lib: paseoApiModule },
+  factory: async ({ relay, lib }): Promise<Daemon> => {
     const client = relay.client;
-    // The page build has no DaemonClient in it (vite.config.ts): this is the API, on the relay.
-    const { createPaseoApi } = await import("@getpaseo/client");
+    // this is the API, on the relay
+    const { createPaseoApi } = lib;
     return {
       catalog: () => client.getPluginCatalog(),
       plugins: () => client.listPlugins(),

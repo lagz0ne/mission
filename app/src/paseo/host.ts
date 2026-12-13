@@ -37,17 +37,21 @@ export type Host = {
 /** A contribution id, as Paseo checks it (APP/evaluate.ts). */
 const idPattern = /^[a-z][a-z0-9-]*$/;
 
-/** The plugin runtime: React Query, react-native-web, the Paseo SDK and the kit. It loads with the first plugin. */
+/**
+ * The plugin runtime: React Query, react-native-web, the Paseo SDK and the kit. It loads with the first plugin, as
+ * an own file loads (tinker/module): the host reads its names.
+ */
 export const runtime = resource({
-  label: "paseo.runtime",
+  label: "module:./runtime",
+  factory: () => import("./runtime"),
+});
+
+/** The chat's plugin panels, loaded beside the runtime, so a chat draws them at once (state.ts ChatPanels). */
+const panels = resource({
+  label: "paseo.panels",
   factory: async () => {
-    // Only what the host uses: the bundler keeps the rest of the file out (Duke, 2026-12-11).
-    // the chat's plugin panels come with it, so a chat draws them at once (state.ts ChatPanels)
-    const [{ libs, kit, useSettings, PluginFrame }] = await Promise.all([
-      import("./runtime"),
-      ChatPanels.preload?.(),
-    ]);
-    return { libs, kit, useSettings, Frame: PluginFrame };
+    await ChatPanels.preload?.();
+    return true;
   },
 });
 
@@ -58,7 +62,7 @@ export const runtime = resource({
  */
 export const host = resource({
   label: "paseo.host",
-  depends: { rt: runtime, daemon, go, running: running.controller },
+  depends: { rt: runtime, panels, daemon, go, running: running.controller },
   factory: async ({ rt, daemon, go, running }, { defer }): Promise<Host> => {
     const { z } = rt.libs.zod;
     const cleanups = new Map<string, () => Promise<void>>();
@@ -124,7 +128,7 @@ export const host = resource({
           [bundle.id]: {
             plugin: bundle.id,
             installation,
-            Frame: rt.Frame,
+            Frame: rt.PluginFrame,
             capabilities: context.capabilities,
             items: [],
           },

@@ -133,16 +133,24 @@ const watches = new Set([
 /** The daemon's socket, as this machine runs it. */
 export const daemonUrl = tag<string>({ label: "paseo.server.url" });
 
+/** Paseo's daemon client, loaded when the link opens. */
+const daemonClientModule = resource({
+  label: "module:@getpaseo/client/internal/daemon-client",
+  factory: async () => {
+    const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
+    return { DaemonClient };
+  },
+});
+
 /**
  * The daemon, through `@getpaseo/client` on the server. It connects, and again after a loss, by itself; at each connect
  * the agents are read whole again, so a tab never keeps an agent the daemon forgot.
  */
 export const link = resource({
   label: "paseo.server.link",
-  depends: { url: daemonUrl },
-  factory: async ({ url }, { defer, closing }): Promise<Link> => {
-    const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
-    const client = new DaemonClient({
+  depends: { url: daemonUrl, lib: daemonClientModule },
+  factory: async ({ url, lib }, { defer, closing }): Promise<Link> => {
+    const client = new lib.DaemonClient({
       url,
       clientId: "mission-server",
       clientType: "browser",
