@@ -476,6 +476,41 @@ test("the menu shows the active missions; the older ones fold out at its end, un
   await close();
 });
 
+test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes the cursor back); held, a line's menu has it", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  await expect.poll(() => element.querySelector("[data-chat-pane] [data-scroller]"), { timeout: 10_000 }).not.toBeNull();
+  const bar = () => element.querySelector("[data-chat-pane] [data-find]");
+  expect(bar()).toBeNull();
+
+  // ⌘F (Ctrl+F elsewhere) opens the chat's find bar instead of the browser's
+  const key = new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true });
+  await act(async () => void window.dispatchEvent(key));
+  expect(key.defaultPrevented).toBe(true);
+  await expect.poll(bar).not.toBeNull();
+  // again: the bar stays, its field takes the cursor
+  const field = () => element.querySelector<HTMLInputElement>("[data-chat-pane] [data-find] input");
+  field()?.blur();
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })));
+  expect(bar()).not.toBeNull();
+  expect(document.activeElement).toBe(field());
+
+  // on a phone: the held line of a mission with a lead has Find in chat; it opens that chat with its bar
+  await act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "old" } }));
+  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/app']");
+  await expect.poll(line).not.toBeNull();
+  line()?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }));
+  const item = () =>
+    [...document.querySelectorAll<HTMLElement>("[role='menu'][aria-label='mission/app'] [role='menuitem']")].find(
+      (one) => one.textContent === "Find in chat",
+    );
+  await expect.poll(item).toBeDefined();
+  await act(async () => item()?.click());
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
+  await expect.poll(bar).not.toBeNull();
+
+  await close();
+});
+
 test("a mission's line, held, opens its own menu: the chat, the brief, all legs, its key", async () => {
   const { element, router, close } = await open("/m/mission/app");
   const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old']");

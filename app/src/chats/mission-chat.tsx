@@ -19,6 +19,7 @@ import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
+import { marks, toggleFind } from "@/paseo/find";
 import { activeDays, chat, older, panel, setChat, setOlder, setPanel } from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
@@ -227,8 +228,28 @@ function RoadLine({ project, slug }: Key) {
 function ChatPane({ lead }: { lead: string }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
+  const mark = useResource(marks);
+  const toggle = useRun(toggleFind);
   return (
     <section
+      // ⌘F (Ctrl+F): the chat's find, out of sight until asked for (the human, 12-13: "Bring find-in-chat back
+      // somewhere less visible"), as Slack's and Discord's; open, its field takes the cursor back
+      ref={(node) => {
+        if (!node) return;
+
+        const onKey = (event: KeyboardEvent) => {
+          if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
+
+          event.preventDefault();
+          const field = node.querySelector<HTMLInputElement>("[data-find] input");
+          if (field) return field.select();
+
+          mark.clear();
+          toggle.run({ input: { agent: lead } });
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }}
       data-chat-pane
       data-aside={shown ? undefined : ""}
       aria-label="Chat"

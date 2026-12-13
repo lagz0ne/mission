@@ -1,10 +1,12 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate } from "@tanstack/react-router";
-import { useResource, useRun } from "@tinkered/react";
-import { ClipboardCopy, MessageSquare, PanelRight, ScrollText } from "lucide-react";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { ClipboardCopy, MessageSquare, PanelRight, ScrollText, Search } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
+import { agents } from "@/paseo/chat";
+import { finds, toggleFind } from "@/paseo/find";
 import { setChat, setPanel } from "@/shell/state";
 
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
@@ -15,7 +17,10 @@ import { setChat, setPanel } from "@/shell/state";
 const item =
   "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
-/** The line, as the trigger, and the menu it holds: the chat, the brief, every leg, the key copied. */
+/**
+ * The line, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
+ * find-in-chat back somewhere less visible"), the brief, every leg, the key copied.
+ */
 export function RowMenu({
   project,
   slug,
@@ -31,6 +36,19 @@ export function RowMenu({
   const swiper = useResource(swipe);
   const chat = useRun(setChat);
   const panel = useRun(setPanel);
+  const lead = useData(
+    agents,
+    (list) =>
+      list.find(
+        (agent) =>
+          agent.labels.role === "lead" &&
+          agent.labels.project === project &&
+          agent.labels.mission === slug &&
+          agent.status !== "closed",
+      )?.id ?? "",
+  );
+  const finding = useData(finds.of({ agent: lead }));
+  const find = useRun(toggleFind);
   const params = { project, slug };
 
   return (
@@ -53,6 +71,19 @@ export function RowMenu({
               <MessageSquare />
               The chat
             </ContextMenu.Item>
+            {lead ? (
+              <ContextMenu.Item
+                className={item}
+                onClick={() => {
+                  chat.run({ input: true });
+                  if (!finding) find.run({ input: { agent: lead } });
+                  void navigate({ to: "/m/$project/$slug", params });
+                }}
+              >
+                <Search />
+                Find in chat
+              </ContextMenu.Item>
+            ) : null}
             <ContextMenu.Item
               className={item}
               onClick={() => {
