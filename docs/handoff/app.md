@@ -157,6 +157,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   a lead's ask into the question (a sentence with "?", or after "ASK:"), its context (muted) and labelled parts
   (Pick, A-F, Reason, Cost, Until then, Other, Or) as rows, the pick marked; AskText draws it on Home, Asks and the
   progress. A text with no labels stays one paragraph.
+- The chat follows again after a drop (12-13; the human: "The chat spinner seems to be spinning only but not
+  streaming"): a phone's link dropped (browser logs: rpc fault link on agent.follow), and feed.ts opened again only
+  on visibilitychange. Now a stream that ends or fails, or a read that fails, opens again after 1, 2, 4 ... 30 s while
+  the chat shows (feed.lost), and catches up from its cursor.
 - Chat first (12-13; the human: "When opening a mission, if there's a lead, open the session with the lead ...
   swipe ... still go to detail, that gives side by side details to work on"): src/chats/mission-chat.tsx. With a
   lead, a mission opens on its chat (shell.chat starts true; the loader sets it again); a swipe to the left shows

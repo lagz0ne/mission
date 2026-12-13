@@ -63,6 +63,8 @@ const timeline = (item: object) => ({ type: "timeline", provider: "claude", item
 
 /** A daemon with one agent; `emit` sends a stream event to whoever follows it. */
 function fakeDaemon(down = false) {
+  // the daemon's timelines out of reach now; the test brings them back
+  const reach = { down };
   const listeners = new Set<(message: TimelineMessage) => void>();
   const reads = { timeline: 0 };
   // what came while the tab hid, the cursors the chat read after, and whether the daemon lost that cursor
@@ -77,7 +79,7 @@ function fakeDaemon(down = false) {
   const side = fakeLink([entry], down, {
     timeline: async (_agent, _limit, after, earlier) => {
       reads.timeline += 1;
-      if (down) return fail();
+      if (reach.down) return fail();
       if (earlier) {
         behind.push(earlier);
         return before[earlier.seq];
@@ -118,6 +120,7 @@ function fakeDaemon(down = false) {
     daemon,
     sent: side.sent,
     reads,
+    reach,
     later,
     asked,
     lost,
@@ -502,6 +505,23 @@ test("a chat out of reach says why", async () => {
   await tab.draw();
 
   expect(live.resolve(feeds.of({ agent: "a1" })).get()).toMatchObject({ state: "out" });
+  chat.release();
+  await live.close();
+});
+
+test("a chat out of reach tries again by itself: back in reach, it reads and follows again", async () => {
+  const fake = fakeDaemon(true);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  const state = () => live.resolve(feeds.of({ agent: "a1" })).get();
+  expect(state()).toMatchObject({ state: "out" });
+
+  // the link comes back (a phone awake again): within a try or two the chat reads, with no hide and show
+  fake.reach.down = false;
+  await expect.poll(() => state()?.state, { timeout: 5_000 }).toBe("live");
+  await expect.poll(() => chat.order(), { timeout: 5_000 }).toBe("10 11");
+
   chat.release();
   await live.close();
 });

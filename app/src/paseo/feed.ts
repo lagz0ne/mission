@@ -118,6 +118,9 @@ export const follow = resource({
     let reading: Promise<boolean> | undefined;
     let told: Pick<Feed, "state" | "error"> = { state: "live", error: "" };
     let away = false;
+    // a link that dropped: how many tries since a message last came, and the next try
+    let tries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
       agent,
@@ -268,7 +271,10 @@ export const follow = resource({
         const caught = await feed.caught();
         const page = caught ?? (await feed.ask());
         if (mine !== opened) return false;
-        if (typeof page === "string") return void feed.tell({ state: "out", error: page });
+        if (typeof page === "string") {
+          feed.lost(mine);
+          return void feed.tell({ state: "out", error: page });
+        }
 
         if (caught) feed.catchUp(page);
         else feed.replace(page);
@@ -307,6 +313,7 @@ export const follow = resource({
       },
 
       receive: (message: TimelineMessage) => {
+        tries = 0;
         pending.push(message);
         if (loaded && !cancel) cancel = screen.frame(feed.flush);
       },
@@ -321,6 +328,22 @@ export const follow = resource({
 
         cancel?.();
         cancel = undefined;
+
+        clearTimeout(retry);
+        retry = undefined;
+      },
+
+      // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, at
+      // once and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile.
+      lost: (mine: number) => {
+        if (mine !== opened) return;
+
+        clearTimeout(retry);
+        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
+        tries += 1;
+        retry = setTimeout(() => {
+          if (mine === opened && screen.visible()) void feed.open();
+        }, wait);
       },
 
       // The agent's stream through Mission's server, until the feed pauses or opens again.
@@ -339,10 +362,14 @@ export const follow = resource({
       open: async () => {
         feed.pause();
         const mine = opened;
-        // a stream that fails says so as the page does: the chat is out of reach
-        void feed.listen(mine).catch((error: unknown) => {
-          if (mine === opened) feed.tell({ state: "out", error: String(error) });
-        });
+        // a stream that fails says so as the page does: the chat is out of reach; one that ends or fails opens again
+        void feed.listen(mine).then(
+          () => feed.lost(mine),
+          (error: unknown) => {
+            if (mine === opened) feed.tell({ state: "out", error: String(error) });
+            feed.lost(mine);
+          },
+        );
 
         if (!(await feed.read(mine))) return;
 
