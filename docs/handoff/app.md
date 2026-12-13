@@ -278,6 +278,17 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Find, out of sight (12-13, polish.find, d260f99): ⌘F (Ctrl+F) on a mission's chat opens the chat's find bar
   (mission-chat.tsx ChatPane, a window keydown); open, the keys put the cursor back in its field. Held, a mission's
   line has "Find in chat" after "The chat" when it has a lead (board/row-menu.tsx).
+- Version (12-13, version, 44edb10; the human: "version onto splash page and a banner on version gap so i can update"):
+  each build stamps the page (vite.config.ts missionBuild, %MISSION_BUILD% in cmds/index.html) with its UTC time as
+  CalVer, 2026.12.13-1531. The page's splash shows it until React draws over #app; Settings > App > Version too. The
+  server reads the stamp of the page it serves into a live cell (src/shell/build.ts, builds.live, buildServer); a tab
+  whose meta names another stamp shows UpdateBanner over the screen (Update = forceUpdate, then reload). A tab on a
+  build before 44edb10 has no banner: it needs one reload first.
+- Status bar (12-13, version): installed (display-mode standalone) the page adds viewport-fit=cover; the frame keeps a
+  bg-card strip of env(safe-area-inset-top), the phone's menu and the signed-out line start below it. Chrome on Android
+  draws an installed app under the status bar only with chrome://flags/#web-app-short-edges-cutout-mode ("Standalone
+  also enabled") for now; elsewhere the inset is 0 and nothing changes. Probes: set APP_INSPECT_SOCKET to a /tmp path,
+  or the probe server takes the live server's inspect socket (a restart gives it back).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
