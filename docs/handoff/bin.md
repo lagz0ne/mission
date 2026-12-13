@@ -9,10 +9,15 @@ No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
 
 ## Done
 - Catch-up with the frozen bash (claim/free/who, retire, rules, road --all); golden re-recorded from it: 45 cases.
-- The core on Tinker (@tinkered/core 0.36.12): `src/mission/*` (each command and helper is an operation of the
+- The core on Tinker (@tinkered/core 0.45.0 since 12-13, the human's yes; built on 0.36.12): `src/mission/*` (each command and helper is an operation of the
   capsule `mission`), `cmds/mission.ts` (the seam), `cmds/host.ts` (disk, processes), `cmds/link.ts` (Paseo).
   `bunx tinker check`: OK (types, lint, rules, graph, tests, exits, effects). Golden through a real scope
-  (`test/tinker/golden.test.ts`): 45/45. Full suite: 367/367 (offload).
+  (`test/tinker/golden.test.ts`): 45/45. Full suite: 481/481 (offload, 12-13).
+- Tinker 0.45.0 (12-13): no casts, no plain helpers (they live in resources: `claims.changes`, `lead.git`, `landed`,
+  `ledger.smoke`, `askedAgo` and `wrapWords` in `text`). Closures inside a run that read names around them carry
+  `// tinker-gap: G1` (`docs/tinker-gaps.md`, lagz0ne/tinkered#134): remove the markers when it is fixed.
+  `tinker.json` tests run `test/worktree.test.ts` too: it reaches the worktree exits. Bench vs the 0.36.12 bin
+  (median of 10): the same within noise, outputs equal.
 - Telemetry: `src/telemetry/index.ts`, `cmds/spool.ts`. One spool line per command, a detached sender at most every
   30 s. Sinks in `~/.config/mission/config.json` ("telemetry": logs, metrics, traces URLs), never in the repo.
   `MISSION_TELEMETRY=off` turns it off for one call.
@@ -77,6 +82,9 @@ Nothing. Every leg of the road is done; the mission waits for the human to retir
 Nothing.
 
 ## Traps
+- The real daemon opener (`cmds/mission.ts`, `host.daemon`) is under no test: the tests use a made-up Paseo. After a
+  change there, run the bench: its "equal output" column shows a broken status or board (12-13: an async opener printed
+  "mission: [object Promise]" with 481 tests green).
 - Hooks call `mission` with a 20 s timeout. Keep each read command fast and quiet on stderr.
 - One request to the Victoria host takes about 420 ms: never on the path of a command.
 - VictoriaMetrics hides the last 30 s from an instant query (latency offset): wait before you check a new sample.

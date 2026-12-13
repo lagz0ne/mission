@@ -2,10 +2,12 @@
 // how long the ask has waited, and a leg that starts while its ask is open brings the question back.
 import { describe, expect, test } from "bun:test";
 
+import { capsule, createScope, operation } from "@tinkered/core";
+
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { askedAgo as coreAgo } from "../server/core/ledger-cmds.ts";
-import { askedAgo } from "../src/mission/ledger-cmds.ts";
+import { text } from "../src/mission/text.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { buildWorld, fixtures, NOW, settle, STATE, worldConfig } from "./world.ts";
@@ -93,11 +95,15 @@ describe("leg six: questions that shape the road", () => {
     expect(viaApp[4]).toContain("eval waits on data (ask, asked 26h ago)");
     expect(viaApp[5]).toContain("◀ waits on you · asked 2d ago\n");
   });
-  test("the age, in both copies: minutes, hours up to 47, then days; nothing under a minute, in the future or with no time", () => {
+  test("the age, in both copies: minutes, hours up to 47, then days; nothing under a minute, in the future or with no time", async () => {
+    const ago = operation({ label: "test.ago", depends: { text }, run: ({ text: t }, { input }: { input: [string, number] }) => t.askedAgo(...input) });
+    const probe = capsule({ label: "probe", exports: { ago } })(), live = await createScope({ capsules: [probe] }).ready;
+    const askedAgo = async (since: string, now: number): Promise<string> => live.run(probe.ago, { input: [since, now] });
     const T = Date.parse("2026-12-01T00:00:00Z"), at = (ms: number) => T + ms;
     const cases: [number, string][] = [[0, ""], [59_000, ""], [60_000, "1m"], [59 * 60_000, "59m"], [60 * 60_000, "1h"], [47 * H + 59 * 60_000, "47h"], [48 * H, "2d"], [-60_000, ""]];
-    for (const [ms, want] of cases) { expect(askedAgo("2026-12-01T00:00:00Z", at(ms))).toBe(want); expect(coreAgo("2026-12-01T00:00:00Z", at(ms))).toBe(want); }
-    expect(askedAgo("", T)).toBe(""); expect(coreAgo("", T)).toBe("");
+    for (const [ms, want] of cases) { expect(await askedAgo("2026-12-01T00:00:00Z", at(ms))).toBe(want); expect(coreAgo("2026-12-01T00:00:00Z", at(ms))).toBe(want); }
+    expect(await askedAgo("", T)).toBe(""); expect(coreAgo("", T)).toBe("");
+    await live.close();
   });
   test("every road of the test world: the binary and the plugin core print the same, ages and all", async () => {
     buildWorld();

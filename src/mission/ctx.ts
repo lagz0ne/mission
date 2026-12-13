@@ -9,6 +9,9 @@ import { text } from "./text.ts";
  *  wt: its worktree ("" or none: it works in the project folder). */
 export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string; br?: string }
 
+/** A ledger line as JSON.parse gives it: its fields read as unknown, each narrowed where it is used. */
+type RawLine = { kind?: unknown; stream?: unknown; text?: unknown } | null;
+
 /** The ledger file of a mission. */
 export const lfile = operation({
   label: "ctx.lfile",
@@ -44,9 +47,9 @@ export const worktreeOf = operation({
     if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return none;
     for (const l of host.get().linesFromEnd(f)) {
       if (!l.includes('"worktree')) continue;
-      let x: Record<string, unknown>;
-      try { x = JSON.parse(l) as Record<string, unknown>; } catch { continue; }
-      if (x.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
+      let x: RawLine;
+      try { x = JSON.parse(l); } catch { continue; }
+      if (x?.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
       if (x.text.startsWith("worktree gone: ")) return none;
       const hit = /^worktree: (.+) on (\S+)$/.exec(x.text);
       if (hit) return { dir: hit[1] ?? "", br: hit[2] ?? "" };
@@ -66,8 +69,8 @@ export const worktreeMade = operation({
     for (const l of host.get().linesFromEnd(f)) {
       if (!l.includes('"worktree made: ')) continue;
       try {
-        const x = JSON.parse(l) as Record<string, unknown>;
-        const hit = x.kind === "step" && x.stream === "-" && typeof x.text === "string" ? /^worktree made: (.+) on \S+; /.exec(x.text) : null;
+        const x: RawLine = JSON.parse(l);
+        const hit = x?.kind === "step" && x.stream === "-" && typeof x.text === "string" ? /^worktree made: (.+) on \S+; /.exec(x.text) : null;
         if (hit) return hit[1] ?? "";
       } catch { /* not JSON */ }
     }
@@ -87,6 +90,7 @@ export const split = operation({
     const m: Mission = { p, s, dir, hd: s === "reporter" ? `${cfg.ledgerDir}/_reporter/${p}` : dir };
     const h = host.get();
     // the mission as it works now: in its worktree while that is there (its own page and handoff too: MT3)
+    // tinker-gap: G1
     const inWt = (): Mission => { const { dir: wt, br } = worktreeOf.run({ input: m }); return wt !== "" && h.exists(wt) ? { ...m, dir: wt, hd: wt, wt, br } : m; };
     if (s === "reporter" || h.exists(`${cfg.ledgerDir}/${p}/${s}.jsonl`) || h.exists(`${dir}/docs/handoff/${s}.md`)) return inWt();
     let q = "";
@@ -169,7 +173,7 @@ export const agentIndex = operation({
       try {
         const r: unknown = JSON.parse(h.read(f) ?? ""), l = t.get(r, "labels"), role = t.get(l, "role"), p = t.get(l, "project");
         facts = { bad: false, live: t.get(r, "archivedAt") == null, role: typeof role === "string" ? role : "", project: p == null ? "" : t.S(p),
-          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: ((g) => (typeof g === "number" ? String(g) : t.str(g)))(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
+          mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: typeof t.get(l, "gen") === "number" ? String(t.get(l, "gen")) : t.str(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
       } catch { /* bad stays true */ }
       out.push(facts);
       changed = true;

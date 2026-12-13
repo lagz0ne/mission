@@ -49,6 +49,22 @@ export const text = resource({
       },
       unique: (xs: readonly string[]): string[] => [...new Set(xs)].sort(order.cmp),
       last: <T>(xs: readonly T[]): T | null => xs[xs.length - 1] ?? null,
+      /** How long ago a time was, short: 5m, 3h, 2d; "" for no time or one in the future. */
+      askedAgo: (since: string, now: number): string => {
+        const ms = now - Date.parse(since);
+        if (Number.isNaN(ms) || ms < 0) return "";
+        const m = Math.floor(ms / 60000);
+        return m < 1 ? "" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+      },
+      /** The words of a text in lines of at most n signs (code points), as the road wraps an ask. */
+      wrapWords: (s: string, n: number): string[] => {
+        const out = [""];
+        for (const x of s.split(" ").filter((y) => y !== "")) {
+          const l = out[out.length - 1] ?? "", ll = Array.from(l).length;
+          if (ll === 0) out[out.length - 1] = x; else if (ll + 1 + Array.from(x).length > n) out.push(x); else out[out.length - 1] = l + " " + x;
+        }
+        return out.filter((y) => y !== "");
+      },
       /** jq @tsv read by bash "IFS=<tab> read -r a b c" */
       tsvRead: (fields: readonly unknown[], n: number): string[] => {
         const esc = (v: unknown): string => (v == null ? "" : String(v).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r"));

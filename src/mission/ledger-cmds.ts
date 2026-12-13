@@ -5,7 +5,7 @@ import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
-import { notLanded, notLandedLine } from "./landed.ts";
+import { landed } from "./landed.ts";
 import { text } from "./text.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 
@@ -30,21 +30,21 @@ export const runCheck = operation({
  *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
 export const addResult = operation({
   label: "ledger.addResult",
-  depends: { cfg, host: host.required, text, actor, lfile, append },
-  run: async ({ cfg, host, text: t, actor, lfile, append }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: { rc: number; out: string } }>): Promise<string> => {
+  depends: { cfg, host: host.required, text, actor, lfile, append, landed },
+  run: async ({ cfg, host, text: t, actor, lfile, append, landed }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: { rc: number; out: string } }>): Promise<string> => {
     const { m, r } = input;
     let ev = t.last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
     if (ev.startsWith("~")) ev = cfg.home + ev.slice(1);
     if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
     // the hash of the bytes of the file (a screenshot is no text), as sha256sum gives it
     const sha = ev !== "" ? host.get().sha256(ev)?.slice(0, 16) ?? "" : "";
-    const why = r.rc === 0 && m.wt ? await notLanded(host.get(), m.wt, input.cmd, ev) : "";
+    const why = r.rc === 0 && m.wt ? await landed.notLanded(m.wt, input.cmd, ev) : "";
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
       proof: input.pk, ran: input.cmd, when: input.when, out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
       ...(why !== "" ? { landed: false } : {}),
     } } });
-    return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
+    return why !== "" ? landed.notLandedLine(m.wt ?? "", why) : "";
   },
 });
 
@@ -170,22 +170,6 @@ export const cmdLedger = operation({
 
 /** A stream that proves item n of Done when: dw.<n>, n from 1. */
 const DW = /^dw\.[1-9]\d*$/;
-/** How long ago a time was, short: 5m, 3h, 2d; "" for no time or one in the future. */
-export const askedAgo = (since: string, now: number): string => {
-  const ms = now - Date.parse(since);
-  if (Number.isNaN(ms) || ms < 0) return "";
-  const m = Math.floor(ms / 60000);
-  return m < 1 ? "" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
-};
-/** The words of a text in lines of at most n signs, as the road wraps an ask. */
-const wrapWords = (t: { clen: (s: string) => number }, s: string, n: number): string[] => {
-  const out = [""];
-  for (const x of s.split(" ").filter((y) => y !== "")) {
-    const l = out[out.length - 1] ?? "";
-    if (t.clen(l) === 0) out[out.length - 1] = x; else if (t.clen(l) + 1 + t.clen(x) > n) out.push(x); else out[out.length - 1] = l + " " + x;
-  }
-  return out.filter((y) => y !== "");
-};
 
 /** The mission page that the handoff file names ("Mission page: `docs/missions/x.md`"), its text ("" when it cannot be
  *  read) and the first line of each item of its Done when, cut to 110 signs. */
@@ -245,7 +229,7 @@ export const cmdLeg = operation({
     if (state === "now") {
       const me = d.legs.run({ input: [...lines, line] }).find((l) => l.leg === id), ak = me?.waits ? all.find((l) => l.leg === me.waits) : undefined;
       if (ak?.state === "ask") {
-        const a = askedAgo(ak.since, clock.currentTimeMillis());
+        const a = t.askedAgo(ak.since, clock.currentTimeMillis());
         d.host.get().out(`${id} waits on ${ak.leg} (ask${a === "" ? "" : `, asked ${a} ago`}): ask the human again now, in full. The question:\n  ${t.oneLine(t.txt(ak.text), 400)}\n`);
       }
     }
@@ -266,8 +250,9 @@ export const cmdLeg = operation({
         h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path)));
         // each item with the last result of its stream dw.<n>: what code says, before anyone judges
         const all2 = [...lines, line], dw = new Map(d.lstate.run({ input: all2 }).filter((x) => DW.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
-        const good = (x: StreamState | undefined): boolean => x?.res === "ok" && x.res_proof === "behavior";  // as proven on the road
+        // tinker-gap: G1
         const said = (s: string): string => t.S(t.last(lines.filter((l) => l.stream === s && l.kind === "open"))?.text ?? "");
+        // tinker-gap: G1
         const mark = (n: number): string => {
           const x = dw.get(n);
           if (!x) return `·  no stream dw.${n}`;
@@ -275,7 +260,7 @@ export const cmdLeg = operation({
           if (x.check === "") return `·  dw.${n} has no check`;
           if (x.proof === "todo") return `·  dw.${n} is a step you do (tool:): no run proves it`;
           if (x.res === "") return `·  dw.${n} not run since its check was set: --verify`;
-          if (good(x)) return `✔  dw.${n} ok ${x.res_proof} ${at}`;
+          if (x.res === "ok" && x.res_proof === "behavior") return `✔  dw.${n} ok ${x.res_proof} ${at}`;
           if (x.res === "ok") return `✔? dw.${n} ok ${x.res_proof} ${at}: ${x.res_proof === "unlanded" ? "the work was not on origin/main yet" : `${x.res_proof === "fact" ? "git state" : "a file or a word exists"}, not a run of the tests or the app`}`;
           return `✖  dw.${n} ${x.res} ${at}`;
         };
@@ -284,11 +269,14 @@ export const cmdLeg = operation({
         // compare (CI ok) keeps its place. A stream that names another item does not count for this one.
         const STOP = new Set(["the", "and", "for", "with", "are", "its", "that", "this", "from", "has", "have", "not", "all", "any", "one", "can", "when", "into", "each",
           "should", "must", "does", "then", "there", "will", "was", "were", "been", "also", "only", "just", "more", "than", "them", "they", "our", "your", "you"]);
-        const n = pg.items.length, norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        const n = pg.items.length, NONWORD = /[^\p{L}\p{N}]+/gu;
+        // tinker-gap: G1
         const words = (s: string): string[] => [...new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])].filter((w) => !STOP.has(w));
+        // tinker-gap: G1
         const score = (item: string, i: number, k: number): number => {
           const s = said(`dw.${k}`), place = k === i + 1 ? 0.001 : 0;
-          if (norm(item) !== "" && norm(item) === norm(s)) return 2 + place;
+          const ni = item.toLowerCase().replace(NONWORD, " ").trim();
+          if (ni !== "" && ni === s.toLowerCase().replace(NONWORD, " ").trim()) return 2 + place;
           const wi = words(item), ws = words(s);
           if (wi.length === 0 || ws.length === 0) return place > 0 ? place : 0;
           const both = wi.filter((x) => ws.includes(x)).length;
@@ -297,7 +285,7 @@ export const cmdLeg = operation({
         const pairs = pg.items.flatMap((x, i) => [...dw.keys()].map((k) => ({ i, k, s: score(x, i, k) }))).filter((p) => p.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
         const of: (number | undefined)[] = pg.items.map(() => undefined), used = new Set<number>();
         for (const p of pairs) if (of[p.i] === undefined && !used.has(p.k)) { of[p.i] = p.k; used.add(p.k); }
-        const ok = of.filter((k) => k !== undefined && good(dw.get(k))).length;
+        const ok = of.filter((k) => k !== undefined && dw.get(k)?.res === "ok" && dw.get(k)?.res_proof === "behavior").length;  // as proven on the road
         const row = (x: string, i: number): string[] => {
           const k = of[i], at = `  ${i + 1}. ${t.cut(x, 70)}  `;
           if (k === undefined) return dw.has(i + 1) ? [`${at}?  dw.${i + 1} names another item: close it and open it again with this item's words (the check can stay)`, `       dw.${i + 1}: ${t.oneLine(t.txt(said(`dw.${i + 1}`)), 70)}`] : [`${at}${mark(i + 1)}`];
@@ -384,7 +372,8 @@ export const roadLines = operation({
     const hide = all || old.length < 2 ? [] : old;
     const ps = `${m.p}/${m.s}`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
-    const asked = (g: Leg): string => { const a = askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
+    // tinker-gap: G1
+    const asked = (g: Leg): string => { const a = t.askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
     const hit = /Mission page: `([^`\n]*)`/.exec(d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
     const mp = hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
@@ -412,7 +401,7 @@ export const roadLines = operation({
         for (const l of wrapped.filter((y) => y !== "")) out.push(ind + l);
         // the legs its answer moves (--waits; leg six, 12-08)
         const sh = R.filter((l) => l.waits === g.leg && l.state !== "done");
-        if (sh.length > 0) for (const l of wrapWords(t, `shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
+        if (sh.length > 0) for (const l of t.wrapWords(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
       }
       for (const x of O) {
         if (homes.get(x.stream) !== g.leg) continue;

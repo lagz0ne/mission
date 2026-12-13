@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { daemonPort } from "../server/daemon-port.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
@@ -39,7 +40,7 @@ const worktrees: Record<string, { setup: string }> = {};
 if (Array.isArray(raw.worktrees)) { for (const p of raw.worktrees) if (typeof p === "string" && p !== "") worktrees[p] = { setup: "" }; }
 else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const [p, x] of Object.entries(raw.worktrees)) {
   if (x === false) continue;
-  const s = x !== null && typeof x === "object" ? (x as Record<string, unknown>).setup : undefined;
+  const s = x !== null && typeof x === "object" && "setup" in x ? x.setup : undefined;
   worktrees[p] = { setup: typeof s === "string" ? s : "" };
 }
 const cfg: Config = {
@@ -79,12 +80,12 @@ if (env.MISSION_SHIP === "1") {
   process.exit(0);
 }
 
-// The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo.
+// The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo. daemon-port.ts
+// is small: the Paseo client it uses loads only when it opens.
 const daemon = resource({
   label: "host.daemon",
   factory: (): Opener => ({
     open: async () => {
-      const { daemonPort } = await import("../server/daemon-port.ts");
       const d = await daemonPort({ ...cfg, socket: "" }, env);
       return { port: d.port, close: d.close };
     },

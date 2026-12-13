@@ -1,10 +1,11 @@
 {
-  "tests": "bun test test/tinker",
+  "tests": "bun test test/tinker test/worktree.test.ts",
   "plain": {
     "entries": {
       "src/telemetry/index.ts": {
         "export": "the span sink of Observe.Config: Core calls it as each span ends (event.tap in the start hook)"
       }
     }
-  }
+  },
+  "gaps": "docs/tinker-gaps.md"
 }

@@ -1,5 +1,5 @@
 // The ledger: one append-only JSONL file for each mission. These operations read it; none rewrites a line.
-import { operation } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 
 import { host } from "./deps.ts";
 import { text } from "./text.ts";
@@ -44,31 +44,39 @@ const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl
 const LEAD = new Set(["if", "then", "do", "else", "elif", "while", "until", "!", "time", "env", "exec", "nohup", "{"]);
 const RUNNER = new Set(["bash", "sh", "zsh", "node", "bun", "deno", "tsx", "python", "python3", "make", "just", "npx", "bunx", "npm", "pnpm", "yarn", "docker", "podman"]);
 const SUB = new Set(["run", "exec", "compose", "x", "dlx"]);
-const runsSmoke = (check: string): boolean => check.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, " ")
-  .split(/\n|\\n|;|&&|\|\||\||\(|\)|`|\$\(/).some((cmd) => {
-    const w = cmd.trim().split(/\s+/).filter((x) => x !== "");
-    let i = 0;
-    for (;;) {
-      const x = w[i] ?? "";
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || LEAD.has(x)) i++;
-      else if (x === "timeout") i += /^\d/.test(w[i + 1] ?? "") ? 2 : 1;
-      else break;
-    }
-    const prog = w[i] ?? "", isWord = (x: string): boolean => /smoke|e2e/.test(x) && !x.includes("=");
-    if (isWord(prog)) return true;
-    if (!RUNNER.has(prog.replace(/.*\//, ""))) return false;
-    let j = i + 1;
-    while (j < w.length && ((w[j] ?? "").startsWith("-") || SUB.has(w[j] ?? ""))) j++;
-    return isWord(w[j] ?? "");
-  });
+/** Whether a check runs smoke or e2e as a command (see above). */
+const smoke = resource({
+  label: "ledger.smoke",
+  factory: () => ({
+    runs: (check: string): boolean => check.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, " ")
+      .split(/\n|\\n|;|&&|\|\||\||\(|\)|`|\$\(/).some((cmd) => {
+        const w = cmd.trim().split(/\s+/).filter((x) => x !== "");
+        let i = 0;
+        for (;;) {
+          const x = w[i] ?? "";
+          if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || LEAD.has(x)) i++;
+          else if (x === "timeout") i += /^\d/.test(w[i + 1] ?? "") ? 2 : 1;
+          else break;
+        }
+        const prog = w[i] ?? "";
+        if (/smoke|e2e/.test(prog) && !prog.includes("=")) return true;
+        if (!RUNNER.has(prog.replace(/.*\//, ""))) return false;
+        let j = i + 1;
+        while (j < w.length && ((w[j] ?? "").startsWith("-") || SUB.has(w[j] ?? ""))) j++;
+        const sub = w[j] ?? "";
+        return /smoke|e2e/.test(sub) && !sub.includes("=");
+      }),
+  }),
+});
 const FACT = /git (log|merge-base|cat-file|rev-parse|branch --contains|tag --contains)|(^|[^a-z0-9])gh /;
 /** The proof kind of a check: behavior (runs tests or the app), fact (git state), proxy (a file or a word exists), todo (tool: step). */
 export const pkind = operation({
   label: "ledger.pkind",
-  run: (_, { input }: { input: string }): Proof => {
+  depends: { smoke },
+  run: ({ smoke }, { input }: { input: string }): Proof => {
     if (input === "") return "none";
     if (input.startsWith("tool:")) return "todo";
-    if (BEHAVIOR.test(input) || runsSmoke(input)) return "behavior";
+    if (BEHAVIOR.test(input) || smoke.runs(input)) return "behavior";
     if (FACT.test(input)) return "fact";
     return "proxy";
   },

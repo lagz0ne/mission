@@ -16,10 +16,12 @@ card.range value writes{}
 card.sl value writes{}
 claims.active value writes{}
 claims.canon value writes{}
+claims.changedIn value writes{}
 claims.cpath value writes{}
 claims.liveLeads value writes{}
 claims.of value writes{}
 claims.read value writes{}
+claims.worktreeRoot value writes{}
 cmd.adopt value writes{}
 cmd.board value writes{}
 cmd.card value writes{}
@@ -41,6 +43,7 @@ cmd.send value writes{}
 cmd.start value writes{}
 cmd.status value writes{}
 cmd.who value writes{}
+cmd.worktree value writes{}
 ctx.actor value writes{}
 ctx.agentFiles value writes{}
 ctx.agentIndex value writes{}
@@ -51,6 +54,8 @@ ctx.globLedgers value writes{}
 ctx.lfile value writes{}
 ctx.scope value writes{}
 ctx.split value writes{}
+ctx.worktreeMade value writes{}
+ctx.worktreeOf value writes{}
 doctor.audit value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
@@ -60,9 +65,13 @@ lead.leadsOrNone value writes{}
 lead.lock value writes{}
 lead.meta value writes{}
 lead.mtag value writes{}
+lead.nextGen value writes{}
+lead.noHandoff value writes{}
 lead.one value writes{}
 lead.spawn value writes{}
 lead.taken value writes{}
+lead.unlanded value writes{}
+lead.worktree value writes{}
 lead.ws value writes{}
 lead.wsOld value writes{}
 ledger.add value writes{}
@@ -75,6 +84,7 @@ ledger.legOf value writes{}
 ledger.legSpan value writes{}
 ledger.legs value writes{}
 ledger.lstate value writes{}
+ledger.missionPage value writes{}
 ledger.pkind value writes{}
 ledger.proven value writes{}
 ledger.read value writes{}

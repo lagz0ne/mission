@@ -1,94 +1,116 @@
-# tinker.graph 3
-agents.contextTokens exits{value} faults{} reads{?} writes{?} calls{ctx.agentRecords} uses{?,mission.text}
-agents.keyOf exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-agents.lsRows exits{value} faults{} reads{} writes{} calls{} uses{}
-agents.wsFind exits{value} faults{} reads{?} writes{} calls{agents.keyOf} uses{mission.text}
-board.cardState exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text}
-board.fresh exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text}
-board.row exits{value} faults{} reads{?} writes{} calls{agents.contextTokens,ctx.lfile,ctx.split,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{mission.order,mission.text}
-board.since exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-card.after exits{value} faults{} reads{} writes{} calls{} uses{}
-card.age exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-card.hits exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-card.hm exits{value} faults{} reads{?} writes{} calls{card.sl} uses{mission.text}
-card.lint exits{value} faults{} reads{?} writes{} calls{card.after,card.hits,card.range} uses{?,mission.text}
-card.range exits{value} faults{} reads{} writes{} calls{} uses{}
-card.sl exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-claims.active exits{value} faults{} reads{} writes{} calls{} uses{mission.order}
-claims.canon exits{value} faults{} reads{?} writes{} calls{} uses{?}
-claims.cpath exits{value} faults{} reads{?} writes{?} calls{claims.canon} uses{}
-claims.liveLeads exits{value} faults{} reads{} writes{} calls{ctx.agentIndex} uses{}
-claims.of exits{value} faults{} reads{?} writes{?} calls{claims.read,ctx.globLedgers} uses{}
-claims.read exits{value} faults{} reads{} writes{} calls{claims.active,ledger.read} uses{}
-cmd.adopt exits{value} faults{} reads{?,mission.caller.get} writes{} calls{agents.lsRows,agents.wsFind,ctx.split,lead.lock,lead.meta,lead.mtag,lead.taken} uses{?,mission.text}
-cmd.board exits{value} faults{} reads{?} writes{?} calls{agents.lsRows,board.cardState,board.fresh,board.row,board.since,ledger.legs,ledger.read} uses{?,mission.order,mission.text}
-cmd.card exits{value} faults{} reads{?} writes{?} calls{card.age,card.hm,card.lint,card.sl,ctx.globLedgers,ctx.lfile,ctx.scope,ctx.split,ledger.hasData,ledger.legs,ledger.read,texts.cardFrame} uses{?,mission.text}
-cmd.claim exits{value} faults{} reads{?} writes{?} calls{claims.cpath,claims.liveLeads,claims.of,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text}
-cmd.doctor exits{value} faults{} reads{?} writes{} calls{agents.lsRows,doctor.audit,doctor.lines} uses{?,mission.text}
-cmd.free exits{value} faults{} reads{?} writes{} calls{claims.cpath,claims.read,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text}
-cmd.ledger exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.hasData,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck,ledger.show} uses{?,mission.text}
-cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legSpan,ledger.legs,ledger.read} uses{?,mission.text}
-cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text}
-cmd.list exits{value} faults{} reads{?} writes{?} calls{agents.lsRows} uses{?,mission.text}
-cmd.new exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.spawn,lead.taken,rules.text} uses{}
-cmd.news exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.globLedgers,ctx.lfile,ctx.scope,ledger.append,ledger.read} uses{?,mission.text}
-cmd.note exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text}
-cmd.reporter exits{value} faults{} reads{?} writes{?} calls{ctx.split,lead.leadsOf,lead.spawn,rules.takeover,rules.text} uses{?,mission.text}
-cmd.retire exits{value} faults{} reads{?} writes{?} calls{agents.wsFind,claims.active,ctx.actor,ctx.lfile,ctx.split,lead.dirtyOf,lead.leadsOf,ledger.append,ledger.hasData,ledger.lstate,ledger.read} uses{?,mission.text}
-cmd.road exits{value} faults{} reads{?} writes{} calls{ctx.split,ledger.road} uses{?}
-cmd.rules exits{value} faults{} reads{?} writes{} calls{ctx.split,rules.text} uses{?}
-cmd.send exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{ctx.actor,ctx.agentRecords,ctx.split,lead.one,ledger.append} uses{?,mission.text}
-cmd.start exits{value} faults{} reads{?} writes{} calls{ctx.split,lead.lock,lead.spawn,lead.taken,rules.takeover} uses{?}
-cmd.status exits{value} faults{} reads{?} writes{?} calls{agents.contextTokens,agents.lsRows,ctx.split,ledger.legs,ledger.read,ledger.roadShort} uses{?,mission.text}
-cmd.who exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{claims.canon,claims.cpath,claims.liveLeads,claims.of,ctx.agentRecords,ctx.callerMission} uses{?,mission.text}
-ctx.actor exits{value} faults{} reads{mission.caller.get} writes{} calls{} uses{}
-ctx.agentFiles exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text}
-ctx.agentIndex exits{value} faults{} reads{?} writes{?} calls{ctx.agentFiles} uses{?,mission.text}
-ctx.agentRecords exits{value} faults{} reads{?} writes{} calls{ctx.agentFiles} uses{?,mission.text}
-ctx.callerMission exits{value} faults{} reads{?,mission.caller.get} writes{} calls{ctx.agentRecords} uses{mission.text}
-ctx.globDirs exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text}
-ctx.globLedgers exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text}
-ctx.lfile exits{value} faults{} reads{?} writes{?} calls{} uses{}
-ctx.scope exits{value} faults{} reads{mission.caller.get} writes{} calls{ctx.callerMission} uses{}
-ctx.split exits{value} faults{} reads{?} writes{?} calls{ctx.globDirs} uses{?}
-doctor.audit exits{value} faults{} reads{?} writes{} calls{agents.keyOf,doctor.wsName} uses{mission.text}
-doctor.lines exits{value} faults{} reads{} writes{} calls{} uses{}
-doctor.wsName exits{value} faults{} reads{} writes{} calls{} uses{}
-lead.dirtyOf exits{value} faults{} reads{?} writes{?} calls{ctx.agentRecords,ctx.lfile,ledger.hasData,ledger.read} uses{?,mission.text}
-lead.leadsOf exits{value} faults{} reads{?} writes{} calls{agents.lsRows} uses{?}
-lead.leadsOrNone exits{value} faults{} reads{?} writes{} calls{lead.leadsOf} uses{?}
-lead.lock exits{value} faults{} reads{?} writes{?} calls{} uses{?}
-lead.meta exits{value} faults{} reads{?} writes{} calls{} uses{?}
-lead.mtag exits{value} faults{} reads{?} writes{} calls{lead.meta} uses{?}
-lead.one exits{value} faults{} reads{} writes{} calls{lead.leadsOrNone} uses{}
-lead.spawn exits{value} faults{} reads{?} writes{?} calls{lead.mtag,lead.ws} uses{?}
-lead.taken exits{value} faults{} reads{?} writes{} calls{lead.leadsOf} uses{?,mission.text}
-lead.ws exits{value} faults{} reads{?} writes{} calls{agents.wsFind,lead.meta,lead.wsOld} uses{?}
-lead.wsOld exits{value} faults{} reads{?} writes{?} calls{lead.leadsOf} uses{?}
-ledger.add exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.append,ledger.legs,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck} uses{?,mission.text}
-ledger.addResult exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.lfile,ledger.append} uses{?,mission.text}
-ledger.append exits{value} faults{} reads{?} writes{} calls{} uses{?}
-ledger.hasData exits{value} faults{} reads{?} writes{} calls{} uses{?}
-ledger.homeOf exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{}
-ledger.humanWord exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-ledger.legOf exits{value} faults{} reads{} writes{} calls{} uses{}
-ledger.legSpan exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-ledger.legs exits{value} faults{} reads{?} writes{} calls{} uses{mission.text}
-ledger.lstate exits{value} faults{} reads{?} writes{} calls{ledger.pkind} uses{mission.text}
-ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{}
-ledger.proven exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{}
-ledger.read exits{value} faults{} reads{?} writes{} calls{ledger.hasData} uses{?}
-ledger.road exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.homeOf,ledger.humanWord,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{?,mission.text}
-ledger.roadShort exits{value} faults{} reads{} writes{} calls{} uses{}
-ledger.runCheck exits{value} faults{} reads{?} writes{?} calls{} uses{?}
-ledger.show exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.hasData,ledger.lstate,ledger.read} uses{mission.text}
-mission.main exits{value} faults{} reads{?} writes{mission.caller.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.free,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.who,ledger.add} uses{?}
-rules.takeover exits{value} faults{} reads{} writes{} calls{ledger.road,ledger.show,rules.text} uses{}
-rules.text exits{value} faults{} reads{} writes{} calls{texts.rulesLead,texts.rulesReporter} uses{}
-telemetry.batch exits{value} faults{} reads{?} writes{} calls{} uses{?}
-telemetry.record exits{value} faults{} reads{?,telemetry.kept.get} writes{} calls{} uses{?}
-telemetry.ship exits{value} faults{} reads{?} writes{} calls{telemetry.batch} uses{?}
-texts.cardFrame exits{value} faults{} reads{} writes{} calls{} uses{}
-texts.rulesLead exits{value} faults{} reads{} writes{} calls{} uses{}
-texts.rulesReporter exits{value} faults{} reads{} writes{} calls{} uses{}
+# tinker.graph 4
+agents.contextTokens exits{value} faults{} reads{?} writes{?} calls{ctx.agentRecords} uses{?,mission.text} tree{??(ctx.agentRecords) if ?? for(if) if for(if && if(|| || ||) catch) catch} own{17} depth{4} reach{2} weight{35}
+agents.keyOf exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
+agents.lsRows exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? .filter(.every) .map .sort(||(?? ??)) .map} own{1} depth{2} reach{0} weight{1}
+agents.wsFind exits{value} faults{} reads{?} writes{} calls{agents.keyOf} uses{mission.text} tree{.filter(agents.keyOf) if(.map) ??} own{1} depth{2} reach{1} weight{5}
+board.cardState exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text} tree{if .map(??) .filter(&&) .sort(||(?? ??)) if(.filter) if .find(&&) ?:(??)} own{7} depth{2} reach{0} weight{7}
+board.fresh exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text} tree{?:(?? .filter) for(?? for(|| if && if))} own{12} depth{3} reach{0} weight{12}
+board.row exits{value} faults{} reads{?} writes{} calls{agents.contextTokens,ctx.lfile,ctx.split,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{mission.order,mission.text} tree{ctx.split ledger.read ctx.lfile ledger.lstate ledger.legs .filter .filter(&&) for(?? if) agents.contextTokens .filter .filter(&&(ledger.proven)) .filter .map .filter .map(.filter(|| if ||) ?:(?? ??)) .filter(&& ||) .filter(||(.some(&&))) .map .filter(&&) .filter} own{17} depth{4} reach{14} weight{165}
+board.since exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{if ?:} own{2} depth{1} reach{0} weight{2}
+card.after exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+card.age exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{?:} own{1} depth{1} reach{0} weight{1}
+card.hits exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{??} own{0} depth{0} reach{0} weight{0}
+card.hm exits{value} faults{} reads{?} writes{} calls{card.sl} uses{mission.text} tree{card.sl} own{0} depth{2} reach{1} weight{3}
+card.lint exits{value} faults{} reads{?} writes{} calls{card.after,card.hits,card.range} uses{?,mission.text} tree{|| if ?? .findIndex if(??) for(.findIndex if else else) card.after if if card.range .filter .filter if for(if if) card.range .some if card.range .filter ??(??) && if for(.find if .filter if) card.hits if card.hits .filter if .some if .some if card.after if .some(&&) if .filter if if(.map)} own{33} depth{3} reach{3} weight{43}
+card.range exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(if(if) else(if))} own{10} depth{3} reach{0} weight{10}
+card.sl exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{?:(?:)} own{3} depth{2} reach{0} weight{3}
+claims.active exits{value} faults{} reads{} writes{} calls{} uses{mission.order} tree{for(&& if if for(if else))} own{12} depth{3} reach{0} weight{12}
+claims.canon exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{for(|| if if(||) ?: ??)} own{9} depth{2} reach{0} weight{9}
+claims.changedIn exits{value} faults{} reads{?} writes{?} calls{ctx.worktreeOf} uses{?,claims.changes} tree{if for(if ctx.worktreeOf || if .then(&& ?:)) for(if else(for))} own{18} depth{3} reach{1} weight{40}
+claims.cpath exits{value} faults{} reads{?} writes{?} calls{claims.canon} uses{} tree{if ?: if claims.canon claims.canon ?:(?: ?:(?:)) if if} own{13} depth{3} reach{1} weight{22}
+claims.liveLeads exits{value} faults{} reads{} writes{} calls{ctx.agentIndex} uses{} tree{ctx.agentIndex .some if for(&& if)} own{5} depth{3} reach{2} weight{35}
+claims.of exits{value} faults{} reads{?} writes{?} calls{claims.read,ctx.globLedgers} uses{} tree{ctx.globLedgers for(claims.read for)} own{3} depth{4} reach{5} weight{42}
+claims.read exits{value} faults{} reads{} writes{} calls{claims.active,ledger.read} uses{} tree{??(claims.active ledger.read) catch} own{1} depth{3} reach{3} weight{23}
+claims.worktreeRoot exits{value} faults{} reads{?} writes{} calls{claims.canon} uses{?} tree{|| for(if(if ?? ?:(claims.canon ?:) ?: && if) || if)} own{24} depth{5} reach{1} weight{48}
+cmd.adopt exits{value} faults{} reads{?,mission.caller.get} writes{} calls{agents.wsFind,ctx.split,lead.lock,lead.meta,lead.mtag,lead.nextGen,lead.taken} uses{?,mission.text} tree{if ctx.split if lead.lock lead.taken if lead.nextGen .find ?: agents.wsFind if(.filter(&&) if(lead.meta if) else) else lead.mtag ||} own{14} depth{3} reach{14} weight{114}
+cmd.board exits{value} faults{} reads{?} writes{?} calls{agents.lsRows,board.cardState,board.fresh,board.row,board.since,ledger.legs,ledger.read} uses{?,mission.order,mission.text} tree{?? && if agents.lsRows catch(if) for(?? || && if if board.row) ?:(ledger.read) ledger.legs .filter .map board.fresh .filter for(for(board.cardState ??)) .filter .filter(&&) .groupBy .map .filter .filter .map for(&&(.some) if) .forEach(if) .map .sort(||(?? ??)) .map || for(?:(?:) ?: board.since) for(for(?? if(|| ?:) else(|| ?:(?:) board.since))) if(.sortBy for) else if(for) .filter(.some(&&)) .map(?: ?:) if(for) .flatMap(.map) if(for) .reduce .filter if .filter .map if if .some if} own{77} depth{5} reach{19} weight{345}
+cmd.card exits{value} faults{} reads{?} writes{?} calls{card.age,card.hm,card.lint,card.sl,ctx.globLedgers,ctx.lfile,ctx.scope,ctx.split,ledger.hasData,ledger.legs,ledger.read,texts.cardFrame} uses{?,mission.text} tree{if ctx.split ?? if if if if(card.lint for ?:) if(if ctx.scope texts.cardFrame) if ledger.hasData ctx.lfile if else(ledger.read ctx.lfile ledger.legs .filter(&&(||)) .map .filter .filter .filter(?: && ||) .filter(&&) .findIndex if else(.find if(card.hm card.age) else(card.hm) for(card.hm) .filter(&&) if(for(card.hm))) if else(.map .map(.filter(&&) ?:(card.hm)) for(if(card.hm ?: ?:(card.sl)) else(card.hm card.sl ?? && ?:(card.sl)))) && if(.replace .filter(&&(?? .replace)) for(card.hm || card.sl)) if(.filter if else(for(card.sl)))) ctx.globLedgers for(|| if ledger.read ctx.lfile for(||(??) if card.hm || card.sl) for(if)) if ledger.hasData if(ledger.read .filter(&&(||)) .filter(&&) .filter(&&(||)) .groupBy .map .filter(&&) .map(?:) if && else(card.hm) else(card.hm) else(card.hm) if(for(card.hm ?: card.sl))) if(??) else} own{135} depth{5} reach{20} weight{363}
+cmd.claim exits{value} faults{} reads{?} writes{?} calls{claims.changedIn,claims.cpath,claims.liveLeads,claims.of,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,claims.changes,mission.text} tree{ctx.split if ctx.scope claims.changedIn claims.liveLeads if claims.liveLeads fn(ctx.split catch) for(claims.cpath claims.of for(|| if if else else) for) if(for) ledger.append ctx.lfile ctx.actor for for for(if)} own{26} depth{5} reach{21} weight{235}
+cmd.doctor exits{value} faults{} reads{?} writes{} calls{agents.lsRows,doctor.audit,doctor.lines} uses{?,mission.text} tree{if(doctor.lines doctor.audit for catch(?:) agents.lsRows for(|| if ?? if catch(?:))) doctor.audit catch(?:) doctor.lines for .some ?:} own{29} depth{4} reach{5} weight{109}
+cmd.free exits{value} faults{} reads{?} writes{} calls{claims.cpath,claims.read,ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append} uses{?,mission.text} tree{ctx.split if ctx.scope claims.read ctx.lfile if(if) else(for(claims.cpath if)) ledger.append ctx.lfile ctx.actor} own{10} depth{5} reach{16} weight{154}
+cmd.ledger exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.hasData,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck,ledger.show} uses{?,mission.text} tree{ctx.split for(if else else) ctx.lfile ledger.hasData if ??(ledger.show) for if(ctx.scope catch ledger.lstate ledger.read .filter(|| &&) for(?: if(?: ?:) ledger.pkind ledger.runCheck ?:(ledger.addResult) ?: ?:(?:) if && if) ledger.lstate ledger.read .filter .filter .map .groupBy .map(??) if .some if) if(ledger.lstate ledger.read .filter for)} own{55} depth{5} reach{17} weight{251}
+cmd.leg exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legSpan,ledger.legs,ledger.lstate,ledger.missionPage,ledger.read} uses{?,mission.text} tree{ctx.split if if ?? if if for(&& if if(if) if) ctx.lfile ledger.read ledger.legs if(.filter .map) if &&(.some) if && ||(.some) if(?:) ctx.scope ctx.actor ?: ?: ledger.append if(ledger.legSpan if(?: .map)) ?:(.find) && if if(ledger.legs .find ?:(.find) if(?:)) &&(ledger.legSpan) if(.replace(?:)) ledger.legs .filter(||) ??(.find) && || && if(ledger.missionPage if(?:(?:)) else(.replace(?:) ledger.lstate .filter .map fn(??(.filter(&&))) fn(if ?: if if if && if if(?:(?:))) fn(?? .filter) fn(?: && if || if(?:) .filter && ?:) .flatMap(.map) .filter .sort(||) .map for(&& if) .filter(&&) fn(if(?:) ?:) .filter(&& ||) .sort .map ?: ?:))} own{163} depth{6} reach{17} weight{345}
+cmd.legShow exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ctx.split,ledger.homeOf,ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read} uses{?,mission.text} tree{.filter ctx.split if ledger.read ctx.lfile ledger.legs .filter .map .findLast(&&) ??(?:) if .find if .filter ??(.find) .findIndex ledger.legSpan ?: ?: ?: || if(?: ?: .filter) ?? && if ledger.lstate .findIndex(&&) ?: .filter(&&(ledger.legOf) ||) ?:(.filter(&&(ledger.homeOf .some(ledger.legOf)))) .filter .filter .map(?: ?:(?:(?:))) ?:(.map) ?:(&& ?:) .map && while ?: for(?? .map if) ?: ?: ?: ?:} own{48} depth{4} reach{12} weight{187}
+cmd.list exits{value} faults{} reads{?} writes{?} calls{agents.lsRows} uses{?,mission.text} tree{for(?? .filter(&&) .map .filter for(||(agents.lsRows .map) catch(if))) for} own{13} depth{4} reach{1} weight{16}
+cmd.new exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.nextGen,lead.spawn,lead.taken,lead.worktree,rules.text} uses{} tree{ctx.split lead.lock lead.taken if if lead.worktree lead.nextGen lead.spawn rules.text} own{2} depth{3} reach{25} weight{178}
+cmd.news exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.globLedgers,ctx.lfile,ctx.scope,ledger.append,ledger.read} uses{?,mission.text} tree{|| if if for(if(if) else else(??)) if(ledger.read .filter .map ?:) if ctx.globLedgers for(if ledger.read ctx.lfile .filter(&&) if .filter(&&) for(&& if ?:(?:(?:(?:)))) if) if(ctx.scope ledger.append ctx.actor)} own{49} depth{6} reach{10} weight{118}
+cmd.note exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{ctx.split ?? if if if if ctx.scope ctx.lfile ledger.read ledger.legs .find if if ledger.append ctx.actor .filter(&&) ?:} own{8} depth{4} reach{13} weight{109}
+cmd.reporter exits{value} faults{} reads{?} writes{?} calls{ctx.split,lead.leadsOf,lead.nextGen,lead.spawn,rules.takeover,rules.text} uses{?,mission.text} tree{if ctx.split if lead.leadsOf if(.map) lead.nextGen if(lead.spawn rules.takeover) lead.spawn rules.text} own{4} depth{6} reach{31} weight{370}
+cmd.retire exits{value} faults{} reads{?} writes{?} calls{agents.wsFind,claims.active,ctx.actor,ctx.agentIndex,ctx.lfile,ctx.split,lead.dirtyOf,lead.leadsOf,lead.unlanded,ledger.append,ledger.hasData,ledger.lstate,ledger.missionPage,ledger.read} uses{?,lead.git,mission.text} tree{?? ?? && if else(if ctx.split) lead.leadsOf .map for(if) ctx.lfile ctx.actor ledger.hasData ?:(??(ledger.read .filter(&&))) ctx.agentIndex .filter(&& || &&(.some) ||) .map lead.dirtyOf ledger.hasData ?:(??(claims.active ledger.read)) .filter(??) for for(catch(?:) catch(if)) if(ledger.append .filter) ledger.lstate ledger.read .filter for(if ledger.append) ?:(.map) ledger.append || ?:(ledger.missionPage) ?:(lead.unlanded) ?:(??) && if(agents.wsFind if) || if(?? .retire(ledger.append)) if(for) ?:(??) && ?:(??) if else} own{50} depth{4} reach{21} weight{263}
+cmd.road exits{value} faults{} reads{?} writes{} calls{ctx.split,ledger.road} uses{?} tree{ledger.road ctx.split for} own{1} depth{5} reach{14} weight{190}
+cmd.rules exits{value} faults{} reads{?} writes{} calls{ctx.split,rules.text} uses{?} tree{rules.text ctx.split} own{0} depth{3} reach{6} weight{44}
+cmd.send exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{ctx.actor,ctx.agentRecords,ctx.split,lead.one,ledger.append} uses{?,mission.text} tree{ctx.split for(if else) if lead.one if(ctx.agentRecords if) if(&& if ?: ledger.append ctx.actor ?:) ?? ?:(??)} own{17} depth{5} reach{11} weight{94}
+cmd.start exits{value} faults{} reads{} writes{} calls{ctx.split,lead.lock,lead.nextGen,lead.noHandoff,lead.spawn,lead.taken,lead.worktree,rules.takeover} uses{?} tree{ctx.split lead.noHandoff if lead.lock lead.taken if lead.worktree lead.nextGen lead.spawn rules.takeover} own{2} depth{5} reach{38} weight{352}
+cmd.status exits{value} faults{} reads{?} writes{?} calls{agents.contextTokens,agents.lsRows,ctx.split,ledger.legs,ledger.read,ledger.roadShort} uses{?,lead.git,mission.text} tree{if(ctx.split) .map(?:(??)) agents.lsRows for(?? ledger.roadShort ledger.legs ledger.read ?: agents.contextTokens .map(?:(??)) ctx.split catch(if) if)} own{16} depth{5} reach{11} weight{186}
+cmd.who exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{claims.canon,claims.changedIn,claims.cpath,claims.liveLeads,claims.of,claims.worktreeRoot,ctx.agentRecords,ctx.callerMission} uses{?,claims.changes,mission.text} tree{ctx.callerMission && ?: ?? || if(ctx.agentRecords if if(&& ?:(&& ?:)) else) fn(claims.worktreeRoot if(for(claims.canon ?? if)) if(for(?? if))) claims.canon ?: if(.map(??)) claims.liveLeads fn(if claims.changedIn) if(claims.of for(?:) .map for(.filter .map for(&& if) if(.map)) for) for(?:(claims.canon) ?: claims.cpath claims.of for(||(||) if if else else(||)) for(?:) && if(.map) else)} own{88} depth{5} reach{16} weight{320}
+cmd.worktree exits{value} faults{} reads{?} writes{?} calls{agents.keyOf,ctx.actor,ctx.lfile,ctx.split,ctx.worktreeMade,lead.lock,ledger.append} uses{?,lead.git,mission.text} tree{ctx.split || if if &&(ctx.lfile) if if lead.lock ?? .map(?? ??) .filter ctx.worktreeMade ??(.find(&&) ?:(.find(&&))) ?:(.find) ?:(agents.keyOf) && if ?? if(?? catch(if ?:) ?:) ||(??) if(ledger.append ctx.lfile ctx.actor) if(?:(??))} own{29} depth{3} reach{9} weight{90}
+ctx.actor exits{value} faults{} reads{mission.caller.get} writes{} calls{} uses{} tree{?:(||)} own{2} depth{1} reach{0} weight{2}
+ctx.agentFiles exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text} tree{?? .filter for(?? for(&& if))} own{7} depth{3} reach{0} weight{7}
+ctx.agentIndex exits{value} faults{} reads{?} writes{?} calls{ctx.agentFiles} uses{?,mission.text} tree{?? ?? if(for(if)) catch ctx.agentFiles for(if && if ?? ?: ?: ?? ?: catch) || if} own{23} depth{3} reach{1} weight{30}
+ctx.agentRecords exits{value} faults{} reads{?} writes{} calls{ctx.agentFiles} uses{?,mission.text} tree{?:(ctx.agentFiles .filter ctx.agentFiles) for(?? catch(if))} own{7} depth{4} reach{1} weight{18}
+ctx.callerMission exits{value} faults{} reads{?,mission.caller.get} writes{} calls{ctx.agentRecords} uses{mission.text} tree{fn(?:) ctx.agentRecords ?? if || if(if(??(ctx.agentRecords)))} own{7} depth{4} reach{2} weight{25}
+ctx.globDirs exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text} tree{?? .filter(&&)} own{1} depth{1} reach{0} weight{1}
+ctx.globLedgers exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text} tree{?? .filter(&&) .map} own{1} depth{1} reach{0} weight{1}
+ctx.lfile exits{value} faults{} reads{?} writes{?} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+ctx.scope exits{value} faults{} reads{mission.caller.get} writes{} calls{ctx.callerMission} uses{} tree{if ctx.callerMission if(||)} own{3} depth{4} reach{3} weight{28}
+ctx.split exits{value} faults{} reads{?} writes{?} calls{ctx.globDirs,ctx.worktreeOf} uses{?} tree{?? if ?? if ?: fn(ctx.worktreeOf && ?:) || if ctx.globDirs for(if) for(if) && if} own{16} depth{3} reach{2} weight{39}
+ctx.worktreeMade exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{|| if for(if && ?: if(??) catch)} own{12} depth{2} reach{0} weight{12}
+ctx.worktreeOf exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{|| if for(if catch || if if if(?? ??))} own{14} depth{2} reach{0} weight{14}
+doctor.audit exits{value} faults{} reads{?} writes{} calls{agents.keyOf,doctor.wsName} uses{mission.text} tree{.filter .map .filter(&&) for(||) for(if .sort .map(??) ?? doctor.wsName ??) for(agents.keyOf if(||)) for(if || ||(.find .sort) .map(doctor.wsName) doctor.wsName ??) for(?? ?? ?: if doctor.wsName agents.keyOf && if .filter(&&) if(?: && if(.map) else(if) else) agents.keyOf if(if(?? ??) else)) for(agents.keyOf if doctor.wsName if(if else) .filter(&&(&&)) for(||)) for(|| if .some if doctor.wsName)} own{65} depth{4} reach{2} weight{75}
+doctor.lines exits{value} faults{} reads{} writes{} calls{} uses{} tree{if .map(?:)} own{3} depth{2} reach{0} weight{3}
+doctor.wsName exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: || ?:} own{3} depth{1} reach{0} weight{3}
+lead.dirtyOf exits{value} faults{} reads{?} writes{?} calls{ctx.agentRecords,ctx.lfile,ledger.hasData,ledger.read} uses{?,mission.text} tree{ctx.lfile ||(ledger.hasData) if ledger.read .map(&& ?:) .filter for(ctx.agentRecords if || if ?? for(if ?? for(??))) .filter .map if .filter .map .filter} own{20} depth{5} reach{5} weight{57}
+lead.leadsOf exits{value} faults{} reads{?} writes{} calls{agents.lsRows} uses{?} tree{agents.lsRows} own{0} depth{2} reach{1} weight{1}
+lead.leadsOrNone exits{value} faults{} reads{?} writes{} calls{lead.leadsOf} uses{?} tree{lead.leadsOf catch(if)} own{3} depth{2} reach{2} weight{4}
+lead.lock exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{if} own{1} depth{1} reach{0} weight{1}
+lead.meta exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{if if catch(?:)} own{5} depth{2} reach{0} weight{5}
+lead.mtag exits{value} faults{} reads{?} writes{} calls{lead.meta} uses{?} tree{lead.meta if} own{1} depth{2} reach{1} weight{6}
+lead.nextGen exits{value} faults{} reads{?} writes{} calls{agents.lsRows,ctx.agentIndex} uses{?} tree{ctx.agentIndex for(|| && if ?? ?: && if) agents.lsRows for(?? ?:)} own{13} depth{3} reach{3} weight{44}
+lead.noHandoff exits{value} faults{} reads{?} writes{?} calls{} uses{?,lead.git} tree{&& if(?? ?: if ?: ?? ?:) ?:} own{11} depth{2} reach{0} weight{11}
+lead.one exits{value} faults{} reads{} writes{} calls{lead.leadsOrNone} uses{} tree{lead.leadsOrNone .map if if ??} own{2} depth{2} reach{3} weight{6}
+lead.spawn exits{value} faults{} reads{?} writes{?} calls{lead.mtag,lead.ws} uses{?} tree{lead.ws if ?: catch(?:) lead.mtag} own{5} depth{3} reach{8} weight{40}
+lead.taken exits{value} faults{} reads{?} writes{} calls{lead.leadsOf} uses{?,mission.text} tree{lead.leadsOf .filter(&&) if .map for(??(?:))} own{5} depth{2} reach{2} weight{6}
+lead.unlanded exits{value} faults{} reads{?} writes{} calls{} uses{?,lead.git} tree{if || if .filter ?? if(??(??) ?? && if else) .filter .filter(&&) ?: ?: ?: .filter} own{12} depth{2} reach{0} weight{12}
+lead.worktree exits{value} faults{} reads{?} writes{?} calls{agents.keyOf,agents.wsFind,ctx.actor,ctx.lfile,ctx.worktreeMade,lead.meta,ledger.append} uses{?,lead.git,mission.text} tree{|| if ?? .map(?? ??) .filter agents.wsFind .find ctx.worktreeMade ??(.find(&&) ?:(.find(&&)) ?:(.find(&&))) && if(.find) if(.find ?:(agents.keyOf) && if ?? if) else(?? ?:) catch(if ?:) lead.meta if if ||(??) ledger.append ctx.lfile ctx.actor if(?:(??))} own{31} depth{2} reach{7} weight{55}
+lead.ws exits{value} faults{} reads{?} writes{} calls{agents.wsFind,lead.meta,lead.wsOld} uses{?} tree{agents.wsFind if(lead.wsOld if(lead.meta)) if(lead.meta) || if} own{6} depth{3} reach{6} weight{39}
+lead.wsOld exits{value} faults{} reads{?} writes{?} calls{lead.leadsOf} uses{?} tree{.find(&& || && || &&) if ??(lead.leadsOf .find(&&)) if .filter(&& ||) ?:} own{11} depth{2} reach{2} weight{12}
+ledger.add exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.addResult,ledger.append,ledger.legs,ledger.lstate,ledger.pkind,ledger.read,ledger.runCheck} uses{?,mission.text} tree{ctx.split ?? if && if if for(if(if) else(if) else(if) else) && if ctx.lfile &&(ledger.legs ledger.read .some) if ctx.scope if(if) else(ledger.lstate ledger.read .find && if && if ?? && || if(ledger.pkind if else(ledger.runCheck ?:(?:) && if))) ledger.append ctx.actor ?: ?: ?: ?: ?:(?:(?:(?:))) && if(?: && if(ledger.pkind ledger.runCheck ledger.addResult ?:(?:) ?: if))} own{89} depth{5} reach{17} weight{271}
+ledger.addResult exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.lfile,ledger.append} uses{?,landed,mission.text} tree{??(.filter) if && if ?:(??) && ?: ledger.append ctx.lfile ctx.actor ?:(?:) ?:(?:) ?: ?:(??)} own{14} depth{2} reach{3} weight{16}
+ledger.append exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
+ledger.hasData exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
+ledger.homeOf exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{} tree{&&(.some) if ??(.find(ledger.legOf) .find(ledger.legOf))} own{2} depth{2} reach{1} weight{11}
+ledger.humanWord exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{||} own{1} depth{0} reach{0} weight{1}
+ledger.legOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| if if ?? || && ||} own{6} depth{1} reach{0} weight{6}
+ledger.legSpan exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{for(|| if || && if || if(if)) ?: ?: && for(|| if if if)} own{25} depth{3} reach{0} weight{25}
+ledger.legs exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.filter for(if) for(.filter if for(if) .map .find(&&) .find && ?: ?: ?:) .filter for(.filter .findIndex if)} own{22} depth{3} reach{0} weight{22}
+ledger.lstate exits{value} faults{} reads{?} writes{} calls{ledger.pkind} uses{mission.text} tree{.filter(&&) .groupBy for(.filter .filter if .filter ??(.filter(&&) .map) && && || .map ledger.pkind ??(.map .filter(&&)) ?: ?: ?:(?:)) .sortBy} own{18} depth{3} reach{1} weight{28}
+ledger.missionPage exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text} tree{?? ?? && ?:(??) ??(??) .filter(??) .map(??)} own{2} depth{1} reach{0} weight{2}
+ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{ledger.smoke} tree{if if || if if} own{5} depth{1} reach{0} weight{5}
+ledger.proven exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{} tree{.some(&&(ledger.legOf))} own{1} depth{2} reach{1} weight{10}
+ledger.read exits{value} faults{} reads{?} writes{} calls{ledger.hasData} uses{?} tree{ledger.hasData if ?? for(if && if(for))} own{10} depth{3} reach{1} weight{10}
+ledger.road exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.homeOf,ledger.humanWord,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{?,mission.text} tree{ledger.read ctx.lfile ledger.legs .filter if ledger.lstate .filter ??(.find) .map(ledger.homeOf) .filter(&&(ledger.proven)) .map .filter(&&(ledger.humanWord)) .map .filter .filter .map .map .filter .sortBy .map || ?: fn(?:) ?? ?: ?: ?:(.filter .map) ?: if for(if ?:(?:(ledger.humanWord ?:) ??) ?:(?:) if(.filter for(?? if else else) .filter for .filter(&&) if(.map for)) for(if ?:(?:(?:)))) if .filter .map if} own{70} depth{5} reach{10} weight{150}
+ledger.roadShort exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter if .filter .map .filter ?:} own{2} depth{1} reach{0} weight{2}
+ledger.runCheck exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{?:} own{1} depth{1} reach{0} weight{1}
+ledger.show exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.hasData,ledger.lstate,ledger.read} uses{mission.text} tree{ctx.lfile ledger.hasData if ledger.read .filter(&&) if ledger.lstate for(if if(?:))} own{11} depth{3} reach{5} weight{49}
+mission.main exits{value} faults{} reads{?} writes{mission.caller.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.free,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.who,cmd.worktree,ledger.add} uses{?} tree{switch(case case case(ledger.add ?:) case(cmd.ledger) case(if(cmd.legShow) else(cmd.leg)) case(cmd.note) case(cmd.road) case(cmd.rules) case(cmd.news) case(cmd.card) case(cmd.claim) case(cmd.free) case(cmd.who) case(cmd.board) case(cmd.status) case(cmd.list) case(cmd.doctor) case(cmd.start) case(cmd.worktree) case(cmd.new) case(cmd.send) case(cmd.retire) case(cmd.adopt) case(cmd.reporter) case) ?: catch(if(if) if)} own{15} depth{8} reach{98} weight{2699}
+rules.takeover exits{value} faults{} reads{} writes{} calls{ledger.road,ledger.show,rules.text} uses{} tree{ledger.show ?: ledger.road ?: rules.text} own{2} depth{5} reach{15} weight{168}
+rules.text exits{value} faults{} reads{} writes{} calls{texts.rulesLead,texts.rulesReporter} uses{} tree{?:(texts.rulesReporter texts.rulesLead)} own{1} depth{2} reach{2} weight{5}
+telemetry.batch exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? for(if && if catch) ?? catch if(for(??(.find) ?: ?? ?? ?: ?: ?: ?: ?? for(.map ?: ?: ?:)) if if && if)} own{49} depth{4} reach{0} weight{49}
+telemetry.record exits{value} faults{} reads{?,telemetry.kept.get} writes{} calls{} uses{?} tree{&& ?: || ?? &&(??) ?: &&(??) ?:(??) ?:(??(.find)) && ?:(?:) ?:(?:) ?: ?: ?: ?: && || && ?:(?? ?:) .filter(||) .map(?:) ?? if} own{29} depth{2} reach{0} weight{29}
+telemetry.ship exits{value} faults{} reads{?} writes{} calls{telemetry.batch} uses{?} tree{if if(telemetry.batch) for(if(telemetry.batch)) ?? catch for(if ?? ?? if if ?:(??) && if else(if)) for .reduce if(??)} own{24} depth{5} reach{1} weight{93}
+texts.cardFrame exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+texts.rulesLead exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(??) .replaceAll} own{1} depth{1} reach{0} weight{1}
+texts.rulesReporter exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+capsule mission exports{main=mission.main} governs{} config{cfg,host,paseo} hooks{}
+capsule telemetry exports{record=telemetry.record,ship=telemetry.ship} governs{} config{conf,spoolHost} hooks{start}
 hook telemetry#start reads{?} writes{?} runs{} wraps{} uses{}
+copy .filter(&&(ledger.proven)) board.row ledger.road
+copy ??(claims.active ledger.read) claims.read cmd.retire
+outside . files{3} lines{24}
+outside app files{230} lines{24141}
+outside bin files{5} lines{221}
+outside client files{2} lines{105}
+outside scripts files{11} lines{660}
+outside server files{30} lines{2523}
+outside shared files{1} lines{21}
+outside test files{39} lines{3396}
