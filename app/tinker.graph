@@ -99,7 +99,8 @@ view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
 view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
-view src/chats/mission-chat.tsx#ChatSheet reads{shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#BriefPane reads{shell.chat.get} runs{}
+view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Dock reads{paseo.agents.get} runs{board.api/mission.run,paseo.chat.say,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of,paseo.agents.get} runs{}
 view src/chats/mission-chat.tsx#Landed reads{?} runs{}
@@ -107,6 +108,7 @@ view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.panel.g
 view src/chats/mission-chat.tsx#Paged reads{?} runs{}
 view src/chats/mission-chat.tsx#Pager reads{?} runs{}
 view src/chats/mission-chat.tsx#RoadLine reads{board.missions.of} runs{shell.setPanel}
+view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
 view src/chats/progress.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/progress.tsx#PageText reads{?} runs{}
@@ -198,4 +200,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{67} lines{9080}
+outside tests files{67} lines{9088}

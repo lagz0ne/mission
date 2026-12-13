@@ -87,8 +87,8 @@ const missionChat = createRoute({
   path: "/m/$project/$slug",
   loader: ({ context, location, params, preload }) => {
     if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
-    // a mission opens on its brief: its chat is a sheet the human opens
-    if (!preload) void context.scope.run(shell.setChat, { input: false });
+    // a mission with a lead opens on its chat, the brief a swipe beside it (with none, the brief alone)
+    if (!preload) void context.scope.run(shell.setChat, { input: true });
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);

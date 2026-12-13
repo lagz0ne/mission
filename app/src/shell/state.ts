@@ -101,8 +101,8 @@ export const setPanel = operation({
   },
 });
 
-/** A mission's chat, as a sheet over its brief: open or shut. */
-export const chat = data({ label: "shell.chat", initial: false });
+/** A mission's chat shows (true) or its brief (false), on a phone; a mission with a lead opens on its chat. */
+export const chat = data({ label: "shell.chat", initial: true });
 
 /** Opens or shuts a mission's chat. */
 export const setChat = operation({

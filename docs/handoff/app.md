@@ -157,6 +157,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   a lead's ask into the question (a sentence with "?", or after "ASK:"), its context (muted) and labelled parts
   (Pick, A-F, Reason, Cost, Until then, Other, Or) as rows, the pick marked; AskText draws it on Home, Asks and the
   progress. A text with no labels stays one paragraph.
+- Chat first (12-13; the human: "When opening a mission, if there's a lead, open the session with the lead ...
+  swipe ... still go to detail, that gives side by side details to work on"): src/chats/mission-chat.tsx. With a
+  lead, a mission opens on its chat (shell.chat starts true; the loader sets it again); a swipe to the left shows
+  its brief, one more the next mission; from the chat a swipe to the right goes to the mission before (Home at the
+  first). Wide (lg): chat and brief side by side, the brief a 28rem column, no dock. No lead: the brief alone.
 - Leg icons and heavier text (12-13; the human: "make up icon ... the ?", then "too playful, keep elegant, just outline
   is enough", and "font weight a little bit too thin"): LegIcon in src/board/road.tsx, its look in style.css
   (.leg-icon): a hairline ring and a glyph per state in the theme's ink, ask the one red; no fills, shine or tilt.

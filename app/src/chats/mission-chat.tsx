@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { ChevronRight, ChevronUp, PanelRight, SendHorizontal } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelRight, SendHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { board } from "@/board";
@@ -10,7 +10,6 @@ import { answerMax, type LegState } from "@/board/contract";
 import { Age } from "@/board/mission-row";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { journalOf } from "@/home/deck";
 import { Entry } from "@/home/home-screen";
 import { agents } from "@/paseo/chat";
@@ -25,9 +24,11 @@ import { ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
-// first): its brief first, built to skim. Its lead and how far; what waits on you, Home's card with its box; what
-// landed with its proof; the road in one line (all legs in the panel). The box to the lead is docked at the bottom,
-// and the chat opens over the brief as a sheet; it loads only then, so a brief costs no feed.
+// first): its brief, built to skim. Its lead and how far; what waits on you, Home's card with its box; what landed
+// with its proof; the road in one line (all legs in the panel); the box to the lead docked at the bottom.
+// With a lead it opens on the lead's chat, the brief beside it (the human, 12-13: "open the session with the lead ...
+// swipe ... still go to detail, that gives side by side details to work on"): a swipe on a phone, two columns when
+// wide. With no lead, the brief alone; no chat loads.
 
 type Key = { project: string; slug: string };
 
@@ -168,8 +169,8 @@ function RoadLine({ project, slug }: Key) {
 }
 
 /**
- * The box to the lead, docked: what it says goes to the lead, and the chat opens to show its answer. Over it, a
- * line opens the chat. With no lead: a new one starts here.
+ * The box to the lead, docked under the brief on a phone: what it says goes to the lead, and the chat comes back to
+ * show its answer. Over it, a line goes back to the chat. With no lead: a new one starts here.
  */
 function Dock({ project, slug, lead }: Key & { lead: string }) {
   const since = useData(agents, (list) => list.find((one) => one.id === lead)?.updatedAt ?? "");
@@ -203,8 +204,8 @@ function Dock({ project, slug, lead }: Key & { lead: string }) {
         onClick={() => show.run({ input: true })}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
       >
+        <ChevronLeft className="size-4" />
         Chat · last turn <Age at={since} />
-        <ChevronUp className="ml-auto size-4" />
       </button>
       <form
         className="flex items-end gap-2"
@@ -241,70 +242,127 @@ function Dock({ project, slug, lead }: Key & { lead: string }) {
   );
 }
 
-/** The lead's chat, as a sheet over the brief: its lines and composer load when it opens, and go when it shuts. */
-function ChatSheet({ slug, lead }: { slug: string; lead: string }) {
-  const open = useData(chat);
-  const shut = useRun(setChat);
-  return lead ? (
-    <Sheet open={open} onOpenChange={(next) => (next ? undefined : shut.run({ input: false }))}>
-      <SheetContent
-        side="bottom"
-        data-chat-sheet
-        showCloseButton={false}
-        className="gap-0 overflow-hidden rounded-t-xl data-[side=bottom]:h-[calc(100dvh-0.75rem)] sm:mx-auto sm:max-w-3xl sm:data-[side=bottom]:h-[92dvh]"
-      >
-        <SheetHeader className="flex-row items-center gap-1 border-b py-1.5 pr-2 pl-4">
-          <SheetTitle className="min-w-0 flex-1 truncate text-sm font-medium">
-            <span className="font-normal text-muted-foreground">Chat · </span>
-            {slug}
-          </SheetTitle>
-          <ChatActions agent={lead} />
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Back to the brief"
-            title="Back to the brief"
-            onClick={() => shut.run({ input: false })}
-          >
-            <ChevronUp className="rotate-180" />
-          </Button>
-        </SheetHeader>
-        <ChatBody agent={lead} />
-      </SheetContent>
-    </Sheet>
-  ) : null;
+/** The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. */
+function ChatPane({ lead }: { lead: string }) {
+  const shown = useData(chat);
+  const brief = useRun(setChat);
+  return (
+    <section
+      data-chat-pane
+      aria-label="Chat"
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !shown && "max-lg:hidden")}
+    >
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-6 max-sm:pl-4">
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Chat with the lead</span>
+        <ChatActions agent={lead} />
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="The brief"
+          className="gap-0.5 px-2 text-xs text-muted-foreground lg:hidden"
+          onClick={() => brief.run({ input: false })}
+        >
+          Brief
+          <ChevronRight className="size-3.5" />
+        </Button>
+      </div>
+      <ChatBody agent={lead} />
+    </section>
+  );
+}
+
+/** The brief to skim and the box to the lead under it; with a lead, beside its chat (a column of its own when wide). */
+function BriefPane({ project, slug, lead }: Key & { lead: string }) {
+  const shown = useData(chat);
+  return (
+    <section
+      data-brief-pane
+      aria-label="Brief"
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col",
+        lead && "lg:w-md lg:flex-none lg:border-l",
+        lead && shown && "max-lg:hidden",
+      )}
+    >
+      <div data-brief className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-2xl pb-6">
+          <Pager project={project} slug={slug} />
+          <Head project={project} slug={slug} lead={lead} />
+          <Waits project={project} slug={slug} lead={lead} />
+          <Landed project={project} slug={slug} />
+          <RoadLine project={project} slug={slug} />
+        </div>
+      </div>
+      <div className={cn("mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]", lead && "lg:hidden")}>
+        <Dock project={project} slug={slug} lead={lead} />
+      </div>
+    </section>
+  );
 }
 
 /**
- * The screen a finger pages: to the mission before this one (Home, at the first) and to the one after it, in the
- * board's order (src/chats/pages.ts). The screen follows the finger by its transform only (src/chats/swipe.ts).
+ * What a finger moves: with a lead, its chat and its brief lie side by side, so a swipe goes between them first; past
+ * them, to the mission before (Home at the first) or after. The screen follows the finger (src/chats/swipe.ts).
  */
-function Paged({ project, slug, children }: Key & { children: ReactNode }) {
-  const pages = useData(pagesOf({}));
+function Strip({
+  lead,
+  home,
+  before,
+  after,
+  children,
+}: {
+  lead: string;
+  home: boolean;
+  before: () => unknown;
+  after: (() => unknown) | null;
+  children: ReactNode;
+}) {
   const swiper = useResource(swipe);
+  const shown = useData(chat);
+  const flip = useRun(setChat);
+
+  const onChat = lead !== "" && shown;
+  const onBrief = lead !== "" && !shown;
+  return (
+    <div
+      data-swipe
+      className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
+      onTouchStart={swiper.begin}
+      onTouchMove={(event) => swiper.drag(event, home && !onBrief)}
+      onTouchEnd={(event) =>
+        swiper.page(
+          event,
+          onBrief ? () => flip.run({ input: true }) : before,
+          onChat ? () => flip.run({ input: false }) : after,
+        )
+      }
+    >
+      {children}
+    </div>
+  );
+}
+
+/** The missions a finger pages through, in the board's order (src/chats/pages.ts): the one before this and after. */
+function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {
+  const pages = useData(pagesOf({}));
   const navigate = useNavigate();
 
   const at = pages.findIndex((one) => one.project === project && one.slug === slug);
   const before = at > 0 ? pages[at - 1] : undefined;
   const after = at < 0 ? undefined : pages[at + 1];
   return (
-    <div
-      data-swipe
-      className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
-      onTouchStart={swiper.begin}
-      onTouchMove={(event) => swiper.drag(event, !before)}
-      onTouchEnd={(event) =>
-        swiper.page(
-          event,
-          before
-            ? () => navigate({ to: "/m/$project/$slug", params: before })
-            : () => navigate({ to: "/" }),
-          after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null,
-        )
+    <Strip
+      lead={lead}
+      home={!before}
+      before={
+        before
+          ? () => navigate({ to: "/m/$project/$slug", params: before })
+          : () => navigate({ to: "/" })
       }
+      after={after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null}
     >
       {children}
-    </div>
+    </Strip>
   );
 }
 
@@ -342,7 +400,7 @@ function Pager({ project, slug }: Key) {
   );
 }
 
-/** A mission: its brief to skim, the box to its lead docked under it, its chat a sheet away; the panel when open. */
+/** A mission: with a lead, its chat first and its brief beside it; with none, its brief; the panel when open. */
 export function MissionChat({ project, slug }: Key) {
   const lead = useData(
     agents,
@@ -360,7 +418,7 @@ export function MissionChat({ project, slug }: Key) {
 
   return (
     <>
-      <Paged project={project} slug={slug}>
+      <Paged project={project} slug={slug} lead={lead}>
         <TopBar
           actions={
             <Button
@@ -385,22 +443,13 @@ export function MissionChat({ project, slug }: Key) {
             </span>
           </h1>
         </TopBar>
-        <div data-brief className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-2xl pb-6">
-            <Pager project={project} slug={slug} />
-            <Head project={project} slug={slug} lead={lead} />
-            <Waits project={project} slug={slug} lead={lead} />
-            <Landed project={project} slug={slug} />
-            <RoadLine project={project} slug={slug} />
-          </div>
-        </div>
-        <div className="mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]">
-          <Dock project={project} slug={slug} lead={lead} />
+        <div className="flex min-h-0 flex-1">
+          {lead ? <ChatPane lead={lead} /> : null}
+          <BriefPane project={project} slug={slug} lead={lead} />
         </div>
       </Paged>
       {/* Outside the brief's swipe: a finger on the panel moves the panel only. */}
       {open ? <ProgressPanel project={project} slug={slug} lead={lead} /> : null}
-      <ChatSheet slug={slug} lead={lead} />
     </>
   );
 }
