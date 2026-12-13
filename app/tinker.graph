@@ -8,7 +8,6 @@ gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} u
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
 gate.page exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password} tree{gate.signedIn ?? || if ?:} own{3} depth{1} reach{1} weight{5}
 gate.signedIn exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{if ?? &&} own{2} depth{1} reach{0} weight{2}
-home.putLater exits{value} faults{} reads{home.later.get} writes{home.later.set} calls{} uses{} tree{.filter} own{0} depth{1} reach{0} weight{0}
 inspect.answer.take exits{late,taken} faults{} reads{} writes{} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.ask exits{answered,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
@@ -113,21 +112,20 @@ view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
-view src/board/board-screen.tsx#BoardScreen reads{?,shell.project.get} runs{shell.pick,shell.setPalette}
-view src/board/board-screen.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/board/life.tsx#LeadActions reads{paseo.agents.get} runs{board.api/mission.run,board.retire}
 view src/board/life.tsx#NewMission reads{?} runs{board.newMission}
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
-view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
-view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
 view src/board/row-menu.tsx#RowMenu reads{} runs{shell.setChat,shell.setPanel}
+view src/chats/admin.tsx#Admin reads{board.missions.of} runs{board.api/mission.run,board.retire,shell.setPanel}
+view src/chats/admin.tsx#WorktreeLine reads{?} runs{board.api/mission.run}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{shell.setChat}
-view src/chats/mission-chat.tsx#Dock reads{paseo.agents.get} runs{board.api/mission.run,paseo.chat.say,shell.setChat}
-view src/chats/mission-chat.tsx#Head reads{board.missions.of,paseo.agents.get} runs{}
+view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#Menu reads{?,shell.older.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.panel.get} runs{shell.setPanel}
+view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Paged reads{?} runs{}
 view src/chats/mission-chat.tsx#Pager reads{?} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
@@ -139,12 +137,7 @@ view src/chats/progress.tsx#PageText reads{?} runs{}
 view src/chats/progress.tsx#Progress reads{board.missions.of} runs{}
 view src/chats/progress.tsx#ProgressPanel reads{} runs{shell.setPanel}
 view src/chats/progress.tsx#WorktreeRow reads{?} runs{}
-view src/home/home-screen.tsx#AskCard reads{paseo.agents.get} runs{}
-view src/home/home-screen.tsx#Deck reads{?,board.answered.get,home.later.get,paseo.agents.get} runs{home.putLater}
-view src/home/home-screen.tsx#HomeScreen reads{} runs{shell.setPalette}
-view src/home/home-screen.tsx#Journal reads{?} runs{}
-view src/home/home-screen.tsx#PermitCard reads{paseo.agents.get} runs{}
-view src/home/home-screen.tsx#Question reads{board.missions.of} runs{}
+view src/chats/start.tsx#Start reads{?} runs{}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
@@ -238,4 +231,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptFaces,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{12} lines{779}
-outside tests files{74} lines{10114}
+outside tests files{72} lines{9640}

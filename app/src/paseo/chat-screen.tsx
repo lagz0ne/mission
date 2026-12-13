@@ -107,7 +107,7 @@ export function ChatScreen({ agent }: { agent: string }) {
       <TopBar actions={<ChatActions agent={agent} />}>
         <Heading>
           <Link to="/" className="font-normal text-muted-foreground hover:text-foreground">
-            Home
+            Missions
           </Link>
           <ChevronRight className="size-3.5 text-muted-foreground" />
           <span className="truncate">{title || "Agent"}</span>

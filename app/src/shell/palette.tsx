@@ -15,8 +15,7 @@ import { PluginCommands } from "@/paseo/commands";
 import { palette, setPalette, toggleTheme } from "./state";
 
 const places = [
-  { to: "/", label: "Home" },
-  { to: "/missions", label: "Missions" },
+  { to: "/", label: "Missions" },
   { to: "/asks", label: "Asks" },
   { to: "/agents", label: "Agents" },
   { to: "/workspaces", label: "Workspaces" },

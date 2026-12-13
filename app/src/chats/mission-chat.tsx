@@ -1,71 +1,50 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import {
-  Bot,
-  ChevronLeft,
-  ChevronRight,
-  FolderGit2,
-  MessageCircleQuestion,
-  PanelRight,
-  SendHorizontal,
-  SlidersHorizontal,
-} from "lucide-react";
+import { ChevronRight, Menu as MenuIcon, PanelRight, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
-import { answerMax, type Leg, type LegState } from "@/board/contract";
+import type { Leg, LegState } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
 import { NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
-import { say } from "@/paseo/feed";
-import { chat, panel, setChat, setPanel } from "@/shell/state";
-import { ThemeToggle } from "@/shell/theme-toggle";
+import { activeDays, chat, older, panel, setChat, setOlder, setPanel } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 
+import { Admin } from "./admin";
 import { Bar } from "./bar";
-import { pagesOf } from "./pages";
+import { olderOf, pagesOf } from "./pages";
 import { ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
-// first): its brief, built to skim. Its lead and how far; what waits on you, Home's card with its box; the road, one
-// line a leg as `mission road` prints it (what landed is on Home); the box to the lead docked at the bottom.
+// first): its brief, built to skim. How far; with no lead, what to do with it (Admin); what waits on you, each ask with
+// its box; the road, one line a leg as `mission road` prints it. The chat has its own pane, so the brief holds none of
+// it (the human, 12-13: "Given the chat had it space, remove everything of that from the mission details screen").
 // With a lead it opens on the lead's chat, the brief beside it (the human, 12-13: "open the session with the lead ...
 // swipe ... still go to detail, that gives side by side details to work on"): a swipe on a phone, two columns when
 // wide. With no lead, the brief alone; no chat loads.
 
 type Key = { project: string; slug: string };
 
-/** The lead in a line (its state as a dot, its id, since when) and how far the road is, the bar under it. */
-function Head({ project, slug, lead }: Key & { lead: string }) {
+/** How far the road is: the legs done of all, the bar under it. */
+function Head({ project, slug }: Key) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  const status = useData(agents, (list) => list.find((one) => one.id === lead)?.status ?? "");
-  const since = useData(agents, (list) => list.find((one) => one.id === lead)?.updatedAt ?? "");
   // its rows are there before the mission is read, so nothing under it moves
-  if (!mission) return <div className="h-12" />;
+  if (!mission) return <div className="h-9" />;
 
   const total = mission.legs.filter((leg) => leg.state !== "cut").length;
   const done = mission.legs.filter((leg) => leg.state === "done").length;
   return (
     <div data-head className="flex flex-col gap-2 px-6 pt-4 max-sm:px-4">
-      <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-2 shrink-0 rounded-full border border-leg-next",
-            status === "running" && "border-leg-now bg-leg-now",
-          )}
-        />
-        <span className="min-w-0 truncate">
-          {lead ? `lead ${lead.slice(0, 7)} · ${status}` : "no lead"}
-        </span>
-        {lead ? <Age at={since} /> : null}
-        <span className="ml-auto shrink-0 text-foreground tabular-nums">
+      <span className="flex items-center justify-between font-mono text-xs text-muted-foreground">
+        <span>Progress</span>
+        <span className="text-foreground tabular-nums">
           {done} of {total}
         </span>
       </span>
@@ -238,84 +217,6 @@ function RoadLine({ project, slug }: Key) {
   );
 }
 
-/**
- * The box to the lead, docked under the brief on a phone: what it says goes to the lead, and the chat comes back to
- * show its answer. Over it, a line goes back to the chat. With no lead: a new one starts here.
- */
-function Dock({ project, slug, lead }: Key & { lead: string }) {
-  const since = useData(agents, (list) => list.find((one) => one.id === lead)?.updatedAt ?? "");
-  const show = useRun(setChat);
-  const send = useRun(say);
-  const life = useRun(board.api["mission.run"]);
-
-  if (!lead) {
-    return (
-      <div className="flex items-center gap-3 border-t px-6 py-3 max-sm:px-4">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          No lead runs. A new one reads the handoff.
-        </span>
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={life.status === "pending"}
-          onClick={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
-        >
-          Start a lead
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div data-dock className="flex flex-col gap-2 border-t px-6 pt-2 pb-3 max-sm:px-3">
-      <button
-        type="button"
-        aria-label="Open the chat"
-        onClick={() => show.run({ input: true })}
-        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" />
-        Chat · last turn <Age at={since} />
-      </button>
-      <form
-        className="flex items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const value = new FormData(form).get("text");
-          const text = typeof value === "string" ? value.trim() : "";
-          if (!text) return;
-
-          form.reset();
-          send.run({ input: { agent: lead, text } });
-          show.run({ input: true });
-          // the chat comes back at its newest, where the words just sent show
-          document.querySelector("[data-chat-pane] [data-scroller]")?.scrollTo({ top: 0 });
-        }}
-      >
-        <textarea
-          name="text"
-          rows={1}
-          maxLength={answerMax}
-          aria-label="Tell the lead"
-          placeholder="Tell the lead…"
-          className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none rounded-lg border bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          onKeyDown={(event) => {
-            // on a phone, Enter is a new line; the send button sends
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            if (matchMedia("(pointer: coarse)").matches) return;
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }}
-        />
-        <Button type="submit" size="icon" aria-label="Send" disabled={send.status === "pending"}>
-          <SendHorizontal />
-        </Button>
-      </form>
-    </div>
-  );
-}
-
 /** The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. */
 function ChatPane({ lead }: { lead: string }) {
   const shown = useData(chat);
@@ -329,8 +230,8 @@ function ChatPane({ lead }: { lead: string }) {
         "flex min-h-0 min-w-0 flex-1 flex-col",
         // on a phone the chat lies over its brief, and slides aside to rest at the left edge with the brief beside it,
         // as it slides off the menu to the right (swipe.ts slide): transform only, ease-out, 200 ms
-        "max-lg:relative max-lg:z-10 max-lg:bg-background max-lg:transition-transform max-lg:duration-200 max-lg:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-        !shown && "max-lg:-translate-x-[calc(100%-3.5rem)] max-lg:shadow-[1px_0_0_var(--border)]",
+        "max-xl:relative max-xl:z-10 max-xl:bg-background max-xl:transition-transform max-xl:duration-200 max-xl:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+        !shown && "max-xl:-translate-x-[calc(100%-3.5rem)] max-xl:shadow-[1px_0_0_var(--border)]",
       )}
       onClickCapture={(event) => {
         // aside, a tap on the chat at the edge brings it back, and does nothing else (wide, it is never aside)
@@ -349,7 +250,7 @@ function ChatPane({ lead }: { lead: string }) {
           size="sm"
           variant="ghost"
           aria-label="The brief"
-          className="gap-0.5 px-2 text-xs text-muted-foreground lg:hidden"
+          className="gap-0.5 px-2 text-xs text-muted-foreground xl:hidden"
           onClick={() => brief.run({ input: false })}
         >
           Brief
@@ -361,7 +262,11 @@ function ChatPane({ lead }: { lead: string }) {
   );
 }
 
-/** The brief to skim and the box to the lead under it; with a lead, beside its chat (a column of its own when wide). */
+/**
+ * The brief to skim; with a lead, beside its chat (a column of its own when wide). With no lead, what to do with the
+ * mission comes first after how far it is (the human, 12-13: "When a mission had no lead, make the administrative area
+ * to be more visible and skimmable").
+ */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
   return (
@@ -370,28 +275,21 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       aria-label="Brief"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        lead && "lg:w-md lg:flex-none lg:border-l lg:bg-card",
+        lead && "xl:w-md xl:flex-none xl:border-l xl:bg-card",
         // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
-        lead && "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:left-14 max-lg:transition-[visibility] max-lg:duration-200",
-        lead && shown && "max-lg:invisible",
+        lead && "max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:left-14 max-xl:transition-[visibility] max-xl:duration-200",
+        lead && shown && "max-xl:invisible",
       )}
     >
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-2xl pb-6">
+        <div className="mx-auto w-full max-w-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <Pager project={project} slug={slug} />
-          <Head project={project} slug={slug} lead={lead} />
+          <Head project={project} slug={slug} />
+          {lead ? null : <Admin project={project} slug={slug} />}
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
           <RoadLine project={project} slug={slug} />
         </div>
-      </div>
-      <div
-        className={cn(
-          "mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]",
-          lead && "lg:hidden",
-        )}
-      >
-        <Dock project={project} slug={slug} lead={lead} />
       </div>
     </section>
   );
@@ -422,8 +320,11 @@ function Strip({
   return (
     <div
       data-swipe
-      className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
-      onTouchStart={swiper.begin}
+      className="relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"
+      onTouchStart={(event) => {
+        // wide, the menu is a column beside the chat: a finger moves nothing aside
+        if (!matchMedia("(min-width: 48rem)").matches) swiper.begin(event);
+      }}
       onTouchMove={(event) => {
         // the chat slides over its brief (left from the chat, right from the brief); the rest moves the screen
         const pane = event.currentTarget.querySelector("[data-chat-pane]");
@@ -465,17 +366,24 @@ function Strip({
 
 /**
  * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
- * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat shows it with
- * the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that edge goes back to it, a tap
- * on a mission's line goes to that one; the open one is marked. Hidden until the chat moves (style.css, data-under).
+ * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat (or the bar's
+ * menu button) shows it with the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that
+ * edge goes back to it, a tap on a mission's line goes to that one; the open one is marked. Hidden until the chat
+ * moves (style.css, data-under). Wide, it is a column beside the chat. It is the app's one list of missions (the human,
+ * 12-13: "I also don't need the home screen, the current menu is fine"): the active ones, then the older ones a tap
+ * away at its end; at its foot only the settings.
  */
 function Menu({ pages }: { pages: Key[] }) {
   const swiper = useResource(swipe);
+  const hidden = useData(olderOf({}));
+  const wide = useData(older);
+  // the older ones, when shown, come last (pages.ts): the row that folds them sits above them
+  const active = pages.length - (wide ? hidden : 0);
   return (
     <nav
       data-under
       aria-label="Missions menu"
-      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background sm:hidden"
+      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background md:visible md:static md:w-80 md:shrink-0 md:bg-card"
       onClickCapture={(event) => {
         // a link goes somewhere: the chat slides back over the menu as it goes; a button (new mission) keeps it
         if (event.target instanceof Element && event.target.closest("a")) {
@@ -484,66 +392,67 @@ function Menu({ pages }: { pages: Key[] }) {
         }
       }}
     >
-      <div className="flex h-12 shrink-0 items-center gap-5 border-b pr-2 pl-4 text-sm">
-        <Link to="/" className="font-medium">
-          Home
-        </Link>
-        <Link to="/missions" className="text-muted-foreground">
-          All missions
-        </Link>
+      <div className="flex h-12 shrink-0 items-center border-b pr-2 pl-4 text-sm md:h-11">
+        <h2 className="font-medium">Missions</h2>
         <span className="ml-auto">
           <NewMission />
         </span>
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto">
-        {pages.map((one) => (
-          <MissionRow
-            key={`${one.project}/${one.slug}`}
-            project={one.project}
-            slug={one.slug}
-            rule={false}
-            chat
-          />
+        {pages.slice(0, active).map((one) => (
+          <MissionRow key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
+        ))}
+        <OlderRow hidden={hidden} />
+        {pages.slice(active).map((one) => (
+          <MissionRow key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
         ))}
       </ul>
-      {/* the foot: the other places and the settings, as a chat app's list keeps them under it */}
+      {/* the foot: only the settings (the human, 12-13: "the footer of mission list, remove those are not needed"); wide, the Rail has them */}
       <footer
         aria-label="Places"
-        className="box-content flex h-12 shrink-0 items-center gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)]"
+        className="box-content flex h-12 shrink-0 items-center border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        {places.map(({ to, label, icon: Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            aria-label={label}
-            title={label}
-            className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <Icon className="size-4" />
-          </Link>
-        ))}
-        <span className="ml-auto">
-          <ThemeToggle />
-        </span>
         <Link
           to="/settings"
-          aria-label="Settings"
-          title="Settings"
-          className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <SlidersHorizontal className="size-4" />
+          Settings
         </Link>
       </footer>
     </nav>
   );
 }
 
-/** The places at the menu's foot, beside the settings. */
-const places = [
-  { to: "/asks", label: "Asks", icon: MessageCircleQuestion },
-  { to: "/agents", label: "Agents", icon: Bot },
-  { to: "/workspaces", label: "Workspaces", icon: FolderGit2 },
-] as const;
+/**
+ * At the end of the active missions: how many older ones there are; a tap shows them under it, another folds them
+ * again (the human, 12-13: "the more mission (only show active by default) to be expandable by the end of the mission
+ * list"). None older: no row.
+ */
+function OlderRow({ hidden }: { hidden: number }) {
+  const days = useData(activeDays);
+  const shown = useData(older);
+  const flip = useRun(setOlder);
+  if (hidden === 0) return null;
+
+  return (
+    <li className="border-b">
+      <button
+        type="button"
+        aria-expanded={shown}
+        aria-label={shown ? "Hide older missions" : "Older missions"}
+        onClick={() => flip.run({ input: !shown })}
+        className="flex h-10 w-full items-center gap-2 px-4 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <ChevronRight className={cn("size-3.5 transition-transform", shown && "rotate-90")} />
+        <span className="flex-1">
+          {hidden} older mission{hidden === 1 ? "" : "s"}
+        </span>
+        <span className="font-mono">quiet {days}d+</span>
+      </button>
+    </li>
+  );
+}
 
 /** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back, the menu. */
 function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {
@@ -553,7 +462,7 @@ function Paged({ project, slug, lead, children }: Key & { lead: string; children
   const at = pages.findIndex((one) => one.project === project && one.slug === slug);
   const after = at < 0 ? undefined : pages[at + 1];
   return (
-    <>
+    <div className="flex min-h-0 flex-1">
       <Menu pages={pages} />
       <Strip
         lead={lead}
@@ -562,7 +471,7 @@ function Paged({ project, slug, lead, children }: Key & { lead: string; children
       >
         {children}
       </Strip>
-    </>
+    </div>
   );
 }
 
@@ -615,6 +524,7 @@ export function MissionChat({ project, slug }: Key) {
   );
   const open = useData(panel);
   const show = useRun(setPanel);
+  const swiper = useResource(swipe);
 
   return (
     <>
@@ -633,10 +543,15 @@ export function MissionChat({ project, slug }: Key) {
           }
         >
           <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <Link to="/" className="font-normal text-muted-foreground hover:text-foreground">
-              Home
-            </Link>
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Open the missions"
+              className="-ml-1.5 text-muted-foreground md:hidden"
+              onClick={(event) => swiper.open(event.currentTarget.closest("[data-swipe]"))}
+            >
+              <MenuIcon />
+            </Button>
             <span className="truncate">
               <span className="font-normal text-muted-foreground">{project}/</span>
               {slug}

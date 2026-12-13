@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Suspense, use, useDeferredValue } from "react";
@@ -140,13 +139,6 @@ export function Progress({ project, slug, lead }: Props) {
         <WorktreeRow project={project} slug={slug} last={mission.last} />
       </Suspense>
       <MissionPage project={project} slug={slug} last={mission.last} />
-      <Link
-        to="/missions"
-        search={{ m: `${project}/${slug}` }}
-        className="text-xs text-muted-foreground hover:underline"
-      >
-        All missions
-      </Link>
     </div>
   );
 }

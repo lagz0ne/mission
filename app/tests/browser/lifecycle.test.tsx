@@ -52,7 +52,7 @@ const agent = (id: string, slug: string, status: string) => ({
   project: { projectName: "mission" },
 });
 
-// Where the app went (paseo's go): a retire that went goes Home.
+// Where the app went (paseo's go): a retire that went goes to "/", the next mission.
 const went: string[] = [];
 
 // mission/app has a lead that waits; mission/busy one that works; mission/alone none. A lead stopped ends its turn.
@@ -191,7 +191,6 @@ async function mount(view: () => ReactNode) {
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: view }),
       createRoute({ getParentRoute: () => root, path: "/m/$project/$slug", component: () => null }),
-      createRoute({ getParentRoute: () => root, path: "/missions", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
@@ -266,7 +265,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     .toContain("retired mission/busy");
   expect(stopped).toEqual(["lead-2"]);
   expect(asked[2]).toBe('retire mission/busy ""');
-  // retired: the app goes Home
+  // retired: the app goes to "/", the next mission
   expect(went).toEqual(["/"]);
 
   // No lead: it retires too, beside a start; a command that could not run says why.

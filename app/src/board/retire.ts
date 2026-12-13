@@ -9,15 +9,15 @@ import { board } from "./index";
 
 // Retire from the app (Duke, 12-12: "Not able to retire a mission yet"). `mission retire` refuses a lead at work, and
 // a lead is at work most of the time, so the app stops its turn first, as the command's own refusal says (`paseo
-// stop`), waits until it is idle, then retires. A mission retired leaves its page: the app goes Home, where the
-// journal shows the retire (Duke, 12-13: "When retire, the page stay at the mission, should go back to main").
+// stop`), waits until it is idle, then retires. A mission retired leaves its page: the app goes to "/", the next
+// mission (Duke, 12-13: "When retire, the page stay at the mission, should go back to main").
 
 /** How long a stopped lead may take to end its turn, and how often the app looks. */
 const settle = { ms: 20_000, every: 250 };
 
 /**
  * Stops the mission's lead if it works, then runs `mission retire`: what the command said, as a start's. Retired, it
- * goes Home; a retire that did not go stays, and says why.
+ * goes to "/"; a retire that did not go stays, and says why.
  */
 export const retireMission = operation({
   label: "board.retire",

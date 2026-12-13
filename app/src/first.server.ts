@@ -62,7 +62,6 @@ export const firstPage = operation({
 /** The app's screens, as the server answers them: each with its first data. */
 export const screens = {
   "GET /": firstPage,
-  "GET /missions": firstPage,
   "GET /m/{project}/{slug}": firstPage,
   "GET /asks": firstPage,
   "GET /agents": firstPage,
@@ -76,7 +75,6 @@ export const screens = {
 /** The same screens as Bun route patterns, so they reach the route table before the static page. */
 export const screenPaths = [
   "/",
-  "/missions",
   "/m/:project/:slug",
   "/asks",
   "/agents",

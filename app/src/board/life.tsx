@@ -63,7 +63,7 @@ const leadHints: Record<string, string> = {
  * Retire, after a yes: its leads archived, its streams parked, its claims freed. With a lead at work it says so, and
  * the lead stops its turn first (retire.ts).
  */
-function Retire(props: {
+export function Retire(props: {
   project: string;
   slug: string;
   working: boolean;

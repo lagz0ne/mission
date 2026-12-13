@@ -10,7 +10,6 @@ import { lazy } from "react";
 import { baseVersion } from "~/components/health";
 
 import { board } from "@/board";
-import { KeptHome } from "@/home/home-screen";
 import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
@@ -25,9 +24,8 @@ const PluginSettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
 );
 
-const BoardScreen = lazy(() =>
-  import("@/board/board-screen").then((m) => ({ default: m.BoardScreen })),
-);
+// "/" goes to a mission (src/chats/start.tsx): the missions menu is the app's one list.
+const Start = lazy(() => import("@/chats/start").then((m) => ({ default: m.Start })));
 
 // A chat's code loads before its route shows (its loader waits on it), so it draws at once: React.lazy would show
 // it blank for 300 ms on the first open (React shows a part that waited on a file only then).
@@ -55,34 +53,21 @@ const PluginScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
 );
 
-// Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts. The home is kept
-// in the frame, not in its route: it waits under a mission's chat, so a swipe back shows it with no flash.
+// Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts.
 const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   component: () => (
     <Frame>
-      <KeptHome />
       <Outlet />
     </Frame>
   ),
 });
 
-// The home: what waits on you as a deck, then what landed (src/home). The tab opens on the last chat instead
-// (cmds/browser.tsx).
+// No home (the human, 12-13): "/" goes to the last mission shown, or the first of the menu. A fresh tab goes to its
+// last chat before it draws (cmds/browser.tsx).
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  // The root draws it (KeptHome, in its own module, so Fast Refresh swaps it in place).
-  component: () => null,
-});
-
-// Missions: the live board. The server writes it as the ledgers change; the screen reads it.
-const missions = createRoute({
-  getParentRoute: () => root,
-  path: "/missions",
-  // `?m=<project>/<slug>` opens that mission in a sheet over the list.
-  validateSearch: (search: Record<string, unknown>): { m?: string } =>
-    typeof search.m === "string" ? { m: search.m } : {},
-  component: () => <BoardScreen open={missions.useSearch().m} />,
+  component: () => <Start />,
 });
 
 // A mission's chat: its lead's chat under a line of progress. Shown, it is the chat the tab opens on next.
@@ -190,7 +175,6 @@ const tinker = createRoute({
 
 export const routeTree = root.addChildren([
   index,
-  missions,
   missionChat,
   asks,
   agents,

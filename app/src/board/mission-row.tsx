@@ -82,14 +82,13 @@ function Road({ mission }: { mission: Mission }) {
   );
 }
 
-/** The leg that matters and its line, as two cells of the row (one on a phone). */
+/** The leg that matters and its line, in one cell. */
 function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   const { leg, text, more } = mission.focus;
   return (
     <>
-      <span className="truncate font-mono text-xs text-muted-foreground max-sm:hidden">{leg}</span>
       <span className={cn("flex min-w-0 items-baseline gap-2", quiet && "text-muted-foreground")}>
-        <span className="max-w-[35%] shrink-0 truncate font-mono text-xs text-muted-foreground sm:hidden">
+        <span className="max-w-[35%] shrink-0 truncate font-mono text-xs text-muted-foreground">
           {leg}
         </span>
         <span className="truncate">{text}</span>
@@ -125,20 +124,10 @@ function LeadDot({ status }: { status: string }) {
 const whole = "truncate after:absolute after:inset-0 hover:underline";
 
 /**
- * The mission's key, a link that opens its sheet (in the menu, its screen), after its lead's state as a dot. Its
+ * The mission's key, a link that opens its screen, after its lead's state as a dot. Its
  * lead is the agent labelled as this mission's lead, the newest first. Paseo down: no dot.
  */
-function Key({
-  project,
-  slug,
-  quiet,
-  chat,
-}: {
-  project: string;
-  slug: string;
-  quiet: boolean;
-  chat: boolean;
-}) {
+function Key({ project, slug, quiet }: { project: string; slug: string; quiet: boolean }) {
   const lead = useData(agents, (list) => {
     const one = list.find(
       (agent) =>
@@ -160,32 +149,20 @@ function Key({
   return (
     <span className={cn("flex min-w-0 items-center gap-2", quiet && "text-muted-foreground")}>
       <LeadDot status={status} />
-      {chat ? (
-        <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
-          {name}
-        </Link>
-      ) : (
-        <Link to="/missions" search={{ m: `${project}/${slug}` }} className={whole}>
-          {name}
-        </Link>
-      )}
+      <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
+        {name}
+      </Link>
     </span>
   );
 }
 
-/** rule: a hairline of ink above it; chat: its line opens the mission's screen, not its sheet (the missions menu). */
-type RowProps = { project: string; slug: string; rule: boolean; chat?: boolean };
+type RowProps = { project: string; slug: string };
 
 /**
- * One mission in the list: its key, its road, the leg that matters, its line, its age. One line of
- * 40 px; two lines on a phone. It reads its own mission, so it draws again only when that changes.
+ * One mission in the missions menu: its key and its road, then the leg that matters, its line and its age, in two
+ * lines. It reads its own mission, so it draws again only when that changes.
  */
-export const MissionRow = memo(function MissionRow({
-  project,
-  slug,
-  rule,
-  chat = false,
-}: RowProps) {
+export const MissionRow = memo(function MissionRow({ project, slug }: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
   if (!mission) return null;
 
@@ -195,11 +172,8 @@ export const MissionRow = memo(function MissionRow({
       data-mission={`${project}/${slug}`}
       className={cn(
         // held, the line's own menu opens (row-menu.tsx): not the phone's menu for a link, nor a selection
-        "[-webkit-touch-callout:none] max-sm:select-none",
-        "relative grid items-center gap-x-4 border-b px-6 text-sm [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto] hover:bg-muted/60",
-        "h-10 grid-cols-[13rem_9rem_7rem_minmax(0,1fr)_3rem]",
-        "max-sm:h-auto max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
-        rule && "border-t border-t-foreground",
+        "[-webkit-touch-callout:none] select-none",
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm [contain-intrinsic-size:auto_3.75rem] [content-visibility:auto] hover:bg-muted/60",
         // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
         "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
@@ -207,9 +181,9 @@ export const MissionRow = memo(function MissionRow({
   );
   const cells = (
     <>
-      <Key project={project} slug={slug} quiet={quiet} chat={chat} />
+      <Key project={project} slug={slug} quiet={quiet} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
-      <span className="h-full min-w-0 overflow-hidden sm:relative sm:z-10 max-sm:h-4 max-sm:max-w-[45vw] max-sm:justify-self-end">
+      <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
         <Road mission={mission} />
       </span>
       <Focus mission={mission} quiet={quiet} />

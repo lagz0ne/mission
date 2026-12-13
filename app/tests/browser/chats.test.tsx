@@ -3,7 +3,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -17,11 +16,10 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { MissionChat } from "@/chats/mission-chat";
-import { KeptHome } from "@/home/home-screen";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
-import { keepChat, lastChatKey } from "@/shell/state";
+import { keepChat, lastChatKey, setActiveDays } from "@/shell/state";
 
 import "@/style.css";
 
@@ -120,12 +118,6 @@ const api = board.api({
   },
 });
 
-/** A button by its words. */
-const button = (within: ParentNode, name: string) =>
-  [...within.querySelectorAll<HTMLElement>("button")].find(
-    (one) => one.textContent?.trim() === name,
-  );
-
 /** A tab on a server with three missions and two agents, on `path`. */
 const open = async (path: string) => {
   const paseoSide = serverSide(link.link);
@@ -184,15 +176,7 @@ const open = async (path: string) => {
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
 
-  // As the app's: the home is kept in the root, on "/" and under a mission's chat (src/routes.tsx).
-  const root = createRootRoute({
-    component: () => (
-      <>
-        <KeptHome />
-        <Outlet />
-      </>
-    ),
-  });
+  const root = createRootRoute();
   const chat = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
@@ -203,7 +187,6 @@ const open = async (path: string) => {
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
       chat,
       createRoute({ getParentRoute: () => root, path: "/agents/$agent", component: () => null }),
-      createRoute({ getParentRoute: () => root, path: "/missions", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/agents", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -232,13 +215,21 @@ const open = async (path: string) => {
   };
 };
 
-test("a mission with no lead: its brief, what waits on you with a box, the road in a line, a lead to start", async () => {
+test("a mission with no lead: what to do with it first, line by line; what waits on you with a box; the road in a line", async () => {
   const { element, close } = await open("/m/mission/asks");
   const brief = () => element.querySelector("[data-brief]");
 
   // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
   await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
-  expect(element.querySelector("[data-head]")?.textContent).toContain("no lead");
+  // no lead: what to do with it comes first after how far, a line each to skim, each with its action
+  const admin = element.querySelector("[data-admin='mission/asks']");
+  const ask = element.querySelector("[data-ask='logo']");
+  if (!admin || !ask) throw new Error("no admin or ask");
+  const actions = [...admin.querySelectorAll("[data-admin-line]")].map(
+    (one) => `${one.getAttribute("data-admin-line")}: ${one.querySelector("button")?.textContent}`,
+  );
+  expect(actions).toEqual(["Lead: Start a lead", "Page: Open", "Retire: Retire"]);
+  expect(admin.compareDocumentPosition(ask)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
   // what waits on you first: the ask laid out to skim, and a box that answers it for the next lead
   expect(element.querySelector("[data-ask='logo'] [data-ask-text]")?.textContent).toContain(
@@ -250,9 +241,9 @@ test("a mission with no lead: its brief, what waits on you with a box, the road 
     "Answer, for its next lead",
   );
 
-  // no lead: the dock starts one; there is no chat to open
-  expect(button(element, "Start a lead")).toBeDefined();
-  expect(element.querySelector("[aria-label='Open the chat']")).toBeNull();
+  // no chat, and nothing of one in the brief: no box to the lead
+  expect(element.querySelector("[data-chat-pane]")).toBeNull();
+  expect(element.querySelector("[data-brief] textarea[aria-label='Tell the lead']")).toBeNull();
 
   // The road in a line; a tap shows every leg in the panel at once (two frames); Escape shuts it.
   const road = () => element.querySelector<HTMLButtonElement>("[aria-label='All legs']");
@@ -279,8 +270,11 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   const { element, close } = await open("/m/mission/app");
   const head = () => element.querySelector("[data-head]")?.textContent;
 
-  await expect.poll(head, { timeout: 10_000 }).toContain("lead lead-1 · running");
-  expect(head()).toContain("1 of 2");
+  await expect.poll(head, { timeout: 10_000 }).toContain("1 of 2");
+  // the chat has its own pane: the brief has nothing of it (no lead's line, no box to the lead), and no admin
+  expect(head()).not.toContain("lead-1");
+  expect(element.querySelector("[data-brief] textarea")).toBeNull();
+  expect(element.querySelector("[data-admin]")).toBeNull();
 
   // nothing waits: the road as `mission road` prints it, the done leg before the open ones folded into one line, then
   // the leg that moves now, marked
@@ -293,7 +287,7 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   expect(now?.textContent).toMatch(/^build.*now$/);
 
   // on a phone it shows the chat first, over its brief; its Brief button slides the chat aside (it rests at the edge)
-  // and shows the brief, the line over the dock brings the chat back over it
+  // and shows the brief; a tap on the chat at the edge brings it back over it
   const shows = () =>
     [
       element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside") === false,
@@ -303,9 +297,7 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   await expect.poll(shows).toEqual([true, false]);
   await act(async () => element.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
   await expect.poll(shows).toEqual([false, true]);
-  await act(async () =>
-    element.querySelector<HTMLElement>("[aria-label='Open the chat']")?.click(),
-  );
+  await act(async () => element.querySelector<HTMLElement>("[data-chat-pane] span")?.click());
   await expect.poll(shows).toEqual([true, false]);
 
   await close();
@@ -362,8 +354,7 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   await expect.poll(rows).toEqual(["mission/asks", "mission/app", "mission/old"]);
   const old = menu.querySelector("[data-mission='mission/old'] a");
   const screen = strip.querySelector("h1");
-  const home = screen?.querySelector("a");
-  if (!(old instanceof HTMLAnchorElement) || !screen || !home) throw new Error("no line or title");
+  if (!(old instanceof HTMLAnchorElement) || !(screen instanceof HTMLElement)) throw new Error("no line or title");
   expect(old.getAttribute("href")).toBe("/m/mission/old");
   expect(old.className).toContain("after:inset-0");
 
@@ -384,8 +375,8 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   await expect.poll(() => strip.hasAttribute("data-moved")).toBe(true);
   expect(router.state.location.pathname).toBe("/m/mission/app");
 
-  // a tap on the chat at the edge brings it back, and its link does not go
-  home.click();
+  // a tap on the chat at the edge brings it back, and does nothing else
+  screen.click();
   expect(strip.hasAttribute("data-menu")).toBe(false);
   expect(strip.style.transform).toBe("");
   expect(router.state.location.pathname).toBe("/m/mission/app");
@@ -415,7 +406,7 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
-test("the missions menu: a new mission at its head, the other places and the settings at its foot", async () => {
+test("the missions menu: a new mission at its head, only the settings at its foot; the bar's button opens it", async () => {
   const { element, close } = await open("/m/mission/app");
   const menu = element.querySelector("[aria-label='Missions menu']");
   if (!menu) throw new Error("no menu");
@@ -424,8 +415,46 @@ test("the missions menu: a new mission at its head, the other places and the set
   const foot = [...menu.querySelectorAll("footer[aria-label='Places'] a")].map((one) =>
     one.getAttribute("href"),
   );
-  expect(foot).toEqual(["/asks", "/agents", "/workspaces", "/settings"]);
+  expect(foot).toEqual(["/settings"]);
 
+  // no Home: the bar's button opens the menu, the chat kept at the right edge; a tap on the chat shuts it
+  const strip = element.querySelector("[data-swipe]");
+  if (!(strip instanceof HTMLElement)) throw new Error("no chat");
+  expect(strip.querySelector("h1 a")).toBeNull();
+  await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click());
+  expect(strip.hasAttribute("data-menu")).toBe(true);
+  expect(strip.style.transform).toBe(`translate3d(${strip.clientWidth - 56}px, 0px, 0px)`);
+  expect(menu.checkVisibility({ visibilityProperty: true })).toBe(true);
+  strip.querySelector("h1")?.click();
+  expect(strip.hasAttribute("data-menu")).toBe(false);
+
+  await close();
+});
+
+test("the menu shows the active missions; the older ones fold out at its end, under their row, and fold back", async () => {
+  const { tab, element, close } = await open("/m/mission/app");
+  const menu = element.querySelector("[aria-label='Missions menu']");
+  if (!menu) throw new Error("no menu");
+  const lines = () =>
+    [...menu.querySelectorAll("li")].map((one) => one.getAttribute("data-mission") ?? one.textContent);
+
+  await expect.poll(lines, { timeout: 10_000 }).toEqual(["mission/asks", "mission/app", "mission/old"]);
+
+  // active for a day: old (a day and a half before the newest step) folds into the row at the end
+  expect(await tab.run(setActiveDays, { input: 1 })).toBe(1);
+  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+"]);
+  const fold = () => menu.querySelector<HTMLButtonElement>("li > button");
+  expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+
+  await act(async () => fold()?.click());
+  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+", "mission/old"]);
+  expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => fold()?.click());
+  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+"]);
+
+  // the tab keeps the days: back to 7, so the next test's tab starts as the others
+  expect(await tab.run(setActiveDays, { input: 7 })).toBe(7);
   await close();
 });
 

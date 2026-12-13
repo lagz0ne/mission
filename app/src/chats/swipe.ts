@@ -86,7 +86,7 @@ export const swipe = resource({
         const shift = dx > 0 ? dx : dx / 4;
         event.currentTarget.style.transition = "none";
         event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
-        // going back, the screen it goes back to shows under it (KeptHome, style.css)
+        // going back, the screen it goes back to shows under it (style.css)
         event.currentTarget.toggleAttribute("data-moved", shift > 0);
       },
 
@@ -177,6 +177,16 @@ export const swipe = resource({
         clearTimeout(settling);
         settling = setTimeout(() => screen.toggleAttribute("data-moved", stays), 180);
         return true;
+      },
+
+      /** The menu comes from a tap (the bar's menu button): the chat slides to rest at the right edge, the menu under it. */
+      open: (screen: Element | null) => {
+        if (!(screen instanceof HTMLElement) || screen.hasAttribute("data-menu")) return;
+
+        screen.style.transition = settle;
+        screen.style.transform = `translate3d(${screen.clientWidth - peek}px, 0, 0)`;
+        screen.toggleAttribute("data-menu", true);
+        screen.toggleAttribute("data-moved", true);
       },
 
       /** The menu goes: the chat slides back over it, and the menu hides once it is covered. */

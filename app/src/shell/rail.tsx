@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { House, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { MessagesSquare, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/brand/logo";
 import { PluginRail } from "@/paseo/slots";
@@ -8,9 +8,9 @@ import { ThemeToggle } from "./theme-toggle";
 
 type Place = { to: "/" | "/settings"; label: string; icon: LucideIcon };
 
-// One place, the home (Duke, 2026-12-12: what waits on you, then what landed). Missions, Asks and Agents are in ⌘K
-// and on the home.
-const places: readonly Place[] = [{ to: "/", label: "Home", icon: House }];
+// One place, the missions (the human, 12-13: no home; the missions menu is the list): "/" goes to the last one shown.
+// Asks, Agents and Workspaces are in ⌘K.
+const places: readonly Place[] = [{ to: "/", label: "Missions", icon: MessagesSquare }];
 
 const settings: Place = { to: "/settings", label: "Settings", icon: SlidersHorizontal };
 

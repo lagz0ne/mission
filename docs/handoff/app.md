@@ -259,6 +259,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   and Code (Geist Mono, JetBrains Mono, Fira Code, the device's); src/shell/fonts.ts, the stacks in brand/theme.css
   (html[data-font], html[data-mono], set before the first paint). The other faces live in src/shell/faces.css, a
   lazy sheet: zod's union and safeParse cost the start 0.6 KB, so the faces are plain enums.
+- The menu is the app (12-13, menu-only; the human: "I also don't need the home screen, the current menu is fine, do
+  remove the home and all mission screen"): src/home and /missions (BoardScreen, MissionSheet, list.ts activeOrder)
+  are gone. "/" is src/chats/start.tsx: the last mission shown, else the first of the menu. The missions menu
+  (mission-chat.tsx Menu) is the one list: an overlay under the chat on a phone (swipe back, or the bar's menu button,
+  swipe.ts open), a column beside the chat from md; the brief is a column of its own from xl (was lg). Its foot is
+  Settings only (phone; wide, the Rail has it, now Missions and Settings). Older missions fold out at the list's end
+  (OlderRow; pages.ts puts them after the active ones, olderOf counts them). The brief has nothing of the chat (no
+  lead line, no dock); with no lead, src/chats/admin.tsx comes first: Lead, Worktree, Page, Retire, a line each.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
