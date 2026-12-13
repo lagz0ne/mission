@@ -323,8 +323,22 @@ function ChatPane({ lead }: { lead: string }) {
   return (
     <section
       data-chat-pane
+      data-aside={shown ? undefined : ""}
       aria-label="Chat"
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !shown && "max-lg:hidden")}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col",
+        // on a phone the chat lies over its brief, and slides aside to rest at the left edge with the brief beside it,
+        // as it slides off the menu to the right (swipe.ts slide): transform only, ease-out, 200 ms
+        "max-lg:relative max-lg:z-10 max-lg:bg-background max-lg:transition-transform max-lg:duration-200 max-lg:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+        !shown && "max-lg:-translate-x-[calc(100%-3.5rem)] max-lg:shadow-[1px_0_0_var(--border)]",
+      )}
+      onClickCapture={(event) => {
+        // aside, a tap on the chat at the edge brings it back, and does nothing else (wide, it is never aside)
+        if (shown || getComputedStyle(event.currentTarget).translate === "none") return;
+        event.preventDefault();
+        event.stopPropagation();
+        brief.run({ input: true });
+      }}
     >
       <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-6 max-sm:pl-4">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -357,7 +371,9 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
         lead && "lg:w-md lg:flex-none lg:border-l lg:bg-card",
-        lead && shown && "max-lg:hidden",
+        // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
+        lead && "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:left-14 max-lg:transition-[visibility] max-lg:duration-200",
+        lead && shown && "max-lg:invisible",
       )}
     >
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
@@ -408,14 +424,17 @@ function Strip({
       data-swipe
       className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
       onTouchStart={swiper.begin}
-      onTouchMove={(event) => swiper.drag(event, !onBrief)}
+      onTouchMove={(event) => {
+        // the chat slides over its brief (left from the chat, right from the brief); the rest moves the screen
+        const pane = event.currentTarget.querySelector("[data-chat-pane]");
+        const toward = event.currentTarget.hasAttribute("data-menu") ? 0 : onChat ? -1 : Number(onBrief);
+        if (pane instanceof HTMLElement && swiper.slide(event, pane, toward)) return;
+        swiper.drag(event, !onBrief);
+      }}
       onTouchEnd={(event) =>
+        swiper.rest(event, () => flip.run({ input: !shown })) ||
         swiper.fold(event, !onBrief) ||
-        swiper.page(
-          event,
-          () => flip.run({ input: true }),
-          onChat ? () => flip.run({ input: false }) : after,
-        )
+        swiper.page(event, () => null, after)
       }
       onClickCapture={(event) => {
         // with the menu open, a tap on the chat at the edge brings it back, and does nothing else
@@ -460,7 +479,8 @@ function Menu({ pages }: { pages: Key[] }) {
       onClickCapture={(event) => {
         // a link goes somewhere: the chat slides back over the menu as it goes; a button (new mission) keeps it
         if (event.target instanceof Element && event.target.closest("a")) {
-          swiper.shut(document.querySelector("[data-swipe]"));
+          // the chat is the menu's next sibling (Paged)
+          swiper.shut(event.currentTarget.nextElementSibling);
         }
       }}
     >
@@ -623,7 +643,7 @@ export function MissionChat({ project, slug }: Key) {
             </span>
           </h1>
         </TopBar>
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           {lead ? <ChatPane lead={lead} /> : null}
           <BriefPane project={project} slug={slug} lead={lead} />
         </div>

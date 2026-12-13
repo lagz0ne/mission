@@ -292,16 +292,21 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   expect(now?.getAttribute("data-state")).toBe("now");
   expect(now?.textContent).toMatch(/^build.*now$/);
 
-  // on a phone it shows the chat first; its Brief button shows the brief, the line over the dock the chat again
-  const shows = (pane: string) =>
-    element.querySelector(`[data-${pane}-pane]`)?.checkVisibility() ?? false;
-  expect([shows("chat"), shows("brief")]).toEqual([true, false]);
+  // on a phone it shows the chat first, over its brief; its Brief button slides the chat aside (it rests at the edge)
+  // and shows the brief, the line over the dock brings the chat back over it
+  const shows = () =>
+    [
+      element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside") === false,
+      element.querySelector("[data-brief-pane]")?.checkVisibility({ visibilityProperty: true }),
+    ];
+  // (the brief hides after its 200 ms, once the chat covers it)
+  await expect.poll(shows).toEqual([true, false]);
   await act(async () => element.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
-  await expect.poll(() => [shows("chat"), shows("brief")]).toEqual([false, true]);
+  await expect.poll(shows).toEqual([false, true]);
   await act(async () =>
     element.querySelector<HTMLElement>("[aria-label='Open the chat']")?.click(),
   );
-  await expect.poll(() => [shows("chat"), shows("brief")]).toEqual([true, false]);
+  await expect.poll(shows).toEqual([true, false]);
 
   await close();
 });
@@ -442,6 +447,53 @@ test("a mission's line, held, opens its own menu: the chat, the brief, all legs,
   legs.click();
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
   await expect.poll(() => document.querySelector("[data-slot='sheet-content']")).not.toBeNull();
+
+  await close();
+});
+
+test("on a phone the brief lies under the chat: a swipe left slides the chat aside over it, a swipe right or a tap brings it back", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  await expect.poll(() => element.querySelector("[data-chat-pane]")?.checkVisibility()).toBe(true);
+  const strip = element.querySelector("[data-swipe]");
+  const pane = element.querySelector("[data-chat-pane]");
+  const target = pane?.querySelector("span");
+  if (!(strip instanceof HTMLElement) || !(pane instanceof HTMLElement) || !target) throw new Error("no chat");
+
+  const swipeTo = async (from: number, to: number, lift: boolean) => {
+    const at = (x: number) => new Touch({ identifier: 1, target, clientX: x, clientY: 300 });
+    target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(from)] }));
+    for (const step of [1, 2, 3, 4]) {
+      await new Promise((done) => setTimeout(done, 40));
+      const x = from + ((to - from) * step) / 4;
+      target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
+    }
+    if (lift) target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  };
+
+  // the finger to the left: only the chat moves with it, the brief shows under it, the screen stays
+  await swipeTo(370, 100, false);
+  expect(pane.style.transform).toBe("translate3d(-270px, 0px, 0px)");
+  expect(strip.hasAttribute("data-sliding")).toBe(true);
+  expect(strip.style.transform).toBe("");
+  target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+
+  // it lifts past the line: the chat rests aside, by its class, and the mission stays
+  await expect.poll(() => pane.hasAttribute("data-aside")).toBe(true);
+  expect(pane.style.transform).toBe("");
+  expect(element.querySelector("[data-brief-pane]")?.checkVisibility({ visibilityProperty: true })).toBe(true);
+  expect(router.state.location.pathname).toBe("/m/mission/app");
+
+  // a tap on the chat at its edge brings it back
+  target.click();
+  await expect.poll(() => pane.hasAttribute("data-aside")).toBe(false);
+
+  // aside again, and a swipe right brings it back too
+  await new Promise((done) => setTimeout(done, 250));
+  await swipeTo(370, 100, true);
+  await expect.poll(() => pane.hasAttribute("data-aside")).toBe(true);
+  await new Promise((done) => setTimeout(done, 250));
+  await swipeTo(60, 330, true);
+  await expect.poll(() => pane.hasAttribute("data-aside")).toBe(false);
 
   await close();
 });

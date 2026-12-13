@@ -9,8 +9,15 @@ import type { TouchEvent } from "react";
 // its transform only, written straight to the element: no render while the finger moves (skills animate and
 // animation-performance: composite-only, ease-out, interruptible). A vertical move is the scroll's, never a swipe.
 
-/** Where a touch began, and what it is so far. */
-type Touch = { x: number; y: number; t: number; axis: "x" | "y" | null; dx: number };
+/** Where a touch began, and what it is so far; pane: the chat it slides over the brief, if it does. */
+type Touch = {
+  x: number;
+  y: number;
+  t: number;
+  axis: "x" | "y" | null;
+  dx: number;
+  pane: HTMLElement | null;
+};
 
 /** A swipe counts past this share of the screen's width, or this fast (px a ms). */
 const far = 0.3;
@@ -59,7 +66,7 @@ export const swipe = resource({
         clearTimeout(settling);
         touch =
           finger && event.touches.length === 1 && mine
-            ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0 }
+            ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0, pane: null }
             : null;
       },
 
@@ -81,6 +88,50 @@ export const swipe = resource({
         event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
         // going back, the screen it goes back to shows under it (KeptHome, style.css)
         event.currentTarget.toggleAttribute("data-moved", shift > 0);
+      },
+
+      /**
+       * On a phone, the chat over its brief (the human, 12-13: the detail "same style of animation" as the menu): a
+       * finger toward `toward` (-1, left, from the chat; 1, right, from the brief; 0, neither) moves only the chat,
+       * by its transform, the brief under it (the screen's [data-sliding] shows it). Says if it took the move; if not, drag has it.
+       */
+      slide: (event: TouchEvent<HTMLElement>, pane: HTMLElement | null, toward: number) => {
+        const finger = event.touches[0];
+        if (!touch || !finger || !pane) return false;
+
+        const dx = finger.clientX - touch.x;
+        const dy = finger.clientY - touch.y;
+        const sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+        touch.axis ??= Math.hypot(dx, dy) < 10 ? null : sideways ? "x" : "y";
+        // sideways, and toward the side it may go (one key, so one test)
+        if (`${touch.axis} ${Math.sign(dx)}` !== `x ${toward}`) return touch.pane !== null;
+
+        touch.dx = dx;
+        touch.pane = pane;
+        pane.style.transition = "none";
+        pane.style.transform = `translate3d(${dx}px, 0, 0)`;
+        event.currentTarget.toggleAttribute("data-sliding", true);
+        return true;
+      },
+
+      /**
+       * The finger lifts after a slide: past the line (or quick), `flip` runs and the chat goes on to rest aside (or
+       * back), by its class's transition; short, it comes back. Says if it took the lift.
+       */
+      rest: (event: TouchEvent<HTMLElement>, flip: () => unknown) => {
+        const done = touch;
+        const pane = done?.pane;
+        if (!done || !pane) return false;
+
+        touch = null;
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        if (Math.abs(done.dx) > pane.clientWidth * far || Math.abs(speed) > quick) flip();
+        pane.style.transition = "";
+        pane.style.transform = "";
+        clearTimeout(settling);
+        const screen = event.currentTarget;
+        settling = setTimeout(() => screen.toggleAttribute("data-sliding", false), 220);
+        return true;
       },
 
       /** As move, but the screen follows the finger either way; Home shows under it only where it is what comes. */

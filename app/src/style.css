@@ -157,6 +157,10 @@ body:has([data-moved]) [data-under] {
 [data-swipe][data-moved] {
   box-shadow: -1px 0 0 var(--border);
 }
+/* The chat sliding over its brief on a phone (swipe.ts slide): the brief shows under it while the finger moves. */
+[data-sliding] [data-brief-pane] {
+  visibility: visible;
+}
 
 /* An agent at work (src/paseo/working.tsx): its dot, and two rings that leave it and fade, a beat apart, as a sonar
    pings. Transform and opacity only, so the compositor draws it and the page does no layout or paint (skills animate,
