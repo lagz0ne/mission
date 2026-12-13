@@ -147,8 +147,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   ask leg stays ask. ledgers.retired: a mission is retired while its last "retired:" line (stream "-") has no line of
   a lead after it (`mission start` writes none; the new lead's first line ends it). Its asks leave the deck and
   board.read's asks; the retire is a journal entry (kind "retire": Retired, what it parked).
+- Mission screen (12-13, ask ms-pick): doop page "Mission · needs first" (canvas mission · App): what you do inside
+  one mission (82 logged words since 12-10: 53 answers or picks), options H brief then chat, I chat with a pinned
+  question, J the road as spine, K tabs; pick H. Build it once the human picks.
 - Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)
-  is still on 0.36.12. 0.45.0's tinker/module: an import() in a unit body goes in its own lazy module that takes
+  moved too on 12-13 (71da395, the human's yes; notes in docs/handoff/bin.md). 0.45.0's tinker/module: an import() in a unit body goes in its own lazy module that takes
   names (an own file loads whole). Tinker bugs go to lagz0ne/tinkered with a probe repro (#134: tinker/plain flags a
   closure inside a run, still on 0.45.0).
 - Retire (12-12, 82921e7; the human: "Not able to retire a mission yet"): `mission retire` refuses a running lead,
