@@ -1,11 +1,13 @@
 /* Mission theme for shadcn (Tailwind v4). Generated from the doop canvas "mission · App" tokens: the canvas holds
    the values, this file is their copy. Swiss: ink on paper, hairlines, one red (--signal) for what needs the human.
    The text ink is a touch off black and white (the human, 12-13: "a little bit more gently soft"); the canvas still
-   has #0a0a0a / #ededed. */
+   has #0a0a0a / #ededed. Tones 60/30/10 (the human, 12-13: "too white ... 1 for primary, 6 for neutral, 3 to
+   supplement"): the ground is a neutral grey (--background, 60), the surfaces on it white (--card, --popover: bars,
+   cards, the composer, your messages; 30), and ink and the one red are the 10. */
 :root {
   --radius: 4px;
   --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
-  --background: #ffffff;
+  --background: #f2f2f2;
   --foreground: #1c1c1c;
   --card: #ffffff;
   --card-foreground: #1c1c1c;
@@ -13,15 +15,15 @@
   --popover-foreground: #1c1c1c;
   --primary: #0a0a0a;
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f4;
+  --secondary: #e8e8e8;
   --secondary-foreground: #0a0a0a;
-  --muted: #f4f4f4;
-  --muted-foreground: #6e6e6e;
-  --accent: #f4f4f4;
+  --muted: #e8e8e8;
+  --muted-foreground: #6a6a6a;
+  --accent: #e8e8e8;
   --accent-foreground: #0a0a0a;
   --destructive: #a1221a;
-  --border: #e6e6e6;
-  --input: #dadada;
+  --border: #dedede;
+  --input: #d2d2d2;
   --ring: #0a0a0a;
   --signal: #e4261c;
   --signal-foreground: #ffffff;
@@ -40,20 +42,20 @@
   --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.06);
   --background: #0b0b0b;
   --foreground: #dedede;
-  --card: #0b0b0b;
+  --card: #151515;
   --card-foreground: #dedede;
-  --popover: #161616;
+  --popover: #181818;
   --popover-foreground: #dedede;
   --primary: #ededed;
   --primary-foreground: #0b0b0b;
-  --secondary: #1a1a1a;
+  --secondary: #1e1e1e;
   --secondary-foreground: #ededed;
-  --muted: #171717;
+  --muted: #1c1c1c;
   --muted-foreground: #8c8c8c;
-  --accent: #1c1c1c;
+  --accent: #202020;
   --accent-foreground: #ededed;
   --destructive: #ff6b5e;
-  --border: #242424;
+  --border: #262626;
   --input: #2e2e2e;
   --ring: #ededed;
   --signal: #ff3b2f;

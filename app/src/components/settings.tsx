@@ -20,7 +20,7 @@ export function SettingsSection({ title, info, trailing, children }: SectionProp
 
 /** The rows of a group, in one bordered list. */
 export function SettingsCard({ children }: { children?: ReactNode }) {
-  return <div className="divide-y rounded-md border">{children}</div>;
+  return <div className="divide-y rounded-md border bg-card">{children}</div>;
 }
 
 export type SettingsRowProps = {

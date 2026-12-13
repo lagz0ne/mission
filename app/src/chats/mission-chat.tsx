@@ -280,7 +280,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       aria-label="Brief"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        lead && "lg:w-md lg:flex-none lg:border-l",
+        lead && "lg:w-md lg:flex-none lg:border-l lg:bg-card",
         lead && shown && "max-lg:hidden",
       )}
     >

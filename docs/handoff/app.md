@@ -194,6 +194,21 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.
 
+- Only active missions (12-13, 943c5c8; the human: "keep only those active ... by default 7 days. Further expand onto
+  older missions"): board/list.ts activeOrder and chats/pages.ts pagesOf keep a mission whose last step is within N
+  days of the newest step on the board (the newest stands in for now: tests stay fixed, and it is now while any lead
+  works). N is shell.activeDays (Settings > Missions, kept in the tab); an older row at the list's end flips
+  shell.older for this tab only.
+- Calm chat (12-13, leg calm; the human: "Swiping on gen ui items ... also swiping to detail panel", "The spinner
+  seems like always on, especially after compacting"): swipe.ts begin leaves a move that starts in a part that
+  scrolls sideways (composedPath, overflow-x auto/scroll and wider than it shows), as ViewPager.canScroll does.
+  Paseo keeps a compaction as two items (loading, then completed) and leaves a background Bash call "running"
+  after it ended: feed.ts merges the completed one onto the loading line; stepsOf says "running" only for the
+  newest run. The composer's spinner is the agent's real status (the daemon says running while a lead works).
+- Tones 60/30/10 (12-13, leg tones; the human: "too white ... 1 for primary, 6 for neutral, 3 to supplement"):
+  --background a neutral grey (#f2f2f2 / #0b0b0b) is the 60, white surfaces (--card: top bar, rail, settings
+  cards, composer, your messages, the brief beside the chat) the 30, ink and the red the 10.
+
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 

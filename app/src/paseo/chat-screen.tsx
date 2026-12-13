@@ -436,7 +436,9 @@ function You({ line }: { line: Line }) {
             <Rewind agent={line.agent} message={item.messageId} />
           </div>
         ) : null}
-        <div className="rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">{said}</div>
+        <div data-said className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap">
+          {said}
+        </div>
       </div>
     </div>
   );

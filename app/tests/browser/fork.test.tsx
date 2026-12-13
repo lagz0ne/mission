@@ -98,7 +98,7 @@ test("a reply forks with a prompt and the fork's chat opens; a fork's history fo
     "Forked with the chat so far · 2 lines",
   );
   expect(history?.hasAttribute("open")).toBe(false);
-  expect([...host.querySelectorAll(".bg-muted")].map((one) => one.textContent)).toEqual([
+  expect([...host.querySelectorAll("[data-said]")].map((one) => one.textContent)).toEqual([
     "Try the other way",
   ]);
 
