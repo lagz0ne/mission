@@ -266,7 +266,9 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   swipe.ts open), a column beside the chat from md; the brief is a column of its own from xl (was lg). Its foot is
   Settings only (phone; wide, the Rail has it, now Missions and Settings). Older missions fold out at the list's end
   (OlderRow; pages.ts puts them after the active ones, olderOf counts them). The brief has nothing of the chat (no
-  lead line, no dock); with no lead, src/chats/admin.tsx comes first: Lead, Worktree, Page, Retire, a line each.
+  lead line, no box to the lead); with no lead, src/chats/admin.tsx is docked at the brief's foot (602d28e; the
+  human: "Those administrative should be nicely place at the dock for that pane"): No lead + Start a lead, then
+  Worktree, Page, Retire, small.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
