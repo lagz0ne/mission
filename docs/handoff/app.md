@@ -292,6 +292,9 @@ In the ledger: `mission ledger mission/app --verify`.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- Find, out of sight (12-13, polish.find, d260f99): ⌘F (Ctrl+F) on a mission's chat opens the chat's find bar
+  (mission-chat.tsx ChatPane, a window keydown); open, the keys put the cursor back in its field. Held, a mission's
+  line has "Find in chat" after "The chat" when it has a lead (board/row-menu.tsx).
 - The server is dist/host.js, run by the installed Bun through the launcher dist/server (scripts/build-server.ts);
   the client is read from dist/client beside it. A deploy writes about 42 MB. Keep two old dists, no more (vibea's
   HDDs, work/perf 12-12).
