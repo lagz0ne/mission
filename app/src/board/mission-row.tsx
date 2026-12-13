@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
-import { lazy, memo, Suspense } from "react";
+import { cloneElement, lazy, memo, Suspense } from "react";
 
 import { agents } from "@/paseo/chat";
 
@@ -26,6 +26,9 @@ export function Age({ at }: { at: string }) {
     </time>
   );
 }
+
+// A line's own menu, held (row-menu.tsx): Base UI's ContextMenu is not start code; until it loads the line is plain.
+const RowMenu = lazy(() => import("./row-menu").then((m) => ({ default: m.RowMenu })));
 
 // Every leg by name on hover: the tooltip's code is not start code; until it loads the road shows without it.
 const RoadPeek = lazy(() => import("./road-peek").then((m) => ({ default: m.RoadPeek })));
@@ -125,7 +128,17 @@ const whole = "truncate after:absolute after:inset-0 hover:underline";
  * The mission's key, a link that opens its sheet (in the menu, its screen), after its lead's state as a dot. Its
  * lead is the agent labelled as this mission's lead, the newest first. Paseo down: no dot.
  */
-function Key({ project, slug, quiet, chat }: { project: string; slug: string; quiet: boolean; chat: boolean }) {
+function Key({
+  project,
+  slug,
+  quiet,
+  chat,
+}: {
+  project: string;
+  slug: string;
+  quiet: boolean;
+  chat: boolean;
+}) {
   const lead = useData(agents, (list) => {
     const one = list.find(
       (agent) =>
@@ -167,15 +180,22 @@ type RowProps = { project: string; slug: string; rule: boolean; chat?: boolean }
  * One mission in the list: its key, its road, the leg that matters, its line, its age. One line of
  * 40 px; two lines on a phone. It reads its own mission, so it draws again only when that changes.
  */
-export const MissionRow = memo(function MissionRow({ project, slug, rule, chat = false }: RowProps) {
+export const MissionRow = memo(function MissionRow({
+  project,
+  slug,
+  rule,
+  chat = false,
+}: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
   if (!mission) return null;
 
   const quiet = mission.state !== "ask" && mission.state !== "now";
-  return (
+  const row = (
     <li
       data-mission={`${project}/${slug}`}
       className={cn(
+        // held, the line's own menu opens (row-menu.tsx): not the phone's menu for a link, nor a selection
+        "[-webkit-touch-callout:none] max-sm:select-none",
         "relative grid items-center gap-x-4 border-b px-6 text-sm [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto] hover:bg-muted/60",
         "h-10 grid-cols-[13rem_9rem_7rem_minmax(0,1fr)_3rem]",
         "max-sm:h-auto max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
@@ -183,7 +203,10 @@ export const MissionRow = memo(function MissionRow({ project, slug, rule, chat =
         // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
         "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
-    >
+    />
+  );
+  const cells = (
+    <>
       <Key project={project} slug={slug} quiet={quiet} chat={chat} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
       <span className="h-full min-w-0 overflow-hidden sm:relative sm:z-10 max-sm:h-4 max-sm:max-w-[45vw] max-sm:justify-self-end">
@@ -191,6 +214,13 @@ export const MissionRow = memo(function MissionRow({ project, slug, rule, chat =
       </span>
       <Focus mission={mission} quiet={quiet} />
       <Age at={mission.last} />
-    </li>
+    </>
+  );
+  return (
+    <Suspense fallback={cloneElement(row, undefined, cells)}>
+      <RowMenu project={project} slug={slug} row={row}>
+        {cells}
+      </RowMenu>
+    </Suspense>
   );
 });

@@ -1,19 +1,30 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { ChevronLeft, ChevronRight, PanelRight, SendHorizontal } from "lucide-react";
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  FolderGit2,
+  MessageCircleQuestion,
+  PanelRight,
+  SendHorizontal,
+  SlidersHorizontal,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
 import { answerMax, type Leg, type LegState } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
+import { NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import { say } from "@/paseo/feed";
 import { chat, panel, setChat, setPanel } from "@/shell/state";
+import { ThemeToggle } from "@/shell/theme-toggle";
 import { TopBar } from "@/shell/top-bar";
 
 import { Bar } from "./bar";
@@ -437,7 +448,7 @@ function Strip({
  * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
  * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat shows it with
  * the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that edge goes back to it, a tap
- * on a mission's line goes to that one. Hidden until the chat moves (style.css, data-under).
+ * on a mission's line goes to that one; the open one is marked. Hidden until the chat moves (style.css, data-under).
  */
 function Menu({ pages }: { pages: Key[] }) {
   const swiper = useResource(swipe);
@@ -445,18 +456,26 @@ function Menu({ pages }: { pages: Key[] }) {
     <nav
       data-under
       aria-label="Missions menu"
-      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col overflow-y-auto border-r bg-background sm:hidden"
-      onClickCapture={() => swiper.shut(document.querySelector("[data-swipe]"))}
+      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background sm:hidden"
+      onClickCapture={(event) => {
+        // a link goes somewhere: the chat slides back over the menu as it goes; a button (new mission) keeps it
+        if (event.target instanceof Element && event.target.closest("a")) {
+          swiper.shut(document.querySelector("[data-swipe]"));
+        }
+      }}
     >
-      <div className="flex h-12 shrink-0 items-center gap-5 border-b px-4 text-sm">
+      <div className="flex h-12 shrink-0 items-center gap-5 border-b pr-2 pl-4 text-sm">
         <Link to="/" className="font-medium">
           Home
         </Link>
         <Link to="/missions" className="text-muted-foreground">
           All missions
         </Link>
+        <span className="ml-auto">
+          <NewMission />
+        </span>
       </div>
-      <ul>
+      <ul className="min-h-0 flex-1 overflow-y-auto">
         {pages.map((one) => (
           <MissionRow
             key={`${one.project}/${one.slug}`}
@@ -467,9 +486,44 @@ function Menu({ pages }: { pages: Key[] }) {
           />
         ))}
       </ul>
+      {/* the foot: the other places and the settings, as a chat app's list keeps them under it */}
+      <footer
+        aria-label="Places"
+        className="box-content flex h-12 shrink-0 items-center gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)]"
+      >
+        {places.map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            aria-label={label}
+            title={label}
+            className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Icon className="size-4" />
+          </Link>
+        ))}
+        <span className="ml-auto">
+          <ThemeToggle />
+        </span>
+        <Link
+          to="/settings"
+          aria-label="Settings"
+          title="Settings"
+          className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <SlidersHorizontal className="size-4" />
+        </Link>
+      </footer>
     </nav>
   );
 }
+
+/** The places at the menu's foot, beside the settings. */
+const places = [
+  { to: "/asks", label: "Asks", icon: MessageCircleQuestion },
+  { to: "/agents", label: "Agents", icon: Bot },
+  { to: "/workspaces", label: "Workspaces", icon: FolderGit2 },
+] as const;
 
 /** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back, the menu. */
 function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {

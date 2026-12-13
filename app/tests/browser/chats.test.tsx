@@ -410,6 +410,42 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
+test("the missions menu: a new mission at its head, the other places and the settings at its foot", async () => {
+  const { element, close } = await open("/m/mission/app");
+  const menu = element.querySelector("[aria-label='Missions menu']");
+  if (!menu) throw new Error("no menu");
+
+  await expect.poll(() => menu.querySelector("button[aria-label='New mission']")).not.toBeNull();
+  const foot = [...menu.querySelectorAll("footer[aria-label='Places'] a")].map((one) =>
+    one.getAttribute("href"),
+  );
+  expect(foot).toEqual(["/asks", "/agents", "/workspaces", "/settings"]);
+
+  await close();
+});
+
+test("a mission's line, held, opens its own menu: the chat, the brief, all legs, its key", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old']");
+  await expect.poll(line, { timeout: 10_000 }).not.toBeNull();
+
+  // a long press on a phone, a right click on a computer: Base UI's ContextMenu opens on either
+  line()?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }));
+  const items = () =>
+    [...document.querySelectorAll("[role='menu'][aria-label='mission/old'] [role='menuitem']")].map(
+      (one) => one.textContent,
+    );
+  await expect.poll(items).toEqual(["The chat", "The brief", "All legs", "Copy mission/old"]);
+
+  const legs = [...document.querySelectorAll("[role='menuitem']")].find((one) => one.textContent === "All legs");
+  if (!(legs instanceof HTMLElement)) throw new Error("no All legs");
+  legs.click();
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  await expect.poll(() => document.querySelector("[data-slot='sheet-content']")).not.toBeNull();
+
+  await close();
+});
+
 test("a chat shown is the one the tab opens on next; a path that is no chat is not kept", async () => {
   const { tab, close } = await open("/");
   localStorage.removeItem(lastChatKey);
