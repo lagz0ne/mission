@@ -67,7 +67,7 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
-test("to a running agent a message steers, Ctrl+Enter queues; its features are set from the controls", async () => {
+test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter is a new line; its features are set from the controls", async () => {
   const calls: string[] = [];
   let down = false;
   const fake = fakeLink([entry], false, {
@@ -106,6 +106,18 @@ test("to a running agent a message steers, Ctrl+Enter queues; its features are s
       'sendAgentMessage ["a1","Look at the tests too",{"images":[],"activeTurnBehavior":"steer"}]',
       'sendAgentMessage ["a1","Then ship it",{"images":[],"activeTurnBehavior":"queue"}]',
     ]);
+
+  // on a phone (a coarse pointer), Enter is the keyboard's own: a new line; nothing is sent
+  const real = window.matchMedia.bind(window);
+  window.matchMedia = (query) => real(query === "(pointer: coarse)" ? "(min-width: 0px)" : query);
+  text.value = "One line";
+  const typed = text.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+  );
+  window.matchMedia = real;
+  expect(typed).toBe(true);
+  await new Promise((done) => setTimeout(done, 100));
+  expect(calls.filter((one) => one.startsWith("sendAgentMessage"))).toHaveLength(2);
 
   the(host, "[data-controls] > summary", HTMLElement).click();
   const fast = the(host, '[data-controls] input[type="checkbox"]', HTMLInputElement);

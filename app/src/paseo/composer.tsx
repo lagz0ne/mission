@@ -149,7 +149,12 @@ export function Composer({ agent }: { agent: string }) {
             }}
             onKeyDown={(event) => {
               const form = event.currentTarget.form;
-              const plain = event.shiftKey || event.nativeEvent.isComposing;
+              // on a phone, Enter is a new line and the send button sends (as Slack's, WhatsApp's), the human 12-13
+              const plain = [
+                event.shiftKey,
+                event.nativeEvent.isComposing,
+                matchMedia("(pointer: coarse)").matches,
+              ].includes(true);
               if (event.key !== "Enter" || plain || !form) return;
               event.preventDefault();
 

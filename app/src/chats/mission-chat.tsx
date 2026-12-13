@@ -290,7 +290,9 @@ function Dock({ project, slug, lead }: Key & { lead: string }) {
           placeholder="Tell the lead…"
           className="field-sizing-content max-h-40 min-h-10 flex-1 resize-none rounded-lg border bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
           onKeyDown={(event) => {
+            // on a phone, Enter is a new line; the send button sends
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (matchMedia("(pointer: coarse)").matches) return;
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }}
