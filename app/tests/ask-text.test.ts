@@ -1,0 +1,55 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { expect, test } from "vite-plus/test";
+
+import { askText } from "@/board/ask-text";
+
+// An ask as the human skims it: the question apart from its context, each labelled part a row, the pick marked.
+
+const parts = async (text: string) => {
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  return live.resolve(askText).parts(text);
+};
+
+test("the question stands out, the context steps back, and each labelled part is a row", async () => {
+  const read = await parts(
+    "Bench done (median of 10). Road only 1.1x faster. Which one? A (my pick): accept road as it is; costs nothing. B: a lean client, 2 h. C: a native binary. Reason: 33 ms is no wait.",
+  );
+  expect(read.said).toEqual([
+    { text: "Bench done (median of 10).", asked: false },
+    { text: "Road only 1.1x faster.", asked: false },
+    { text: "Which one?", asked: true },
+  ]);
+  expect(read.parts).toEqual([
+    { label: "A", text: "accept road as it is; costs nothing.", pick: true },
+    { label: "B", text: "a lean client, 2 h.", pick: false },
+    { label: "C", text: "a native binary.", pick: false },
+    { label: "Reason", text: "33 ms is no wait.", pick: false },
+  ]);
+});
+
+test("Pick names its option; ASK parts the context from the question; no label, one paragraph", async () => {
+  const picked = await parts(
+    "Codex is not logged in. A: you run codex login. B: a Claude agent reviews. Pick: A, a second model family. Until then: B",
+  );
+  expect(picked.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["A", "Pick"]);
+  expect(picked.parts.at(-1)).toEqual({ label: "Until then", text: "B", pick: false });
+  // no question mark: all of it is the question
+  expect(picked.said).toEqual([{ text: "Codex is not logged in.", asked: true }]);
+
+  const asked = await parts(
+    "draft #3 (Mini) made. ASK: the next ad prompt now, or after it ships? Pick: after it ships",
+  );
+  expect(asked.said).toEqual([
+    { text: "draft #3 (Mini) made.", asked: false },
+    { text: "the next ad prompt now, or after it ships?", asked: true },
+  ]);
+  expect(asked.parts).toEqual([{ label: "Pick", text: "after it ships", pick: true }]);
+
+  // a word with a colon inside a sentence is no label
+  const plain = await parts("T644: the fix e4-live-1740: is live, plan A: done");
+  expect(plain.parts).toEqual([]);
+  expect(plain.said).toEqual([
+    { text: "T644: the fix e4-live-1740: is live, plan A: done", asked: true },
+  ]);
+});

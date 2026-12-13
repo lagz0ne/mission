@@ -193,7 +193,11 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect
     .poll(() => asks().map((one) => one.getAttribute("data-ask")))
     .toEqual(["mission/app logo", "mission/app build", "mission/alone scope"]);
-  expect(ask(0).textContent).toContain("Keep the mark? Pick: yes");
+  // the question, then its pick as a row of its own (src/board/ask-text.ts)
+  const read = (part: string) => ask(0).querySelector(`[data-ask-text] ${part}`)?.textContent;
+  expect(read("p")).toBe("Keep the mark?");
+  expect(read("dt[data-pick]")).toBe("Pick");
+  expect(read("dd")).toBe("yes");
   expect(ask(0).querySelector("a")?.getAttribute("href")).toBe("/m/mission/app");
 
   // An agent that waits on a permission comes first: its name to its chat, the permission, its answers.

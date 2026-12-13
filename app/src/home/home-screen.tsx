@@ -6,7 +6,7 @@ import { memo } from "react";
 
 import { board } from "@/board";
 import { answered } from "@/board/answer";
-import { Answer } from "@/board/asks-screen";
+import { Answer, AskText } from "@/board/asks-screen";
 import type { Landed } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { Age } from "@/board/mission-row";
@@ -49,7 +49,7 @@ function Question({ project, slug, leg }: { project: string; slug: string; leg: 
           <Age at={text.since} />
         </span>
       </span>
-      <p className="text-[15px] leading-6 break-words whitespace-pre-wrap">{text.text}</p>
+      <AskText text={text.text} />
     </>
   );
 }

@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { Suspense, use, useDeferredValue } from "react";
 
 import { board } from "@/board";
-import { Answer } from "@/board/asks-screen";
+import { Answer, AskText } from "@/board/asks-screen";
 import { LeadActions, Worktree } from "@/board/life";
 import { missionPageOf, pageShown, showPage } from "@/board/page";
 import { legFill } from "@/board/road";
@@ -101,7 +101,7 @@ export function Progress({ project, slug, lead }: Props) {
           {asks.map((leg) => (
             <div key={leg.leg} data-ask={leg.leg} className="flex flex-col gap-2">
               <span className="font-mono text-xs text-signal">{leg.leg}</span>
-              <p className="break-words whitespace-pre-wrap">{leg.text}</p>
+              <AskText text={leg.text} />
               <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
             </div>
           ))}

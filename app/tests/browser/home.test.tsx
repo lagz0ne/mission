@@ -253,6 +253,37 @@ test("what waits on you is a deck: permissions, then the asks waiting longest; l
   await close();
 });
 
+test("a long ask is laid out to skim: the question, the context muted, a row per part, the pick marked", async () => {
+  const { element, close } = await open([
+    mission("logo", [
+      ask(
+        "logo",
+        "Two drawn. Which logo? A: round. B: square. Pick: A, it reads at 16 px.",
+        "2026-12-11T09:00:00Z",
+      ),
+    ]),
+  ]);
+
+  // the question in full weight, what came before it muted
+  const card = () => element.querySelector("[data-card] [data-ask-text]") ?? document.body;
+  await expect.poll(() => card().querySelector(".font-medium")?.textContent).toBe("Which logo?");
+  expect(card().querySelector(".text-muted-foreground")?.textContent).toBe("Two drawn.");
+
+  // a row per labelled part, the pick marked on its option and on its own row
+  expect([...card().querySelectorAll("dt")].map((one) => one.textContent)).toEqual([
+    "A",
+    "B",
+    "Pick",
+  ]);
+  expect([...card().querySelectorAll("dt[data-pick]")].map((one) => one.textContent)).toEqual([
+    "A",
+    "Pick",
+  ]);
+  expect(card().querySelector("dd")?.textContent).toBe("round.");
+
+  await close();
+});
+
 test("nothing waits: all clear, in one line; answered here, it says so", async () => {
   const quiet = await open([mission("quiet", [])]);
   await expect

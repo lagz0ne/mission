@@ -1,0 +1,64 @@
+import { resource } from "@tinkered/core";
+
+// An ask as the human skims it (the human, 12-13: "The current ui is a little bit hard to skim"). A lead writes an
+// ask as one run of text: what it found, the question, then labelled parts: "Pick:", options "A:" "B:", "Reason:",
+// "Cost:", "Until then:". Read so, the question stands out, the context steps back, and each part is a row of its own
+// with the pick marked. A text with no labels stays one paragraph.
+
+/** One sentence before the labels; `asked` for the question (a sentence with "?", or after "ASK:"). */
+export type Said = { text: string; asked: boolean };
+
+/** A labelled part: its label as the lead wrote it, its text, and whether it is the pick. */
+export type Part = { label: string; text: string; pick: boolean };
+
+export type AskParts = { said: Said[]; parts: Part[] };
+
+/** The labels a part starts with, after the start or the end of a sentence or clause. */
+const label =
+  /(?:^|(?<=[.;!?)]\s|,\s))(ASK|Pick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \(my pick\))?:\s+/g;
+
+/** The option the lead picks: the one "Pick:" names, or the one marked "(my pick)". */
+const picked = /(?<=Pick: )[A-F]\b|[A-F](?= \(my pick\):)/;
+
+/** Reads an ask into what it said and its labelled parts. */
+export const askText = resource({
+  label: "board.askText",
+  factory: () => ({
+    parts: (text: string): AskParts => {
+      const flat = text.replace(/\s+/g, " ").trim();
+      // split keeps the label: [head, label, text, label, text, ...]
+      const [head = "", ...rest] = flat.split(label);
+      const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
+        label: rest[i * 2] ?? "",
+        text: (rest[i * 2 + 1] ?? "").replace(/[\s,;]+$/, ""),
+      }));
+
+      // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
+      // when none does, all of it is the question
+      const asked = marked.find((one) => one.label === "ASK")?.text;
+      const sentences = head
+        .trim()
+        .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
+        .filter((one) => one !== "");
+      const any = asked !== undefined || sentences.some((one) => one.includes("?"));
+      const named = (picked.exec(flat) ?? [""])[0];
+
+      return {
+        said: [
+          ...sentences.map((one) => ({
+            text: one,
+            asked: asked === undefined && (!any || one.includes("?")),
+          })),
+          ...(asked === undefined ? [] : [{ text: asked, asked: true }]),
+        ],
+        parts: marked
+          .filter((one) => one.label !== "ASK")
+          .map((one) => ({
+            label: one.label,
+            text: one.text,
+            pick: one.label === "Pick" || one.label === named,
+          })),
+      };
+    },
+  }),
+});

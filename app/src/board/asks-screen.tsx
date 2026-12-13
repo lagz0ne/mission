@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { SendHorizontal } from "lucide-react";
-import { memo } from "react";
+import { Fragment, memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
@@ -10,6 +10,7 @@ import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
 import { answer } from "./answer";
+import { askText } from "./ask-text";
 import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
@@ -24,6 +25,46 @@ type Done =
   | { kind: "sent" }
   | { kind: "refused"; why: string }
   | { kind: "failed"; error: string };
+
+/**
+ * An ask, to skim: the question in full weight, its context muted, then each labelled part (the pick, the options,
+ * the reason, the cost) a row of its own, the pick marked (src/board/ask-text.ts).
+ */
+export function AskText({ text }: { text: string }) {
+  const read = useResource(askText).parts(text);
+  return (
+    <div data-ask-text className="flex flex-col gap-2.5">
+      <p className="text-[15px] leading-6 break-words">
+        {read.said.map((one, i) => (
+          <Fragment key={i}>
+            {i > 0 ? " " : null}
+            <span className={one.asked ? "font-medium" : "text-muted-foreground"}>{one.text}</span>
+          </Fragment>
+        ))}
+      </p>
+      {read.parts.length > 0 ? (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          {read.parts.map((one, i) => (
+            <Fragment key={i}>
+              <dt
+                data-pick={one.pick ? "" : undefined}
+                className={cn(
+                  "pt-0.5 font-mono text-xs leading-5",
+                  one.pick ? "text-signal" : "text-muted-foreground",
+                )}
+              >
+                {one.label}
+              </dt>
+              <dd className={cn("break-words", !one.pick && "text-muted-foreground")}>
+                {one.text}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
+    </div>
+  );
+}
 
 /** What became of an answer, in a word or the reason it did not go. */
 function Outcome({ done }: { done: Done }) {
@@ -124,7 +165,7 @@ function Ask({
           <Age at={leg.since} />
         </span>
       </span>
-      <p className="text-sm break-words whitespace-pre-wrap">{leg.text}</p>
+      <AskText text={leg.text} />
       <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
     </li>
   );
