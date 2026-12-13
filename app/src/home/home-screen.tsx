@@ -279,6 +279,9 @@ export function HomeScreen() {
           <Link to="/agents" className="text-muted-foreground hover:text-foreground">
             Agents
           </Link>
+          <Link to="/workspaces" className="text-muted-foreground hover:text-foreground">
+            Workspaces
+          </Link>
         </nav>
       </div>
     </>

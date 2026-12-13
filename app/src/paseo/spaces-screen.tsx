@@ -1,0 +1,243 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+import { Check, Tag } from "lucide-react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TopBar } from "@/shell/top-bar";
+
+import { bridge } from "./bridge";
+import type { Workspace } from "./contract";
+import { Heading } from "./screens";
+import { hues, labelSpace } from "./spaces";
+
+// The Workspaces screen, as Paseo's sidebar lists them: by project, each with its state, branch, changes, pull request
+// and labels; a lead's workspace opens its mission. A label menu gives and takes labels, and makes new ones.
+
+/** A label's colour as a dot: Paseo's ten, each a Tailwind hue (whole class names, so Tailwind finds them). */
+const swatch: Readonly<Record<string, string>> = {
+  violet: "bg-violet-500",
+  sky: "bg-sky-500",
+  emerald: "bg-emerald-500",
+  orange: "bg-orange-500",
+  pink: "bg-pink-500",
+  indigo: "bg-indigo-500",
+  teal: "bg-teal-500",
+  red: "bg-red-500",
+  amber: "bg-amber-500",
+  blue: "bg-blue-500",
+};
+
+/** A workspace's state, as Paseo sums up its agents: one at work, one that needs you, one that failed. */
+const tones: Readonly<Record<string, string>> = {
+  running: "bg-leg-now",
+  attention: "bg-leg-ask",
+  needs_input: "bg-leg-ask",
+  failed: "bg-destructive",
+};
+
+/** Paseo's workspaces, by project, the newest change first. */
+export function WorkspacesScreen() {
+  const list = [...useData(bridge.live.workspaces.where({}))].sort((a, b) =>
+    a.updatedAt < b.updatedAt ? 1 : -1,
+  );
+  const out = useData(bridge.live.reach, (state) => state === "out");
+  const projects = [...new Set(list.map((one) => one.project))];
+  return (
+    <>
+      <TopBar>
+        <Heading>Workspaces</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto pb-6">
+        {out ? (
+          <Alert className="mx-6 mt-4 w-auto max-sm:mx-4">
+            <AlertDescription>Paseo is out of reach.</AlertDescription>
+          </Alert>
+        ) : null}
+        {list.length ? null : (
+          <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No workspaces yet.</p>
+        )}
+        {projects.map((project) => (
+          <section key={project} aria-label={project}>
+            <h2 className="px-6 pt-5 pb-1.5 text-xs font-medium text-muted-foreground max-sm:px-4">
+              {project}
+            </h2>
+            <ul className="divide-y border-y bg-card">
+              {list
+                .filter((one) => one.project === project)
+                .map((one) => (
+                  <li
+                    key={one.id}
+                    data-space={one.id}
+                    className="flex items-center gap-3 px-6 py-2.5 [contain-intrinsic-size:auto_3.5rem] [content-visibility:auto] max-sm:px-4"
+                  >
+                    <span
+                      aria-label={one.status}
+                      className={`size-2 shrink-0 rounded-full ${tones[one.status] ?? "bg-muted-foreground/40"}`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <SpaceName space={one} />
+                      <SpaceFacts space={one} />
+                    </div>
+                    <LabelMenu space={one} />
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Its name, a link to its mission when a lead works there; its pull request. */
+function SpaceName({ space }: { space: Workspace }) {
+  const [project = "", slug = ""] = (space.mission ?? "").split("/");
+  return (
+    <p className="flex items-baseline gap-2 text-sm">
+      {project && slug ? (
+        <Link
+          to="/m/$project/$slug"
+          params={{ project, slug }}
+          className="truncate hover:underline"
+        >
+          {space.name}
+        </Link>
+      ) : (
+        <span className="truncate">{space.name}</span>
+      )}
+      {space.pr ? (
+        <a
+          href={space.pr.url}
+          target="_blank"
+          rel="noreferrer"
+          className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {space.pr.number === null ? "PR" : `#${space.pr.number}`}
+        </a>
+      ) : null}
+    </p>
+  );
+}
+
+/** Its branch, its lines added and removed, whether it has changes, its labels. */
+function SpaceFacts({ space }: { space: Workspace }) {
+  const changed = space.additions + space.deletions > 0;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+      {space.branch ? <span className="truncate font-mono">{space.branch}</span> : null}
+      {changed ? (
+        <span className="tabular-nums">
+          <span className="text-leg-done">+{space.additions}</span>{" "}
+          <span className="text-signal">−{space.deletions}</span>
+        </span>
+      ) : null}
+      {space.dirty && !changed ? <span>changes</span> : null}
+      {space.labels.map((name) => (
+        <Chip key={name} name={name} />
+      ))}
+    </p>
+  );
+}
+
+/** A label on a workspace: its colour and name. */
+function Chip({ name }: { name: string }) {
+  const color = useData(bridge.live.labels.where({ name }))[0]?.color ?? "";
+  return (
+    <span data-label={name} className="inline-flex items-center gap-1 text-foreground">
+      <span className={`size-1.5 rounded-full ${swatch[color] ?? "bg-muted-foreground"}`} />
+      {name}
+    </span>
+  );
+}
+
+/** Gives or takes a label at a tap; a new name, with a colour, makes a label and gives it. */
+function LabelMenu({ space }: { space: Workspace }) {
+  const all = [...useData(bridge.live.labels.where({}))].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  const label = useRun(labelSpace);
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={`Labels of ${space.name}`}
+        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted"
+      >
+        <Tag className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-60 gap-0.5 p-2 text-xs">
+        {all.map((one) => (
+          <button
+            key={one.name}
+            type="button"
+            aria-pressed={space.labels.includes(one.name)}
+            className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-left hover:bg-muted"
+            onClick={() =>
+              label.run({
+                input: {
+                  workspace: space.id,
+                  name: one.name,
+                  color: one.color,
+                  assigned: !space.labels.includes(one.name),
+                },
+              })
+            }
+          >
+            <span className={`size-2 rounded-full ${swatch[one.color] ?? "bg-muted-foreground"}`} />
+            <span className="flex-1 truncate">{one.name}</span>
+            {space.labels.includes(one.name) ? <Check className="size-3.5" /> : null}
+          </button>
+        ))}
+        <form
+          className="mt-1 flex flex-col gap-2 border-t pt-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const typed = data.get("name");
+            const name = typeof typed === "string" ? typed.trim() : "";
+            if (!name) return;
+
+            const color = hues.find((hue) => hue === data.get("color")) ?? "violet";
+            form.reset();
+            label.run({ input: { workspace: space.id, name, color, assigned: true } });
+          }}
+        >
+          <input
+            name="name"
+            aria-label="New label"
+            placeholder="New label"
+            autoComplete="off"
+            className="h-8 rounded-md border bg-transparent px-2 text-sm outline-none focus:border-ring sm:text-xs"
+          />
+          <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-1.5 px-0.5">
+            {hues.map((hue, at) => (
+              <label key={hue} className="cursor-pointer">
+                <input
+                  type="radio"
+                  name="color"
+                  value={hue}
+                  aria-label={hue}
+                  defaultChecked={at === 0}
+                  className="peer sr-only"
+                />
+                <span
+                  className={`block size-5 rounded-full ${swatch[hue]} ring-offset-2 ring-offset-popover peer-checked:ring-2 peer-checked:ring-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring`}
+                />
+              </label>
+            ))}
+          </div>
+          <button
+            type="submit"
+            className="h-8 cursor-pointer rounded-md bg-primary text-primary-foreground"
+          >
+            Add label
+          </button>
+        </form>
+        {label.data?.kind === "failed" ? (
+          <p className="px-2 pt-1 text-destructive">Not labelled: {label.data.error}</p>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  );
+}

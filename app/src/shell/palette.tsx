@@ -19,6 +19,7 @@ const places = [
   { to: "/missions", label: "Missions" },
   { to: "/asks", label: "Asks" },
   { to: "/agents", label: "Agents" },
+  { to: "/workspaces", label: "Workspaces" },
   { to: "/settings", label: "Settings" },
 ] as const;
 

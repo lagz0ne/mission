@@ -39,6 +39,10 @@ const AgentsScreen = lazy(() =>
 
 const ChatScreen = lazyRouteComponent(() => import("@/paseo/chat-screen"), "ChatScreen");
 
+const WorkspacesScreen = lazy(() =>
+  import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
+);
+
 const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
 );
@@ -109,6 +113,13 @@ const agents = createRoute({
   getParentRoute: () => root,
   path: "/agents",
   component: () => <AgentsScreen />,
+});
+
+// Workspaces: Paseo's, by project, with their labels; the screen holds their stream while it shows.
+const spaces = createRoute({
+  getParentRoute: () => root,
+  path: "/workspaces",
+  component: () => <WorkspacesScreen />,
 });
 
 // The archived agents: each visit reads them again; the page shows at once and the list fills in.
@@ -183,6 +194,7 @@ export const routeTree = root.addChildren([
   missionChat,
   asks,
   agents,
+  spaces,
   archived,
   chat,
   settings,

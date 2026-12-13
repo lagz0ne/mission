@@ -70,6 +70,7 @@ paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
 paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
+paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
 push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
 push.device.enable exits{away,blocked,failed,on,unsupported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.key,push.api/push.subscribe} uses{push.device} tree{if if push.api/push.key if .from .then .then if push.api/push.subscribe} own{4} depth{1} reach{2} weight{4}
 push.device.read exits{blocked,off,on,unsupported} faults{} reads{} writes{push.state.set} calls{} uses{push.device} tree{if if ?: ?:} own{4} depth{1} reach{0} weight{4}
@@ -177,6 +178,9 @@ view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,pase
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
 view src/paseo/slots.tsx#PluginRail reads{paseo.plugins.running.get} runs{}
 view src/paseo/slots.tsx#PluginToasts reads{paseo.plugins.running.get} runs{}
+view src/paseo/spaces-screen.tsx#Chip reads{paseo.live.labels.where} runs{}
+view src/paseo/spaces-screen.tsx#LabelMenu reads{paseo.live.labels.where} runs{paseo.spaces.label}
+view src/paseo/spaces-screen.tsx#WorkspacesScreen reads{paseo.live.reach.get,paseo.live.workspaces.where} runs{}
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
@@ -210,4 +214,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{70} lines{9534}
+outside tests files{72} lines{9771}
