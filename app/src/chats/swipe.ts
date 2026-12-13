@@ -49,7 +49,7 @@ export const swipe = resource({
 
         // a part inside the surface that scrolls or takes text is not a swipe; a dialog the surface is itself is
         const mine =
-          (!inner || inner === event.currentTarget || !event.currentTarget.contains(inner)) &&
+          (!inner || inner === event.currentTarget || inner.contains(event.currentTarget)) &&
           !slides;
         clearTimeout(settling);
         touch =

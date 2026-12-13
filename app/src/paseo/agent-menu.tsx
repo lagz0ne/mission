@@ -2,6 +2,7 @@ import { useData, useRun } from "@tinkered/react";
 import { Ellipsis, GitFork, History } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { agents } from "./chat";
 import { archive, fork, rename, rewind } from "./manage";
@@ -23,18 +24,22 @@ const modes = [
   { mode: "both", label: "Both" },
 ] as const;
 
-/** Rewind to before the human's message: it opens to say what goes back, the conversation, the files, or both. */
+/**
+ * Rewind to before the human's message: it opens to say what goes back, the conversation, the files, or both. A
+ * popover that keeps inside the screen (Base UI's collision avoidance): on a phone the button sits far left of a long
+ * message, and a menu hung from it went off the edge (the human, 12-13: "the dialog is misplaced on mobile view").
+ */
 export function Rewind({ agent, message }: { agent: string; message: string }) {
   const back = useRun(rewind);
   return (
-    <details className="relative">
-      <summary
+    <Popover>
+      <PopoverTrigger
         aria-label="Rewind to before this message"
-        className="grid size-6 cursor-pointer list-none place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+        className="grid size-6 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
       >
         <History className="size-3.5" />
-      </summary>
-      <div className="absolute top-full right-0 z-20 mt-1 flex w-56 flex-col gap-1 rounded-md border bg-popover p-2 text-xs shadow-md">
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 gap-1 p-2 text-xs">
         <p className="text-muted-foreground">Rewind to before this message:</p>
         <div className="flex gap-1">
           {modes.map(({ mode, label }) => (
@@ -50,8 +55,8 @@ export function Rewind({ agent, message }: { agent: string; message: string }) {
           ))}
         </div>
         <Failed answer={back.data} />
-      </div>
-    </details>
+      </PopoverContent>
+    </Popover>
   );
 }
 

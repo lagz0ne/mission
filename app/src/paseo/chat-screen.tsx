@@ -432,7 +432,7 @@ function You({ line }: { line: Line }) {
       <History text={history} />
       <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
         {item.messageId ? (
-          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
+          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 max-sm:opacity-100">
             <Rewind agent={line.agent} message={item.messageId} />
           </div>
         ) : null}

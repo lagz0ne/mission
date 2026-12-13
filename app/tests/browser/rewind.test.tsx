@@ -32,7 +32,7 @@ function button(host: Element, label: string) {
   return found;
 }
 
-test("a rewind goes to Paseo with what goes back; a refusal or a failure says why", async () => {
+test("a rewind goes to Paseo with what goes back; a refusal or a failure says why; it keeps inside the screen", async () => {
   const calls: string[] = [];
   const fake = fakeLink([], false, {
     call: async (method, args) => {
@@ -49,7 +49,9 @@ test("a rewind goes to Paseo with what goes back; a refusal or a failure says wh
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
+  // at the left edge, as on a phone beside a long message: its menu, aligned to the button's end, would go off it
   const host = document.createElement("div");
+  host.style.cssText = "position: fixed; left: 4px; top: 40px";
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
@@ -59,16 +61,22 @@ test("a rewind goes to Paseo with what goes back; a refusal or a failure says wh
       </ScopeProvider>,
     ),
   );
-  const alert = () => host.querySelector('[role="alert"]')?.textContent ?? "";
+  const alert = () => document.body.querySelector('[role="alert"]')?.textContent ?? "";
 
-  host.querySelector("summary")?.click();
-  button(host, "Conversation").click();
+  await act(async () =>
+    host.querySelector<HTMLElement>("[aria-label='Rewind to before this message']")?.click(),
+  );
+  await expect.poll(() => document.querySelector("[data-slot='popover-content']")).not.toBeNull();
+  const menu = document.querySelector("[data-slot='popover-content']");
+  await expect.poll(() => menu?.getBoundingClientRect().left ?? -1).toBeGreaterThanOrEqual(0);
+  expect(menu?.getBoundingClientRect().right ?? Infinity).toBeLessThanOrEqual(window.innerWidth);
+  button(document.body, "Conversation").click();
   await expect.poll(() => calls).toEqual(['rewindAgent ["a1","u1","conversation"]']);
   expect(alert()).toBe("");
 
-  button(host, "Files").click();
+  button(document.body, "Files").click();
   await expect.poll(alert).toBe("no file snapshot for this message");
-  button(host, "Both").click();
+  button(document.body, "Both").click();
   await expect.poll(alert).toBe("Paseo is down");
 
   await act(async () => root.unmount());
