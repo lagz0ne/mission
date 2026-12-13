@@ -514,6 +514,27 @@ export const stepsOf = resource({
   },
 });
 
+/** How many sub-agents the agent runs now: its sub-agent calls still running since its last words or yours. */
+export const helpersOf = resource({
+  label: "paseo.chat.helpers",
+  config: { agent: agentId.required },
+  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
+  factory: ({ part }) => {
+    const all = [...part.get()];
+    const said = all.filter(
+      (line) => line.item.type === "assistant_message" || line.item.type === "user_message",
+    );
+    const since = Math.max(-1, ...said.map((line) => line.at));
+    return all.filter(
+      (line) =>
+        line.at > since &&
+        line.item.type === "tool_call" &&
+        line.item.status === "running" &&
+        line.item.detail.type === "sub_agent",
+    ).length;
+  },
+});
+
 /** What a plugin's transformer gives back: plugin items, each drawn by a renderer. */
 const projection = z.object({
   items: z.array(

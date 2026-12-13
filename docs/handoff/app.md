@@ -208,6 +208,16 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Tones 60/30/10 (12-13, leg tones; the human: "too white ... 1 for primary, 6 for neutral, 3 to supplement"):
   --background a neutral grey (#f2f2f2 / #0b0b0b) is the 60, white surfaces (--card: top bar, rail, settings
   cards, composer, your messages, the brief beside the chat) the 30, ink and the red the 10.
+- Rewind, zoom, type (12-13, 71f4b0b, 5f95f15, 614e2c3): the rewind menu is a Popover (Base UI keeps it inside the
+  screen; a `<details>` did not); a picture in a reply opens in a Dialog at a tap; type is a step bigger (sm 14/20,
+  base 16/24 on wide) and chats are 30rem wide, so a chat line holds about 10 words (WT probe measure-wpl.ts:
+  phone median 10, wide 12; the human asked 9 to 11). Fork is still a `<details>`.
+- Working strip and context ring (12-13, leg status; the human, with a Paseo screenshot: "The one next to the send
+  button ... is the current context metric dialog, not the spinner. The spinner, background, subagents are on top of
+  chat area"): bridge.server.ts usageOf puts lastUsage, sessionMetrics, activeTurn.startedAt and backgroundWork on
+  each Agent; src/paseo/working.tsx draws Working over the box (a CSS ping, transform and opacity only, still under
+  reduced motion; the turn's time written by a ref each second, none while the tab hides; jobs in the background;
+  sub-agents from feed.ts helpersOf) and ContextRing by send (a Popover with tokens and the provider's figures).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

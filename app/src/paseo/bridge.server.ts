@@ -251,10 +251,29 @@ export const link = resource({
   },
 });
 
+/** What an agent's turn uses: its context, its provider's figures, when its turn began, its jobs in the background. */
+export const usageOf = operation({
+  label: "paseo.server.usage",
+  run: (_, { input: agent }: Operation.Ctx<Entry["agent"]>) => {
+    // no figure from the provider reads as none: no ring for a context whose size is unknown
+    const usage = { contextWindowMaxTokens: 0, contextWindowUsedTokens: 0, ...agent.lastUsage };
+    const work = { count: 0, ...agent.backgroundWork };
+    return {
+      context: usage.contextWindowMaxTokens
+        ? { used: usage.contextWindowUsedTokens, max: usage.contextWindowMaxTokens }
+        : null,
+      metrics: agent.sessionMetrics ?? [],
+      turnSince: agent.activeTurn?.startedAt ?? null,
+      background: work.runningCount ?? work.count,
+    };
+  },
+});
+
 /** An agent as a row shows it, from the daemon's entry. */
 export const agentOf = operation({
   label: "paseo.server.agent",
-  run: (_, { input: { agent, project } }: Operation.Ctx<Entry>): Agent => ({
+  depends: { usageOf },
+  run: ({ usageOf }, { input: { agent, project } }: Operation.Ctx<Entry>): Agent => ({
     id: agent.id,
     title: agent.title ?? "",
     status: agent.status,
@@ -272,6 +291,7 @@ export const agentOf = operation({
     attention: agent.requiresAttention ?? false,
     labels: agent.labels ?? {},
     asks: agent.pendingPermissions,
+    ...usageOf.run({ input: agent }),
   }),
 });
 

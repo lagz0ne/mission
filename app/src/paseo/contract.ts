@@ -44,6 +44,14 @@ export type Agent = {
   labels: Readonly<Record<string, string>>;
   /** The permissions it waits on, oldest first. */
   asks: readonly Permit[];
+  /** How full its context is, in tokens, when its provider says. */
+  context?: { used: number; max: number } | null;
+  /** Its provider's own figures for the session (tokens, cache, cost), as the provider words them. */
+  metrics?: readonly { label: string; value: string; tone?: string }[];
+  /** When its turn now began, while it works. */
+  turnSince?: string | null;
+  /** How many of its jobs run in the background. */
+  background?: number;
 };
 
 /**

@@ -60,13 +60,14 @@ paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.app
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
-paseo.server.agent exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?? ?? ?? ?? ??} own{0} depth{0} reach{0} weight{0}
+paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.usage} own{0} depth{1} reach{1} weight{1}
 paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .then .then(?:)} own{3} depth{2} reach{0} weight{3}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
 paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then(?:) ?:} own{3} depth{2} reach{0} weight{3}
 paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
 push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
 push.device.enable exits{away,blocked,failed,on,unsupported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.key,push.api/push.subscribe} uses{push.device} tree{if if push.api/push.key if .from .then .then if push.api/push.subscribe} own{4} depth{1} reach{2} weight{4}
 push.device.read exits{blocked,off,on,unsupported} faults{} reads{} writes{push.state.set} calls{} uses{push.device} tree{if if ?: ?:} own{4} depth{1} reach{0} weight{4}
@@ -174,6 +175,8 @@ view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,pase
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
 view src/paseo/slots.tsx#PluginRail reads{paseo.plugins.running.get} runs{}
 view src/paseo/slots.tsx#PluginToasts reads{paseo.plugins.running.get} runs{}
+view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
+view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
 view src/shell/frame.tsx#SignedOut reads{?} runs{}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setPalette,shell.toggleTheme}
@@ -205,4 +208,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{68} lines{9256}
+outside tests files{69} lines{9374}

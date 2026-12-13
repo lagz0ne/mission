@@ -14,6 +14,7 @@ import {
   screen,
   shown,
   stepsOf,
+  helpersOf,
   type Screen,
 } from "@/paseo/feed";
 import type { Host } from "@/paseo/host";
@@ -246,6 +247,11 @@ test("the agents come live from the server's link to the daemon; out of reach, i
     updatedAt: "2026-12-11T12:00:00Z",
     attention: false,
     labels: { role: "lead", project: "mission", mission: "app" },
+    // the daemon gave no usage: no ring, no figures, no turn, nothing in the background
+    context: null,
+    metrics: [],
+    turnSince: null,
+    background: 0,
   };
   await expect.poll(() => live.resolve(backend.agents).get()).toEqual([row]);
   await says(live, live.resolve(bridge.live.reach), "on");
@@ -537,6 +543,36 @@ test("a compaction that ended shows once; a call Paseo still marks running says 
   // the call before the compaction ended with its run; the one at the end still runs
   expect(live.resolve(stepsOf({ agent: "a1", ids: "30" })).get()).toBe("1 steps · Bash");
   expect(live.resolve(stepsOf({ agent: "a1", ids: "35" })).get()).toBe("1 steps · Bash · running");
+
+  chat.release();
+  await live.close();
+});
+
+test("over the box, the sub-agents that run since the agent's last words", async () => {
+  const fake = fakeDaemon();
+  const helper = (seq: number, status: string) => ({
+    ...step(seq),
+    name: "Task",
+    status,
+    detail: { type: "sub_agent", subAgentType: "Explore", description: "Look" },
+  });
+  fake.head.page = pageOf(
+    [
+      [40, helper(40, "running")],
+      [41, { type: "assistant_message", text: "Two more." }],
+      [42, helper(42, "running")],
+      [43, helper(43, "completed")],
+      [44, helper(44, "running")],
+    ],
+    false,
+  );
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  // the one before the words is an old run's; of the three after (one line of calls), two still run
+  await expect.poll(() => chat.order()).toBe("40 41 42,43,44");
+  expect(live.resolve(helpersOf({ agent: "a1" })).get()).toBe(2);
 
   chat.release();
   await live.close();

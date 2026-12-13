@@ -21,12 +21,11 @@ import {
 } from "lucide-react";
 import { lazy, Suspense } from "react";
 
-import { Spinner } from "@/components/ui/spinner";
-
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
 import { running } from "./state";
+import { ContextRing, Working } from "./working";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import { feature, loadModels, models, tune, unlisted, type Model } from "./tune";
 
@@ -101,6 +100,7 @@ export function Composer({ agent }: { agent: string }) {
         {send.data?.kind === "failed" ? (
           <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}
+        <Working agent={agent} />
         <Pictures agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
@@ -230,9 +230,9 @@ function Act({ agent, pending }: { agent: string; pending: boolean }) {
       {halt.data?.kind === "failed" ? (
         <p className="text-xs text-destructive">Not stopped: {halt.data.error}</p>
       ) : null}
+      <ContextRing agent={agent} />
       {busy ? (
         <>
-          <Spinner aria-label="Working" className="mx-1.5 size-5 text-muted-foreground" />
           <button
             type="submit"
             name="queue"
