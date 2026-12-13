@@ -1,6 +1,7 @@
 import { capsule } from "@tinkered/core";
 
 import {
+  chat,
   dark,
   flipPalette,
   keepChat,
@@ -10,6 +11,7 @@ import {
   pick,
   project,
   setPalette,
+  setChat,
   setPanel,
   store,
   toggleTheme,
@@ -33,6 +35,8 @@ export const shell = capsule({
     flipPalette,
     panel,
     setPanel,
+    chat,
+    setChat,
     keepChat,
   },
   hooks: {

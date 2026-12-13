@@ -101,6 +101,20 @@ export const setPanel = operation({
   },
 });
 
+/** A mission's chat, as a sheet over its brief: open or shut. */
+export const chat = data({ label: "shell.chat", initial: false });
+
+/** Opens or shuts a mission's chat. */
+export const setChat = operation({
+  label: "shell.setChat",
+  input: z.boolean(),
+  depends: { chat: chat.controller },
+  run: ({ chat }, { input }) => {
+    chat.set(input);
+    return input;
+  },
+});
+
 /** ⌘K or Ctrl+K: the palette opens, or shuts when it is open. */
 export const flipPalette = operation({
   label: "shell.flipPalette",

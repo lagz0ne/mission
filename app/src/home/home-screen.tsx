@@ -163,11 +163,25 @@ function Deck() {
   );
 }
 
-/** One thing that landed: its mission and time; what it was for; how it closed, with its check. */
-const Entry = memo(function Entry({
+/** When it landed, on one mission's brief: its time today, else its day. */
+function Day({ entry }: { entry: { day: string; clock: string } }) {
+  return (
+    <span className="ml-auto shrink-0 font-mono tabular-nums">
+      {entry.day === "Today" ? entry.clock : entry.day}
+    </span>
+  );
+}
+
+/**
+ * One thing that landed: its mission and time; what it was for; how it closed, with its check. Bare, on one mission's
+ * brief: no mission, and its day when it is not today.
+ */
+export const Entry = memo(function Entry({
   entry,
+  bare = false,
 }: {
-  entry: Landed & { project: string; slug: string; clock: string };
+  entry: Landed & { project: string; slug: string; clock: string; day: string };
+  bare?: boolean;
 }) {
   const failed = entry.result === "fail";
   // its line, then how it closed: a ship what it was for, then its close; a leg its text; a retire what it parked
@@ -181,12 +195,14 @@ const Entry = memo(function Entry({
       data-landed={`${entry.project}/${entry.slug}`}
       className="flex flex-col gap-0.5 px-6 py-2.5 [contain-intrinsic-size:auto_4.5rem] [content-visibility:auto] max-sm:px-4"
     >
-      <span className="flex items-baseline gap-3">
-        <Key project={entry.project} slug={entry.slug} />
-        <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-          {entry.clock}
+      {bare ? null : (
+        <span className="flex items-baseline gap-3">
+          <Key project={entry.project} slug={entry.slug} />
+          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+            {entry.clock}
+          </span>
         </span>
-      </span>
+      )}
       <p className="text-sm break-words">{head}</p>
       <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {failed ? (
@@ -195,6 +211,7 @@ const Entry = memo(function Entry({
           <Check className={cn("size-3.5 shrink-0", entry.result === "ok" && "text-foreground")} />
         )}
         <span className="truncate font-mono">{foot}</span>
+        {bare ? <Day entry={entry} /> : null}
       </span>
     </li>
   );

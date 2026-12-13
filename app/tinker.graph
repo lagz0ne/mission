@@ -81,6 +81,7 @@ shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.pa
 shell.keepChat exits{kept,other} faults{} reads{} writes{} calls{} uses{} tree{if if} own{2} depth{1} reach{0} weight{2}
 shell.keptTheme exits{value} faults{} reads{} writes{shell.dark.set} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.setChat exits{value} faults{} reads{} writes{shell.chat.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPanel exits{value} faults{} reads{} writes{shell.panel.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{if(?:)} own{3} depth{2} reach{0} weight{3}
@@ -98,8 +99,13 @@ view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/mission-sheet.tsx#Legs reads{?,board.missions.of} runs{}
 view src/board/mission-sheet.tsx#MissionSheet reads{paseo.agents.get} runs{}
+view src/chats/mission-chat.tsx#ChatSheet reads{shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#Dock reads{paseo.agents.get} runs{board.api/mission.run,paseo.chat.say,shell.setChat}
+view src/chats/mission-chat.tsx#Head reads{board.missions.of,paseo.agents.get} runs{}
+view src/chats/mission-chat.tsx#Landed reads{?} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.panel.get} runs{shell.setPanel}
-view src/chats/mission-chat.tsx#Strip reads{board.missions.of} runs{shell.setPanel}
+view src/chats/mission-chat.tsx#RoadLine reads{board.missions.of} runs{shell.setPanel}
+view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
 view src/chats/progress.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/progress.tsx#PageText reads{?} runs{}
 view src/chats/progress.tsx#Progress reads{board.missions.of} runs{}
@@ -181,7 +187,7 @@ capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,l
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
-capsule shell exports{dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptTheme=shell.keptTheme,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
+capsule shell exports{chat=shell.chat,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptTheme=shell.keptTheme,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setChat=shell.setChat,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
@@ -190,4 +196,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{67} lines{8962}
+outside tests files{67} lines{9005}

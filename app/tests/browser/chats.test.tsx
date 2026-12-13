@@ -120,6 +120,12 @@ const api = board.api({
   },
 });
 
+/** A button by its words. */
+const button = (within: ParentNode, name: string) =>
+  [...within.querySelectorAll<HTMLElement>("button")].find(
+    (one) => one.textContent?.trim() === name,
+  );
+
 /** A tab on a server with three missions and two agents, on `path`. */
 const open = async (path: string) => {
   const paseoSide = serverSide(link.link);
@@ -136,9 +142,25 @@ const open = async (path: string) => {
   write.set(
     mission("old", [leg("plan", "done"), leg("ship", "done")], "2026-12-10T00:00:00Z", "shipped"),
   );
-  write.set(
-    mission("app", [leg("plan", "done"), leg("build", "now")], "2026-12-11T12:00:00Z", "building"),
-  );
+  write.set({
+    ...mission(
+      "app",
+      [leg("plan", "done"), leg("build", "now")],
+      "2026-12-11T12:00:00Z",
+      "building",
+    ),
+    landed: [
+      {
+        at: "2026-12-11T11:00:00Z",
+        kind: "ship",
+        leg: "plan",
+        title: "Deck live",
+        text: "901317a live",
+        result: "ok",
+        proof: "",
+      },
+    ],
+  });
   write.set(
     mission(
       "asks",
@@ -210,29 +232,32 @@ const open = async (path: string) => {
   };
 };
 
-test("a mission with no lead: its progress line, what waits on you with a box, the panel on a tap", async () => {
+test("a mission with no lead: its brief, what waits on you with a box, the road in a line, a lead to start", async () => {
   const { element, close } = await open("/m/mission/asks");
-  const strip = () => element.querySelector<HTMLButtonElement>("[aria-label='Show progress']");
+  const brief = () => element.querySelector("[data-brief]");
 
-  // The mission's chat and its progress load lazily: a busy test host takes longer than a second for the first.
-  await expect.poll(() => strip()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
-  expect(strip()?.textContent).toContain("waits on you");
-  expect(element.textContent).toContain("No lead runs on this mission.");
+  // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
+  await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
+  expect(element.querySelector("[data-head]")?.textContent).toContain("no lead");
 
-  // In place of the chat: the ask in full, and a box that answers it for the next lead. The progress comes with the
-  // chat's code, so it is there with the line, not 300 ms after.
-  expect(element.querySelector("[data-ask='logo']")?.textContent).toContain(
-    "Which logo? I pick the round one.",
+  // what waits on you first: the ask laid out to skim, and a box that answers it for the next lead
+  expect(element.querySelector("[data-ask='logo'] [data-ask-text]")?.textContent).toContain(
+    "Which logo?",
   );
   expect(element.querySelector("[data-ask='logo'] textarea")?.getAttribute("placeholder")).toBe(
     "Answer, for its next lead",
   );
 
-  // The line opens the panel at once (two frames); Escape shuts it.
-  await act(async () => strip()?.click());
+  // no lead: the dock starts one; there is no chat to open
+  expect(button(element, "Start a lead")).toBeDefined();
+  expect(element.querySelector("[aria-label='Open the chat']")).toBeNull();
+
+  // The road in a line; a tap shows every leg in the panel at once (two frames); Escape shuts it.
+  const road = () => element.querySelector<HTMLButtonElement>("[aria-label='All legs']");
+  expect(road()?.textContent).toContain("✔ 1 · ? logo");
+  await act(async () => road()?.click());
   await new Promise((done) => requestAnimationFrame(done));
   await new Promise((done) => requestAnimationFrame(done));
-  expect(document.querySelector("[role='dialog']")?.textContent ?? "").toContain("Waits on you");
   expect(document.querySelector("[role='dialog'] [aria-label='Road']")?.textContent).toContain(
     "logo",
   );
@@ -240,6 +265,34 @@ test("a mission with no lead: its progress line, what waits on you with a box, t
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   await expect.poll(() => document.querySelector("[role='dialog']")).toBeNull();
+
+  await close();
+});
+
+test("a mission with a lead: its line, the leg that moves, what landed; the chat opens as a sheet and shuts", async () => {
+  const { element, close } = await open("/m/mission/app");
+  const head = () => element.querySelector("[data-head]")?.textContent;
+
+  await expect.poll(head, { timeout: 10_000 }).toContain("lead lead-1 · running");
+  expect(head()).toContain("1 of 2");
+
+  // nothing waits: the leg that moves now, and what landed with how it closed
+  expect(element.querySelector("[aria-label='Waits on you']")).toBeNull();
+  expect(element.querySelector("[aria-label='Now']")?.textContent).toContain("build");
+  const landed = element.querySelector("[aria-label='Landed']")?.textContent;
+  expect(landed).toContain("Deck live");
+  expect(landed).toContain("901317a live");
+
+  // the chat is a sheet: shut, it is not drawn; the line over the dock opens it, its own button shuts it
+  expect(document.querySelector("[data-chat-sheet]")).toBeNull();
+  await act(async () =>
+    element.querySelector<HTMLElement>("[aria-label='Open the chat']")?.click(),
+  );
+  await expect.poll(() => document.querySelector("[data-chat-sheet]")).not.toBeNull();
+  await act(async () =>
+    document.querySelector<HTMLElement>("[aria-label='Back to the brief']")?.click(),
+  );
+  await expect.poll(() => document.querySelector("[data-chat-sheet]")).toBeNull();
 
   await close();
 });
