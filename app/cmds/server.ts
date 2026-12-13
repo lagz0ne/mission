@@ -16,6 +16,7 @@ import { missionPage } from "@/board/page.server";
 import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { bridge } from "@/paseo/bridge";
+import { attachment } from "@/paseo/attachment.server";
 import { paseoServer } from "@/paseo/bridge.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
@@ -83,6 +84,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     table: {
       "GET /api/health": health,
       "POST /api/telemetry": sink.route,
+      // a picture in an agent's turn, from Paseo's attachments through the daemon
+      "GET /api/attachment": attachment,
       ...gateRoutes,
       ...firstScreens.table,
     },

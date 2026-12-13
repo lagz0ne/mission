@@ -188,7 +188,10 @@ export function ChatBody({ agent }: { agent: string }) {
   );
 }
 
-/** At the top while the daemon has items older than the chat's first line: a tap reads the page before it. */
+/**
+ * At the top while the daemon has items older than the chat's first line: it reads the page before as it comes near
+ * on a scroll up (a screen ahead), as chat apps do; a tap does too. Each draw looks again, so a short page goes on.
+ */
 export function Older({ agent }: { agent: string }) {
   const chat = useData(follow({ agent }));
   const older = useData(feeds.of({ agent }))?.older ?? "none";
@@ -198,6 +201,18 @@ export function Older({ agent }: { agent: string }) {
       variant="ghost"
       size="sm"
       data-older
+      ref={(button) => {
+        if (!button || older !== "more") return;
+
+        const near = new IntersectionObserver(
+          (seen) => {
+            if (seen.some((one) => one.isIntersecting)) void chat.then((feed) => feed.back());
+          },
+          { rootMargin: "100% 0px 0px 0px" },
+        );
+        near.observe(button);
+        return () => near.disconnect();
+      }}
       disabled={older === "reading"}
       className="mx-auto font-mono text-xs text-muted-foreground"
       onClick={() => void chat.then((feed) => feed.back())}

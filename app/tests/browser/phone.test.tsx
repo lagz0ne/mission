@@ -248,6 +248,25 @@ test("a reply's code fence is coloured by the language it names; an unnamed one 
   host.remove();
 });
 
+test("a reply's picture that Paseo keeps comes through Mission's server; one on the web stays as it is", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const sha = "c".repeat(64);
+  const text = `![Image](file:///srv/paseo/paseo-attachments/${sha}.png)\n\n![Web](https://example.com/a.png)`;
+  await act(async () => root.render(<Markdown>{text}</Markdown>));
+
+  const [kept, web] = [...host.querySelectorAll("img")];
+  expect(kept?.getAttribute("src")).toBe(
+    `/api/attachment?path=${encodeURIComponent(`/srv/paseo/paseo-attachments/${sha}.png`)}`,
+  );
+  expect(kept?.getAttribute("loading")).toBe("lazy");
+  expect(web?.getAttribute("src")).toBe("https://example.com/a.png");
+
+  await act(async () => root.unmount());
+  host.remove();
+});
+
 test("a sheet that opens takes the focus itself, not its first field: no keyboard comes up on a phone", async () => {
   const host = document.createElement("div");
   document.body.append(host);

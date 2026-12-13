@@ -72,6 +72,22 @@ const app = createScope({
   ],
 });
 
+// The keyboard: Chrome and Firefox shrink the layout as it comes up (interactive-widget in index.html); Safari keeps the
+// layout and lays the keyboard over it. So the frame takes the height a person sees (--app-h, src/shell/frame.tsx):
+// the chat's box sits on the keyboard and grows up, its buttons in sight. Not while zoomed in: that is not a keyboard.
+const view = window.visualViewport;
+
+if (view) {
+  document.documentElement.style.setProperty("--app-h", `${view.height}px`);
+
+  view.addEventListener("resize", () => {
+    if (Math.abs(view.scale - 1) > 0.01) return;
+
+    document.documentElement.style.setProperty("--app-h", `${view.height}px`);
+    if (view.offsetTop > 0) window.scrollTo(0, 0);
+  });
+}
+
 window.addEventListener("pagehide", (event) => {
   if (!event.persisted) stop.abort(abortReasons.closed);
 });

@@ -13,7 +13,7 @@ import { order } from "@/paseo/feed";
 import { fakeLink, joined } from "./paseo-side";
 
 // A chat whose newest page is all steps reads back to the agent's words; "Show older" at the top reads the page
-// before, and goes once the daemon has no more.
+// before as it comes in sight (a scroll up), and goes once the daemon has no more.
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -59,7 +59,7 @@ const pages: Record<number, unknown> = {
   18: pageOf([[17, { type: "user_message", text: "Go", messageId: "u1" }]], false),
 };
 
-test("Show older reads the page before the first line, and goes when there is no more", async () => {
+test("Show older in sight reads the page before the first line by itself, and goes when there is no more", async () => {
   const fake = fakeLink([], false, {
     timeline: async (_agent, _limit, _after, before) =>
       before
@@ -90,11 +90,8 @@ test("Show older reads the page before the first line, and goes when there is no
   );
   const ids = () => live.resolve(order({ agent: "a1" })).get();
 
-  // the newest page is all steps: the chat read back to the agent's words, and more wait above
-  await expect.poll(ids).toBe("18 19,20,21");
-  await expect.poll(() => host.querySelector("[data-older]")?.textContent).toBe("Show older");
-
-  await act(async () => host.querySelector<HTMLElement>("[data-older]")?.click());
+  // the newest page is all steps: the chat reads back to the agent's words; then, Show older in sight, the page
+  // before that, with no tap
   await expect.poll(ids).toBe("17 18 19,20,21");
   await expect.poll(() => host.querySelector("[data-older]")).toBeNull();
 

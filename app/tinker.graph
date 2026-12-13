@@ -32,6 +32,7 @@ paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,m
 paseo.agent.resume exits{failed,resumed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.agent.rewind exits{failed,rewound} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call switch(case case(?:(??)))} own{3} depth{2} reach{1} weight{3}
 paseo.archived.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .map(?? ?? ??)} own{2} depth{1} reach{1} weight{2}
+paseo.attachment exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password,paseo.server.link} tree{||(gate.signedIn ??) ?? || if .catch if} own{4} depth{1} reach{1} weight{6}
 paseo.chat.attach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{.filter .map(Promise(.addEventListener .addEventListener)) ??} own{0} depth{3} reach{0} weight{0}
 paseo.chat.deliver exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{paseo.bridge.api/agent.send,paseo.bridge.api/daemon.call} uses{} tree{?? .some(&&) ?:(?:) && if(paseo.bridge.api/agent.send) paseo.bridge.api/daemon.call switch(case case)} own{7} depth{2} reach{2} weight{8}
 paseo.chat.feature exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
@@ -200,4 +201,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{67} lines{9103}
+outside tests files{68} lines{9161}

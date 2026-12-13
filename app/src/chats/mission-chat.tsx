@@ -309,12 +309,14 @@ function Strip({
   home,
   before,
   after,
+  ahead,
   children,
 }: {
   lead: string;
   home: boolean;
   before: () => unknown;
   after: (() => unknown) | null;
+  ahead: (Key | undefined)[];
   children: ReactNode;
 }) {
   const swiper = useResource(swipe);
@@ -338,6 +340,20 @@ function Strip({
       }
     >
       {children}
+      {/* The missions a swipe goes to, loaded ahead (their screen, data and chat), so the next comes in drawn. */}
+      {ahead.map((one) =>
+        one ? (
+          <Link
+            key={`${one.project}/${one.slug}`}
+            to="/m/$project/$slug"
+            params={one}
+            preload="render"
+            tabIndex={-1}
+            aria-hidden
+            className="hidden"
+          />
+        ) : null,
+      )}
     </div>
   );
 }
@@ -354,6 +370,7 @@ function Paged({ project, slug, lead, children }: Key & { lead: string; children
     <Strip
       lead={lead}
       home={!before}
+      ahead={[before, after]}
       before={
         before
           ? () => navigate({ to: "/m/$project/$slug", params: before })

@@ -31,6 +31,7 @@ paseo.agent.resume failed writes{}
 paseo.agent.resume resumed writes{paseo.archived}
 paseo.archived.load failed writes{paseo.archived}
 paseo.archived.load listed writes{paseo.archived}
+paseo.attachment value writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
 paseo.chat.say command writes{}

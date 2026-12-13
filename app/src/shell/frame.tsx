@@ -24,7 +24,7 @@ export function Frame({ children }: { children: ReactNode }) {
   const chat = useRouterState({ select: (state) => chatPath.test(state.location.pathname) });
   return (
     <>
-      <div className="flex h-dvh bg-background text-foreground">
+      <div className="flex h-[var(--app-h,100dvh)] bg-background text-foreground">
         <Rail chat={chat} />
         <main
           className={`flex min-w-0 flex-1 flex-col overflow-x-clip ${chat ? "" : "max-sm:pb-[45px]"}`}

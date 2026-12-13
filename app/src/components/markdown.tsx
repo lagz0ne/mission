@@ -14,7 +14,7 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
@@ -52,11 +52,27 @@ const highlight: Options = {
   },
 };
 
+/** A picture loads when it comes near the screen, not with the chat. */
+function Picture({ src, alt }: { src?: string; alt?: string }) {
+  return <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" />;
+}
+
 /** Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. */
 export function Markdown({ children }: { children: string }) {
   return (
-    <div className="text-sm leading-relaxed [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, highlight]]}>
+    <div className="text-sm leading-relaxed [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeHighlight, highlight]]}
+        // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
+        // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
+        urlTransform={(url) =>
+          url.startsWith("file://") && url.includes("/paseo-attachments/")
+            ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
+            : defaultUrlTransform(url)
+        }
+        components={{ img: Picture }}
+      >
         {children}
       </ReactMarkdown>
     </div>

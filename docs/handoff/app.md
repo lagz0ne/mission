@@ -157,6 +157,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   a lead's ask into the question (a sentence with "?", or after "ASK:"), its context (muted) and labelled parts
   (Pick, A-F, Reason, Cost, Until then, Other, Or) as rows, the pick marked; AskText draws it on Home, Asks and the
   progress. A text with no labels stays one paragraph.
+- Chat fixes (12-13, the human): a reply's pictures (![Image](file://…/paseo-attachments/<sha256>.png), Paseo's
+  attachments) come through GET /api/attachment (src/paseo/attachment.server.ts: only that folder and name form,
+  read by the daemon's readFile; react-markdown dropped file: URLs). Older lines load as "Show older" comes within a
+  screen of sight (IntersectionObserver). The keyboard: interactive-widget=resizes-content (Chrome, Firefox) and
+  --app-h from visualViewport (Safari) size the frame, so the box grows up with its buttons. The missions a swipe
+  goes to are preloaded (hidden Links with preload="render" in Strip).
 - The chat follows again after a drop (12-13; the human: "The chat spinner seems to be spinning only but not
   streaming"): a phone's link dropped (browser logs: rpc fault link on agent.follow), and feed.ts opened again only
   on visibilitychange. Now a stream that ends or fails, or a read that fails, opens again after 1, 2, 4 ... 30 s while
