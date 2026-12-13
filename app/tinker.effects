@@ -15,6 +15,7 @@ ledgers.leadState value writes{}
 ledgers.mission value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
+ledgers.retired value writes{}
 ledgers.stateOf value writes{}
 lifecycle.program value writes{}
 lifecycle.run failed writes{}

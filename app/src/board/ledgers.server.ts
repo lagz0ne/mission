@@ -86,14 +86,53 @@ export const landedOf = operation({
       }));
     const lastDone = [...new Map(done.map((one) => [one.leg, one])).values()];
 
-    return [...ships, ...lastDone].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, landedMax);
+    // each retire, with what it parked and freed (`mission retire` writes it last, on the mission's own stream)
+    const retires = input
+      .filter((l) => l.kind === "step" && l.stream === "-" && t.S(l.text).startsWith(retiredWord))
+      .map((l) => ({
+        at: t.S(l.t),
+        kind: "retire" as const,
+        leg: "",
+        title: "Retired",
+        text: t.S(l.text).slice(retiredWord.length),
+        result: "",
+        proof: "",
+      }));
+
+    return [...ships, ...lastDone, ...retires]
+      .sort((a, b) => (a.at < b.at ? 1 : -1))
+      .slice(0, landedMax);
+  },
+});
+
+/** The words `mission retire` starts its last line with. */
+const retiredWord = "retired: ";
+
+/**
+ * When the mission was retired, if it still is: its last retire, with no line of a lead after it ("" when it runs, or
+ * never retired). `mission start` writes no line; its new lead's first line ends the retire.
+ */
+export const retiredOf = operation({
+  label: "ledgers.retired",
+  depends: { text },
+  run: ({ text: t }, { input }: { input: readonly Line[] }) => {
+    const retire = input.findLast(
+      (l) => l.kind === "step" && l.stream === "-" && t.S(l.text).startsWith(retiredWord),
+    );
+    if (!retire) return "";
+
+    const since = t.S(retire.t);
+    const led = input.some(
+      (l) => typeof l.by === "string" && l.by !== "human" && l.by !== "mission" && t.S(l.t) > since,
+    );
+    return led ? "" : since;
   },
 });
 
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { readLedger, legs, text, stateOf, leadState, focusOf, landedOf },
+  depends: { readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -125,6 +164,7 @@ export const missionOf = operation({
       last,
       focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),
       landed: d.landedOf.run({ input: lines }),
+      retired: d.retiredOf.run({ input: lines }),
     };
   },
 });
@@ -160,18 +200,21 @@ export const readBoard = operation({
       .filter((n) => !n.startsWith("_") && h.isDir(`${dir}/${n}`))
       .sort();
     const projects = names.map((name) => projectOf.run({ input: name }));
+    // a retired mission's asks wait for its next lead, not on the human
     const asks = projects.flatMap((p) =>
-      p.missions.flatMap((m) =>
-        m.legs
-          .filter((l) => l.state === "ask")
-          .map((l) => ({
-            project: m.project,
-            slug: m.slug,
-            leg: l.leg,
-            text: l.text,
-            since: l.since,
-          })),
-      ),
+      p.missions
+        .filter((m) => m.retired === "")
+        .flatMap((m) =>
+          m.legs
+            .filter((l) => l.state === "ask")
+            .map((l) => ({
+              project: m.project,
+              slug: m.slug,
+              leg: l.leg,
+              text: l.text,
+              since: l.since,
+            })),
+        ),
     );
     return { projects, asks };
   },

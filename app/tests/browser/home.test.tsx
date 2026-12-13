@@ -213,6 +213,11 @@ test("what waits on you is a deck: permissions, then the asks waiting longest; l
       mission("logo", [ask("logo", "Which logo? I pick the round one.", "2026-12-11T09:00:00Z")]),
       mission("name", [ask("name", "Call it Mission?", "2026-12-11T08:00:00Z")]),
       mission("quiet", [{ leg: "x", state: "now", text: "x", since: "2026-12-11T08:00:00Z" }]),
+      // retired: its ask waits for its next lead, not on you
+      {
+        ...mission("parked", [ask("sound", "Which sound?", "2026-12-01T08:00:00Z")]),
+        retired: "2026-12-13T00:01:12Z",
+      },
     ],
     [permitting],
   );
@@ -338,6 +343,34 @@ test("what landed: every mission's, the newest first, by day; each to its missio
   // a leg done: its text, and the leg
   expect(leg?.head).toBe("start, retire, new mission");
   expect(leg?.all).toContain("lifecycle done");
+
+  await close();
+});
+
+test("a retire is in what landed: Retired, and what it parked", async () => {
+  const { element, close } = await open([
+    mission(
+      "parked",
+      [],
+      [
+        {
+          at: new Date().toISOString(),
+          kind: "retire",
+          leg: "",
+          title: "Retired",
+          text: "3 open streams parked; claims freed: none",
+          result: "",
+          proof: "",
+        },
+      ],
+    ),
+  ]);
+  await expect.poll(() => element.querySelector("[data-landed]")).not.toBeNull();
+  const entry = element.querySelector("[data-landed]");
+  if (!entry) throw new Error("no entry");
+
+  expect(said(entry)).toMatchObject({ href: "/m/mission/parked", head: "Retired", failed: false });
+  expect(entry.textContent).toContain("3 open streams parked");
 
   await close();
 });

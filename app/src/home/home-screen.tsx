@@ -169,8 +169,13 @@ const Entry = memo(function Entry({
 }: {
   entry: Landed & { project: string; slug: string; clock: string };
 }) {
-  const ship = entry.kind === "ship";
   const failed = entry.result === "fail";
+  // its line, then how it closed: a ship what it was for, then its close; a leg its text; a retire what it parked
+  const [head, foot] = {
+    ship: [entry.title || entry.text, entry.title ? entry.text : entry.leg],
+    leg: [entry.text, `${entry.leg} done`],
+    retire: [entry.title, entry.text],
+  }[entry.kind];
   return (
     <li
       data-landed={`${entry.project}/${entry.slug}`}
@@ -182,16 +187,14 @@ const Entry = memo(function Entry({
           {entry.clock}
         </span>
       </span>
-      <p className="text-sm break-words">{ship && entry.title ? entry.title : entry.text}</p>
+      <p className="text-sm break-words">{head}</p>
       <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {failed ? (
           <X className="size-3.5 shrink-0 text-destructive" />
         ) : (
           <Check className={cn("size-3.5 shrink-0", entry.result === "ok" && "text-foreground")} />
         )}
-        <span className="truncate font-mono">
-          {ship ? (entry.title ? entry.text : entry.leg) : `${entry.leg} done`}
-        </span>
+        <span className="truncate font-mono">{foot}</span>
       </span>
     </li>
   );

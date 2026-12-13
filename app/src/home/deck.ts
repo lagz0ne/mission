@@ -36,8 +36,10 @@ export const asksOf = resource({
     if (state.get()?.status !== "ready") return "loading";
 
     const out = new Set(answered);
+    // a retired mission's asks wait for its next lead
     return rows
       .get()
+      .filter((one) => !one.retired)
       .flatMap((one) =>
         one.legs
           .filter((leg) => leg.state === "ask")

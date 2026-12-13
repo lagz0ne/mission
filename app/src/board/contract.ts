@@ -29,7 +29,7 @@ export const focus = z.object({ leg: z.string(), text: z.string(), more: z.numbe
  */
 export const landed = z.object({
   at: z.string(),
-  kind: z.enum(["ship", "leg"]),
+  kind: z.enum(["ship", "leg", "retire"]),
   leg: z.string(),
   title: z.string(),
   text: z.string(),
@@ -54,6 +54,8 @@ export const mission = z.object({
   last: z.string(),
   focus,
   landed: z.optional(z.array(landed)),
+  /** When it was retired, while it is (no lead has written since); "" when not. */
+  retired: z.optional(z.string()),
 });
 
 export type Mission = z.infer<typeof mission>;

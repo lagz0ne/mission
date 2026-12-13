@@ -124,6 +124,59 @@ test("a Done-when review is not something that landed; a stream still open is no
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a retired mission: its asks leave what waits on the human, its retire is in what landed, until a lead writes", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/retired-`);
+  mkdirSync(`${dir}/p`);
+  const line = (o: Record<string, string>) =>
+    JSON.stringify({ t: "2026-12-12T10:00:00Z", by: "paseo-1", ...o });
+  const lines = [
+    line({ kind: "leg", leg: "logo", state: "ask", text: "Which logo?" }),
+    line({
+      t: "2026-12-13T00:01:12Z",
+      by: "human",
+      stream: "-",
+      kind: "step",
+      text: "retired: 0 open streams parked; claims freed: none",
+    }),
+  ];
+  writeFileSync(`${dir}/p/x.jsonl`, lines.join("\n") + "\n");
+  const { server, tab } = await joined(dir);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+
+  const [x] = got.projects.flatMap((p) => p.missions);
+  expect(x).toMatchObject({ retired: "2026-12-13T00:01:12Z", legs: [{ state: "ask" }] });
+  expect(got.asks).toEqual([]);
+  expect(x?.landed).toEqual([
+    {
+      at: "2026-12-13T00:01:12Z",
+      kind: "retire",
+      leg: "",
+      title: "Retired",
+      text: "0 open streams parked; claims freed: none",
+      result: "",
+      proof: "",
+    },
+  ]);
+  await tab.close();
+  await server.close();
+
+  // started again: its new lead's first line ends the retire, and the ask waits on the human again
+  writeFileSync(
+    `${dir}/p/x.jsonl`,
+    [...lines, line({ t: "2026-12-13T01:00:00Z", stream: "-", kind: "step", text: "back" })].join(
+      "\n",
+    ) + "\n",
+  );
+  const again = await joined(dir);
+  const now = await again.tab.run(board.api["board.read"], { input: {} });
+  expect(now.projects).toMatchObject([{ missions: [{ retired: "" }] }]);
+  expect(now.asks.map((one) => one.leg)).toEqual(["logo"]);
+
+  await again.tab.close();
+  await again.server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("each mission keeps what landed last: streams closed with what they were for and their check, legs done", async () => {
   const { server, tab } = await joined(fixtures);
   const got = await tab.run(board.api["board.read"], { input: {} });
