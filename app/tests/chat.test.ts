@@ -578,6 +578,36 @@ test("over the box, the sub-agents that run since the agent's last words", async
   await live.close();
 });
 
+test("Show older leaves out a Compacting… line whose end the chat shows", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = pageOf(
+    [
+      [32, { type: "compaction", status: "completed", trigger: "auto", preTokens: 370000 }],
+      [33, { type: "assistant_message", text: "On it." }],
+    ],
+    true,
+  );
+  fake.before[32] = pageOf(
+    [
+      [30, { type: "user_message", text: "Go", messageId: "u1" }],
+      [31, { type: "compaction", status: "loading" }],
+    ],
+    false,
+  );
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("32 33");
+
+  // the page before brings the compaction's start: its end below already says it
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  expect(await feed.back()).toBe(true);
+  expect(chat.order()).toBe("30 32 33");
+
+  chat.release();
+  await live.close();
+});
+
 test("a chat out of reach says why", async () => {
   const { live, tab } = await start(fakeDaemon(true));
   const chat = openChat(live);

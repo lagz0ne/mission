@@ -404,8 +404,21 @@ export const follow = resource({
           .catch((error: unknown) => String(error));
         if (mine !== opened || typeof page === "string" || page.reset) return false;
 
+        // a "Compacting…" whose end the chat already shows, or that this page ends below it, is that end: Paseo keeps both
+        const later = [
+          ...page.entries.map((entry) => entry.item),
+          ...shown.map((kept) => kept.item),
+        ];
         const made = page.entries
-          .filter((entry) => !shown.some((kept) => kept.id === String(entry.seqStart)))
+          .filter(
+            (entry, at) =>
+              !shown.some((kept) => kept.id === String(entry.seqStart)) &&
+              !(
+                entry.item.type === "compaction" &&
+                entry.item.status === "loading" &&
+                later.slice(at + 1).some((item) => item.type === "compaction")
+              ),
+          )
           .map(lineOf);
         shown.unshift(...made);
         for (const line of made) lines.set(line);
