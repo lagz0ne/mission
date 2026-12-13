@@ -152,7 +152,7 @@ export function ChatBody({ agent }: { agent: string }) {
       {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
         {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
-        <div className="mx-auto flex w-full max-w-3xl shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
+        <div className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
           {feed?.state === "out" ? (
             <Alert>
               <AlertDescription>{feed.error}</AlertDescription>
@@ -265,7 +265,7 @@ export function FindBar({ agent }: { agent: string }) {
   return (
     <form
       data-find
-      className="mx-auto flex w-full max-w-3xl items-center gap-1 border-b px-6 py-1.5 max-sm:px-4"
+      className="mx-auto flex w-full max-w-[30rem] items-center gap-1 border-b px-6 py-1.5 max-sm:px-4"
       onSubmit={(event) => {
         event.preventDefault();
         const value = new FormData(event.currentTarget).get("query");
@@ -436,7 +436,10 @@ function You({ line }: { line: Line }) {
             <Rewind agent={line.agent} message={item.messageId} />
           </div>
         ) : null}
-        <div data-said className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap">
+        <div
+          data-said
+          className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap sm:text-base"
+        >
           {said}
         </div>
       </div>

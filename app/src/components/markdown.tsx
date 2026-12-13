@@ -90,7 +90,7 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
 /** Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. */
 export function Markdown({ children }: { children: string }) {
   return (
-    <div className="text-sm leading-relaxed [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
+    <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeHighlight, highlight]]}

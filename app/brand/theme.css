@@ -74,17 +74,19 @@
 @theme {
   --font-sans: "Geist Variable", "Geist", system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
-  --text-lg: 15px;
+  /* A step bigger (the human, 12-13: "Font size can be bigger, around 9 to 11 words per line"): a chat line holds
+     about 10 words, on a phone at 14px and wider at 16px in a 30rem column. */
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
   --text-xl: 20px;
   --text-2xl: 28px;
   --text-3xl: 40px;
   --text-xs--line-height: 16px;
-  --text-sm--line-height: 16px;
-  --text-base--line-height: 20px;
-  --text-lg--line-height: 20px;
+  --text-sm--line-height: 20px;
+  --text-base--line-height: 24px;
+  --text-lg--line-height: 26px;
   --text-xl--line-height: 28px;
   --text-2xl--line-height: 32px;
   --text-3xl--line-height: 44px;

@@ -97,7 +97,7 @@ export function Composer({ agent }: { agent: string }) {
         send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
       }}
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-1.5">
+      <div className="mx-auto flex max-w-[30rem] flex-col gap-1.5">
         {send.data?.kind === "failed" ? (
           <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}
