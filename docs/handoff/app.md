@@ -235,6 +235,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   format"): the brief shows the road as `mission road` does: done legs before the first open leg fold into one
   "… N done" line, then one line a leg (icon, slug, text cut to a line, "now" or its age); a tap opens the full text.
   Waits shows asks only. WT probe shot-brief.ts.
+- Three layers on a phone (12-13, 66456a4..65b401d; the human: the mission list "more like a menu, an overlay",
+  "3 layers running in parallel, live", the detail "same style of animation"): the missions menu (mission-chat.tsx
+  Menu: New mission at its head, Asks, Agents, Workspaces, dark, Settings at its foot) lies under the chat on the
+  left, the brief under it on the right; a swipe slides the chat aside to rest at an edge (swipe.ts fold/shut for the
+  menu, slide/rest for the brief), a tap on the edge or a swipe back brings it. All three stay mounted, so all stay
+  live. The open mission's line is marked by the router's aria-current. A line takes the whole tap (a stretched
+  link); held, it opens its own menu (board/row-menu.tsx, Base UI ContextMenu, lazy for the start budget). Enter is
+  a new line with a coarse pointer. WT probes shot-menu.ts, shot-hold.ts, shot-detail.ts (CDP touches).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
