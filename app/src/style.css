@@ -162,45 +162,20 @@ body:has([data-moved]) [data-under] {
   visibility: visible;
 }
 
-/* An agent at work (src/paseo/working.tsx): its dot, and two rings that leave it and fade, a beat apart, as a sonar
-   pings. Transform and opacity only, so the compositor draws it and the page does no layout or paint (skills animate,
-   animation-performance); ease-out, so each ring leaves fast and settles. */
-.working-ping {
-  position: relative;
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 9999px;
-  background: var(--leg-now);
+/* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
+   it and the page does no layout or paint (skills animate, animation-performance); linear, as constant motion is. */
+.working-ring {
+  animation: working-turn 0.8s linear infinite;
 }
-.working-ping::before,
-.working-ping::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: inherit;
-  animation: working-ping 2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
-}
-.working-ping::after {
-  animation-delay: 1s;
-}
-@keyframes working-ping {
-  from {
-    transform: scale(1);
-    opacity: 0.45;
-  }
+@keyframes working-turn {
   to {
-    transform: scale(3.2);
-    opacity: 0;
+    transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .working-ping::before,
-  .working-ping::after {
+  .working-ring {
     animation: none;
-    opacity: 0;
   }
 
   [data-swipe] {

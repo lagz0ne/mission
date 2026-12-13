@@ -78,7 +78,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
   const strip = host.querySelector("[data-working]");
-  expect(strip?.querySelector(".working-ping")).not.toBeNull();
+  expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
   await expect
     .poll(() => strip?.textContent ?? "", { timeout: 3_000 })
     .toMatch(/^Working1m 1\ds· 2 in the background$/);

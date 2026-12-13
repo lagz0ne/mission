@@ -39,14 +39,14 @@ function RailLink({ place }: { place: Place }) {
 }
 
 /**
- * The Rail: the mark, the chats, then dark and settings at the foot. Under 640 px it is the bottom bar with
- * two tabs (45 px), hidden in a chat; dark moves into Settings there. Plugin places sit under Mission's own, on a desktop only.
+ * The Rail: the mark, the missions, then dark and settings at the foot; plugin places under Mission's own. A phone has
+ * none: the missions menu is its way round, and each other screen's bar has the way back (TopBar).
  */
-export function Rail({ chat }: { chat: boolean }) {
+export function Rail() {
   return (
     <nav
       aria-label="Places"
-      className={`flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-card pt-2 pb-3 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:w-auto max-sm:flex-row max-sm:gap-0 max-sm:border-t max-sm:border-r-0 max-sm:pt-0 max-sm:pb-1 ${chat ? "max-sm:hidden" : ""}`}
+      className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-card pt-2 pb-3 max-sm:hidden"
     >
       <Link to="/" aria-label="Mission" className="mb-3 grid h-7 place-items-center max-sm:hidden">
         <Logo word={false} />

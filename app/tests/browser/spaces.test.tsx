@@ -117,6 +117,8 @@ test("workspaces list by project with their facts and labels; the label menu giv
     .poll(() => lead?.querySelector("[data-label=ui] span")?.className)
     .toContain("bg-sky-500");
   expect(host.querySelector("[data-space=w2]")?.textContent).toBe("w2main");
+  // on a phone the bar's first thing is the way back to the missions
+  expect(host.querySelector("header a[aria-label='Back to the missions'][href='/']")).not.toBeNull();
 
   // its menu: a tap on a label it has takes it off
   const menu = host.querySelector<HTMLButtonElement>("[aria-label='Labels of m: mission/app']");

@@ -1,7 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { ChevronRight, Menu as MenuIcon, PanelRight, SlidersHorizontal } from "lucide-react";
+import {
+  ChevronRight,
+  Menu as MenuIcon,
+  PanelRight,
+  ScrollText,
+  SlidersHorizontal,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { board } from "@/board";
@@ -12,7 +18,7 @@ import { NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
-import { ChatActions, ChatBody } from "@/paseo/chat-screen";
+import { ChatBody } from "@/paseo/chat-screen";
 import { activeDays, chat, older, panel, setChat, setOlder, setPanel } from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
@@ -241,22 +247,6 @@ function ChatPane({ lead }: { lead: string }) {
         brief.run({ input: true });
       }}
     >
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-6 max-sm:pl-4">
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          Chat with the lead
-        </span>
-        <ChatActions agent={lead} />
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label="The brief"
-          className="gap-0.5 px-2 text-xs text-muted-foreground xl:hidden"
-          onClick={() => brief.run({ input: false })}
-        >
-          Brief
-          <ChevronRight className="size-3.5" />
-        </Button>
-      </div>
       <ChatBody agent={lead} />
     </section>
   );
@@ -385,6 +375,17 @@ function Menu({ pages }: { pages: Key[] }) {
       data-under
       aria-label="Missions menu"
       className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background md:visible md:static md:w-80 md:shrink-0 md:bg-card"
+      // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
+      // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged)
+      onTouchStart={swiper.begin}
+      onTouchMove={(event) => {
+        const strip = event.currentTarget.nextElementSibling;
+        if (strip instanceof HTMLElement) swiper.pull(event, strip);
+      }}
+      onTouchEnd={(event) => {
+        const strip = event.currentTarget.nextElementSibling;
+        if (strip instanceof HTMLElement) swiper.drop(event, strip);
+      }}
       onClickCapture={(event) => {
         // a link goes somewhere: the chat slides back over the menu as it goes; a button (new mission) keeps it
         if (event.target instanceof Element && event.target.closest("a")) {
@@ -526,21 +527,40 @@ export function MissionChat({ project, slug }: Key) {
   const open = useData(panel);
   const show = useRun(setPanel);
   const swiper = useResource(swipe);
+  const shown = useData(chat);
+  const brief = useRun(setChat);
 
   return (
     <>
       <Paged project={project} slug={slug} lead={lead}>
         <TopBar
+          back={false}
           actions={
-            <Button
+            <>
+              {/* with a lead, below xl the brief lies under the chat: this shows it, and the chat again */}
+              {lead ? (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="The brief"
+                  aria-pressed={!shown}
+                  title="The brief"
+                  className="xl:hidden"
+                  onClick={() => brief.run({ input: !shown })}
+                >
+                  <ScrollText />
+                </Button>
+              ) : null}
+              <Button
               size="icon-sm"
               variant="ghost"
               aria-label="Progress"
               title="All legs"
               onClick={() => show.run({ input: true })}
             >
-              <PanelRight />
-            </Button>
+                <PanelRight />
+              </Button>
+            </>
           }
         >
           <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">

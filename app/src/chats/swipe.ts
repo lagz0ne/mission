@@ -189,6 +189,39 @@ export const swipe = resource({
         screen.toggleAttribute("data-moved", true);
       },
 
+      /**
+       * On the open menu, a finger to the left takes the chat back with it, from where it rests at the right edge (the
+       * human, 12-13: "the mission list menu, should have a swipe to return to the current chat"). To the right it stays.
+       */
+      pull: (event: TouchEvent<HTMLElement>, screen: HTMLElement) => {
+        const finger = event.touches[0];
+        if (!touch || !finger || !screen.hasAttribute("data-menu")) return;
+
+        const dx = finger.clientX - touch.x;
+        const dy = finger.clientY - touch.y;
+        touch.axis ??= Math.hypot(dx, dy) < 10 ? null : Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
+        if (touch.axis !== "x") return;
+
+        touch.dx = dx;
+        screen.style.transition = "none";
+        screen.style.transform = `translate3d(${Math.max(0, screen.clientWidth - peek + Math.min(dx, 0))}px, 0, 0)`;
+      },
+
+      /** The finger lifts off the menu: past the line (or quick) to the left, the chat comes back; else it rests aside. */
+      drop: (event: TouchEvent<HTMLElement>, screen: HTMLElement) => {
+        const done = touch;
+        touch = null;
+        if (!done || done.axis !== "x" || !screen.hasAttribute("data-menu")) return;
+
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        const back = -done.dx > screen.clientWidth * far || -speed > quick;
+        screen.style.transition = settle;
+        screen.style.transform = back ? "" : `translate3d(${screen.clientWidth - peek}px, 0, 0)`;
+        screen.toggleAttribute("data-menu", !back);
+        clearTimeout(settling);
+        settling = setTimeout(() => screen.toggleAttribute("data-moved", !back), 180);
+      },
+
       /** The menu goes: the chat slides back over it, and the menu hides once it is covered. */
       shut: (screen: Element | null) => {
         if (!(screen instanceof HTMLElement) || !screen.hasAttribute("data-menu")) return;

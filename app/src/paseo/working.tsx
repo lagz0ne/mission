@@ -1,17 +1,18 @@
 import { useData } from "@tinkered/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { WorkingRing } from "@/components/working-ring";
 
 import { agents } from "./chat";
 import { helpersOf } from "./feed";
 
 // What an agent's turn is doing, as Paseo shows it, in Mission's look (the human, 12-13: "The one next to the send
 // button in the original design is the current context metric dialog, not the spinner. The spinner, background,
-// subagents are on top of chat area, use beautiful animation"). Over the box: a live dot that pings while it works,
+// subagents are on top of chat area, use beautiful animation"). Over the box: a ring that turns while it works,
 // how long the turn has run, its jobs in the background and its sub-agents. In the box: how full its context is, a
 // ring; a tap shows the provider's own figures.
 
-/** Over the message box while the agent works: the ping, the turn's time, its jobs and its sub-agents. */
+/** Over the message box while the agent works: the turning ring, the turn's time, its jobs and its sub-agents. */
 export function Working({ agent }: { agent: string }) {
   const since = useData(agents, (list) => {
     const one = list.find((each) => each.id === agent);
@@ -31,7 +32,7 @@ export function Working({ agent }: { agent: string }) {
       role="status"
       className="flex items-center gap-2 px-3 text-xs text-muted-foreground"
     >
-      <span aria-hidden className="working-ping" />
+      <WorkingRing />
       <span className="text-foreground">Working</span>
       {Number.isNaN(start) ? null : (
         <span

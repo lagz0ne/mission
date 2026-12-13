@@ -3,6 +3,7 @@ import { useData } from "@tinkered/react";
 import { cn } from "cn";
 import { cloneElement, lazy, memo, Suspense } from "react";
 
+import { WorkingRing } from "@/components/working-ring";
 import { agents } from "@/paseo/chat";
 
 import type { Leg, Mission } from "./contract";
@@ -98,9 +99,8 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   );
 }
 
-/** A lead's state as the colour of its dot; idle is a ring; at work it pings (style.css, as the working strip). */
+/** A lead's state as the colour of its dot; idle is a ring; at work it turns (WorkingRing). */
 const leadTone: Record<string, string> = {
-  running: "working-ping",
   initializing: "bg-leg-now",
   error: "bg-destructive",
 };
@@ -108,6 +108,13 @@ const leadTone: Record<string, string> = {
 /** The lead's dot; with no lead, the room it takes, so the keys line up. */
 function LeadDot({ status }: { status: string }) {
   if (status === "") return <span className="size-1.5 shrink-0" />;
+  if (status === "running") {
+    return (
+      <span aria-label="Lead running" className="-mx-0.5 grid shrink-0 place-items-center">
+        <WorkingRing className="size-2.5" />
+      </span>
+    );
+  }
 
   return (
     <span

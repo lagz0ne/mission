@@ -272,7 +272,9 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   const head = () => element.querySelector("[data-head]")?.textContent;
 
   await expect.poll(head, { timeout: 10_000 }).toContain("1 of 2");
-  // the chat has its own pane: the brief has nothing of it (no lead's line, no box to the lead), and no admin
+  // the chat has its own pane, with no line over it; the brief has nothing of it (no lead's line, no box), and no admin
+  expect(element.querySelector("[data-chat-pane]")?.textContent).not.toContain("Chat with the lead");
+  expect(element.querySelector("[data-swipe] [aria-label='Back to the missions']")).toBeNull();
   expect(head()).not.toContain("lead-1");
   expect(element.querySelector("[data-brief] textarea")).toBeNull();
   expect(element.querySelector("[data-admin]")).toBeNull();
@@ -298,7 +300,7 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   await expect.poll(shows).toEqual([true, false]);
   await act(async () => element.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
   await expect.poll(shows).toEqual([false, true]);
-  await act(async () => element.querySelector<HTMLElement>("[data-chat-pane] span")?.click());
+  await act(async () => element.querySelector<HTMLElement>("[data-chat-pane]")?.click());
   await expect.poll(shows).toEqual([true, false]);
 
   await close();
@@ -429,6 +431,21 @@ test("the missions menu: a new mission at its head, only the settings at its foo
   strip.querySelector("h1")?.click();
   expect(strip.hasAttribute("data-menu")).toBe(false);
 
+  // open again: a finger to the left on the menu takes the chat back with it
+  await new Promise((done) => setTimeout(done, 250));
+  await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click());
+  const on = menu.querySelector("ul") ?? menu;
+  const at = (x: number) => new Touch({ identifier: 1, target: on, clientX: x, clientY: 300 });
+  on.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(300)] }));
+  for (const x of [260, 200, 140, 80]) {
+    await new Promise((done) => setTimeout(done, 40));
+    on.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
+  }
+  expect(strip.style.transform).toBe(`translate3d(${strip.clientWidth - 56 - 220}px, 0px, 0px)`);
+  on.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  expect(strip.hasAttribute("data-menu")).toBe(false);
+  expect(strip.style.transform).toBe("");
+
   await close();
 });
 
@@ -486,8 +503,10 @@ test("on a phone the brief lies under the chat: a swipe left slides the chat asi
   await expect.poll(() => element.querySelector("[data-chat-pane]")?.checkVisibility()).toBe(true);
   const strip = element.querySelector("[data-swipe]");
   const pane = element.querySelector("[data-chat-pane]");
-  const target = pane?.querySelector("span");
-  if (!(strip instanceof HTMLElement) || !(pane instanceof HTMLElement) || !target) throw new Error("no chat");
+  const target = pane?.querySelector("[data-scroller]");
+  if (!(strip instanceof HTMLElement) || !(pane instanceof HTMLElement) || !(target instanceof HTMLElement)) {
+    throw new Error("no chat");
+  }
 
   const swipeTo = async (from: number, to: number, lift: boolean) => {
     const at = (x: number) => new Touch({ identifier: 1, target, clientX: x, clientY: 300 });
