@@ -9,6 +9,8 @@ import { abortReasons } from "~/components/errors";
 import { telemetry } from "~/components/telemetry";
 
 import { board } from "@/board";
+import { inspect } from "@/inspect";
+import { inspectBook } from "@/inspect/book";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { push } from "@/push";
@@ -41,6 +43,8 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
 const app = createScope({
   signal: stop.signal,
   capsules: [
+    // First, so it sees every write: the scope's cells for an inspection from the server (src/inspect).
+    inspectBook,
     telemetry.browser({ service: "mission-browser", console }),
     ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc` }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.
@@ -63,6 +67,9 @@ const app = createScope({
     bridge.api({ remote: ws.client }),
     // Push: the server's key, and this device kept or dropped.
     push.api({ remote: ws.client }),
+    // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).
+    inspect.live({ read: ws.client }),
+    inspect.api({ remote: ws.client }),
     // Paseo: its chats and its plugins, through the server.
     paseo({
       store: localStorage,
@@ -118,11 +125,15 @@ declare module "@tanstack/react-router" {
 createRoot(document.getElementById("app")!).render(<RouterProvider router={router} />);
 
 // The chat screens' code loads a second after the first screen, so the first switch to a chat waits for
-// no file. Once; it runs nothing.
+// no file. Once; it runs nothing. Then the tab starts to answer the server's inspections.
 window.addEventListener("load", () => {
   setTimeout(
     () => void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]),
     1000,
+  );
+  setTimeout(
+    () => void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
+    2000,
   );
 });
 

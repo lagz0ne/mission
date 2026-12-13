@@ -9,6 +9,17 @@ gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tr
 gate.page exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password} tree{gate.signedIn ?? || if ?:} own{3} depth{1} reach{1} weight{5}
 gate.signedIn exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{if ?? &&} own{2} depth{1} reach{0} weight{2}
 home.putLater exits{value} faults{} reads{home.later.get} writes{home.later.set} calls{} uses{} tree{.filter} own{0} depth{1} reach{0} weight{0}
+inspect.answer.take exits{late,taken} faults{} reads{} writes{} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
+inspect.ask exits{answered,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
+inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
+inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name} uses{} tree{inspect.react.name && ?:(?:(inspect.react.hooks))} own{4} depth{3} reach{2} weight{13}
+inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for} own{2} depth{1} reach{0} weight{2}
+inspect.react.name exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for(??) ?:(??)} own{3} depth{1} reach{0} weight{3}
+inspect.scope exits{value} faults{} reads{inspect.book.get} writes{} calls{inspect.summary} uses{} tree{?? .filter .map ?? .filter inspect.summary ?:} own{1} depth{4} reach{1} weight{24}
+inspect.storage exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(.filter)} own{0} depth{2} reach{0} weight{0}
+inspect.summary exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(.stringify(if if ?? if if(?:) ?:) || if(??))} own{23} depth{4} reach{0} weight{23}
+inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map .filter} own{0} depth{1} reach{0} weight{0}
+inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
@@ -194,6 +205,12 @@ capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalid
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule first exports{} governs{} config{shell} hooks{}
 capsule gate exports{guard=gate.guard,signedIn=gate.signedIn} governs{} config{env,say} hooks{start}
+capsule inspect exports{api=inspect.api,live=inspect.live} governs{} config{} hooks{}
+capsule inspect.api exports{answer=rpc.answer,inspect.answer=inspect.api/inspect.answer,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule inspect.book exports{book=inspect.book} governs{*} config{} hooks{run,write}
+capsule inspect.live exports{drop=remoteData.drop,faults=remoteData.faults,inspectAsks=inspect.asks,invalidate=remoteData.invalidate,states=remoteData.states} governs{inspectAsks} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule inspect.live.wire exports{answer=remoteData.answer,inspectAsks.ask=inspect.live.wire/inspectAsks.ask,inspectAsks=inspect.live.wire/inspectAsks,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule inspect.server exports{answer=inspect.answer.take,ask=inspect.ask,listener=inspect.listener} governs{} config{env} hooks{start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule lifecycle exports{run=lifecycle.run} governs{} config{cli} hooks{}
 capsule page exports{read=page.read} governs{} config{env,host,ledgers} hooks{}
@@ -208,11 +225,14 @@ capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subsc
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
 capsule shell exports{activeDays=shell.activeDays,chat=shell.chat,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptTheme=shell.keptTheme,older=shell.older,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setChat=shell.setChat,setOlder=shell.setOlder,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
+hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
+hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
+hook inspect.server#start reads{} writes{} runs{} wraps{} uses{inspect.listener}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
-outside scripts files{11} lines{757}
-outside tests files{72} lines{9883}
+outside scripts files{12} lines{779}
+outside tests files{74} lines{10082}
