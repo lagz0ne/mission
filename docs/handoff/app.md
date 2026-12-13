@@ -143,6 +143,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   journal: each mission's `landed` (ledgers.landed in ledgers.server.ts: closed streams but dw.*, titled by their
   last open line, with result and proof; done legs), newest first, by day in the local calendar, to 8 per mission.
   The start budget is 205 KB (200.9 KB): the deck's answer box and permission card draw with no pop-in.
+- Retired missions (12-13, d17343a; the human: "Retire didn't update entry on home"): a retire parks streams but an
+  ask leg stays ask. ledgers.retired: a mission is retired while its last "retired:" line (stream "-") has no line of
+  a lead after it (`mission start` writes none; the new lead's first line ends it). Its asks leave the deck and
+  board.read's asks; the retire is a journal entry (kind "retire": Retired, what it parked).
+- Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)
+  is still on 0.36.12. 0.45.0's tinker/module: an import() in a unit body goes in its own lazy module that takes
+  names (an own file loads whole). Tinker bugs go to lagz0ne/tinkered with a probe repro (#134: tinker/plain flags a
+  closure inside a run, still on 0.45.0).
 - Retire (12-12, 82921e7; the human: "Not able to retire a mission yet"): `mission retire` refuses a running lead,
   so the button was always grey, and with no live lead it was not shown. src/board/retire.ts: "Stop and retire"
   cancels the lead's turn (daemon.call cancelAgent, as the chat's stop), waits up to 20 s for idle, then retires;
