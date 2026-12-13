@@ -52,6 +52,9 @@ const agent = (id: string, slug: string, status: string) => ({
   project: { projectName: "mission" },
 });
 
+// Where the app went (paseo's go): a retire that went goes Home.
+const went: string[] = [];
+
 // mission/app has a lead that waits; mission/busy one that works; mission/alone none. A lead stopped ends its turn.
 const stopped: string[] = [];
 
@@ -169,7 +172,7 @@ async function mount(view: () => ReactNode) {
   const write = server.controller(missions);
   for (const slug of ["app", "busy", "alone"]) write.set(mission(slug));
 
-  const backend = paseo({ store: localStorage, go: () => undefined });
+  const backend = paseo({ store: localStorage, go: (href) => void went.push(href) });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
@@ -251,6 +254,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   await expect.poll(() => said()?.textContent).toContain("lead lead-1 is running");
   expect(said()?.className).toContain("text-destructive");
   expect(asked[1]).toBe('retire mission/app ""');
+  expect(went).toEqual([]);
 
   // A lead at work: stop and retire, after a yes; its turn stops first, then the mission retires.
   expect(lead("busy").textContent).toContain("Its lead works now: it stops its turn first.");
@@ -262,6 +266,8 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     .toContain("retired mission/busy");
   expect(stopped).toEqual(["lead-2"]);
   expect(asked[2]).toBe('retire mission/busy ""');
+  // retired: the app goes Home
+  expect(went).toEqual(["/"]);
 
   // No lead: it retires too, beside a start; a command that could not run says why.
   await click(button(lead("alone"), "Retire"));
@@ -271,6 +277,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     .poll(() => lead("alone").querySelector("[data-said]")?.textContent)
     .toContain("mission retire stopped after 60 s");
   expect(asked[3]).toBe('retire mission/alone ""');
+  expect(went).toEqual(["/"]);
 
   // A new mission: its project, slug and goal; one the command refuses says why, then one it makes opens.
   await click(element.querySelector<HTMLElement>('[aria-label="New mission"]'));

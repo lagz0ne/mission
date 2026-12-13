@@ -2,7 +2,7 @@
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.answered.get} writes{board.answered.set} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer if if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
 board.newMission exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run} own{0} depth{0} reach{1} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-board.retire exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{board.api/mission.run,paseo.bridge.api/daemon.call} uses{} tree{.find(&&) if(paseo.bridge.api/daemon.call) &&(.some(&&)) for(Promise) board.api/mission.run} own{5} depth{2} reach{2} weight{6}
+board.retire exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{board.api/mission.run,paseo.bridge.api/daemon.call} uses{} tree{.find(&&) if(paseo.bridge.api/daemon.call) &&(.some(&&)) for(Promise) board.api/mission.run && if} own{7} depth{2} reach{2} weight{8}
 first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: && ?:} own{5} depth{1} reach{2} weight{8}
 gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} uses{} tree{gate.signedIn ?? ?:} own{1} depth{1} reach{1} weight{3}
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
@@ -190,4 +190,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{11} lines{757}
-outside tests files{66} lines{8885}
+outside tests files{66} lines{8889}
