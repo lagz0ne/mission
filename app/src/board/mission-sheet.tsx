@@ -11,7 +11,7 @@ import { Composer } from "@/paseo/composer";
 import type { LegDetail } from "./contract";
 import { detailOf } from "./detail";
 import { board } from "./index";
-import { legFill } from "./road";
+import { LegIcon } from "./road";
 
 // A mission in a sheet over the list (`?m=<project>/<slug>`): it loads when one opens.
 
@@ -58,10 +58,7 @@ function LegRow({ leg }: { leg: LegDetail }) {
       className="group border-b px-6 max-sm:px-4"
     >
       <summary className="flex h-10 cursor-default list-none items-center gap-3 text-sm">
-        <span
-          aria-hidden="true"
-          className={cn("size-1.5 shrink-0 rounded-full", legFill[leg.state])}
-        />
+        <LegIcon state={leg.state} className="size-4" />
         <span className={cn("shrink-0 font-mono text-xs", leg.state === "ask" && "text-signal")}>
           {leg.leg}
         </span>
@@ -74,7 +71,7 @@ function LegRow({ leg }: { leg: LegDetail }) {
           {leg.text}
         </span>
       </summary>
-      <div className="flex flex-col gap-3 pb-4 pl-4.5 text-sm empty:hidden">
+      <div className="flex flex-col gap-3 pb-4 pl-7 text-sm empty:hidden">
         {leg.goal === leg.text ? null : <p className="text-muted-foreground">Goal: {leg.goal}</p>}
         {leg.notes.length > 0 ? (
           <ul className="flex flex-col gap-1.5">

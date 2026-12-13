@@ -6,8 +6,9 @@ import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
-import { answerMax } from "@/board/contract";
+import { answerMax, type LegState } from "@/board/contract";
 import { Age } from "@/board/mission-row";
+import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { journalOf } from "@/home/deck";
@@ -80,8 +81,11 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
             data-ask={leg.leg}
             className="flex flex-col gap-3 rounded-lg border border-foreground/70 p-4 max-sm:p-3"
           >
-            <span className="flex items-baseline gap-3 text-xs">
-              <span className="min-w-0 truncate font-mono text-signal">? {leg.leg}</span>
+            <span className="flex items-center gap-3 text-xs">
+              <span className="flex min-w-0 items-center gap-2 font-mono text-signal">
+                <LegIcon state="ask" />
+                <span className="truncate">{leg.leg}</span>
+              </span>
               <span className="ml-auto flex shrink-0 items-baseline gap-1 text-muted-foreground">
                 asked <Age at={leg.since} />
               </span>
@@ -99,6 +103,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
       <h2 className="text-xs text-muted-foreground">Now</h2>
       {now.map((leg) => (
         <p key={leg.leg} className="text-sm break-words">
+          <LegIcon state="now" className="mr-1.5 size-3.5 align-[-2px]" />
           <span className="font-mono text-xs">{leg.leg}</span> {leg.text}
         </p>
       ))}
@@ -127,17 +132,17 @@ function RoadLine({ project, slug }: Key) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const open = useRun(setPanel);
 
-  // no line before the mission is read (or when there is none): "✔ 0" would say a road is empty
+  // no line before the mission is read (or when there is none): "0 done" would say a road is empty
   if (!mission) return null;
 
   const legs = mission.legs;
   const next = legs.filter((leg) => leg.state === "next").length;
-  const line = [
-    `✔ ${legs.filter((leg) => leg.state === "done").length}`,
-    ...legs.filter((leg) => leg.state === "ask").map((leg) => `? ${leg.leg}`),
-    ...legs.filter((leg) => leg.state === "now").map((leg) => `● ${leg.leg}`),
-    ...(next > 0 ? [`○ ${next} next`] : []),
-  ].join(" · ");
+  const parts: { state: LegState; text: string }[] = [
+    { state: "done", text: String(legs.filter((leg) => leg.state === "done").length) },
+    ...legs.filter((leg) => leg.state === "ask").map((leg) => ({ state: leg.state, text: leg.leg })),
+    ...legs.filter((leg) => leg.state === "now").map((leg) => ({ state: leg.state, text: leg.leg })),
+    ...(next > 0 ? [{ state: "next" as const, text: `${next} next` }] : []),
+  ];
   return (
     <button
       type="button"
@@ -145,7 +150,15 @@ function RoadLine({ project, slug }: Key) {
       onClick={() => open.run({ input: true })}
       className="mt-6 flex w-full items-center gap-3 border-y px-6 py-3 text-left font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4"
     >
-      <span className="min-w-0 flex-1 truncate">Road: {line}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+        <span className="shrink-0">Road</span>
+        {parts.map((part) => (
+          <span key={`${part.state} ${part.text}`} className="flex shrink-0 items-center gap-1.5">
+            <LegIcon state={part.state} className="size-3.5" />
+            {part.text}
+          </span>
+        ))}
+      </span>
       <span className="flex shrink-0 items-center gap-0.5">
         All legs
         <ChevronRight className="size-3.5" />

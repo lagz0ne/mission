@@ -7,7 +7,7 @@ import { agents } from "@/paseo/chat";
 
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
-import { legFill } from "./road";
+import { LegIcon } from "./road";
 
 /** How long ago, short: 12m, 3h, 2d. Read when the row draws; nothing ticks. */
 export function Age({ at }: { at: string }) {
@@ -30,20 +30,12 @@ export function Age({ at }: { at: string }) {
 // Every leg by name on hover: the tooltip's code is not start code; until it loads the road shows without it.
 const RoadPeek = lazy(() => import("./road-peek").then((m) => ({ default: m.RoadPeek })));
 
-/** One leg as a station: a dot in its state's colour; the now leg ringed, a cut leg a dash. */
+/** One leg as a station: its state's icon without a glyph, a dot (style.css: done and ask filled, now ringed); a cut leg a dash. */
 export function Station({ leg }: { leg: Leg }) {
   return leg.state === "cut" ? (
     <span aria-hidden="true" className="h-px w-1.5 shrink-0 bg-leg-cut" />
   ) : (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "size-1.5 shrink-0 rounded-full",
-        legFill[leg.state],
-        leg.state === "next" && "bg-transparent ring-1 ring-leg-next ring-inset",
-        leg.state === "now" && "ring-1 ring-leg-now ring-offset-2 ring-offset-background",
-      )}
-    />
+    <LegIcon state={leg.state} bare className="size-1.5" />
   );
 }
 

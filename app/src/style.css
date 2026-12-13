@@ -21,6 +21,9 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Text a step heavier than Geist's 400 (the human, 12-13: too thin to read): body 450, medium 560 to keep the step. */
+  --font-weight-normal: 450;
+  --font-weight-medium: 560;
 }
 
 @layer base {
@@ -31,7 +34,7 @@
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply font-sans font-normal;
   }
 }
 
@@ -80,6 +83,61 @@
 }
 .hljs-deletion {
   color: var(--destructive);
+}
+
+/*
+ * Leg icons (src/board/road.tsx, LegIcon): each state an outline in the theme's ink, a hairline ring with a quiet
+ * glyph (the human, 12-13: elegant, just outline). Ask is the one red. As a station (no glyph) done and ask fill in,
+ * now is ringed, the rest stay rings. Drawn once: nothing moves.
+ */
+@layer components {
+  .leg-icon {
+    --hue: var(--muted-foreground);
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1.5px solid var(--hue);
+    border-radius: 9999px;
+    color: var(--hue);
+  }
+  .leg-icon > svg {
+    width: 80%;
+    height: 80%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .leg-icon[data-leg-icon="done"] {
+    --hue: var(--leg-done);
+  }
+  .leg-icon[data-leg-icon="now"] {
+    --hue: var(--leg-now);
+  }
+  .leg-icon[data-leg-icon="ask"] {
+    --hue: var(--signal);
+  }
+  .leg-icon[data-leg-icon="next"] {
+    --hue: var(--leg-next);
+  }
+  .leg-icon[data-leg-icon="cut"] {
+    --hue: var(--leg-cut);
+    color: var(--muted-foreground);
+  }
+  .leg-icon:empty {
+    border-width: 1px;
+  }
+  .leg-icon:empty:is([data-leg-icon="done"], [data-leg-icon="now"], [data-leg-icon="ask"]) {
+    background: var(--hue);
+  }
+  .leg-icon:empty[data-leg-icon="now"] {
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 3px var(--hue);
+  }
 }
 
 /* A press: a button gives a little under the finger, so the app shows it heard (scale 0.97, 160 ms). */

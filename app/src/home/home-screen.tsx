@@ -10,6 +10,7 @@ import { Answer, AskText } from "@/board/asks-screen";
 import type { Landed } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { Age } from "@/board/mission-row";
+import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { Permits } from "@/paseo/permits";
@@ -42,9 +43,12 @@ function Question({ project, slug, leg }: { project: string; slug: string; leg: 
   const text = mission?.legs.find((each) => each.leg === leg) ?? { since: "", text: "" };
   return (
     <>
-      <span className="flex items-baseline gap-3">
+      <span className="flex items-center gap-3">
         <Key project={project} slug={slug} />
-        <span className="truncate font-mono text-xs text-signal">{leg}</span>
+        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-signal">
+          <LegIcon state="ask" className="size-4" />
+          <span className="truncate">{leg}</span>
+        </span>
         <span className="ml-auto">
           <Age at={text.since} />
         </span>

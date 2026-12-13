@@ -7,7 +7,7 @@ import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
 import { LeadActions, Worktree } from "@/board/life";
 import { missionPageOf, pageShown, showPage } from "@/board/page";
-import { legFill } from "@/board/road";
+import { LegIcon } from "@/board/road";
 import { Markdown } from "@/components/markdown";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
@@ -100,7 +100,10 @@ export function Progress({ project, slug, lead }: Props) {
           <h3 className="text-xs text-muted-foreground">Waits on you</h3>
           {asks.map((leg) => (
             <div key={leg.leg} data-ask={leg.leg} className="flex flex-col gap-2">
-              <span className="font-mono text-xs text-signal">{leg.leg}</span>
+              <span className="flex items-center gap-2 font-mono text-xs text-signal">
+                <LegIcon state="ask" />
+                {leg.leg}
+              </span>
               <AskText text={leg.text} />
               <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
             </div>
@@ -112,6 +115,7 @@ export function Progress({ project, slug, lead }: Props) {
           <h3 className="text-xs text-muted-foreground">Now</h3>
           {now.map((leg) => (
             <p key={leg.leg} className="break-words">
+              <LegIcon state="now" className="mr-1.5 size-3.5 align-[-2px]" />
               <span className="font-mono text-xs">{leg.leg}</span> {leg.text}
             </p>
           ))}
@@ -125,10 +129,7 @@ export function Progress({ project, slug, lead }: Props) {
         <ol aria-label="Road" className="mt-2 flex flex-col gap-1.5">
           {mission.legs.map((leg) => (
             <li key={leg.leg} className="flex items-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className={cn("size-1.5 shrink-0 rounded-full", legFill[leg.state])}
-              />
+              <LegIcon state={leg.state} className="size-4" />
               <span className="shrink-0 font-mono text-xs">{leg.leg}</span>
               <span className="truncate text-muted-foreground">{leg.text}</span>
             </li>

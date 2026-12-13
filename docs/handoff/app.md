@@ -157,6 +157,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   a lead's ask into the question (a sentence with "?", or after "ASK:"), its context (muted) and labelled parts
   (Pick, A-F, Reason, Cost, Until then, Other, Or) as rows, the pick marked; AskText draws it on Home, Asks and the
   progress. A text with no labels stays one paragraph.
+- Leg icons and heavier text (12-13; the human: "make up icon ... the ?", then "too playful, keep elegant, just outline
+  is enough", and "font weight a little bit too thin"): LegIcon in src/board/road.tsx, its look in style.css
+  (.leg-icon): a hairline ring and a glyph per state in the theme's ink, ask the one red; no fills, shine or tilt.
+  On the brief, the road line, asks, the leg lists; the stations are its bare form (dots as before). Text 450,
+  medium 560 (@theme --font-weight-normal/medium).
 - Retire goes Home (12-13, 6254c78; the human: "When retire, the page stay at the mission, should go back to main"):
   retire.ts calls paseo's go("/") on a retire that went; one that did not stays and says why.
 - Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)

@@ -15,6 +15,7 @@ import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
 import { Age } from "./mission-row";
+import { LegIcon } from "./road";
 
 // Asks: what waits on the human, one block per ask leg. An answer goes on its leg, as `mission note`
 // would, and to the mission's lead, as `mission send` would; the lead moves the leg on and it leaves.
@@ -151,7 +152,7 @@ function Ask({
       data-ask={`${project}/${slug} ${leg.leg}`}
       className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4"
     >
-      <span className="flex items-baseline gap-3 text-sm">
+      <span className="flex items-center gap-3 text-sm">
         <Link
           to="/m/$project/$slug"
           params={{ project, slug }}
@@ -160,7 +161,10 @@ function Ask({
           <span className="text-muted-foreground">{project}/</span>
           <span className="font-medium">{slug}</span>
         </Link>
-        <span className="truncate font-mono text-xs text-signal">{leg.leg}</span>
+        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-signal">
+          <LegIcon state="ask" className="size-4" />
+          <span className="truncate">{leg.leg}</span>
+        </span>
         <span className="ml-auto">
           <Age at={leg.since} />
         </span>

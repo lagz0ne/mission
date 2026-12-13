@@ -244,6 +244,8 @@ test("a mission with no lead: its brief, what waits on you with a box, the road 
   expect(element.querySelector("[data-ask='logo'] [data-ask-text]")?.textContent).toContain(
     "Which logo?",
   );
+  // its leg is marked by the ask's icon, a red ring with a question
+  expect(element.querySelector("[data-ask='logo'] [data-leg-icon='ask'] svg")).not.toBeNull();
   expect(element.querySelector("[data-ask='logo'] textarea")?.getAttribute("placeholder")).toBe(
     "Answer, for its next lead",
   );
@@ -254,7 +256,11 @@ test("a mission with no lead: its brief, what waits on you with a box, the road 
 
   // The road in a line; a tap shows every leg in the panel at once (two frames); Escape shuts it.
   const road = () => element.querySelector<HTMLButtonElement>("[aria-label='All legs']");
-  expect(road()?.textContent).toContain("✔ 1 · ? logo");
+  // each part of the line is its state's icon and a word: 1 done, the ask logo
+  const icons = [...(road()?.querySelectorAll("[data-leg-icon]") ?? [])];
+  expect(icons.map((icon) => `${icon.getAttribute("data-leg-icon")} ${icon.parentElement?.textContent}`)).toEqual(
+    ["done 1", "ask logo"],
+  );
   await act(async () => road()?.click());
   await new Promise((done) => requestAnimationFrame(done));
   await new Promise((done) => requestAnimationFrame(done));
