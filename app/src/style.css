@@ -87,7 +87,7 @@
 
 /*
  * Leg icons (src/board/road.tsx, LegIcon): each state an outline in the theme's ink, a hairline ring with a quiet
- * glyph (the human, 12-13: elegant, just outline). Ask is the one red. As a station (no glyph) done and ask fill in,
+ * glyph (the human, 12-13: elegant, just outline; then softer still, mostly the icons: ring at 45%, glyph at 72%). Ask is the one red. As a station (no glyph) done and ask fill in,
  * now is ringed, the rest stay rings. Drawn once: nothing moves.
  */
 @layer components {
@@ -98,16 +98,16 @@
     place-items: center;
     width: 1.125rem;
     height: 1.125rem;
-    border: 1.25px solid color-mix(in oklab, var(--hue) 70%, transparent);
+    border: 1px solid color-mix(in oklab, var(--hue) 45%, transparent);
     border-radius: 9999px;
-    color: var(--hue);
+    color: color-mix(in oklab, var(--hue) 72%, transparent);
   }
   .leg-icon > svg {
     width: 80%;
     height: 80%;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.5;
+    stroke-width: 1.35;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -122,6 +122,8 @@
   }
   .leg-icon[data-leg-icon="next"] {
     --hue: var(--leg-next);
+    /* already the faintest ink: at 45% its ring would vanish on dark */
+    border-color: var(--hue);
   }
   .leg-icon[data-leg-icon="cut"] {
     --hue: var(--leg-cut);

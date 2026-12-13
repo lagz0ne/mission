@@ -79,7 +79,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
           <div
             key={leg.leg}
             data-ask={leg.leg}
-            className="flex flex-col gap-3 rounded-lg border border-foreground/30 p-4 max-sm:p-3"
+            className="flex flex-col gap-3 rounded-lg border border-foreground/20 p-4 max-sm:p-3"
           >
             <span className="flex items-center gap-3 text-xs">
               <span className="flex min-w-0 items-center gap-2 font-mono text-signal">

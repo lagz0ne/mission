@@ -163,7 +163,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   On the brief, the road line, asks, the leg lists; the stations are its bare form (dots as before). Text 450,
   medium 560 (@theme --font-weight-normal/medium). Then "a little bit more gently soft": the text ink a touch off
   black and white (#1c1c1c / #dedede, brand/theme.css; the doop canvas still has #0a0a0a / #ededed), icon rings
-  1.25px at 70%, glyphs 1.5, the ask card's frame foreground/30.
+  1.25px at 70%, glyphs 1.5, the ask card's frame foreground/30. Then "softer still ... new set of icons mostly":
+  rings 1px at 45% (next at full: its grey is already the faintest), glyphs at 72%, stroke 1.35; frame /20.
 - Retire goes Home (12-13, 6254c78; the human: "When retire, the page stay at the mission, should go back to main"):
   retire.ts calls paseo's go("/") on a retire that went; one that did not stays and says why.
 - Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)
