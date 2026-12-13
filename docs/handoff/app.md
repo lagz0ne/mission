@@ -289,6 +289,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   draws an installed app under the status bar only with chrome://flags/#web-app-short-edges-cutout-mode ("Standalone
   also enabled") for now; elsewhere the inset is 0 and nothing changes. Probes: set APP_INSPECT_SOCKET to a /tmp path,
   or the probe server takes the live server's inspect socket (a restart gives it back).
+- Swipes (12-13, swipes, 09c8e75; the human: "The swiping from mission detail to next mission should be removed",
+  "No swiping to go back to lead chat from menu yet"): no swipe goes from one mission to another. On a mission's
+  screen a move nothing else takes gives a quarter of itself to the left and comes back (swipe.ts drag, spring); the
+  dots and the next mission loaded ahead are gone. The menu's swipe back (pull, drop) begins on onTouchStartCapture: a
+  mission's line is Base UI's ContextMenu trigger, which calls stopPropagation on touchstart, so a bubbling begin never
+  ran on a line. Any other ContextMenu trigger under a swipe needs the same.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
