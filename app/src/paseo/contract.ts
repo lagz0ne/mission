@@ -64,6 +64,48 @@ export const agents = data({
   key: (one: Agent) => ({ id: one.id }),
 });
 
+/** A workspace: a folder agents work in (a checkout or a worktree), its git state, and the labels on it. */
+export type Workspace = {
+  id: string;
+  project: string;
+  /** Its name in Paseo; a mission's lead names it `m: <project>/<slug>`. */
+  name: string;
+  /** `local_checkout`, `checkout`, `worktree` or `directory`. */
+  kind: string;
+  dir: string;
+  branch: string | null;
+  /** As Paseo sums up its agents: `running`, `attention`, `idle` and so on. */
+  status: string;
+  /** It has changes not committed. */
+  dirty: boolean;
+  additions: number;
+  deletions: number;
+  /** Its pull request, when it has one. */
+  pr: { number: number | null; title: string; url: string; state: string } | null;
+  /** The names of its labels; `labels` has their colours. */
+  labels: readonly string[];
+  /** The mission whose lead works here (`<project>/<slug>`), from the workspace's metadata. */
+  mission: string | null;
+  updatedAt: string;
+};
+
+/** The daemon's workspaces, one member each, kept by the server as the daemon says. */
+export const workspaces = data({
+  label: "paseo.live.workspaces",
+  mode: "keyed",
+  key: (one: Workspace) => ({ id: one.id }),
+});
+
+/** A workspace label: its name and one of Paseo's ten colours. */
+export type Label = { name: string; color: string };
+
+/** Every workspace label Paseo has, one member each. */
+export const labels = data({
+  label: "paseo.live.labels",
+  mode: "keyed",
+  key: (one: Label) => ({ name: one.name }),
+});
+
 /** Whether the server reaches the daemon: `unknown` until it tries, then `on` or `out`. */
 export const daemonReach = data<"unknown" | "on" | "out">({
   label: "paseo.live.reach",
@@ -73,8 +115,8 @@ export const daemonReach = data<"unknown" | "on" | "out">({
 /** A chat reads this many of its newest items when it opens; a page brings as many (src/first.server.ts). */
 export const firstItems = 80;
 
-/** Paseo, live: its agents and whether it is in reach, served to each tab that reads them. */
-export const paseoLive = remoteData({ agents, reach: daemonReach });
+/** Paseo, live: its agents, its workspaces and their labels, and whether it is in reach, served to each tab that reads them. */
+export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels });
 
 /** A message to an agent: sent, or why not. */
 export const sent = z.union([

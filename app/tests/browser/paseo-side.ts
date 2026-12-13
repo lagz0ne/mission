@@ -2,7 +2,7 @@ import { type Capsule, createScope, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 
 import { bridge } from "@/paseo/bridge";
-import { link, paseoServer, type Link, type Told } from "@/paseo/bridge.server";
+import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
@@ -12,6 +12,8 @@ type Capsules = readonly Capsule.Installable[];
 type Presets = NonNullable<Scope.RootOptions["presets"]>;
 
 type Entries = Extract<Told, { kind: "all" }>["entries"];
+
+type Spaces = Extract<SpaceTold, { kind: "spaces" }>["entries"];
 
 /**
  * A daemon link with these agents (as the daemon lists them), told at each watch; `down`: out of
@@ -23,8 +25,10 @@ export function fakeLink(
   entries: Entries,
   down = false,
   more: Partial<Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe">> = {},
+  spaces: Spaces = [],
 ) {
   const listeners = new Set<(told: Told) => void>();
+  const spaceListeners = new Set<(told: SpaceTold) => void>();
   const sent: string[] = [];
   const permits: string[] = [];
 
@@ -38,6 +42,18 @@ export function fakeLink(
       return () => {
         clearTimeout(first);
         listeners.delete(listener);
+      };
+    },
+    watchSpaces: (listener) => {
+      spaceListeners.add(listener);
+      const first = setTimeout(() => {
+        if (down) return;
+        listener({ kind: "spaces", entries: spaces });
+        listener({ kind: "labels", labels: [] });
+      }, 0);
+      return () => {
+        clearTimeout(first);
+        spaceListeners.delete(listener);
       };
     },
     send: async (agent, text) => {
@@ -56,7 +72,8 @@ export function fakeLink(
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
-  return { link, sent, permits, tell };
+  const tellSpaces = (told: SpaceTold) => spaceListeners.forEach((listener) => listener(told));
+  return { link, sent, permits, tell, tellSpaces };
 }
 
 /** The server's half: Paseo's bridge on `fake`, the services it serves, the preset of its link. */

@@ -1,14 +1,19 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
 
 import {
   type Agent,
   agents,
   daemonReach,
+  type Label,
+  labels,
   type Observed,
   paseoApi,
   type PermitAnswer,
   type Update,
+  type Workspace,
+  workspaces,
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 
@@ -31,10 +36,24 @@ export type Told =
   | { kind: "remove"; id: string }
   | { kind: "reach"; reach: "on" | "out" };
 
+/** A workspace as the daemon lists it. */
+type Space = Awaited<ReturnType<DaemonClient["fetchWorkspaces"]>>["entries"][number];
+
+/** What the link tells the workspaces' mirror: every workspace or label at each connect, then each change. */
+export type SpaceTold =
+  | { kind: "spaces"; entries: readonly Space[] }
+  | { kind: "space"; entry: Space }
+  | { kind: "space-gone"; id: string }
+  | { kind: "labels"; labels: readonly Label[] }
+  | { kind: "label"; label: Label }
+  | { kind: "label-gone"; name: string };
+
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
+  /** Follows the workspaces and their labels: all of them at each connect, then each change. The call it gives stops it. */
+  watchSpaces(listener: (told: SpaceTold) => void): () => void;
   send(agent: string, text: string): Promise<unknown>;
   /**
    * The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost),
@@ -201,6 +220,58 @@ export const link = resource({
           error: () => listener({ kind: "reach", reach: "out" }),
         });
       },
+      watchSpaces: (listener: (told: SpaceTold) => void) => {
+        const held: { owned: { release(): Promise<unknown> }[] } = { owned: [] };
+        const stop = client.subscribeConnectionStatus((state) => {
+          if (state.status === "connected") self.rereadSpaces(listener, held);
+        });
+        if (client.getConnectionState().status === "connected") self.rereadSpaces(listener, held);
+
+        return () => {
+          stop();
+          for (const one of held.owned) void one.release().catch(() => undefined);
+        };
+      },
+      /** Reads the workspaces and the labels whole, then each change; at a new connect, the old watches go. */
+      rereadSpaces: (
+        listener: (told: SpaceTold) => void,
+        held: { owned: { release(): Promise<unknown> }[] },
+      ) => {
+        for (const one of held.owned) void one.release().catch(() => undefined);
+
+        const spaces = client.observeWorkspaces({});
+        const named = client.observeWorkspaceLabels();
+        held.owned = [spaces, named];
+        spaces.ready.catch(() => undefined);
+        named.ready.catch(() => undefined);
+
+        spaces.subscribe({
+          snapshot: (snapshot) => listener({ kind: "spaces", entries: snapshot.entries }),
+          update: (message) => {
+            if (message.type !== "workspace_update") return;
+            const change = message.payload;
+            listener(
+              change.kind === "upsert"
+                ? { kind: "space", entry: change.workspace }
+                : { kind: "space-gone", id: change.id },
+            );
+          },
+          error: () => undefined,
+        });
+        named.subscribe({
+          snapshot: (snapshot) => listener({ kind: "labels", labels: snapshot.labels }),
+          update: (message) => {
+            if (message.type !== "workspace.label.update") return;
+            const change = message.payload;
+            listener(
+              change.kind === "upsert"
+                ? { kind: "label", label: change.label }
+                : { kind: "label-gone", name: change.name },
+            );
+          },
+          error: () => undefined,
+        });
+      },
       send: (agent: string, text: string) => client.sendAgentMessage(agent, text),
       timeline: (agent: string, limit: number, after?: TimelineCursor, before?: TimelineCursor) =>
         client.fetchAgentTimeline(agent, {
@@ -328,6 +399,91 @@ export const mirror = resource({
   },
 });
 
+/** A mission's lead keeps its mission's key on its workspace (`metadata.mission.key`). */
+const missionMeta = z.object({ mission: z.object({ key: z.string() }) });
+
+/** A workspace's git as a row shows it: its branch, whether it has changes, how many lines, its pull request. */
+export const spaceGitOf = operation({
+  label: "paseo.server.workspace.git",
+  run: (_, { input: space }: Operation.Ctx<Space>) => {
+    // no figure from the daemon reads as none
+    const git = { isDirty: false, currentBranch: undefined, ...space.gitRuntime };
+    const diff = { additions: 0, deletions: 0, ...space.diffStat };
+    const pr = space.githubRuntime?.pullRequest;
+    return {
+      branch: git.currentBranch ?? space.branch ?? null,
+      dirty: git.isDirty === true,
+      additions: diff.additions,
+      deletions: diff.deletions,
+      pr: pr ? { number: pr.number ?? null, title: pr.title, url: pr.url, state: pr.state } : null,
+    };
+  },
+});
+
+/** A workspace as a row shows it, from the daemon's entry. */
+export const workspaceOf = operation({
+  label: "paseo.server.workspace",
+  depends: { spaceGitOf },
+  run: ({ spaceGitOf }, { input: space }: Operation.Ctx<Space>): Workspace => {
+    const meta = missionMeta.safeParse(space.metadata);
+    return {
+      id: space.id,
+      project: space.projectDisplayName,
+      name: space.title ?? space.name,
+      kind: space.workspaceKind,
+      dir: space.workspaceDirectory ?? space.projectRootPath,
+      status: space.status,
+      ...spaceGitOf.run({ input: space }),
+      labels: space.labels ?? [],
+      mission: meta.success ? meta.data.mission.key : null,
+      updatedAt: space.updatedAt ?? space.createdAt ?? "",
+    };
+  },
+});
+
+/** Keeps the live `workspaces` and `labels` as the daemon says, from the server's start to its close. */
+export const spaceMirror = resource({
+  label: "paseo.server.spaces",
+  depends: { link, workspaceOf, spaces: workspaces.controller, named: labels.controller },
+  factory: async ({ link, workspaceOf, spaces, named }, { defer, closing }) => {
+    const self = {
+      /** Every workspace: one the daemon no longer lists leaves. */
+      spaces: (entries: readonly Space[]) => {
+        const kept = new Set(entries.map((entry) => entry.id));
+        for (const gone of spaces.get()) if (!kept.has(gone.id)) spaces.delete({ id: gone.id });
+        for (const entry of entries) spaces.set(workspaceOf.run({ input: entry }));
+      },
+      /** Every label: one the daemon no longer has leaves. */
+      labels: (all: readonly Label[]) => {
+        const kept = new Set(all.map((one) => one.name));
+        for (const gone of named.get()) if (!kept.has(gone.name)) named.delete({ name: gone.name });
+        for (const one of all) named.set({ name: one.name, color: one.color });
+      },
+      told: (told: SpaceTold) => {
+        // the scope closes: its cells refuse a write before the watch below is stopped
+        if (closing.aborted) return;
+        switch (told.kind) {
+          case "spaces":
+            return self.spaces(told.entries);
+          case "space":
+            return spaces.set(workspaceOf.run({ input: told.entry }));
+          case "space-gone":
+            return spaces.delete({ id: told.id });
+          case "labels":
+            return self.labels(told.labels);
+          case "label":
+            return named.set({ name: told.label.name, color: told.label.color });
+          case "label-gone":
+            return named.delete({ name: told.name });
+        }
+      },
+    };
+
+    defer(link.watchSpaces(self.told));
+    return self;
+  },
+});
+
 /** A message to an agent, as `mission send` sends it: the daemon takes it, or says why not. */
 export const sendOf = operation({
   label: "paseo.server.send",
@@ -430,12 +586,17 @@ export const paseoServer = capsule({
     call: callOf,
     observe: observeOf,
     mirror,
+    spaceMirror,
     link,
   },
   hooks: {
     async start({ next, load }) {
       const done = await next();
       await load(mirror, { role: "worker", explain: "Mirrors the daemon's agents for the tabs" });
+      await load(spaceMirror, {
+        role: "worker",
+        explain: "Mirrors the daemon's workspaces and their labels for the tabs",
+      });
       return done;
     },
   },

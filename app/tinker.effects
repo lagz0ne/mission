@@ -59,6 +59,8 @@ paseo.server.send failed writes{}
 paseo.server.send sent writes{}
 paseo.server.timeline value writes{}
 paseo.server.usage value writes{}
+paseo.server.workspace value writes{}
+paseo.server.workspace.git value writes{}
 push.key off writes{}
 push.key on writes{}
 push.notify off writes{}
