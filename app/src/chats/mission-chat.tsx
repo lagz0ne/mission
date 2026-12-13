@@ -369,19 +369,19 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
 }
 
 /**
- * What a finger moves: with a lead, its chat and its brief lie side by side, so a swipe goes between them first; past
- * them, to the mission before (Home at the first) or after. The screen follows the finger (src/chats/swipe.ts).
+ * What a finger moves: with a lead, its chat and its brief lie side by side, so a swipe goes between them first. Back
+ * from the chat (or a brief with no chat) goes to the list of missions, Home, as a chat app's back does (the human,
+ * 12-13: "Swipe to left from chat should go back to mission list"); on from the brief, to the next mission. The
+ * screen follows the finger (src/chats/swipe.ts).
  */
 function Strip({
   lead,
-  home,
   before,
   after,
   ahead,
   children,
 }: {
   lead: string;
-  home: boolean;
   before: () => unknown;
   after: (() => unknown) | null;
   ahead: (Key | undefined)[];
@@ -398,7 +398,7 @@ function Strip({
       data-swipe
       className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
       onTouchStart={swiper.begin}
-      onTouchMove={(event) => swiper.drag(event, home && !onBrief)}
+      onTouchMove={(event) => swiper.drag(event, !onBrief)}
       onTouchEnd={(event) =>
         swiper.page(
           event,
@@ -426,24 +426,18 @@ function Strip({
   );
 }
 
-/** The missions a finger pages through, in the board's order (src/chats/pages.ts): the one before this and after. */
+/** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back is Home. */
 function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {
   const pages = useData(pagesOf({}));
   const navigate = useNavigate();
 
   const at = pages.findIndex((one) => one.project === project && one.slug === slug);
-  const before = at > 0 ? pages[at - 1] : undefined;
   const after = at < 0 ? undefined : pages[at + 1];
   return (
     <Strip
       lead={lead}
-      home={!before}
-      ahead={[before, after]}
-      before={
-        before
-          ? () => navigate({ to: "/m/$project/$slug", params: before })
-          : () => navigate({ to: "/" })
-      }
+      ahead={[after]}
+      before={() => navigate({ to: "/" })}
       after={after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null}
     >
       {children}

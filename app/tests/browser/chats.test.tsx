@@ -345,6 +345,29 @@ test("a mission pages: a dot for each mission in the board's order; a swipe left
   await close();
 });
 
+test("a swipe back from a mission's chat goes to the list of missions, even with a mission before it", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  const dots = () => [...element.querySelectorAll("[aria-label='Missions'] a")];
+
+  // mission/asks comes before mission/app in the swipe's order, and the chat shows
+  await expect.poll(() => dots().length, { timeout: 10_000 }).toBe(3);
+  await expect.poll(() => element.querySelector("[data-chat-pane]")?.checkVisibility()).toBe(true);
+
+  // a finger to the right from the chat: Home shows under it as it goes, and the list comes
+  const screen = element.querySelector("[data-swipe] h1") ?? element;
+  const at = (x: number) => new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
+  screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(10)] }));
+  for (const x of [80, 150, 220, 280]) {
+    await new Promise((done) => setTimeout(done, 40));
+    screen.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
+  }
+  expect(element.querySelector("[data-swipe]")?.hasAttribute("data-moved")).toBe(true);
+  screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  await expect.poll(() => router.state.location.pathname).toBe("/");
+
+  await close();
+});
+
 test("a chat shown is the one the tab opens on next; a path that is no chat is not kept", async () => {
   const { tab, close } = await open("/");
   localStorage.removeItem(lastChatKey);
