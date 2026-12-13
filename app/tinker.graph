@@ -128,7 +128,6 @@ view src/chats/mission-chat.tsx#Menu reads{?,shell.older.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.chat.get,shell.panel.get} runs{shell.setChat,shell.setPanel}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Paged reads{?} runs{}
-view src/chats/mission-chat.tsx#Pager reads{?} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#RoadLine reads{board.missions.of} runs{shell.setPanel}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}

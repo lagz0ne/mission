@@ -306,41 +306,40 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   await close();
 });
 
-test("a mission pages: a dot for each mission in the board's order; a swipe left shows the brief, then the next", async () => {
+test("a mission's brief is no way to the next mission: a swipe left shows the brief, another stays on it", async () => {
   const { element, router, close } = await open("/m/mission/app");
-  const dots = () => [...element.querySelectorAll("[aria-label='Missions'] a")];
+  const rows = () => element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]").length;
 
-  // what waits on you first, then what moves, then the quiet: asks, app, old
-  await expect.poll(() => dots().length, { timeout: 10_000 }).toBe(3);
-  expect(dots().map((one) => one.getAttribute("aria-label"))).toEqual([
-    "mission/asks",
-    "mission/app",
-    "mission/old",
-  ]);
-  expect(
-    element
-      .querySelector("[aria-label='Missions'] [aria-current='page']")
-      ?.getAttribute("aria-label"),
-  ).toBe("mission/app");
+  // three missions in the menu, app in the middle: a mission comes after it, yet no swipe goes there, and no dots say so
+  await expect.poll(rows, { timeout: 10_000 }).toBe(3);
+  expect(element.querySelector("[aria-label='Missions']")).toBeNull();
 
-  // a finger to the left: app has a lead, so first its brief beside the chat, then the next mission, old
-  const screen = element.querySelector("[data-swipe] h1") ?? element;
+  // a finger to the left: app has a lead, so its brief beside the chat; again, on the brief, the screen stays
+  const strip = element.querySelector("[data-swipe]");
+  const screen = strip?.querySelector("h1");
+  if (!(strip instanceof HTMLElement) || !(screen instanceof HTMLElement)) throw new Error("no screen");
   const left = async () => {
     const at = (x: number) =>
       new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
     screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(370)] }));
+
     for (const x of [300, 230, 160, 100]) {
       await new Promise((done) => setTimeout(done, 40));
       screen.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
     }
+
+    // the other way nothing comes: the screen gives only a quarter of the move
+    const moved = strip.style.transform;
     screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+    return moved;
   };
-  await left();
+  expect(await left()).toBe("");
   await expect.poll(() => element.querySelector("[data-brief-pane]")?.checkVisibility()).toBe(true);
-  expect(router.state.location.pathname).toBe("/m/mission/app");
   await new Promise((done) => setTimeout(done, 400));
-  await left();
-  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  expect(await left()).toBe("translate3d(-67.5px, 0px, 0px)");
+  expect(strip.style.transform).toBe("");
+  await new Promise((done) => setTimeout(done, 400));
+  expect(router.state.location.pathname).toBe("/m/mission/app");
 
   await close();
 });
@@ -431,10 +430,20 @@ test("the missions menu: a new mission at its head, only the settings at its foo
   strip.querySelector("h1")?.click();
   expect(strip.hasAttribute("data-menu")).toBe(false);
 
-  // open again: a finger to the left on the menu takes the chat back with it
+  // a line holds its own menu (Base UI's, which keeps a touch on the line to itself): loaded, held once, let go
+  const line = menu.querySelector("li[data-mission='mission/old']");
+  line?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }));
+  const held = () => document.querySelector("[role='menu'][aria-label='mission/old']");
+  await expect.poll(held).not.toBeNull();
+  await act(async () =>
+    void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  await expect.poll(held).toBeNull();
+
+  // open again: a finger to the left on the menu, on a mission's line, takes the chat back with it
   await new Promise((done) => setTimeout(done, 250));
   await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click());
-  const on = menu.querySelector("ul") ?? menu;
+  const on = line?.querySelector("a") ?? menu;
   const at = (x: number) => new Touch({ identifier: 1, target: on, clientX: x, clientY: 300 });
   on.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(300)] }));
   for (const x of [260, 200, 140, 80]) {

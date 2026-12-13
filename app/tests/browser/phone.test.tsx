@@ -13,7 +13,7 @@ import { forceUpdate } from "@/shell/update";
 import "@/style.css";
 
 // A mission's chat on a phone: a swipe from the left goes back to all missions, one from the right opens its detail;
-// the chat follows the finger by its transform. A move up or down, a short one, or one that starts in code is not a
+// a mission's screen goes to no other mission. The chat follows the finger by its transform. A move up or down, a short one, or one that starts in code is not a
 // swipe. Settings' Update now drops the app's cache and workers. A reply's code fence is coloured by its language.
 
 const said: string[] = [];
@@ -73,30 +73,21 @@ function Panel() {
   );
 }
 
-const paged: string[] = [];
-
 /**
- * A mission's screen that pages: in the middle, a mission before it and one after; the last, Home before it (shown
- * under the screen as it moves) and none after.
+ * A mission's screen: back, toward the menu, it follows the finger and the menu shows under it; the other way nothing
+ * comes, so it gives only a little. A lift nothing else takes brings it back.
  */
-function Pages({ at }: { at: "middle" | "last" }) {
+function Screen() {
   const swiper = useResource(swipe);
-  const last = at === "last";
   return (
     <div
-      data-pages={at}
+      data-screen
       style={{ width: "390px", height: "200px" }}
       onTouchStart={swiper.begin}
-      onTouchMove={(event) => swiper.drag(event, last)}
-      onTouchEnd={(event) =>
-        swiper.page(
-          event,
-          () => paged.push(`${at} right`),
-          last ? null : () => paged.push(`${at} left`),
-        )
-      }
+      onTouchMove={(event) => swiper.drag(event, true)}
+      onTouchEnd={swiper.spring}
     >
-      <p data-text={at}>A mission</p>
+      <p data-screen-text>A mission</p>
     </div>
   );
 }
@@ -127,8 +118,7 @@ const open = async () => {
       <ScopeProvider scope={scope}>
         <Surface />
         <Panel />
-        <Pages at="middle" />
-        <Pages at="last" />
+        <Screen />
       </ScopeProvider>,
     ),
   );
@@ -201,32 +191,37 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   await close();
 });
 
-test("a mission's screen pages either way: it follows the finger, goes, and the next comes in from the other side", async () => {
-  const { close } = await open();
-  const screen = (at: string) => {
-    const found = document.querySelector(`[data-pages="${at}"]`);
-    if (!(found instanceof HTMLElement)) throw new Error(`no ${at}`);
-    return found;
+test("a mission's screen pages nowhere: back it follows the finger, on it gives a little; a lift brings it back", async () => {
+  const { part, close } = await open();
+  const screen = part("screen");
+  const text = part("screen-text");
+  if (!(screen instanceof HTMLElement)) throw new Error("no screen");
+
+  /** A finger from x0 to x1, held there; then up. */
+  const hold = async (x0: number, x1: number) => {
+    text.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [finger(text, x0, 100)] }));
+    for (const step of [0.25, 0.5, 0.75, 1]) {
+      await new Promise((done) => setTimeout(done, 40));
+      const at = finger(text, x0 + (x1 - x0) * step, 100);
+      text.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at] }));
+    }
   };
-  const text = (at: string) => screen(at).querySelector("p") ?? screen(at);
+  const lift = () => text.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
 
-  // to the left: the mission after it; the screen comes back in from the right and settles
-  await drag(text("middle"), [370, 100], [120, 100]);
-  await expect.poll(() => paged).toEqual(["middle left"]);
-  await expect.poll(() => screen("middle").style.transform).toBe("");
+  // to the left: a quarter of the move, and nothing under it
+  await hold(370, 170);
+  expect(screen.style.transform).toBe("translate3d(-50px, 0px, 0px)");
+  expect(screen.hasAttribute("data-moved")).toBe(false);
+  lift();
+  expect(screen.style.transform).toBe("");
 
-  // to the right: the mission before it; Home is not what comes, so it does not show under the screen
-  await drag(text("middle"), [10, 100], [250, 100]);
-  expect(screen("middle").hasAttribute("data-moved")).toBe(false);
-  await expect.poll(() => paged).toEqual(["middle left", "middle right"]);
-
-  // the last: nothing after it, so it comes back; Home before it shows under the screen as it goes
-  await drag(text("last"), [370, 100], [120, 100]);
-  expect(paged).toEqual(["middle left", "middle right"]);
-  expect(screen("last").style.transform).toBe("");
-  await drag(text("last"), [10, 100], [250, 100]);
-  expect(screen("last").hasAttribute("data-moved")).toBe(true);
-  await expect.poll(() => paged).toEqual(["middle left", "middle right", "last right"]);
+  // to the right: the whole move, the menu under it; a lift nothing takes brings it back, and the menu hides again
+  await hold(10, 210);
+  expect(screen.style.transform).toBe("translate3d(200px, 0px, 0px)");
+  expect(screen.hasAttribute("data-moved")).toBe(true);
+  lift();
+  expect(screen.style.transform).toBe("");
+  await expect.poll(() => screen.hasAttribute("data-moved")).toBe(false);
 
   await close();
 });

@@ -293,7 +293,7 @@ export function SettingsScreen() {
             <SettingsCard>
               <SettingsRow
                 label="Active for"
-                hint="A mission shows in the list and the swipe while its last step is this recent; older ones are a tap away."
+                hint="A mission shows in the menu while its last step is this recent; older ones are a tap away."
               >
                 <select
                   aria-label="Active for"

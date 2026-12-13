@@ -4,7 +4,8 @@ import type { TouchEvent } from "react";
 // Swipes on a phone. On a mission's screen (drag, page, fold) the screen follows the finger either way. Back from the
 // chat (fold) it stops at the right edge over the missions menu, as Discord's and Slack's phone apps keep the open
 // chat beside their list (the human, 12-13: "the mission list ... more like a menu, an overlay"); a swipe or a tap
-// on the chat brings it back (shut). On from the brief it pages to the next mission, which comes in from the side.
+// on the chat, or a swipe left on the menu, brings it back (shut, pull, drop). On from the brief nothing comes: a
+// mission is left by the menu (spring).
 // On a panel (move, end), from the left the panel goes off; the other way only gives a little. The chat moves by
 // its transform only, written straight to the element: no render while the finger moves (skills animate and
 // animation-performance: composite-only, ease-out, interruptible). A vertical move is the scroll's, never a swipe.
@@ -134,7 +135,11 @@ export const swipe = resource({
         return true;
       },
 
-      /** As move, but the screen follows the finger either way; Home shows under it only where it is what comes. */
+      /**
+       * On a mission's screen: back, toward the menu (or with it open), the screen follows the finger, the menu under it
+       * where `under`; the other way nothing comes (the human, 12-13: "The swiping from mission detail to next mission
+       * should be removed"), so it gives only a little.
+       */
       drag: (event: TouchEvent<HTMLElement>, under: boolean) => {
         const finger = event.touches[0];
         if (!touch || !finger) return;
@@ -146,13 +151,15 @@ export const swipe = resource({
         if (touch.axis !== "x") return;
 
         touch.dx = dx;
-        // with the menu open, the chat moves from where it rests, at the right edge
+        // with the menu open, the chat moves from where it rests, at the right edge, and follows the finger back; shut,
+        // to the left it gives a quarter of the move (base is 0 then, so the larger of the two)
         const base =
           Number(event.currentTarget.hasAttribute("data-menu")) *
           (event.currentTarget.clientWidth - peek);
+        const shift = Math.max(dx, dx / 4 - base);
         event.currentTarget.style.transition = "none";
-        event.currentTarget.style.transform = `translate3d(${base + dx}px, 0, 0)`;
-        event.currentTarget.toggleAttribute("data-moved", under && base + dx > 0);
+        event.currentTarget.style.transform = `translate3d(${base + shift}px, 0, 0)`;
+        event.currentTarget.toggleAttribute("data-moved", under && base + shift > 0);
       },
 
       /**
@@ -233,47 +240,17 @@ export const swipe = resource({
         settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
       },
 
-      /**
-       * The finger lifts on a mission's screen: past the line (or quick), the screen goes off that way and `right` or
-       * `left` runs (none: it comes back); the next screen comes in from the other side. Short: it comes back.
-       */
-      page: (
-        event: TouchEvent<HTMLElement>,
-        right: () => unknown,
-        left: (() => unknown) | null,
-      ) => {
+      /** The finger lifts after a move on a mission's screen that nothing else took: the screen comes back. */
+      spring: (event: TouchEvent<HTMLElement>) => {
         const done = touch;
         touch = null;
         const screen = event.currentTarget;
         if (!done || done.axis !== "x") return;
 
-        const width = screen.clientWidth;
-        const sign = Math.sign(done.dx);
-        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
-        const counts = Math.abs(done.dx) > width * far || Math.abs(speed) > quick;
-        const go = counts ? (sign > 0 ? right : left) : null;
         screen.style.transition = settle;
-        if (!go) {
-          screen.style.transform = "";
-          settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
-          return;
-        }
-
-        screen.style.transform = `translate3d(${sign * width}px, 0, 0)`;
-        setTimeout(
-          () =>
-            void Promise.resolve(go()).then(() => {
-              // the next one comes in from the other side; Home (the screen is gone) needs none
-              screen.style.transition = "none";
-              screen.style.transform = `translate3d(${-sign * width}px, 0, 0)`;
-              screen.toggleAttribute("data-moved", false);
-              requestAnimationFrame(() => {
-                screen.style.transition = settle;
-                screen.style.transform = "";
-              });
-            }),
-          still.matches ? 0 : 160,
-        );
+        screen.style.transform = "";
+        clearTimeout(settling);
+        settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
       },
 
       end: (event: TouchEvent<HTMLElement>, back: () => void, detail: () => void) => {

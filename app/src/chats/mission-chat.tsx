@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
@@ -293,7 +293,6 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
     >
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          <Pager project={project} slug={slug} />
           <Head project={project} slug={slug} />
           <MissionSpace project={project} slug={slug} />
           <Waits project={project} slug={slug} lead={lead} />
@@ -310,19 +309,10 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
 /**
  * What a finger moves: with a lead, its chat and its brief lie side by side, so a swipe goes between them first. Back
  * from the chat (or a brief with no chat) opens the missions menu under it, the chat kept at the right edge (Menu);
- * on from the brief, the next mission. The screen follows the finger (src/chats/swipe.ts).
+ * on from the brief nothing comes (the human, 12-13: "The swiping from mission detail to next mission should be
+ * removed"): another mission is a tap in the menu. The screen follows the finger (src/chats/swipe.ts).
  */
-function Strip({
-  lead,
-  after,
-  ahead,
-  children,
-}: {
-  lead: string;
-  after: (() => unknown) | null;
-  ahead: (Key | undefined)[];
-  children: ReactNode;
-}) {
+function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const flip = useRun(setChat);
@@ -347,7 +337,7 @@ function Strip({
       onTouchEnd={(event) =>
         swiper.rest(event, () => flip.run({ input: !shown })) ||
         swiper.fold(event, !onBrief) ||
-        swiper.page(event, () => null, after)
+        swiper.spring(event)
       }
       onClickCapture={(event) => {
         // with the menu open, a tap on the chat at the edge brings it back, and does nothing else
@@ -358,20 +348,6 @@ function Strip({
       }}
     >
       {children}
-      {/* The missions a swipe goes to, loaded ahead (their screen, data and chat), so the next comes in drawn. */}
-      {ahead.map((one) =>
-        one ? (
-          <Link
-            key={`${one.project}/${one.slug}`}
-            to="/m/$project/$slug"
-            params={one}
-            preload="render"
-            tabIndex={-1}
-            aria-hidden
-            className="hidden"
-          />
-        ) : null,
-      )}
     </div>
   );
 }
@@ -397,8 +373,9 @@ function Menu({ pages }: { pages: Key[] }) {
       aria-label="Missions menu"
       className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card"
       // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
-      // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged)
-      onTouchStart={swiper.begin}
+      // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged). It begins
+      // as the touch comes down, before a mission's line: the line's held menu (Base UI) keeps its touch from the menu
+      onTouchStartCapture={swiper.begin}
       onTouchMove={(event) => {
         const strip = event.currentTarget.nextElementSibling;
         if (strip instanceof HTMLElement) swiper.pull(event, strip);
@@ -477,58 +454,14 @@ function OlderRow({ hidden }: { hidden: number }) {
   );
 }
 
-/** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back, the menu. */
-function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {
+/** A mission's screen, the missions menu beside it (under it on a phone). */
+function Paged({ lead, children }: { lead: string; children: ReactNode }) {
   const pages = useData(pagesOf({}));
-  const navigate = useNavigate();
-
-  const at = pages.findIndex((one) => one.project === project && one.slug === slug);
-  const after = at < 0 ? undefined : pages[at + 1];
   return (
     <div className="flex min-h-0 flex-1">
       <Menu pages={pages} />
-      <Strip
-        lead={lead}
-        ahead={[after]}
-        after={after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null}
-      >
-        {children}
-      </Strip>
+      <Strip lead={lead}>{children}</Strip>
     </div>
-  );
-}
-
-/** Where this mission is among the ones a swipe goes through: a dot each, this one filled; a tap goes there. */
-function Pager({ project, slug }: Key) {
-  const pages = useData(pagesOf({}));
-  const at = pages.findIndex((one) => one.project === project && one.slug === slug);
-  if (at < 0 || pages.length < 2) return null;
-
-  // a dot is 14 px with its tap room: 24 fit a phone; past that, words (not "n of N" alone, which the road's line says)
-  return pages.length > 24 ? (
-    <p className="pt-2 text-center font-mono text-xs text-muted-foreground tabular-nums">
-      mission {at + 1} of {pages.length}
-    </p>
-  ) : (
-    <nav aria-label="Missions" className="flex justify-center pt-1.5">
-      {pages.map((one, i) => (
-        <Link
-          key={`${one.project}/${one.slug}`}
-          to="/m/$project/$slug"
-          params={one}
-          aria-label={`${one.project}/${one.slug}`}
-          aria-current={i === at ? "page" : undefined}
-          className="group p-1"
-        >
-          <span
-            className={cn(
-              "block size-1.5 rounded-full bg-border group-hover:bg-muted-foreground",
-              i === at && "bg-foreground group-hover:bg-foreground",
-            )}
-          />
-        </Link>
-      ))}
-    </nav>
   );
 }
 
@@ -553,7 +486,7 @@ export function MissionChat({ project, slug }: Key) {
 
   return (
     <>
-      <Paged project={project} slug={slug} lead={lead}>
+      <Paged lead={lead}>
         <TopBar
           back={false}
           actions={
