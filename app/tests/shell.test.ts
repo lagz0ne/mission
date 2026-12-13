@@ -57,6 +57,33 @@ test("the tab keeps the theme: a light one comes back light at the next start", 
   await next.close();
 });
 
+test("a mission is active for 7 days unless the tab kept another; older ones show at a tap", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = shell({ store });
+  const tab = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), first] })
+    .ready;
+  expect(tab.resolve(first.activeDays).get()).toBe(7);
+  expect(await tab.run(first.setActiveDays, { input: 14 })).toBe(14);
+  expect(kept.get("mission.activeDays")).toBe("14");
+  expect(await tab.run(first.setOlder, { input: true })).toBe(true);
+  expect(tab.resolve(first.older).get()).toBe(true);
+  await tab.close();
+
+  // the next start reads 14 back; a kept value that is no whole 1 to 365 counts as 7
+  const again = shell({ store });
+  const next = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), again] })
+    .ready;
+  expect(next.resolve(again.activeDays).get()).toBe(14);
+  expect(next.resolve(again.older).get()).toBe(false);
+  kept.set("mission.activeDays", "soon");
+  expect(await next.run(again.keptActiveDays)).toBe(7);
+  await next.close();
+});
+
 test("the palette opens, shuts, and flips on its key", async () => {
   const frame = shell();
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })

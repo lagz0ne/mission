@@ -85,6 +85,8 @@ test("the Missions list: three bands, a row that follows its mission, and a link
   write.set(mission("quiet-one", "done", "2026-12-10T00:00:00Z", "all done"));
   write.set(mission("app", "now", "2026-12-11T12:00:00Z", "building the board"));
   write.set(mission("asks", "ask", "2026-12-11T09:00:00Z", "which logo?"));
+  // quiet for more than 7 days before the newest step: not active
+  write.set(mission("long-ago", "done", "2026-11-20T00:00:00Z", "long done"));
 
   const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
@@ -137,6 +139,16 @@ test("the Missions list: three bands, a row that follows its mission, and a link
     "/missions?m=mission%2Fasks",
   );
   expect(element.querySelector("[data-mission='mission/asks'] [aria-label^='Lead']")).toBeNull();
+
+  // Only the active ones; the older one is a tap away, and a tap hides it again.
+  const olderRow = () => element.querySelector<HTMLButtonElement>("[aria-label='Older missions']");
+  expect(olderRow()?.textContent).toBe("1 older mission, quiet over 7 days");
+  await act(async () => olderRow()?.click());
+  await expect
+    .poll(() => rows().map((row) => row.getAttribute("data-mission")))
+    .toEqual(["mission/asks", "mission/app", "mission/quiet-one", "mission/long-ago"]);
+  await act(async () => element.querySelector<HTMLButtonElement>("[aria-label='Active only']")?.click());
+  await expect.poll(() => rows().length).toBe(3);
 
   // The server writes the mission again: its row says the new line.
   await act(async () => write.set(mission("app", "now", "2026-12-11T12:05:00Z", "rows draw once")));

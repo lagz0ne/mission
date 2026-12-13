@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, pushState, testPush } from "@/push/device";
-import { dark, toggleTheme } from "@/shell/state";
+import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
 
@@ -233,6 +233,8 @@ export function SettingsScreen() {
   const isDark = useData(dark);
   const theme = useRun(toggleTheme);
   const update = useRun(forceUpdate);
+  const days = useData(activeDays);
+  const setDays = useRun(setActiveDays);
 
   return (
     <>
@@ -245,6 +247,27 @@ export function SettingsScreen() {
             <SettingsCard>
               <SettingsRow label="Dark">
                 <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
+              </SettingsRow>
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Missions">
+            <SettingsCard>
+              <SettingsRow
+                label="Active for"
+                hint="A mission shows in the list and the swipe while its last step is this recent; older ones are a tap away."
+              >
+                <select
+                  aria-label="Active for"
+                  value={days}
+                  onChange={(event) => setDays.run({ input: Number(event.currentTarget.value) })}
+                  className="h-8 rounded-md border bg-transparent px-2 text-sm"
+                >
+                  {[3, 7, 14, 30, 90].map((one) => (
+                    <option key={one} value={one}>
+                      {one} days
+                    </option>
+                  ))}
+                </select>
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>

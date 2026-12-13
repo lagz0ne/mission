@@ -51,6 +51,50 @@ export const keptTheme = operation({
   },
 });
 
+/** A mission is active while its last step is no more than this many days old; the tab keeps it (Settings). */
+export const activeDays = data({ label: "shell.activeDays", initial: 7 });
+
+/** Where the tab keeps the active days. */
+export const activeKey = "mission.activeDays";
+
+/** The older missions shown too, in the Missions list and the swipe; a reload shows the active ones again. */
+export const older = data({ label: "shell.older", initial: false });
+
+/** Sets how many days a mission counts as active, and the tab keeps it. */
+export const setActiveDays = operation({
+  label: "shell.setActiveDays",
+  input: z.int().check(z.gte(1), z.lte(365)),
+  depends: { days: activeDays.controller, store: store.optional },
+  run: ({ days, store }, { input }) => {
+    days.set(input);
+    if (store.present) store.value.setItem(activeKey, String(input));
+    return input;
+  },
+});
+
+/** The active days the tab kept, read at the start; none kept (or not a whole 1 to 365), 7. */
+export const keptActiveDays = operation({
+  label: "shell.keptActiveDays",
+  depends: { days: activeDays.controller, store: store.optional },
+  run: ({ days, store }) => {
+    const kept = Number(store.present ? store.value.getItem(activeKey) : "");
+    const value = Number.isInteger(kept) && kept >= 1 && kept <= 365 ? kept : 7;
+    days.set(value);
+    return value;
+  },
+});
+
+/** Shows the older missions too, or the active ones only. */
+export const setOlder = operation({
+  label: "shell.setOlder",
+  input: z.boolean(),
+  depends: { older: older.controller },
+  run: ({ older }, { input }) => {
+    older.set(input);
+    return input;
+  },
+});
+
 /** The ⌘K palette: open or shut. */
 export const palette = data({ label: "shell.palette", initial: false });
 

@@ -71,7 +71,10 @@ push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}
+shell.keptActiveDays value writes{shell.activeDays}
 shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
+shell.setActiveDays value writes{shell.activeDays}
+shell.setOlder value writes{shell.older}
 shell.setPalette value writes{shell.palette}
 shell.toggleTheme value writes{shell.dark}
