@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
   Archive,
+  ArrowDown,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -149,39 +150,67 @@ export function ChatBody({ agent }: { agent: string }) {
   return (
     <>
       <FindBar agent={agent} />
-      {/* Reversed: the view keeps to the bottom as lines come, with no script. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-auto">
-        {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
-        <div className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
-          {feed?.state === "out" ? (
-            <Alert>
-              <AlertDescription>{feed.error}</AlertDescription>
-            </Alert>
-          ) : null}
-          <Older agent={agent} />
-          {ids ? (
-            ids
-              .split(" ")
-              .map((run) =>
-                run.includes(",") ? (
-                  <Steps key={run.split(",")[0]} agent={agent} ids={run} />
-                ) : (
-                  <Row key={run} agent={agent} id={run} />
-                ),
-              )
-          ) : feed ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No messages yet</EmptyTitle>
-                <EmptyDescription>Write the first one below.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <Spinner className="mx-auto" />
-          )}
-          <Permits agent={agent} />
-          <Newest agent={agent} away={feed?.away ?? false} />
+      {/* Reversed: the view keeps to the bottom as lines come, with no script. Scrolled up a screen, a button goes back
+          down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. */}
+      <div data-chat-scroll className="group/scroll relative flex min-h-0 flex-1 flex-col">
+        <div
+          data-scroller
+          className="flex min-h-0 flex-1 flex-col-reverse overflow-auto"
+          ref={(scroller) => {
+            if (!scroller) return;
+            const mark = () =>
+              scroller.parentElement?.toggleAttribute(
+                "data-away",
+                scroller.scrollTop < -scroller.clientHeight / 2,
+              );
+            scroller.addEventListener("scroll", mark, { passive: true });
+            return () => scroller.removeEventListener("scroll", mark);
+          }}
+        >
+          {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
+          <div className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
+            {feed?.state === "out" ? (
+              <Alert>
+                <AlertDescription>{feed.error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Older agent={agent} />
+            {ids ? (
+              ids
+                .split(" ")
+                .map((run) =>
+                  run.includes(",") ? (
+                    <Steps key={run.split(",")[0]} agent={agent} ids={run} />
+                  ) : (
+                    <Row key={run} agent={agent} id={run} />
+                  ),
+                )
+            ) : feed ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>No messages yet</EmptyTitle>
+                  <EmptyDescription>Write the first one below.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <Spinner className="mx-auto" />
+            )}
+            <Permits agent={agent} />
+            <Newest agent={agent} away={feed?.away ?? false} />
+          </div>
         </div>
+        <button
+          type="button"
+          aria-label="Go to the newest"
+          className="absolute bottom-3 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
+          onClick={(event) =>
+            event.currentTarget.parentElement
+              ?.querySelector("[data-scroller]")
+              ?.scrollTo({ top: 0, behavior: "smooth" })
+          }
+        >
+          <ArrowDown className="size-4" />
+        </button>
       </div>
       <Composer agent={agent} />
     </>

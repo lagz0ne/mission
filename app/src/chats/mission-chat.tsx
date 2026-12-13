@@ -219,6 +219,8 @@ function Dock({ project, slug, lead }: Key & { lead: string }) {
           form.reset();
           send.run({ input: { agent: lead, text } });
           show.run({ input: true });
+          // the chat comes back at its newest, where the words just sent show
+          document.querySelector("[data-chat-pane] [data-scroller]")?.scrollTo({ top: 0 });
         }}
       >
         <textarea

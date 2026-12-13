@@ -94,6 +94,10 @@ export function Composer({ agent }: { agent: string }) {
         form.reset();
         hide.run();
         send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
+        // what was sent shows: the chat goes down to the newest (the human, 12-13: "on enter, reveal the latest")
+        form.parentElement
+          ?.querySelector("[data-scroller]")
+          ?.scrollTo({ top: 0, behavior: "smooth" });
       }}
     >
       <div className="mx-auto flex max-w-[30rem] flex-col gap-1.5">
