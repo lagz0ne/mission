@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
 import { answerMax, type Leg, type LegState } from "@/board/contract";
-import { Age } from "@/board/mission-row";
+import { Age, MissionRow } from "@/board/mission-row";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
@@ -370,19 +370,16 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
 
 /**
  * What a finger moves: with a lead, its chat and its brief lie side by side, so a swipe goes between them first. Back
- * from the chat (or a brief with no chat) goes to the list of missions, Home, as a chat app's back does (the human,
- * 12-13: "Swipe to left from chat should go back to mission list"); on from the brief, to the next mission. The
- * screen follows the finger (src/chats/swipe.ts).
+ * from the chat (or a brief with no chat) opens the missions menu under it, the chat kept at the right edge (Menu);
+ * on from the brief, the next mission. The screen follows the finger (src/chats/swipe.ts).
  */
 function Strip({
   lead,
-  before,
   after,
   ahead,
   children,
 }: {
   lead: string;
-  before: () => unknown;
   after: (() => unknown) | null;
   ahead: (Key | undefined)[];
   children: ReactNode;
@@ -400,12 +397,20 @@ function Strip({
       onTouchStart={swiper.begin}
       onTouchMove={(event) => swiper.drag(event, !onBrief)}
       onTouchEnd={(event) =>
+        swiper.fold(event, !onBrief) ||
         swiper.page(
           event,
-          onBrief ? () => flip.run({ input: true }) : before,
+          () => flip.run({ input: true }),
           onChat ? () => flip.run({ input: false }) : after,
         )
       }
+      onClickCapture={(event) => {
+        // with the menu open, a tap on the chat at the edge brings it back, and does nothing else
+        if (!event.currentTarget.hasAttribute("data-menu")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        swiper.shut(event.currentTarget);
+      }}
     >
       {children}
       {/* The missions a swipe goes to, loaded ahead (their screen, data and chat), so the next comes in drawn. */}
@@ -426,7 +431,45 @@ function Strip({
   );
 }
 
-/** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back is Home. */
+/**
+ * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
+ * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat shows it with
+ * the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that edge goes back to it, a tap
+ * on a mission's line goes to that one. Hidden until the chat moves (style.css, data-under).
+ */
+function Menu({ pages }: { pages: Key[] }) {
+  const swiper = useResource(swipe);
+  return (
+    <nav
+      data-under
+      aria-label="Missions menu"
+      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col overflow-y-auto border-r bg-background sm:hidden"
+      onClickCapture={() => swiper.shut(document.querySelector("[data-swipe]"))}
+    >
+      <div className="flex h-12 shrink-0 items-center gap-5 border-b px-4 text-sm">
+        <Link to="/" className="font-medium">
+          Home
+        </Link>
+        <Link to="/missions" className="text-muted-foreground">
+          All missions
+        </Link>
+      </div>
+      <ul>
+        {pages.map((one) => (
+          <MissionRow
+            key={`${one.project}/${one.slug}`}
+            project={one.project}
+            slug={one.slug}
+            rule={false}
+            chat
+          />
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** The missions a finger pages through, in the board's order (src/chats/pages.ts): on to the next; back, the menu. */
 function Paged({ project, slug, lead, children }: Key & { lead: string; children: ReactNode }) {
   const pages = useData(pagesOf({}));
   const navigate = useNavigate();
@@ -434,14 +477,16 @@ function Paged({ project, slug, lead, children }: Key & { lead: string; children
   const at = pages.findIndex((one) => one.project === project && one.slug === slug);
   const after = at < 0 ? undefined : pages[at + 1];
   return (
-    <Strip
-      lead={lead}
-      ahead={[after]}
-      before={() => navigate({ to: "/" })}
-      after={after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null}
-    >
-      {children}
-    </Strip>
+    <>
+      <Menu pages={pages} />
+      <Strip
+        lead={lead}
+        ahead={[after]}
+        after={after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null}
+      >
+        {children}
+      </Strip>
+    </>
   );
 }
 

@@ -345,25 +345,53 @@ test("a mission pages: a dot for each mission in the board's order; a swipe left
   await close();
 });
 
-test("a swipe back from a mission's chat goes to the list of missions, even with a mission before it", async () => {
+test("a swipe back from a mission's chat opens the missions menu under it, live; a tap on the chat comes back", async () => {
   const { element, router, close } = await open("/m/mission/app");
-  const dots = () => [...element.querySelectorAll("[aria-label='Missions'] a")];
-
-  // mission/asks comes before mission/app in the swipe's order, and the chat shows
-  await expect.poll(() => dots().length, { timeout: 10_000 }).toBe(3);
   await expect.poll(() => element.querySelector("[data-chat-pane]")?.checkVisibility()).toBe(true);
+  const strip = element.querySelector("[data-swipe]");
+  const menu = element.querySelector("[aria-label='Missions menu'][data-under]");
+  if (!(strip instanceof HTMLElement) || !menu) throw new Error("no menu");
 
-  // a finger to the right from the chat: Home shows under it as it goes, and the list comes
-  const screen = element.querySelector("[data-swipe] h1") ?? element;
-  const at = (x: number) => new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
-  screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(10)] }));
-  for (const x of [80, 150, 220, 280]) {
-    await new Promise((done) => setTimeout(done, 40));
-    screen.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
-  }
-  expect(element.querySelector("[data-swipe]")?.hasAttribute("data-moved")).toBe(true);
-  screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
-  await expect.poll(() => router.state.location.pathname).toBe("/");
+  // the menu is drawn under the chat all along, each line the mission's whole line, to its screen
+  const rows = () => [...menu.querySelectorAll("li[data-mission]")].map((one) => one.getAttribute("data-mission"));
+  await expect.poll(rows).toEqual(["mission/asks", "mission/app", "mission/old"]);
+  const old = menu.querySelector("[data-mission='mission/old'] a");
+  const screen = strip.querySelector("h1");
+  const home = screen?.querySelector("a");
+  if (!(old instanceof HTMLAnchorElement) || !screen || !home) throw new Error("no line or title");
+  expect(old.getAttribute("href")).toBe("/m/mission/old");
+  expect(old.className).toContain("after:inset-0");
+
+  // a finger to the right from the chat: the chat stops at the right edge over the menu, the mission stays open
+  const swipeTo = async (from: number, to: number) => {
+    const at = (x: number) => new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
+    screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(from)] }));
+    for (const step of [1, 2, 3, 4]) {
+      await new Promise((done) => setTimeout(done, 40));
+      const x = from + ((to - from) * step) / 4;
+      screen.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
+    }
+    screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  };
+  await swipeTo(10, 280);
+  expect(strip.hasAttribute("data-menu")).toBe(true);
+  expect(strip.style.transform).toBe(`translate3d(${strip.clientWidth - 56}px, 0px, 0px)`);
+  await expect.poll(() => strip.hasAttribute("data-moved")).toBe(true);
+  expect(router.state.location.pathname).toBe("/m/mission/app");
+
+  // a tap on the chat at the edge brings it back, and its link does not go
+  home.click();
+  expect(strip.hasAttribute("data-menu")).toBe(false);
+  expect(strip.style.transform).toBe("");
+  expect(router.state.location.pathname).toBe("/m/mission/app");
+
+  // again, and a tap on another mission's line goes there, the chat sliding back over the menu
+  await new Promise((done) => setTimeout(done, 250));
+  await swipeTo(10, 280);
+  expect(strip.hasAttribute("data-menu")).toBe(true);
+  old.click();
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  expect(element.querySelector("[data-swipe][data-menu]")).toBeNull();
 
   await close();
 });
@@ -389,28 +417,3 @@ test("a chat shown is the one the tab opens on next; a path that is no chat is n
   await close();
 });
 
-test("a mission's chat keeps the home under it: a swipe back shows the same home, not a blank", async () => {
-  const { element, router, close } = await open("/m/mission/app");
-  await expect.poll(() => element.querySelector('[aria-label="To decide"]')).not.toBeNull();
-  const under = element.querySelector("[data-under]");
-  const list = element.querySelector('[aria-label="To decide"]');
-  const chat = element.querySelector("[data-swipe]");
-  if (!(under instanceof HTMLElement) || !list || !(chat instanceof HTMLElement)) {
-    throw new Error("no home under the chat");
-  }
-
-  expect(getComputedStyle(under).visibility).toBe("hidden");
-  expect(list.querySelector('[data-card="mission/asks logo"]')).not.toBeNull();
-
-  // the chat moves with the finger (src/chats/swipe.ts marks it): the home shows under it
-  chat.toggleAttribute("data-moved", true);
-  expect(getComputedStyle(under).visibility).toBe("visible");
-
-  // back home it is the same home, now the screen itself
-  await act(() => router.navigate({ to: "/" }));
-  expect(element.querySelector('[aria-label="To decide"]')).toBe(list);
-  expect(element.querySelector("[data-under]")).toBeNull();
-  expect(element.querySelector("[data-swipe]")).toBeNull();
-
-  await close();
-});

@@ -96,9 +96,9 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   );
 }
 
-/** A lead's state as the colour of its dot; idle is a ring. */
+/** A lead's state as the colour of its dot; idle is a ring; at work it pings (style.css, as the working strip). */
 const leadTone: Record<string, string> = {
-  running: "bg-leg-now",
+  running: "working-ping",
   initializing: "bg-leg-now",
   error: "bg-destructive",
 };
@@ -118,11 +118,14 @@ function LeadDot({ status }: { status: string }) {
   );
 }
 
+/** A key's link covers its whole line, so a tap anywhere on the line takes it (the human, 12-13: "the hit from mission item goes to the whole line"). */
+const whole = "truncate after:absolute after:inset-0 hover:underline";
+
 /**
- * The mission's key, a link that opens its sheet, after its lead's state as a dot. Its lead is the
- * agent labelled as this mission's lead, the newest first. Paseo down: no dot.
+ * The mission's key, a link that opens its sheet (in the menu, its screen), after its lead's state as a dot. Its
+ * lead is the agent labelled as this mission's lead, the newest first. Paseo down: no dot.
  */
-function Key({ project, slug, quiet }: { project: string; slug: string; quiet: boolean }) {
+function Key({ project, slug, quiet, chat }: { project: string; slug: string; quiet: boolean; chat: boolean }) {
   const lead = useData(agents, (list) => {
     const one = list.find(
       (agent) =>
@@ -144,24 +147,27 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
   return (
     <span className={cn("flex min-w-0 items-center gap-2", quiet && "text-muted-foreground")}>
       <LeadDot status={status} />
-      <Link
-        to="/missions"
-        search={{ m: `${project}/${slug}` }}
-        className="truncate hover:underline"
-      >
-        {name}
-      </Link>
+      {chat ? (
+        <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
+          {name}
+        </Link>
+      ) : (
+        <Link to="/missions" search={{ m: `${project}/${slug}` }} className={whole}>
+          {name}
+        </Link>
+      )}
     </span>
   );
 }
 
-type RowProps = { project: string; slug: string; rule: boolean };
+/** rule: a hairline of ink above it; chat: its line opens the mission's screen, not its sheet (the missions menu). */
+type RowProps = { project: string; slug: string; rule: boolean; chat?: boolean };
 
 /**
  * One mission in the list: its key, its road, the leg that matters, its line, its age. One line of
  * 40 px; two lines on a phone. It reads its own mission, so it draws again only when that changes.
  */
-export const MissionRow = memo(function MissionRow({ project, slug, rule }: RowProps) {
+export const MissionRow = memo(function MissionRow({ project, slug, rule, chat = false }: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
   if (!mission) return null;
 
@@ -170,14 +176,15 @@ export const MissionRow = memo(function MissionRow({ project, slug, rule }: RowP
     <li
       data-mission={`${project}/${slug}`}
       className={cn(
-        "grid items-center gap-x-4 border-b px-6 text-sm [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto] hover:bg-muted/60",
+        "relative grid items-center gap-x-4 border-b px-6 text-sm [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto] hover:bg-muted/60",
         "h-10 grid-cols-[13rem_9rem_7rem_minmax(0,1fr)_3rem]",
         "max-sm:h-auto max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
         rule && "border-t border-t-foreground",
       )}
     >
-      <Key project={project} slug={slug} quiet={quiet} />
-      <span className="h-full min-w-0 overflow-hidden max-sm:h-4 max-sm:max-w-[45vw] max-sm:justify-self-end">
+      <Key project={project} slug={slug} quiet={quiet} chat={chat} />
+      {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
+      <span className="h-full min-w-0 overflow-hidden sm:relative sm:z-10 max-sm:h-4 max-sm:max-w-[45vw] max-sm:justify-self-end">
         <Road mission={mission} />
       </span>
       <Focus mission={mission} quiet={quiet} />

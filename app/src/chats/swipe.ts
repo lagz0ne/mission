@@ -1,8 +1,10 @@
 import { resource } from "@tinkered/core";
 import type { TouchEvent } from "react";
 
-// Swipes on a phone. On a mission's screen (drag, page) the screen follows the finger either way and pages: to the
-// mission before it (or Home, at the first) and to the one after it, which comes in from the side the finger left.
+// Swipes on a phone. On a mission's screen (drag, page, fold) the screen follows the finger either way. Back from the
+// chat (fold) it stops at the right edge over the missions menu, as Discord's and Slack's phone apps keep the open
+// chat beside their list (the human, 12-13: "the mission list ... more like a menu, an overlay"); a swipe or a tap
+// on the chat brings it back (shut). On from the brief it pages to the next mission, which comes in from the side.
 // On a panel (move, end), from the left the panel goes off; the other way only gives a little. The chat moves by
 // its transform only, written straight to the element: no render while the finger moves (skills animate and
 // animation-performance: composite-only, ease-out, interruptible). A vertical move is the scroll's, never a swipe.
@@ -16,6 +18,9 @@ const quick = 0.45;
 
 /** The curve and time of the chat's move when the finger lifts. */
 const settle = "transform 180ms cubic-bezier(0.23, 1, 0.32, 1)";
+
+/** How much of the chat stays in sight at the right edge while the missions menu is open (px). */
+const peek = 56;
 
 /** Parts of a chat that scroll or take text sideways, or lie over it: a swipe never starts there. */
 const own =
@@ -90,9 +95,48 @@ export const swipe = resource({
         if (touch.axis !== "x") return;
 
         touch.dx = dx;
+        // with the menu open, the chat moves from where it rests, at the right edge
+        const base =
+          Number(event.currentTarget.hasAttribute("data-menu")) *
+          (event.currentTarget.clientWidth - peek);
         event.currentTarget.style.transition = "none";
-        event.currentTarget.style.transform = `translate3d(${dx}px, 0, 0)`;
-        event.currentTarget.toggleAttribute("data-moved", under && dx > 0);
+        event.currentTarget.style.transform = `translate3d(${base + dx}px, 0, 0)`;
+        event.currentTarget.toggleAttribute("data-moved", under && base + dx > 0);
+      },
+
+      /**
+       * The finger lifts where back is the missions menu (the chat, or a brief with no chat). Shut, a swipe right past
+       * the line opens it, the chat kept at the right edge; open, a swipe left past the line shuts it, any other keeps
+       * it. Says if it took the lift; if not, page has it.
+       */
+      fold: (event: TouchEvent<HTMLElement>, menu: boolean) => {
+        const done = touch;
+        const screen = event.currentTarget;
+        const open = screen.hasAttribute("data-menu");
+        if (!done || done.axis !== "x") return false;
+        if (!open && !(menu && done.dx > 0)) return false;
+
+        touch = null;
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        const counts = Math.abs(done.dx) > screen.clientWidth * far || Math.abs(speed) > quick;
+        const stays = counts ? done.dx > 0 : open;
+        screen.style.transition = settle;
+        screen.style.transform = `translate3d(${Number(stays) * (screen.clientWidth - peek)}px, 0, 0)`;
+        screen.toggleAttribute("data-menu", stays);
+        clearTimeout(settling);
+        settling = setTimeout(() => screen.toggleAttribute("data-moved", stays), 180);
+        return true;
+      },
+
+      /** The menu goes: the chat slides back over it, and the menu hides once it is covered. */
+      shut: (screen: Element | null) => {
+        if (!(screen instanceof HTMLElement) || !screen.hasAttribute("data-menu")) return;
+
+        screen.style.transition = settle;
+        screen.style.transform = "";
+        screen.toggleAttribute("data-menu", false);
+        clearTimeout(settling);
+        settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
       },
 
       /**

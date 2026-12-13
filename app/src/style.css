@@ -150,7 +150,7 @@
 }
 
 /* A chat's swipe (src/chats/swipe.ts) moves it by an inline transform; a phone set to reduce motion keeps it still.
-   Going back, the home shows under it (KeptHome, src/home/home-screen.tsx), with a hairline at the chat's edge. */
+   Going back, the missions menu shows under it (Menu, src/chats/mission-chat.tsx), with a hairline at the chat's edge. */
 body:has([data-moved]) [data-under] {
   visibility: visible;
 }
@@ -200,8 +200,11 @@ body:has([data-moved]) [data-under] {
   }
 
   [data-swipe] {
-    transform: none !important;
     transition: none !important;
+  }
+  /* still while the finger moves; with the menu open it rests at the right edge, so the menu shows */
+  [data-swipe]:not([data-menu]) {
+    transform: none !important;
   }
   /* Sheets come and go in place, by their fade alone. */
   [data-slot="sheet-content"] {

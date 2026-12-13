@@ -289,29 +289,15 @@ export function HomeScreen() {
 }
 
 /**
- * The home, kept: on "/", and under a mission's chat as the screen a swipe goes back to. While the chat moves off
- * (src/chats/swipe.ts marks it), style.css shows the home under it: as it was, not a blank that fills in after.
- * Back home it is the same screen, so its scroll stays.
+ * The home, on "/". The root draws it, not its route. A mission's chat no longer keeps it underneath: the missions
+ * menu lies under the chat (src/chats/mission-chat.tsx, Menu).
  */
 export function KeptHome() {
-  const place = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/"
-        ? "home"
-        : state.location.pathname.startsWith("/m/")
-          ? "under"
-          : "",
-  });
-  if (place === "") return null;
+  const home = useRouterState({ select: (state) => state.location.pathname === "/" });
+  if (!home) return null;
 
   return (
-    <div
-      data-under={place === "under" ? "" : undefined}
-      className={cn(
-        "flex min-h-0 flex-col",
-        place === "home" ? "flex-1" : "invisible fixed inset-0 sm:left-12",
-      )}
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <HomeScreen />
     </div>
   );
