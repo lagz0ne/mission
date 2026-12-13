@@ -6,12 +6,10 @@ import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
-import { answerMax, type LegState } from "@/board/contract";
+import { answerMax, type Leg, type LegState } from "@/board/contract";
 import { Age } from "@/board/mission-row";
 import { LegIcon } from "@/board/road";
 import { Button } from "@/components/ui/button";
-import { journalOf } from "@/home/deck";
-import { Entry } from "@/home/home-screen";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import { say } from "@/paseo/feed";
@@ -24,8 +22,8 @@ import { ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
-// first): its brief, built to skim. Its lead and how far; what waits on you, Home's card with its box; what landed
-// with its proof; the road in one line (all legs in the panel); the box to the lead docked at the bottom.
+// first): its brief, built to skim. Its lead and how far; what waits on you, Home's card with its box; the road, one
+// line a leg as `mission road` prints it (what landed is on Home); the box to the lead docked at the bottom.
 // With a lead it opens on the lead's chat, the brief beside it (the human, 12-13: "open the session with the lead ...
 // swipe ... still go to detail, that gives side by side details to work on"): a swipe on a phone, two columns when
 // wide. With no lead, the brief alone; no chat loads.
@@ -65,12 +63,11 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
   );
 }
 
-/** What waits on you, each ask as a card with its box; with none, the leg that moves now. */
+/** What waits on you, each ask as a card with its box; the leg that moves now is on the road. */
 function Waits({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const legs = mission?.legs ?? [];
   const asks = legs.filter((leg) => leg.state === "ask");
-  const now = legs.filter((leg) => leg.state === "now");
 
   if (asks.length > 0) {
     return (
@@ -99,33 +96,91 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
     );
   }
 
-  return now.length > 0 ? (
-    <section aria-label="Now" className="flex flex-col gap-1 px-6 pt-6 max-sm:px-4">
-      <h2 className="text-xs text-muted-foreground">Now</h2>
-      {now.map((leg) => (
-        <p key={leg.leg} className="text-sm break-words">
-          <LegIcon state="now" className="mr-1.5 size-3.5 align-[-2px]" />
-          <span className="font-mono text-xs">{leg.leg}</span> {leg.text}
-        </p>
-      ))}
-    </section>
-  ) : null;
+  return null;
 }
 
-/** What landed on this mission, the newest first: what it was for, and how it closed with its check. */
-function Landed({ project, slug }: Key) {
-  const entries = useData(journalOf({}));
-  const mine = entries.filter((entry) => entry.project === project && entry.slug === slug);
-  return mine.length > 0 ? (
-    <section aria-label="Landed" className="pt-6">
-      <h2 className="px-6 pb-1 text-xs text-muted-foreground max-sm:px-4">Landed</h2>
-      <ul className="divide-y">
-        {mine.map((entry) => (
-          <Entry key={`${entry.at} ${entry.leg}`} entry={entry} bare />
+/**
+ * The road as `mission road` prints it (the human, 12-13: "a better skimmable onto the mission view, learn from the
+ * current ascii format"): one line a leg in road order, its state, its name in a column, its text cut to the line, how
+ * long ago. The done legs before the first open one fold into one line; the leg that moves now stands out. A tap on a
+ * line shows its whole text.
+ */
+function Road({ project, slug }: Key) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  if (!mission) return null;
+
+  const legs = mission.legs.filter((leg) => leg.state !== "cut");
+  const open = legs.findIndex((leg) => leg.state !== "done");
+  const folded = open < 0 ? legs : legs.slice(0, open);
+  const rest = open < 0 ? [] : legs.slice(open);
+  return (
+    <section aria-label="Road" className="pt-5">
+      <ol className="border-y bg-card">
+        {folded.length > 0 ? (
+          <li>
+            <details className="group/fold">
+              <summary
+                data-folded={folded.length}
+                className="flex cursor-pointer list-none items-center gap-2.5 px-6 py-1.5 font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden"
+              >
+                <LegIcon state="done" className="size-3.5" />
+                <span className="flex-1">… {folded.length} done</span>
+                <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
+              </summary>
+              <ol>
+                {folded.map((leg) => (
+                  <RoadLeg key={leg.leg} leg={leg} />
+                ))}
+              </ol>
+            </details>
+          </li>
+        ) : null}
+        {rest.map((leg) => (
+          <RoadLeg key={leg.leg} leg={leg} />
         ))}
-      </ul>
+      </ol>
     </section>
-  ) : null;
+  );
+}
+
+/** One leg in one line: its state, its name, its text cut to the line (whole at a tap), and how long ago. */
+function RoadLeg({ leg }: { leg: Leg }) {
+  const now = leg.state === "now";
+  return (
+    <li data-leg={leg.leg} data-state={leg.state}>
+      <details className="group/leg">
+        <summary
+          className={cn(
+            "flex cursor-pointer list-none items-baseline gap-2.5 px-6 py-1.5 hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden",
+            now && "bg-muted/60",
+          )}
+        >
+          <LegIcon state={leg.state} className="size-3.5 self-center" />
+          <span
+            className={cn(
+              "w-24 shrink-0 truncate font-mono text-xs",
+              now ? "font-medium text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {leg.leg}
+          </span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-sm group-open/leg:whitespace-normal",
+              leg.state === "next" && "text-muted-foreground",
+            )}
+          >
+            {leg.text}
+          </span>
+          {now ? (
+            <span className="shrink-0 font-mono text-xs text-leg-now">now</span>
+          ) : (
+            <Age at={leg.since} />
+          )}
+        </summary>
+      </details>
+    </li>
+  );
 }
 
 /** The road in one line: how many done, what asks, what moves, how many wait; a tap shows every leg. */
@@ -140,8 +195,12 @@ function RoadLine({ project, slug }: Key) {
   const next = legs.filter((leg) => leg.state === "next").length;
   const parts: { state: LegState; text: string }[] = [
     { state: "done", text: String(legs.filter((leg) => leg.state === "done").length) },
-    ...legs.filter((leg) => leg.state === "ask").map((leg) => ({ state: leg.state, text: leg.leg })),
-    ...legs.filter((leg) => leg.state === "now").map((leg) => ({ state: leg.state, text: leg.leg })),
+    ...legs
+      .filter((leg) => leg.state === "ask")
+      .map((leg) => ({ state: leg.state, text: leg.leg })),
+    ...legs
+      .filter((leg) => leg.state === "now")
+      .map((leg) => ({ state: leg.state, text: leg.leg })),
     ...(next > 0 ? [{ state: "next" as const, text: `${next} next` }] : []),
   ];
   return (
@@ -255,7 +314,9 @@ function ChatPane({ lead }: { lead: string }) {
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !shown && "max-lg:hidden")}
     >
       <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-6 max-sm:pl-4">
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Chat with the lead</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          Chat with the lead
+        </span>
         <ChatActions agent={lead} />
         <Button
           size="sm"
@@ -291,11 +352,16 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
           <Pager project={project} slug={slug} />
           <Head project={project} slug={slug} lead={lead} />
           <Waits project={project} slug={slug} lead={lead} />
-          <Landed project={project} slug={slug} />
+          <Road project={project} slug={slug} />
           <RoadLine project={project} slug={slug} />
         </div>
       </div>
-      <div className={cn("mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]", lead && "lg:hidden")}>
+      <div
+        className={cn(
+          "mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]",
+          lead && "lg:hidden",
+        )}
+      >
         <Dock project={project} slug={slug} lead={lead} />
       </div>
     </section>

@@ -258,9 +258,9 @@ test("a mission with no lead: its brief, what waits on you with a box, the road 
   const road = () => element.querySelector<HTMLButtonElement>("[aria-label='All legs']");
   // each part of the line is its state's icon and a word: 1 done, the ask logo
   const icons = [...(road()?.querySelectorAll("[data-leg-icon]") ?? [])];
-  expect(icons.map((icon) => `${icon.getAttribute("data-leg-icon")} ${icon.parentElement?.textContent}`)).toEqual(
-    ["done 1", "ask logo"],
-  );
+  expect(
+    icons.map((icon) => `${icon.getAttribute("data-leg-icon")} ${icon.parentElement?.textContent}`),
+  ).toEqual(["done 1", "ask logo"]);
   await act(async () => road()?.click());
   await new Promise((done) => requestAnimationFrame(done));
   await new Promise((done) => requestAnimationFrame(done));
@@ -275,22 +275,26 @@ test("a mission with no lead: its brief, what waits on you with a box, the road 
   await close();
 });
 
-test("a mission with a lead opens on its chat; its brief beside it: its line, the leg that moves, what landed", async () => {
+test("a mission with a lead opens on its chat; its brief beside it: its line, and its road one line a leg", async () => {
   const { element, close } = await open("/m/mission/app");
   const head = () => element.querySelector("[data-head]")?.textContent;
 
   await expect.poll(head, { timeout: 10_000 }).toContain("lead lead-1 · running");
   expect(head()).toContain("1 of 2");
 
-  // nothing waits: the leg that moves now, and what landed with how it closed
+  // nothing waits: the road as `mission road` prints it, the done leg before the open ones folded into one line, then
+  // the leg that moves now, marked
   expect(element.querySelector("[aria-label='Waits on you']")).toBeNull();
-  expect(element.querySelector("[aria-label='Now']")?.textContent).toContain("build");
-  const landed = element.querySelector("[aria-label='Landed']")?.textContent;
-  expect(landed).toContain("Deck live");
-  expect(landed).toContain("901317a live");
+  const road = element.querySelector("[data-brief] section[aria-label='Road']");
+  expect(road?.querySelector("[data-folded]")?.textContent).toBe("… 1 done");
+  expect(road?.querySelector("details [data-leg=plan]")).not.toBeNull();
+  const now = road?.querySelector("[data-leg=build]");
+  expect(now?.getAttribute("data-state")).toBe("now");
+  expect(now?.textContent).toMatch(/^build.*now$/);
 
   // on a phone it shows the chat first; its Brief button shows the brief, the line over the dock the chat again
-  const shows = (pane: string) => element.querySelector(`[data-${pane}-pane]`)?.checkVisibility() ?? false;
+  const shows = (pane: string) =>
+    element.querySelector(`[data-${pane}-pane]`)?.checkVisibility() ?? false;
   expect([shows("chat"), shows("brief")]).toEqual([true, false]);
   await act(async () => element.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
   await expect.poll(() => [shows("chat"), shows("brief")]).toEqual([false, true]);
@@ -322,7 +326,8 @@ test("a mission pages: a dot for each mission in the board's order; a swipe left
   // a finger to the left: app has a lead, so first its brief beside the chat, then the next mission, old
   const screen = element.querySelector("[data-swipe] h1") ?? element;
   const left = async () => {
-    const at = (x: number) => new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
+    const at = (x: number) =>
+      new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
     screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(370)] }));
     for (const x of [300, 230, 160, 100]) {
       await new Promise((done) => setTimeout(done, 40));
@@ -331,9 +336,7 @@ test("a mission pages: a dot for each mission in the board's order; a swipe left
     screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
   };
   await left();
-  await expect
-    .poll(() => element.querySelector("[data-brief-pane]")?.checkVisibility())
-    .toBe(true);
+  await expect.poll(() => element.querySelector("[data-brief-pane]")?.checkVisibility()).toBe(true);
   expect(router.state.location.pathname).toBe("/m/mission/app");
   await new Promise((done) => setTimeout(done, 400));
   await left();

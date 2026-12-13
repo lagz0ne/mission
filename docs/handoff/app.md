@@ -224,6 +224,17 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   a pull down while it fits closes it; one rAF write of the transform a frame. The gesture lives in the stage's ref as
   event listeners only (tinker/plain flags named helpers that nothing passes). WT probe shot-pinch.ts pinches with CDP
   touches: 3.3x, visualViewport.scale stays 1.
+- Workspaces (12-13, P2 slices 1 and 2, 9a27f3b, dfdbf62): bridge.server.ts mirrors Paseo's workspaces and labels
+  into live.workspaces and live.labels (keyed: read with `.where({})`); /workspaces lists them by project with
+  state, branch, +/-, PR and labels; the tag menu gives, takes and makes a label through setWorkspaceLabel
+  (src/paseo/spaces.ts labelSpace; Paseo's ten colours). Next in P2: a mission's workspace in its brief.
+- Go to the newest (12-13, 0a407d5; the human: "scroll to bottom; on enter reveal the latest message"): the chat
+  scroller is reversed (scrollTop 0 is the newest); past half a screen up a scroll listener marks data-away and
+  a round button shows; a send from the box or the brief's dock scrolls to 0.
+- Skim road (12-13, leg skim; the human: "a better skimmable onto the mission view, learn from the current ascii
+  format"): the brief shows the road as `mission road` does: done legs before the first open leg fold into one
+  "… N done" line, then one line a leg (icon, slug, text cut to a line, "now" or its age); a tap opens the full text.
+  Waits shows asks only. WT probe shot-brief.ts.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
