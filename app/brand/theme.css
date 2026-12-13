@@ -38,37 +38,42 @@
   --terminal-foreground: #e6e6e6;
 }
 
+/* Dark keeps light's 60/30/10 (the human, 12-13: dark "isn't looking as refined as the white mode"). Its ground was
+   near black with surfaces one hair above it, so the bars, cards and your messages sank into it, and the reds glowed.
+   Now each step up is a lighter grey, as Apple's and Radix's dark scales raise a surface: ground #0f0f0f (60), surfaces
+   #1a1a1a (30: bars, cards, the composer, your messages), menus #212121 above them; hairlines a step over the surface;
+   the ink soft, not white; the reds deeper and calmer (Radix red 9), white on them. */
 .dark {
-  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.06);
-  --background: #0b0b0b;
-  --foreground: #dedede;
-  --card: #151515;
-  --card-foreground: #dedede;
-  --popover: #181818;
-  --popover-foreground: #dedede;
-  --primary: #ededed;
-  --primary-foreground: #0b0b0b;
-  --secondary: #1e1e1e;
-  --secondary-foreground: #ededed;
-  --muted: #1c1c1c;
-  --muted-foreground: #8c8c8c;
-  --accent: #202020;
-  --accent-foreground: #ededed;
-  --destructive: #ff6b5e;
-  --border: #262626;
-  --input: #2e2e2e;
-  --ring: #ededed;
-  --signal: #ff3b2f;
-  --signal-foreground: #0b0b0b;
-  --leg-done: #cfcfcf;
-  --leg-now: #dedede;
-  --leg-next: #4a4a4a;
-  --leg-ask: #ff3b2f;
-  --leg-cut: #333333;
-  --diff-add: #13251a;
-  --diff-remove: #2a1614;
-  --terminal: #000000;
-  --terminal-foreground: #e6e6e6;
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --background: #0f0f0f;
+  --foreground: #dcdcdc;
+  --card: #1a1a1a;
+  --card-foreground: #dcdcdc;
+  --popover: #212121;
+  --popover-foreground: #dcdcdc;
+  --primary: #e4e4e4;
+  --primary-foreground: #111111;
+  --secondary: #262626;
+  --secondary-foreground: #e4e4e4;
+  --muted: #242424;
+  --muted-foreground: #919191;
+  --accent: #282828;
+  --accent-foreground: #e4e4e4;
+  --destructive: #e5484d;
+  --border: #2a2a2a;
+  --input: #353535;
+  --ring: #e4e4e4;
+  --signal: #e5484d;
+  --signal-foreground: #ffffff;
+  --leg-done: #c4c4c4;
+  --leg-now: #dcdcdc;
+  --leg-next: #555555;
+  --leg-ask: #e5484d;
+  --leg-cut: #3a3a3a;
+  --diff-add: #15281c;
+  --diff-remove: #2d1817;
+  --terminal: #0a0a0a;
+  --terminal-foreground: #e4e4e4;
 }
 
 @theme {
@@ -90,6 +95,30 @@
   --text-xl--line-height: 28px;
   --text-2xl--line-height: 32px;
   --text-3xl--line-height: 44px;
+}
+
+/* The faces a tab may choose (src/shell/fonts.ts, Settings): each names its stack here; Geist stays the default. A
+   face's files download only once it is chosen. */
+html[data-font="inter"] {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
+html[data-font="plex"] {
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+}
+html[data-font="serif"] {
+  --font-sans: "Source Serif 4 Variable", Georgia, serif;
+}
+html[data-font="system"] {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+html[data-mono="jetbrains"] {
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+html[data-mono="fira"] {
+  --font-mono: "Fira Code Variable", ui-monospace, monospace;
+}
+html[data-mono="system-mono"] {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 @theme inline {

@@ -243,6 +243,22 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   live. The open mission's line is marked by the router's aria-current. A line takes the whole tap (a stretched
   link); held, it opens its own menu (board/row-menu.tsx, Base UI ContextMenu, lazy for the start budget). Enter is
   a new line with a coarse pointer. WT probes shot-menu.ts, shot-hold.ts, shot-detail.ts (CDP touches).
+- Reverse inspection (12-13, e32628c; the human: "production one once it connected to websocket, it also can be
+  controlled from server side ... react, frontend state, local scope, service worker, localstorage"): the server asks
+  the live tabs over the socket they hold. An ask rides a served keyed cell the tabs read (src/inspect/contract.ts,
+  remoteData); a tab answers once by rpc. Read only, no eval: storage, worker (registrations, caches), scope (cells
+  written so far and the last runs, from a governance capsule's write and run hooks, src/inspect/book.ts), react (the
+  fiber tree from the root's current fiber), where. The collectors (src/inspect/tab.ts) load 2 s after the start. The
+  operator asks over a unix socket of this user only (0600, `XDG_RUNTIME_DIR/mission-app/inspect.sock`, or
+  APP_INSPECT_SOCKET): `cd app && bun scripts/inspect.ts <where|storage|worker|scope|react> [filter] [--tab id]`.
+  A tab on an older build is silent. Names in React's tree are the build's minified ones.
+- Dark as refined as light, and faces (12-13; the human: "The dark mode isn't looking as refine as the white mode,
+  and we need more font choices"): dark keeps light's 60/30/10, each surface a lighter step (ground #0f0f0f, bars and
+  cards #1a1a1a, menus #212121), the reds Radix red 9; the browser's bar takes the bars' colour in each look
+  (state.ts barColor, index.html). Settings > Look: Text (Geist, Inter, IBM Plex Sans, Source Serif, the device's)
+  and Code (Geist Mono, JetBrains Mono, Fira Code, the device's); src/shell/fonts.ts, the stacks in brand/theme.css
+  (html[data-font], html[data-mono], set before the first paint). The other faces live in src/shell/faces.css, a
+  lazy sheet: zod's union and safeParse cost the start 0.6 KB, so the faces are plain enums.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

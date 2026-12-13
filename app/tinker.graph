@@ -96,14 +96,17 @@ push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.keepChat exits{kept,other} faults{} reads{} writes{} calls{} uses{} tree{if if} own{2} depth{1} reach{0} weight{2}
 shell.keptActiveDays exits{value} faults{} reads{} writes{shell.activeDays.set} calls{} uses{} tree{?: && ?:} own{3} depth{1} reach{0} weight{3}
+shell.keptFaces exits{value} faults{} reads{} writes{} calls{shell.setCodeFace,shell.setTextFace} uses{} tree{?: .find .find if(shell.setTextFace) if(shell.setCodeFace) ?? ??} own{3} depth{2} reach{2} weight{9}
 shell.keptTheme exits{value} faults{} reads{} writes{shell.dark.set} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 shell.pick exits{value} faults{} reads{} writes{shell.project.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setActiveDays exits{value} faults{} reads{} writes{shell.activeDays.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 shell.setChat exits{value} faults{} reads{} writes{shell.chat.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+shell.setCodeFace exits{value} faults{} reads{} writes{shell.codeFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
 shell.setOlder exits{value} faults{} reads{} writes{shell.older.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPanel exits{value} faults{} reads{} writes{shell.panel.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{if(?:)} own{3} depth{2} reach{0} weight{3}
+shell.setTextFace exits{value} faults{} reads{} writes{shell.textFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
+shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
@@ -186,7 +189,7 @@ view src/paseo/screens.tsx#NotifyRow reads{push.state.get} runs{push.device.disa
 view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.approved.get,paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
 view src/paseo/screens.tsx#PluginScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get} runs{}
-view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.activeDays.get,shell.dark.get} runs{shell.setActiveDays,shell.toggleTheme,shell.update}
+view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.activeDays.get,shell.codeFace.get,shell.dark.get,shell.textFace.get} runs{shell.setActiveDays,shell.setCodeFace,shell.setTextFace,shell.toggleTheme,shell.update}
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
 view src/paseo/slots.tsx#PluginRail reads{paseo.plugins.running.get} runs{}
 view src/paseo/slots.tsx#PluginToasts reads{paseo.plugins.running.get} runs{}
@@ -223,7 +226,7 @@ capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,l
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
-capsule shell exports{activeDays=shell.activeDays,chat=shell.chat,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptTheme=shell.keptTheme,older=shell.older,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setChat=shell.setChat,setOlder=shell.setOlder,setPalette=shell.setPalette,setPanel=shell.setPanel,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
+capsule shell exports{activeDays=shell.activeDays,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptFaces=shell.keptFaces,keptTheme=shell.keptTheme,older=shell.older,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setOlder=shell.setOlder,setPalette=shell.setPalette,setPanel=shell.setPanel,setTextFace=shell.setTextFace,textFace=shell.textFace,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
@@ -232,7 +235,7 @@ hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
-hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptTheme} wraps{} uses{}
+hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptFaces,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{12} lines{779}
-outside tests files{74} lines{10082}
+outside tests files{74} lines{10114}

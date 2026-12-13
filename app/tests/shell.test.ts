@@ -101,3 +101,39 @@ test("the palette opens, shuts, and flips on its key", async () => {
 
   await live.close();
 });
+
+test("a face for the text and one for code: each loads, shows and is kept; a kept face no longer offered is the default", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = shell({ store });
+  const tab = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), first] })
+    .ready;
+  expect(tab.resolve(first.textFace).get()).toBe("geist");
+  expect(await tab.run(first.keptFaces)).toEqual({ text: "geist", code: "geist-mono" });
+
+  for (const face of ["inter", "plex", "serif", "system", "geist"] as const) {
+    expect(await tab.run(first.setTextFace, { input: face })).toBe(face);
+  }
+  for (const face of ["jetbrains", "fira", "system-mono", "geist-mono"] as const) {
+    expect(await tab.run(first.setCodeFace, { input: face })).toBe(face);
+  }
+  await tab.run(first.setTextFace, { input: "serif" });
+  await tab.run(first.setCodeFace, { input: "fira" });
+  expect(kept.get("mission.font")).toBe("serif");
+  expect(kept.get("mission.mono")).toBe("fira");
+  await tab.close();
+
+  const again = shell({ store });
+  const next = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), again] })
+    .ready;
+  expect(await next.run(again.keptFaces)).toEqual({ text: "serif", code: "fira" });
+  expect(next.resolve(again.textFace).get()).toBe("serif");
+  expect(next.resolve(again.codeFace).get()).toBe("fira");
+
+  kept.set("mission.font", "comic");
+  expect(await next.run(again.keptFaces)).toEqual({ text: "geist", code: "fira" });
+  await next.close();
+});

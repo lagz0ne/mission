@@ -1,0 +1,7 @@
+/* The faces a tab may choose besides Geist (src/shell/fonts.ts): loaded once a tab picks or kept one, so the start
+   stays in its budget. Declared only: a browser fetches a face's files once the page uses it (CSS Fonts). */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/source-serif-4";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/fira-code";

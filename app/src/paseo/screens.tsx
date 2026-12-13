@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, pushState, testPush } from "@/push/device";
+import { codeFace, codeFaces, faceNames, setCodeFace, setTextFace, textFace, textFaces } from "@/shell/fonts";
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
@@ -226,6 +227,32 @@ export function NotifyRow() {
   );
 }
 
+/** A face to pick, each option in its own name; the app shows the new one at once. */
+function FaceSelect<Face extends keyof typeof faceNames>(props: {
+  label: string;
+  value: Face;
+  faces: readonly Face[];
+  onPick: (face: Face) => void;
+}) {
+  return (
+    <select
+      aria-label={props.label}
+      value={props.value}
+      onChange={(event) => {
+        const face = props.faces.find((one) => one === event.currentTarget.value);
+        if (face) props.onPick(face);
+      }}
+      className="h-8 rounded-md border bg-transparent px-2 text-sm"
+    >
+      {props.faces.map((one) => (
+        <option key={one} value={one}>
+          {faceNames[one]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** Settings: the plugins the daemon runs, and which may run their code in this tab. */
 export function SettingsScreen() {
   const plugins = useData(installed, (all) => all.map((one) => one.id).join("\n"));
@@ -235,6 +262,10 @@ export function SettingsScreen() {
   const update = useRun(forceUpdate);
   const days = useData(activeDays);
   const setDays = useRun(setActiveDays);
+  const text = useData(textFace);
+  const code = useData(codeFace);
+  const pickText = useRun(setTextFace);
+  const pickCode = useRun(setCodeFace);
 
   return (
     <>
@@ -247,6 +278,12 @@ export function SettingsScreen() {
             <SettingsCard>
               <SettingsRow label="Dark">
                 <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
+              </SettingsRow>
+              <SettingsRow label="Text" hint="The face of the words.">
+                <FaceSelect label="Text" value={text} faces={textFaces} onPick={(face) => pickText.run({ input: face })} />
+              </SettingsRow>
+              <SettingsRow label="Code" hint="The face of code, keys and times.">
+                <FaceSelect label="Code" value={code} faces={codeFaces} onPick={(face) => pickCode.run({ input: face })} />
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>

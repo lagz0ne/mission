@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#15171B" />
+    <meta name="theme-color" content="#1a1a1a" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Mission" />
@@ -11,10 +11,17 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>mission</title>
-    <!-- The look the tab kept (src/shell/state.ts, themeKey), before the first paint: no dark flash on a light tab. -->
+    <!-- The look the tab kept (src/shell/state.ts, themeKey; src/shell/fonts.ts, textKey and codeKey), before the
+         first paint: no dark flash on a light tab, and the kept faces' stacks from the start. -->
     <script>
       try {
-        if (localStorage.getItem("mission.theme") === "light") document.documentElement.classList.remove("dark");
+        var html = document.documentElement;
+        if (localStorage.getItem("mission.theme") === "light") {
+          html.classList.remove("dark");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
+        }
+        html.dataset.font = localStorage.getItem("mission.font") || "geist";
+        html.dataset.mono = localStorage.getItem("mission.mono") || "geist-mono";
       } catch {}
     </script>
   </head>

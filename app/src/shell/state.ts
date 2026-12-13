@@ -13,6 +13,9 @@ export const dark = data({ label: "shell.dark", initial: true });
 /** Where the tab keeps its look, "light" or "dark"; `cmds/index.html` reads it before the first paint. */
 export const themeKey = "mission.theme";
 
+/** The browser's bar in each look: the colour of the app's own bars (brand/theme.css, --card), so they meet. */
+export const barColor = { light: "#ffffff", dark: "#1a1a1a" } as const;
+
 /** The tab's local storage in the page; none in a test that does not give it. */
 export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.store" });
 
@@ -34,7 +37,12 @@ export const toggleTheme = operation({
   run: ({ dark, store }) => {
     const next = !dark.get();
     dark.set(next);
+
     globalThis.document?.documentElement.classList.toggle("dark", next);
+    globalThis.document
+      ?.querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", next ? barColor.dark : barColor.light);
+
     if (store.present) store.value.setItem(themeKey, next ? "dark" : "light");
     return next;
   },
