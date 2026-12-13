@@ -7,6 +7,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Mission" />
+    <!-- The build's stamp (vite.config.ts): the splash shows it, the server and the tab compare it (src/shell/build.ts). -->
+    <meta name="mission-build" content="%MISSION_BUILD%" />
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -22,11 +24,31 @@
         }
         html.dataset.font = localStorage.getItem("mission.font") || "geist";
         html.dataset.mono = localStorage.getItem("mission.mono") || "geist-mono";
+        // Installed, the page may draw under the phone's status bar (Chrome's edge-to-edge for installed apps); the
+        // frame keeps its bar below it (env(safe-area-inset-top), src/shell/frame.tsx). Not in a tab: there it is
+        // reported to break Chrome's install sheet.
+        if (matchMedia("(display-mode: standalone)").matches) {
+          var view = document.querySelector('meta[name="viewport"]');
+          view.setAttribute("content", view.getAttribute("content") + ", viewport-fit=cover");
+        }
       } catch {}
     </script>
+    <!-- The splash until the app draws over it: the mark, the name, the build. -->
+    <style>
+      .splash { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 0.25rem; background: var(--background); color: var(--muted-foreground); font: 12px/1.5 ui-monospace, monospace; }
+      .splash svg { width: 56px; height: 56px; margin-bottom: 0.75rem; }
+      .splash b { color: var(--foreground); font: 600 15px/1.4 system-ui, sans-serif; }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="splash" data-splash>
+        <svg aria-hidden="true" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="112" fill="#15171B"/><g transform="translate(92 92) scale(10.25)"><polyline points="6.5,25.5 6.5,7.5 16,18.5 25.5,7.5 25.5,17.6" fill="none" stroke="#FBF8EE" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25.5" cy="25" r="3.3" fill="#D63A2C"/></g></svg>
+        <b>Mission</b>
+        <span>%MISSION_BUILD%</span>
+      </div>
+    </div>
     <script type="module" src="./browser.tsx"></script>
   </body>
 </html>

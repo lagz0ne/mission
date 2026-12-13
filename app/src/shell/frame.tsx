@@ -7,6 +7,7 @@ import { PluginToasts } from "@/paseo/slots";
 
 import { Rail } from "./rail";
 import { palette } from "./state";
+import { UpdateBanner } from "./update-banner";
 
 // The palette (cmdk and its dialog) is not start code: its file loads on the first ⌘K (skill core/performance).
 const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette })));
@@ -14,17 +15,23 @@ const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette
 /**
  * The app frame: the Rail (none on a phone), the screen, and the ⌘K palette while it is open. On a phone each screen
  * takes the whole screen, as chat apps do: the missions menu is a swipe or a tap away, and every other screen's bar has
- * the way back to it.
+ * the way back to it. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
+ * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). A newer build on the server: a line over the
+ * screen offers it.
  */
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
   return (
     <>
-      <div className="flex h-[var(--app-h,100dvh)] bg-background text-foreground">
-        <Rail />
-        <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-          {children}
-        </main>
+      <div className="flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
+        <div aria-hidden className="h-[env(safe-area-inset-top)] shrink-0 bg-card" />
+        <div className="flex min-h-0 flex-1">
+          <Rail />
+          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+            <UpdateBanner />
+            {children}
+          </main>
+        </div>
       </div>
       {open ? (
         <Suspense fallback={null}>
@@ -50,7 +57,7 @@ function SignedOut() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-foreground py-2 text-sm text-background"
+      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-foreground pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-sm text-background"
     >
       Signed out.
       <a href="/login" rel="external" className="font-semibold underline">

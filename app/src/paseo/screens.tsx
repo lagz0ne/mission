@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useRun, useResource } from "@tinkered/react";
 import { ChevronRight } from "lucide-react";
 import { lazy, Suspense, type ReactNode } from "react";
 
@@ -13,6 +13,7 @@ import { codeFace, codeFaces, faceNames, setCodeFace, setTextFace, textFace, tex
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
+import { ownBuild } from "@/shell/build";
 
 import { approve, revoke } from "./plugins";
 import { approved, failures, installed, reach, running, type Of } from "./state";
@@ -260,6 +261,7 @@ export function SettingsScreen() {
   const isDark = useData(dark);
   const theme = useRun(toggleTheme);
   const update = useRun(forceUpdate);
+  const mine = useResource(ownBuild);
   const days = useData(activeDays);
   const setDays = useRun(setActiveDays);
   const text = useData(textFace);
@@ -311,6 +313,11 @@ export function SettingsScreen() {
           <SettingsSection title="App">
             <SettingsCard>
               <NotifyRow />
+              <SettingsRow label="Version" hint="The build this device runs; a newer one shows a line at the top.">
+                <span data-version className="font-mono text-xs whitespace-nowrap text-muted-foreground">
+                  {mine || "dev"}
+                </span>
+              </SettingsRow>
               <SettingsRow
                 label="Update now"
                 hint="Clears what this device keeps of the app and opens the newest build."

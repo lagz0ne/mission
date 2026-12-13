@@ -22,6 +22,7 @@ import { attachment } from "@/paseo/attachment.server";
 import { paseoServer } from "@/paseo/bridge.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
+import { buildServer, builds } from "@/shell/build";
 
 import { pages, shellPage } from "./pages";
 
@@ -47,6 +48,9 @@ const firstScreens = shellPage
       capsules: [firstData({ shell: shellPage })],
     }
   : { table: {}, paths: [], capsules: [] };
+
+/** The page the server serves, for the build it names (src/shell/build.ts); none in dev. */
+const servedPage = shellPage ?? "";
 
 /** The host starts the server; importing this command opens nothing. */
 export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) => {
@@ -78,7 +82,16 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
 
   const socket = ws.server({
     path: "/rpc",
-    services: [board.api, board.live, bridge.api, bridge.live, push.api, inspect.api, inspect.live],
+    services: [
+      board.api,
+      board.live,
+      bridge.api,
+      bridge.live,
+      push.api,
+      inspect.api,
+      inspect.live,
+      builds.live,
+    ],
     origin,
   });
   const table = routes({
@@ -171,6 +184,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       inspected,
       inspect.api({ implement: { "inspect.answer": inspected.answer }, onStart }),
       inspect.live({ serve: true, onStart }),
+      // The build it serves, live: a tab on another one offers the update (src/shell/build.ts). None in dev.
+      buildServer({ page: servedPage }),
+      builds.live({ serve: true, onStart }),
       // The gate: a password the server makes at the first start, kept in the machine's config.
       gate({ env, say: stdout }),
       ...firstScreens.capsules,

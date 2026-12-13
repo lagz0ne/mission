@@ -395,7 +395,7 @@ function Menu({ pages }: { pages: Key[] }) {
     <nav
       data-under
       aria-label="Missions menu"
-      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background md:visible md:static md:w-80 md:shrink-0 md:bg-card"
+      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card"
       // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
       // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged)
       onTouchStart={swiper.begin}

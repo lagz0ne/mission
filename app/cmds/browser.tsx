@@ -18,6 +18,7 @@ import { routeTree } from "@/routes";
 
 import "@/style.css";
 import { shell } from "@/shell";
+import { builds } from "@/shell/build";
 import { lastChatKey } from "@/shell/state";
 
 /**
@@ -70,6 +71,8 @@ const app = createScope({
     // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).
     inspect.live({ read: ws.client }),
     inspect.api({ remote: ws.client }),
+    // The build the server serves: another than this page's, and the frame offers the update (src/shell/build.ts).
+    builds.live({ read: ws.client }),
     // Paseo: its chats and its plugins, through the server.
     paseo({
       store: localStorage,

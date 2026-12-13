@@ -57,6 +57,17 @@ const noDaemonClient: Plugin = {
   },
 };
 
+/**
+ * The build's stamp: its UTC date and time, as CalVer has it (2026.12.13-1520). The page names it (cmds/index.html:
+ * the splash and the meta the server and the tab read, src/shell/build.ts). Before Vite's own %ENV% replacement.
+ */
+const stamp = new Date().toISOString().slice(0, 16).replaceAll("-", ".").replace("T", "-").replace(":", "");
+
+const missionBuild: Plugin = {
+  name: "mission:build",
+  transformIndexHtml: { order: "pre", handler: (html) => html.replaceAll("%MISSION_BUILD%", stamp) },
+};
+
 /** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
 const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
 
@@ -72,6 +83,7 @@ export default defineConfig({
     tailwindcss(),
     react(),
     clientMeta(at(".")),
+    missionBuild,
   ],
   resolve: { alias },
   build: {
