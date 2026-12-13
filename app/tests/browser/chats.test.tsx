@@ -396,6 +396,20 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   await close();
 });
 
+test("the missions menu marks the open mission, and the mark follows a tap on another", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  const marked = () =>
+    [...element.querySelectorAll("[aria-label='Missions menu'] li:has(a[aria-current='page'])")].map(
+      (one) => one.getAttribute("data-mission"),
+    );
+
+  await expect.poll(marked, { timeout: 10_000 }).toEqual(["mission/app"]);
+  await act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "old" } }));
+  await expect.poll(marked).toEqual(["mission/old"]);
+
+  await close();
+});
+
 test("a chat shown is the one the tab opens on next; a path that is no chat is not kept", async () => {
   const { tab, close } = await open("/");
   localStorage.removeItem(lastChatKey);

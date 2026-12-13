@@ -180,6 +180,8 @@ export const MissionRow = memo(function MissionRow({ project, slug, rule, chat =
         "h-10 grid-cols-[13rem_9rem_7rem_minmax(0,1fr)_3rem]",
         "max-sm:h-auto max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
         rule && "border-t border-t-foreground",
+        // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
+        "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
     >
       <Key project={project} slug={slug} quiet={quiet} chat={chat} />
