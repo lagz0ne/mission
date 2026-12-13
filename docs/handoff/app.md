@@ -218,6 +218,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   each Agent; src/paseo/working.tsx draws Working over the box (a CSS ping, transform and opacity only, still under
   reduced motion; the turn's time written by a ref each second, none while the tab hides; jobs in the background;
   sub-agents from feed.ts helpersOf) and ContextRing by send (a Popover with tokens and the provider's figures).
+- Picture viewer (12-13, leg pinch; the human: "a modal view so can capture pinch"): src/components/picture.tsx opens a
+  reply's picture over the whole screen on dark, as PhotoSwipe or iOS Photos: the stage is touch-action none, so the
+  page never zooms; two fingers zoom about their centre, one moves it while bigger, a double tap zooms to 2.5x or back,
+  a pull down while it fits closes it; one rAF write of the transform a frame. The gesture lives in the stage's ref as
+  event listeners only (tinker/plain flags named helpers that nothing passes). WT probe shot-pinch.ts pinches with CDP
+  touches: 3.3x, visualViewport.scale stays 1.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

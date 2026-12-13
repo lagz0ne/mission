@@ -263,7 +263,7 @@ test("a reply's code fence is coloured by the language it names; an unnamed one 
   host.remove();
 });
 
-test("a reply's picture that Paseo keeps comes through Mission's server; one on the web stays as it is; a tap shows it whole", async () => {
+test("a reply's picture that Paseo keeps comes through Mission's server; one on the web stays as it is; a tap shows it over the whole screen", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -284,6 +284,50 @@ test("a reply's picture that Paseo keeps comes through Mission's server; one on 
     .poll(() => document.querySelector("[data-picture] img")?.getAttribute("src"))
     .toBe(kept?.getAttribute("src"));
   expect(document.querySelector("[data-picture] a")?.textContent).toBe("Full size");
+
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test("a picture over the screen: two fingers zoom it, a double tap zooms back, a pull down lets it go", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Markdown>{"![Web](https://example.com/a.png)"}</Markdown>));
+  await act(async () => host.querySelector<HTMLElement>("[aria-label='Open Web']")?.click());
+
+  // the stage takes every touch, so the page under it never zooms
+  const stage = document.querySelector<HTMLElement>("[data-picture] [data-stage]");
+  if (!stage) throw new Error("no stage");
+  expect(getComputedStyle(stage).touchAction).toBe("none");
+  const picture = stage.querySelector("img");
+  const finger = (type: string, id: number, x: number, y: number) =>
+    stage.dispatchEvent(
+      new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true }),
+    );
+
+  // two fingers go twice as far apart: twice the size; it stays so when they lift
+  finger("pointerdown", 1, 100, 300);
+  finger("pointerdown", 2, 200, 300);
+  finger("pointermove", 2, 300, 300);
+  await expect.poll(() => picture?.style.transform).toMatch(/scale\(2\)$/);
+  finger("pointerup", 2, 300, 300);
+  finger("pointerup", 1, 100, 300);
+  await expect.poll(() => picture?.style.transition).toContain("transform");
+  expect(picture?.style.transform).toMatch(/scale\(2\)$/);
+
+  // a double tap zooms back to fit
+  for (const _ of [1, 2]) {
+    finger("pointerdown", 3, 150, 300);
+    finger("pointerup", 3, 150, 300);
+  }
+  await expect.poll(() => picture?.style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
+
+  // a pull down lets it go
+  finger("pointerdown", 4, 150, 300);
+  finger("pointermove", 4, 150, 500);
+  finger("pointerup", 4, 150, 500);
+  await expect.poll(() => document.querySelector("[data-picture]")).toBeNull();
 
   await act(async () => root.unmount());
   host.remove();
