@@ -269,6 +269,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   lead line, no box to the lead); with no lead, src/chats/admin.tsx is docked at the brief's foot (602d28e; the
   human: "Those administrative should be nicely place at the dock for that pane"): No lead + Start a lead, then
   Worktree, Page, Retire, small.
+- The workspace in the brief (12-13, p2-rest): spaces-screen.tsx MissionSpace, under the progress: the workspace whose
+  metadata names the mission (the newest), its PR, branch, lines and labels in one line, the label menu beside it.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

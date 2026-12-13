@@ -90,6 +90,46 @@ export function WorkspacesScreen() {
   );
 }
 
+/**
+ * The workspace a mission's lead works in, in its brief (P2, the human 12-13: "workspaces with their labels"): its
+ * branch, its lines, its pull request and its labels in one line, the label menu beside it. The newest, when there are
+ * several; none: nothing.
+ */
+export function MissionSpace({ project, slug }: { project: string; slug: string }) {
+  const key = `${project}/${slug}`;
+  const space = [...useData(bridge.live.workspaces.where({}))]
+    .filter((one) => one.mission === key)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
+  if (!space) return null;
+
+  return (
+    <section
+      aria-label="Workspace"
+      data-mission-space={key}
+      className="mx-6 mt-4 flex items-center gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 max-sm:mx-4"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="flex items-baseline gap-2 text-xs text-muted-foreground">
+          <span>Workspace</span>
+          {space.pr ? (
+            <a
+              href={space.pr.url}
+              target="_blank"
+              rel="noreferrer"
+              title={space.pr.title}
+              className="text-foreground hover:underline"
+            >
+              {space.pr.number === null ? "PR" : `#${space.pr.number}`}
+            </a>
+          ) : null}
+        </p>
+        <SpaceFacts space={space} />
+      </div>
+      <LabelMenu space={space} />
+    </section>
+  );
+}
+
 /** Its name, a link to its mission when a lead works there; its pull request. */
 function SpaceName({ space }: { space: Workspace }) {
   const [project = "", slug = ""] = (space.mission ?? "").split("/");

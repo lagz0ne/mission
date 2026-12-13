@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import { activeDays, chat, older, panel, setChat, setOlder, setPanel } from "@/shell/state";
+import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
 
 import { Admin } from "./admin";
@@ -283,6 +284,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
         <div className="mx-auto w-full max-w-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <Pager project={project} slug={slug} />
           <Head project={project} slug={slug} />
+          <MissionSpace project={project} slug={slug} />
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
           <RoadLine project={project} slug={slug} />

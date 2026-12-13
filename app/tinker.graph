@@ -188,6 +188,7 @@ view src/paseo/slots.tsx#PluginRail reads{paseo.plugins.running.get} runs{}
 view src/paseo/slots.tsx#PluginToasts reads{paseo.plugins.running.get} runs{}
 view src/paseo/spaces-screen.tsx#Chip reads{paseo.live.labels.where} runs{}
 view src/paseo/spaces-screen.tsx#LabelMenu reads{paseo.live.labels.where} runs{paseo.spaces.label}
+view src/paseo/spaces-screen.tsx#MissionSpace reads{paseo.live.workspaces.where} runs{}
 view src/paseo/spaces-screen.tsx#WorkspacesScreen reads{paseo.live.reach.get,paseo.live.workspaces.where} runs{}
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
@@ -231,4 +232,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptFaces,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{12} lines{779}
-outside tests files{72} lines{9641}
+outside tests files{72} lines{9681}

@@ -14,7 +14,7 @@ import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
-import { WorkspacesScreen } from "@/paseo/spaces-screen";
+import { MissionSpace, WorkspacesScreen } from "@/paseo/spaces-screen";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -147,6 +147,50 @@ test("workspaces list by project with their facts and labels; the label menu giv
   name.value = "later";
   await act(async () => name.form?.requestSubmit());
   await expect.poll(() => document.body.textContent).toContain("Not labelled: Paseo is down");
+
+  await act(async () => page.unmount());
+  host.remove();
+  await live.close();
+});
+
+test("a mission's brief shows the workspace its lead works in: branch, lines, pull request, labels, the label menu", async () => {
+  const fake = fakeLink([], false, { call: async () => ({}) }, [
+    space("w1", "mission", {
+      title: "m: mission/app",
+      status: "running",
+      gitRuntime: { currentBranch: "feat", isDirty: true },
+      diffStat: { additions: 12, deletions: 3 },
+      githubRuntime: {
+        pullRequest: { number: 9, title: "Brief", url: "https://example.com/9", state: "open" },
+      },
+      labels: ["ui"],
+      metadata: { mission: { key: "mission/app" } },
+      updatedAt: "2026-12-13T09:00:00Z",
+    }),
+  ]);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <MissionSpace project="mission" slug="app" />
+        <MissionSpace project="mission" slug="other" />
+      </ScopeProvider>,
+    ),
+  );
+
+  // the lead's workspace, in one line to skim; a mission whose lead works in none shows nothing
+  const shown = () => host.querySelector("[data-mission-space='mission/app']");
+  await expect.poll(() => shown()?.textContent).toBe("Workspace#9feat+12 −3ui");
+  expect(host.querySelectorAll("[data-mission-space]").length).toBe(1);
+  expect(shown()?.querySelector("[aria-label='Labels of m: mission/app']")).not.toBeNull();
 
   await act(async () => page.unmount());
   host.remove();
