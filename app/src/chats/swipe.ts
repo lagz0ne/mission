@@ -1,8 +1,9 @@
 import { resource } from "@tinkered/core";
 import type { TouchEvent } from "react";
 
-// Swipes on a mission's chat, on a phone. From the left (the finger goes right) the chat follows the finger and goes
-// back to all the missions; from the right (the finger goes left) the mission's detail slides in. The chat moves by
+// Swipes on a phone. On a mission's screen (drag, page) the screen follows the finger either way and pages: to the
+// mission before it (or Home, at the first) and to the one after it, which comes in from the side the finger left.
+// On a panel (move, end), from the left the panel goes off; the other way only gives a little. The chat moves by
 // its transform only, written straight to the element: no render while the finger moves (skills animate and
 // animation-performance: composite-only, ease-out, interruptible). A vertical move is the scroll's, never a swipe.
 
@@ -60,6 +61,66 @@ export const swipe = resource({
         event.currentTarget.style.transform = `translate3d(${shift}px, 0, 0)`;
         // going back, the screen it goes back to shows under it (KeptHome, style.css)
         event.currentTarget.toggleAttribute("data-moved", shift > 0);
+      },
+
+      /** As move, but the screen follows the finger either way; Home shows under it only where it is what comes. */
+      drag: (event: TouchEvent<HTMLElement>, under: boolean) => {
+        const finger = event.touches[0];
+        if (!touch || !finger) return;
+
+        const dx = finger.clientX - touch.x;
+        const dy = finger.clientY - touch.y;
+        const sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+        touch.axis ??= Math.hypot(dx, dy) < 10 ? null : sideways ? "x" : "y";
+        if (touch.axis !== "x") return;
+
+        touch.dx = dx;
+        event.currentTarget.style.transition = "none";
+        event.currentTarget.style.transform = `translate3d(${dx}px, 0, 0)`;
+        event.currentTarget.toggleAttribute("data-moved", under && dx > 0);
+      },
+
+      /**
+       * The finger lifts on a mission's screen: past the line (or quick), the screen goes off that way and `right` or
+       * `left` runs (none: it comes back); the next screen comes in from the other side. Short: it comes back.
+       */
+      page: (
+        event: TouchEvent<HTMLElement>,
+        right: () => unknown,
+        left: (() => unknown) | null,
+      ) => {
+        const done = touch;
+        touch = null;
+        const screen = event.currentTarget;
+        if (!done || done.axis !== "x") return;
+
+        const width = screen.clientWidth;
+        const sign = Math.sign(done.dx);
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        const counts = Math.abs(done.dx) > width * far || Math.abs(speed) > quick;
+        const go = counts ? (sign > 0 ? right : left) : null;
+        screen.style.transition = settle;
+        if (!go) {
+          screen.style.transform = "";
+          settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
+          return;
+        }
+
+        screen.style.transform = `translate3d(${sign * width}px, 0, 0)`;
+        setTimeout(
+          () =>
+            void Promise.resolve(go()).then(() => {
+              // the next one comes in from the other side; Home (the screen is gone) needs none
+              screen.style.transition = "none";
+              screen.style.transform = `translate3d(${-sign * width}px, 0, 0)`;
+              screen.toggleAttribute("data-moved", false);
+              requestAnimationFrame(() => {
+                screen.style.transition = settle;
+                screen.style.transform = "";
+              });
+            }),
+          still.matches ? 0 : 160,
+        );
       },
 
       end: (event: TouchEvent<HTMLElement>, back: () => void, detail: () => void) => {

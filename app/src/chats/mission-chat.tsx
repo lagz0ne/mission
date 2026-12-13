@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { ChevronRight, ChevronUp, PanelRight, SendHorizontal } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
@@ -18,6 +19,7 @@ import { chat, panel, setChat, setPanel } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 
 import { Bar } from "./bar";
+import { pagesOf } from "./pages";
 import { ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
@@ -260,6 +262,73 @@ function ChatSheet({ slug, lead }: { slug: string; lead: string }) {
   ) : null;
 }
 
+/**
+ * The screen a finger pages: to the mission before this one (Home, at the first) and to the one after it, in the
+ * board's order (src/chats/pages.ts). The screen follows the finger by its transform only (src/chats/swipe.ts).
+ */
+function Paged({ project, slug, children }: Key & { children: ReactNode }) {
+  const pages = useData(pagesOf({}));
+  const swiper = useResource(swipe);
+  const navigate = useNavigate();
+
+  const at = pages.findIndex((one) => one.project === project && one.slug === slug);
+  const before = at > 0 ? pages[at - 1] : undefined;
+  const after = at < 0 ? undefined : pages[at + 1];
+  return (
+    <div
+      data-swipe
+      className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
+      onTouchStart={swiper.begin}
+      onTouchMove={(event) => swiper.drag(event, !before)}
+      onTouchEnd={(event) =>
+        swiper.page(
+          event,
+          before
+            ? () => navigate({ to: "/m/$project/$slug", params: before })
+            : () => navigate({ to: "/" }),
+          after ? () => navigate({ to: "/m/$project/$slug", params: after }) : null,
+        )
+      }
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Where this mission is among the ones a swipe goes through: a dot each, this one filled; a tap goes there. */
+function Pager({ project, slug }: Key) {
+  const pages = useData(pagesOf({}));
+  const at = pages.findIndex((one) => one.project === project && one.slug === slug);
+  if (at < 0 || pages.length < 2) return null;
+
+  // a dot is 14 px with its tap room: 24 fit a phone; past that, words (not "n of N" alone, which the road's line says)
+  return pages.length > 24 ? (
+    <p className="pt-2 text-center font-mono text-xs text-muted-foreground tabular-nums">
+      mission {at + 1} of {pages.length}
+    </p>
+  ) : (
+    <nav aria-label="Missions" className="flex justify-center pt-1.5">
+      {pages.map((one, i) => (
+        <Link
+          key={`${one.project}/${one.slug}`}
+          to="/m/$project/$slug"
+          params={one}
+          aria-label={`${one.project}/${one.slug}`}
+          aria-current={i === at ? "page" : undefined}
+          className="group p-1"
+        >
+          <span
+            className={cn(
+              "block size-1.5 rounded-full bg-border group-hover:bg-muted-foreground",
+              i === at && "bg-foreground group-hover:bg-foreground",
+            )}
+          />
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 /** A mission: its brief to skim, the box to its lead docked under it, its chat a sheet away; the panel when open. */
 export function MissionChat({ project, slug }: Key) {
   const lead = useData(
@@ -275,24 +344,10 @@ export function MissionChat({ project, slug }: Key) {
   );
   const open = useData(panel);
   const show = useRun(setPanel);
-  const swiper = useResource(swipe);
-  const navigate = useNavigate();
 
   return (
     <>
-      <div
-        data-swipe
-        className="relative z-10 flex min-h-0 flex-1 touch-pan-y flex-col bg-background"
-        onTouchStart={swiper.begin}
-        onTouchMove={swiper.move}
-        onTouchEnd={(event) =>
-          swiper.end(
-            event,
-            () => void navigate({ to: "/" }),
-            () => show.run({ input: true }),
-          )
-        }
-      >
+      <Paged project={project} slug={slug}>
         <TopBar
           actions={
             <Button
@@ -319,6 +374,7 @@ export function MissionChat({ project, slug }: Key) {
         </TopBar>
         <div data-brief className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl pb-6">
+            <Pager project={project} slug={slug} />
             <Head project={project} slug={slug} lead={lead} />
             <Waits project={project} slug={slug} lead={lead} />
             <Landed project={project} slug={slug} />
@@ -328,7 +384,7 @@ export function MissionChat({ project, slug }: Key) {
         <div className="mx-auto w-full max-w-2xl pb-[env(safe-area-inset-bottom)]">
           <Dock project={project} slug={slug} lead={lead} />
         </div>
-      </div>
+      </Paged>
       {/* Outside the brief's swipe: a finger on the panel moves the panel only. */}
       {open ? <ProgressPanel project={project} slug={slug} lead={lead} /> : null}
       <ChatSheet slug={slug} lead={lead} />

@@ -66,6 +66,34 @@ function Panel() {
   );
 }
 
+const paged: string[] = [];
+
+/**
+ * A mission's screen that pages: in the middle, a mission before it and one after; the last, Home before it (shown
+ * under the screen as it moves) and none after.
+ */
+function Pages({ at }: { at: "middle" | "last" }) {
+  const swiper = useResource(swipe);
+  const last = at === "last";
+  return (
+    <div
+      data-pages={at}
+      style={{ width: "390px", height: "200px" }}
+      onTouchStart={swiper.begin}
+      onTouchMove={(event) => swiper.drag(event, last)}
+      onTouchEnd={(event) =>
+        swiper.page(
+          event,
+          () => paged.push(`${at} right`),
+          last ? null : () => paged.push(`${at} left`),
+        )
+      }
+    >
+      <p data-text={at}>A mission</p>
+    </div>
+  );
+}
+
 const finger = (target: Element, x: number, y: number) =>
   new Touch({ identifier: 1, target, clientX: x, clientY: y });
 
@@ -92,6 +120,8 @@ const open = async () => {
       <ScopeProvider scope={scope}>
         <Surface />
         <Panel />
+        <Pages at="middle" />
+        <Pages at="last" />
       </ScopeProvider>,
     ),
   );
@@ -152,6 +182,36 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   // the panel, a dialog itself, goes off with a swipe to the right
   await drag(part("panel-text"), [10, 100], [250, 100]);
   await expect.poll(() => said).toEqual(["back", "detail", "panel off"]);
+
+  await close();
+});
+
+test("a mission's screen pages either way: it follows the finger, goes, and the next comes in from the other side", async () => {
+  const { close } = await open();
+  const screen = (at: string) => {
+    const found = document.querySelector(`[data-pages="${at}"]`);
+    if (!(found instanceof HTMLElement)) throw new Error(`no ${at}`);
+    return found;
+  };
+  const text = (at: string) => screen(at).querySelector("p") ?? screen(at);
+
+  // to the left: the mission after it; the screen comes back in from the right and settles
+  await drag(text("middle"), [370, 100], [120, 100]);
+  await expect.poll(() => paged).toEqual(["middle left"]);
+  await expect.poll(() => screen("middle").style.transform).toBe("");
+
+  // to the right: the mission before it; Home is not what comes, so it does not show under the screen
+  await drag(text("middle"), [10, 100], [250, 100]);
+  expect(screen("middle").hasAttribute("data-moved")).toBe(false);
+  await expect.poll(() => paged).toEqual(["middle left", "middle right"]);
+
+  // the last: nothing after it, so it comes back; Home before it shows under the screen as it goes
+  await drag(text("last"), [370, 100], [120, 100]);
+  expect(paged).toEqual(["middle left", "middle right"]);
+  expect(screen("last").style.transform).toBe("");
+  await drag(text("last"), [10, 100], [250, 100]);
+  expect(screen("last").hasAttribute("data-moved")).toBe(true);
+  await expect.poll(() => paged).toEqual(["middle left", "middle right", "last right"]);
 
   await close();
 });

@@ -147,9 +147,18 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   ask leg stays ask. ledgers.retired: a mission is retired while its last "retired:" line (stream "-") has no line of
   a lead after it (`mission start` writes none; the new lead's first line ends it). Its asks leave the deck and
   board.read's asks; the retire is a journal entry (kind "retire": Retired, what it parked).
-- Mission screen (12-13, ask ms-pick): doop page "Mission · needs first" (canvas mission · App): what you do inside
-  one mission (82 logged words since 12-10: 53 answers or picks), options H brief then chat, I chat with a pinned
-  question, J the road as spine, K tabs; pick H. Build it once the human picks.
+- Mission screen H (12-13, the human: "Mission screen: H"; doop page "Mission · needs first", canvas mission · App):
+  src/chats/mission-chat.tsx. A mission opens on its brief: the lead in a line and how far, what waits on you (Home's
+  card), what landed (Home's Entry, bare), the road in one line (every leg in the panel). The box to the lead is
+  docked (paseo.chat.say, then the chat opens); the chat is a bottom sheet (shell.chat) and its feed loads only when
+  it opens; the route shuts it on each open. A swipe pages through the missions in the board's order, not retired
+  (src/chats/pages.ts; swipe.ts drag/page), Home before the first; dots under the bar.
+- Asks to skim (12-13, a434d06; the human: "The current ui is a little bit hard to skim"): src/board/ask-text.ts reads
+  a lead's ask into the question (a sentence with "?", or after "ASK:"), its context (muted) and labelled parts
+  (Pick, A-F, Reason, Cost, Until then, Other, Or) as rows, the pick marked; AskText draws it on Home, Asks and the
+  progress. A text with no labels stays one paragraph.
+- Retire goes Home (12-13, 6254c78; the human: "When retire, the page stay at the mission, should go back to main"):
+  retire.ts calls paseo's go("/") on a retire that went; one that did not stays and says why.
 - Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)
   moved too on 12-13 (71da395, the human's yes; notes in docs/handoff/bin.md). 0.45.0's tinker/module: an import() in a unit body goes in its own lazy module that takes
   names (an own file loads whole). Tinker bugs go to lagz0ne/tinkered with a probe repro (#134: tinker/plain flags a
@@ -194,7 +203,12 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - A new rpc call on a running dev server faults `missing`: restart the dev server after adding one.
 - Start code is 174.8 KB of a 200 KB budget: new screens load lazily; a wire type with no page-side
   check is `z.custom<T>()`. A lucide icon used only by lazy code still adds its chunk name to the start.
-- Don't leave a scratch file (a type probe) in the tree while an offload check syncs: it is checked too.
+- Don't leave a scratch file (a type probe) in the tree while an offload check syncs: it is checked too. That goes
+  for a dist-new pulled back and not deployed: tinker lints the bundle (6000+ findings). Move it out of app/ first.
+- A bottom SheetContent carries `data-[side=bottom]:h-auto`: a plain `h-[..]` loses to it; set the height on the
+  same variant, or the sheet grows past the top of the screen.
+- A phone screenshot of real missions: run dist-new/server with PORT=0 HOST=127.0.0.1 APP_GATE=off and APP_LEDGER_DIR
+  set to the live service's ledger folder, from a one-off script in app/scripts (delete it after).
 - A message to a running agent steers (Paseo's default); tests that expect `agent.send` need an idle agent.
 - A module the start code imports must not import a lazy one: `seed` lives in `state.ts`, not `feed.ts`
   (importing it from the feed put the feed in the start code, +2.8 KB).

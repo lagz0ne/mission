@@ -297,6 +297,37 @@ test("a mission with a lead: its line, the leg that moves, what landed; the chat
   await close();
 });
 
+test("a mission pages: a dot for each mission in the board's order, this one marked; a swipe left opens the next", async () => {
+  const { element, router, close } = await open("/m/mission/app");
+  const dots = () => [...element.querySelectorAll("[aria-label='Missions'] a")];
+
+  // what waits on you first, then what moves, then the quiet: asks, app, old
+  await expect.poll(() => dots().length, { timeout: 10_000 }).toBe(3);
+  expect(dots().map((one) => one.getAttribute("aria-label"))).toEqual([
+    "mission/asks",
+    "mission/app",
+    "mission/old",
+  ]);
+  expect(
+    element
+      .querySelector("[aria-label='Missions'] [aria-current='page']")
+      ?.getAttribute("aria-label"),
+  ).toBe("mission/app");
+
+  // a finger to the left: the next mission, old
+  const screen = element.querySelector("[data-brief] p, [data-brief] div") ?? element;
+  const at = (x: number) => new Touch({ identifier: 1, target: screen, clientX: x, clientY: 300 });
+  screen.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(370)] }));
+  for (const x of [300, 230, 160, 100]) {
+    await new Promise((done) => setTimeout(done, 40));
+    screen.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at(x)] }));
+  }
+  screen.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+
+  await close();
+});
+
 test("a chat shown is the one the tab opens on next; a path that is no chat is not kept", async () => {
   const { tab, close } = await open("/");
   localStorage.removeItem(lastChatKey);
