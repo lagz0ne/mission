@@ -36,6 +36,13 @@ function Surface() {
     >
       <p data-text>Hello</p>
       <pre data-code>wide code</pre>
+      {/* a carousel of pictures, as the Generative UI plugin draws one: it scrolls sideways itself */}
+      <div data-slides style={{ width: "200px", overflowX: "auto" }}>
+        <div data-slide style={{ width: "800px", height: "40px" }} />
+      </div>
+      <div data-fits style={{ width: "200px", overflowX: "auto" }}>
+        <div data-fit style={{ width: "100px", height: "40px" }} />
+      </div>
       <div role="dialog" data-inner>
         a sheet over the chat
       </div>
@@ -161,6 +168,14 @@ test("a swipe from the left goes back, one from the right opens the detail; scro
   // in code, a sideways move scrolls the code
   await drag(part("code"), [20, 300], [300, 300]);
   expect(said).toEqual([]);
+
+  // in a carousel, it moves the carousel; in a box that fits, there is nothing to scroll, so it stays a swipe
+  await drag(part("slide"), [370, 300], [120, 305]);
+  expect(said).toEqual([]);
+  expect(surface.style.transform).toBe("");
+  await drag(part("fit"), [370, 300], [120, 305]);
+  expect(said).toEqual(["detail"]);
+  said.length = 0;
 
   // from the left: the chat goes with the finger, then back
   await drag(part("text"), [10, 300], [250, 310]);

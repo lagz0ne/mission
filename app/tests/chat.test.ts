@@ -5,7 +5,17 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import { feeds, follow, order, say, screen, shown, type Screen } from "@/paseo/feed";
+import {
+  feeds,
+  follow,
+  lines,
+  order,
+  say,
+  screen,
+  shown,
+  stepsOf,
+  type Screen,
+} from "@/paseo/feed";
 import type { Host } from "@/paseo/host";
 import { running, type Seed } from "@/paseo/state";
 
@@ -494,6 +504,39 @@ test("a chat whose newest page has none of the agent's words reads back until it
     { epoch: "e1", seq: 20 },
     { epoch: "e1", seq: 18 },
   ]);
+
+  chat.release();
+  await live.close();
+});
+
+test("a compaction that ended shows once; a call Paseo still marks running says so only in the newest run", async () => {
+  const fake = fakeDaemon();
+  const busy = (seq: number) => ({ ...step(seq), status: "running" });
+  fake.head.page = pageOf(
+    [
+      [30, busy(30)],
+      [31, { type: "compaction", status: "loading" }],
+      [32, { type: "compaction", status: "completed", trigger: "auto", preTokens: 368000 }],
+      [33, { type: "user_message", text: "Go on", messageId: "u2" }],
+      [34, { type: "assistant_message", text: "On it." }],
+      [35, busy(35)],
+    ],
+    false,
+  );
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  // the compaction's end takes the place of its "Compacting…" line
+  await expect.poll(() => chat.order()).toBe("30 31 33 34 35");
+  const compaction = [...live.resolve(lines.where({ agent: "a1" })).get()].find(
+    (line) => line.id === "31",
+  );
+  expect(compaction?.item).toMatchObject({ type: "compaction", status: "completed" });
+
+  // the call before the compaction ended with its run; the one at the end still runs
+  expect(live.resolve(stepsOf({ agent: "a1", ids: "30" })).get()).toBe("1 steps · Bash");
+  expect(live.resolve(stepsOf({ agent: "a1", ids: "35" })).get()).toBe("1 steps · Bash · running");
 
   chat.release();
   await live.close();

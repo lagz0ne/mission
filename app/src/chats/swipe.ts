@@ -17,8 +17,9 @@ const quick = 0.45;
 /** The curve and time of the chat's move when the finger lifts. */
 const settle = "transform 180ms cubic-bezier(0.23, 1, 0.32, 1)";
 
-/** Parts of a chat that scroll or take text sideways: a swipe never starts there. */
-const own = "pre, table, input, textarea, select, [data-no-swipe], [role=dialog]";
+/** Parts of a chat that scroll or take text sideways, or lie over it: a swipe never starts there. */
+const own =
+  "pre, table, input, textarea, select, [data-no-swipe], [role=dialog], [aria-modal=true]";
 
 export const swipe = resource({
   label: "chats.swipe",
@@ -33,9 +34,23 @@ export const swipe = resource({
       begin: (event: TouchEvent<HTMLElement>) => {
         const finger = event.touches[0];
         const inner = event.target instanceof Element ? event.target.closest(own) : null;
+
+        // a part between the finger and the surface that scrolls sideways (a carousel of pictures, a wide table) keeps
+        // the move, as a pager leaves a child that can scroll that way (Android's ViewPager.canScroll)
+        const path = event.nativeEvent.composedPath();
+        const slides = path
+          .slice(0, path.indexOf(event.currentTarget))
+          .some(
+            (one) =>
+              one instanceof Element &&
+              one.scrollWidth > one.clientWidth &&
+              /auto|scroll/.test(getComputedStyle(one).overflowX),
+          );
+
         // a part inside the surface that scrolls or takes text is not a swipe; a dialog the surface is itself is
         const mine =
-          !inner || inner === event.currentTarget || !event.currentTarget.contains(inner);
+          (!inner || inner === event.currentTarget || !event.currentTarget.contains(inner)) &&
+          !slides;
         clearTimeout(settling);
         touch =
           finger && event.touches.length === 1 && mine

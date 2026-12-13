@@ -186,15 +186,18 @@ export const follow = resource({
         return true;
       },
 
-      // A tool call comes again as it runs and ends; a sent message comes back with its id.
+      // A tool call comes again as it runs and ends; a sent message comes back with its id; a compaction that ends
+      // takes the place of its "Compacting…" line (Paseo keeps both).
       again: (item: TimelineItem, time: string) => {
         const twin = shown.findLast((kept) =>
           kept.item.type === "tool_call" && item.type === "tool_call"
             ? kept.item.callId === item.callId
-            : kept.item.type === "user_message" &&
-              item.type === "user_message" &&
-              item.messageId !== undefined &&
-              kept.item.messageId === item.messageId,
+            : kept.item.type === "compaction"
+              ? item.type === "compaction" && kept.item.status === "loading"
+              : kept.item.type === "user_message" &&
+                item.type === "user_message" &&
+                item.messageId !== undefined &&
+                kept.item.messageId === item.messageId,
         );
         if (!twin) return false;
 
@@ -222,7 +225,9 @@ export const follow = resource({
 
       replace: (page: TimelinePage) => {
         for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
-        for (const entry of page.entries) feed.put(lineOf(entry));
+        for (const entry of page.entries) {
+          if (!feed.again(entry.item, entry.timestamp)) feed.put(lineOf(entry));
+        }
 
         last = page.endCursor?.seq ?? last;
         epoch = page.endCursor?.epoch ?? epoch;
@@ -488,9 +493,13 @@ export const stepsOf = resource({
   depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
   factory: ({ part }, { config }) => {
     const ids = new Set(config.ids.split(","));
-    const calls = [...part.get()].flatMap((line) =>
-      ids.has(line.id) && line.item.type === "tool_call" ? [line.item] : [],
-    );
+    const all = [...part.get()];
+    const mine = all.filter((line) => ids.has(line.id));
+    const calls = mine.flatMap((line) => (line.item.type === "tool_call" ? [line.item] : []));
+    // Something came after the run: it has ended, though Paseo may still mark a call running (one sent to the
+    // background, one cut by a compaction), so it says "running" no more.
+    const end = Math.max(...mine.map((line) => line.at));
+    const ended = all.some((line) => line.at > end);
     const counts = new Map<string, number>();
     for (const call of calls) {
       counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
@@ -498,7 +507,7 @@ export const stepsOf = resource({
 
     const names = [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
     const more = names.length > 3 ? ` +${names.length - 3}` : "";
-    const busy = calls.some((call) => call.status === "running") ? "running" : "";
+    const busy = !ended && calls.some((call) => call.status === "running") ? "running" : "";
     return [`${ids.size} steps`, names.slice(0, 3).join(", ") + more, busy]
       .filter(Boolean)
       .join(" · ");
