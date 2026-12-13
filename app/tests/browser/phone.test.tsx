@@ -263,7 +263,7 @@ test("a reply's code fence is coloured by the language it names; an unnamed one 
   host.remove();
 });
 
-test("a reply's picture that Paseo keeps comes through Mission's server; one on the web stays as it is", async () => {
+test("a reply's picture that Paseo keeps comes through Mission's server; one on the web stays as it is; a tap shows it whole", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -277,6 +277,13 @@ test("a reply's picture that Paseo keeps comes through Mission's server; one on 
   );
   expect(kept?.getAttribute("loading")).toBe("lazy");
   expect(web?.getAttribute("src")).toBe("https://example.com/a.png");
+
+  // a tap opens it over the screen, whole, with a link to the full size
+  await act(async () => host.querySelector<HTMLElement>("[aria-label='Open Image']")?.click());
+  await expect
+    .poll(() => document.querySelector("[data-picture] img")?.getAttribute("src"))
+    .toBe(kept?.getAttribute("src"));
+  expect(document.querySelector("[data-picture] a")?.textContent).toBe("Full size");
 
   await act(async () => root.unmount());
   host.remove();

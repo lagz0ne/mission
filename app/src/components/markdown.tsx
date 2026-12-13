@@ -18,6 +18,8 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
  * that names one is coloured: no guessing, which costs a pass over every grammar on each reply.
@@ -52,9 +54,37 @@ const highlight: Options = {
   },
 };
 
-/** A picture loads when it comes near the screen, not with the chat. */
+/**
+ * A picture loads when it comes near the screen, not with the chat. A tap shows it whole over the screen, where a
+ * phone can pinch it, with a link to it at full size (the human, 12-13: "not clickable to zoom and see").
+ */
 function Picture({ src, alt }: { src?: string; alt?: string }) {
-  return <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" />;
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={alt ? `Open ${alt}` : "Open the picture"}
+        className="block cursor-zoom-in"
+      >
+        <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" />
+      </DialogTrigger>
+      <DialogContent data-picture className="w-auto max-w-[96vw] gap-2 p-2 sm:max-w-[96vw]">
+        <DialogTitle className="sr-only">{alt || "Picture"}</DialogTitle>
+        <img
+          src={src}
+          alt={alt ?? ""}
+          className="max-h-[85dvh] max-w-full rounded-sm object-contain"
+        />
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs text-muted-foreground underline underline-offset-2"
+        >
+          Full size
+        </a>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. */
