@@ -23,8 +23,7 @@ import { ProgressPanel } from "./progress";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
-// first): its brief, built to skim. How far; with no lead, what to do with it (Admin); what waits on you, each ask with
-// its box; the road, one line a leg as `mission road` prints it. The chat has its own pane, so the brief holds none of
+// first): its brief, built to skim. How far; what waits on you, each ask with its box; the road, one line a leg as `mission road` prints it; with no lead, what to do with it docked at the foot (Admin). The chat has its own pane, so the brief holds none of
 // it (the human, 12-13: "Given the chat had it space, remove everything of that from the mission details screen").
 // With a lead it opens on the lead's chat, the brief beside it (the human, 12-13: "open the session with the lead ...
 // swipe ... still go to detail, that gives side by side details to work on"): a swipe on a phone, two columns when
@@ -264,8 +263,7 @@ function ChatPane({ lead }: { lead: string }) {
 
 /**
  * The brief to skim; with a lead, beside its chat (a column of its own when wide). With no lead, what to do with the
- * mission comes first after how far it is (the human, 12-13: "When a mission had no lead, make the administrative area
- * to be more visible and skimmable").
+ * mission is docked at its foot (src/chats/admin.tsx).
  */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
@@ -285,12 +283,13 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
         <div className="mx-auto w-full max-w-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <Pager project={project} slug={slug} />
           <Head project={project} slug={slug} />
-          {lead ? null : <Admin project={project} slug={slug} />}
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
           <RoadLine project={project} slug={slug} />
         </div>
       </div>
+      {/* with no lead, what to do with the mission, docked under what scrolls */}
+      {lead ? null : <Admin project={project} slug={slug} />}
     </section>
   );
 }

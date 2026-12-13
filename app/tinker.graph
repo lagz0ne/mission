@@ -119,7 +119,7 @@ view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/row-menu.tsx#RowMenu reads{} runs{shell.setChat,shell.setPanel}
 view src/chats/admin.tsx#Admin reads{board.missions.of} runs{board.api/mission.run,board.retire,shell.setPanel}
-view src/chats/admin.tsx#WorktreeLine reads{?} runs{board.api/mission.run}
+view src/chats/admin.tsx#WorktreeAction reads{?} runs{board.api/mission.run}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{}
@@ -231,4 +231,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptFaces,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{146}
 outside scripts files{12} lines{779}
-outside tests files{72} lines{9640}
+outside tests files{72} lines{9641}

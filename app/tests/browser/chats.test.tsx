@@ -221,15 +221,16 @@ test("a mission with no lead: what to do with it first, line by line; what waits
 
   // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
   await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
-  // no lead: what to do with it comes first after how far, a line each to skim, each with its action
-  const admin = element.querySelector("[data-admin='mission/asks']");
-  const ask = element.querySelector("[data-ask='logo']");
-  if (!admin || !ask) throw new Error("no admin or ask");
-  const actions = [...admin.querySelectorAll("[data-admin-line]")].map(
-    (one) => `${one.getAttribute("data-admin-line")}: ${one.querySelector("button")?.textContent}`,
-  );
-  expect(actions).toEqual(["Lead: Start a lead", "Page: Open", "Retire: Retire"]);
-  expect(admin.compareDocumentPosition(ask)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // no lead: what to do with it sits in the brief's dock, under what scrolls: no lead, start one; its page; retire
+  const admin = element.querySelector("[data-brief-pane] > [data-admin='mission/asks']");
+  if (!admin) throw new Error("no admin dock");
+  expect(element.querySelector("[data-brief] [data-admin]")).toBeNull();
+  expect(admin.querySelector("[data-admin-lead]")?.textContent).toContain("No lead");
+  expect([...admin.querySelectorAll("button")].map((one) => one.textContent)).toEqual([
+    "Start a lead",
+    "Page",
+    "Retire",
+  ]);
 
   // what waits on you first: the ask laid out to skim, and a box that answers it for the next lead
   expect(element.querySelector("[data-ask='logo'] [data-ask-text]")?.textContent).toContain(
