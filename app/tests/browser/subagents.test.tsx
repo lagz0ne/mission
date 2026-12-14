@@ -147,18 +147,31 @@ test("an Agent call shows its sub-agent's card; Open shows its timeline in a sid
   );
 
   const card = host.querySelector("[data-subagent=toolu_s1]");
-  if (!card) throw new Error("no card under the call");
+  if (!(card instanceof HTMLDetailsElement)) throw new Error("no card under the call");
   const text = () => card.textContent;
-  expect(text()).toContain("Config hunt");
-  expect(text()).toContain("running");
-  expect(text()).toContain("Explore · Look for the config");
-  expect(text()).toContain("/wt/config-hunt");
-  // the card is not inside the call's folded details: it shows with no tap
-  expect(card.closest("details")).toBeNull();
-  expect(document.querySelector("[data-subagent-panel]")).toBeNull();
-
+  // the human, 12-14: "Subagent should not showing too much space, only show when expand". One line at first: its
+  // state, its title, how long it runs; not inside the call's folded details, so it shows with no tap
+  expect(card.parentElement?.closest("details")).toBeNull();
+  expect(card.open).toBe(false);
+  expect(card.innerText).toContain("Config hunt");
+  expect(card.innerText).toMatch(/\d+[hm] \d+[ms]/);
+  expect(card.innerText).not.toContain("Look for the config");
+  expect(card.innerText).not.toContain("/wt/config-hunt");
+  expect(card.getBoundingClientRect().height).toBeLessThan(40);
   const open = [...card.querySelectorAll("button")].find((one) => one.textContent === "Open");
   if (!open) throw new Error("no Open button");
+  expect(open.checkVisibility()).toBe(false);
+
+  // a tap on the line opens it: what it was asked, where it works, and Open
+  const line = card.querySelector("summary");
+  if (!line) throw new Error("no line to open");
+  await act(async () => line.click());
+  expect(card.open).toBe(true);
+  expect(card.innerText).toContain("Explore · Look for the config");
+  expect(card.innerText).toContain("/wt/config-hunt");
+  expect(open.checkVisibility()).toBe(true);
+  expect(document.querySelector("[data-subagent-panel]")).toBeNull();
+
   await act(async () => open.click());
   const panel = () => document.querySelector("[data-subagent-panel]");
   await expect.poll(() => panel()?.textContent).toContain("Found it in app/.");

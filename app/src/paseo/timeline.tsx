@@ -1,10 +1,11 @@
 import { useData, useRun } from "@tinkered/react";
 import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
-import type { ComponentType } from "react";
+import { memo, type ComponentType } from "react";
 
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 
+import { Elapsed } from "./elapsed";
 import type { Line } from "./feed";
 import { Subject } from "./permits";
 import { openSubagent, subagentOf, subagentViews, type Subagent } from "./subagents";
@@ -201,8 +202,11 @@ const spins = {
 /** What a sub-agent call tells of its sub-agent. */
 type Sub = Extract<Detail, { type: "sub_agent" }>;
 
-/** A line of a sub-agent's own timeline: what it was asked, its words, a tool call. */
-function Said({ line }: { line: Line }) {
+/**
+ * A line of a sub-agent's own timeline: what it was asked, its words, a tool call. A line a read kept as it was draws
+ * nothing again.
+ */
+const Said = memo(function Said({ line }: { line: Line }) {
   const item = line.item;
   // a sub-agent's own Agent call has no card yet: the store is the lead's
   if (item.type === "tool_call") return <CallLine line={line} />;
@@ -212,7 +216,7 @@ function Said({ line }: { line: Line }) {
       <Markdown>{item.text}</Markdown>
     </div>
   ) : null;
-}
+});
 
 /** A sub-agent's own timeline, as its side panel shows it: oldest first, live while the panel shows. */
 export function SubagentTimeline({ agent, id }: { agent: string; id: string }) {
@@ -245,7 +249,7 @@ function Opener({ agent, id }: { agent: string; id: string }) {
       type="button"
       size="sm"
       variant="ghost"
-      className="ml-auto"
+      className="-ml-2"
       disabled={open.status === "pending"}
       onClick={() => open.run({ input: { agent, id } })}
     >
@@ -254,19 +258,33 @@ function Opener({ agent, id }: { agent: string; id: string }) {
   );
 }
 
-/** The card's first line: its state, live from the daemon, its title, and Open. */
-function Head({ agent, id, call, found, sub }: Props & { id: string }) {
+/**
+ * The card's one line: its state, live from the daemon, its title (cut short), how long it runs or how it ended. A tap
+ * opens the rest.
+ */
+function Head({ call, found, sub }: Omit<Props, "agent">) {
   const status = found ? found.status : call.status;
   const Icon = icons[status];
   return (
-    <div className="flex items-center gap-2">
+    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
       <Icon className={spins[status]} />
-      <span className="truncate text-sm text-foreground">
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {found?.title || sub?.description || call.name}
       </span>
-      <span className="text-muted-foreground">{said[status]}</span>
-      <Opener agent={agent} id={id} />
-    </div>
+      <Took status={status} since={found?.createdAt ?? ""} />
+    </summary>
+  );
+}
+
+/** How long it runs (said "running" to a screen reader), or how it ended. */
+function Took({ status, since }: { status: Subagent["status"]; since: string }) {
+  return status === "running" && since ? (
+    <>
+      <span className="sr-only">running</span>
+      <Elapsed since={since} />
+    </>
+  ) : (
+    <span className="shrink-0">{said[status]}</span>
   );
 }
 
@@ -286,18 +304,26 @@ function About({ found, sub }: Pick<Props, "found" | "sub">) {
 
 type Props = { agent: string; call: Call; found: Subagent | null; sub: Sub | null };
 
-/** The card of a sub-agent: its head, and what it was asked and where; its timeline opens in the side panel. */
+/**
+ * The card of a sub-agent: one line until a tap opens it (the human, 12-14: "Subagent should not showing too much space,
+ * only show when expand"); open, what it was asked, where it works, and Open for its timeline in the side panel.
+ */
 function Card({ agent, call, found, sub }: Props) {
   const id = found ? found.id : (sub?.childSessionId ?? "");
   return (
-    <div
+    <details
       data-subagent={call.callId}
-      // the list over the composer lights it a moment when it scrolls here (data-flash)
-      className="mt-1.5 ml-5.5 flex scroll-my-6 flex-col gap-1 rounded-md border px-3 py-2 text-xs transition-shadow duration-300 data-flash:ring-2 data-flash:ring-ring motion-reduce:transition-none"
+      // the list over the composer opens it and lights it a moment when it scrolls here (data-flash)
+      className="mt-1.5 ml-5.5 scroll-my-6 rounded-md border px-3 py-1.5 text-xs transition-shadow duration-300 data-flash:ring-2 data-flash:ring-ring motion-reduce:transition-none"
     >
-      <Head agent={agent} id={id} call={call} found={found} sub={sub} />
-      <About found={found} sub={sub} />
-    </div>
+      <Head call={call} found={found} sub={sub} />
+      <div className="mt-1.5 flex flex-col gap-1">
+        <About found={found} sub={sub} />
+        <div className="flex">
+          <Opener agent={agent} id={id} />
+        </div>
+      </div>
+    </details>
   );
 }
 
