@@ -140,6 +140,9 @@ export const missionOf = operation({
       state: d.stateOf.run({ input: l.state }),
       text: l.text == null ? "" : d.text.S(l.text),
       since: l.since,
+      // depth (12-14): the leg it is under and the legs it waits on, when there are any
+      ...(l.under == null ? {} : { under: l.under }),
+      ...(l.waits.length === 0 ? {} : { waits: l.waits }),
     }));
     // the last line said by a lead, as the board of the command line counts it (not the tool's own lines)
     const last = lines
@@ -260,6 +263,8 @@ export const detailOf = operation({
         goal: d.text.txt(lines[span.seg]?.text ?? g.text),
         text: d.text.txt(g.text),
         since: g.since,
+        ...(g.under == null ? {} : { under: g.under }),
+        ...(g.waits.length === 0 ? {} : { waits: g.waits }),
         notes: span.notes.map((n) => ({ at: d.text.txt(n.t), text: d.text.txt(n.text) })).reverse(),
         streams: streams
           .filter((x) =>

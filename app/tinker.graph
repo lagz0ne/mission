@@ -23,13 +23,13 @@ inspect.summary exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(.
 inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map .filter} own{0} depth{1} reach{0} weight{0}
 inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
-ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? .map .filter(ledger.legOf) .map)} own{2} depth{2} reach{6} weight{6}
+ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledger.read,ledgers.stateOf} uses{?,mission.text} tree{?? || if ledger.read ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map)} own{6} depth{2} reach{6} weight{10}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
 ledgers.landed exits{value} faults{} reads{?} writes{} calls{ledger.lstate} uses{mission.text} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .filter(&&) .map .sort(?:)} own{8} depth{2} reach{1} weight{8}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
-ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.landed,ledgers.leadState,ledgers.retired,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired} own{7} depth{2} reach{8} weight{25}
-ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{9} weight{44}
-ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{10} weight{64}
+ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.landed,ledgers.leadState,ledgers.retired,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?: ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired} own{11} depth{2} reach{8} weight{29}
+ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{9} weight{50}
+ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{10} weight{72}
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
@@ -259,4 +259,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{77} lines{10670}
+outside tests files{77} lines{10705}

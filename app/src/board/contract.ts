@@ -7,12 +7,17 @@ export const legState = z.enum(legStates);
 
 export type LegState = z.infer<typeof legState>;
 
-/** One leg: its name, its state, its text, and when it got that state. */
+/**
+ * One leg: its name, its state, its text, and when it got that state. A leg under a leg (`--under`, one level) names its
+ * parent; a leg that waits on legs (`--waits`) names them. Both are left out when there are none.
+ */
 export const leg = z.object({
   leg: z.string(),
   state: legState,
   text: z.string(),
   since: z.string(),
+  under: z.optional(z.string()),
+  waits: z.optional(z.array(z.string())),
 });
 
 export type Leg = z.infer<typeof leg>;
@@ -112,6 +117,8 @@ export const legDetail = z.object({
   goal: z.string(),
   text: z.string(),
   since: z.string(),
+  under: z.optional(z.string()),
+  waits: z.optional(z.array(z.string())),
   notes: z.array(note),
   streams: z.array(stream),
 });

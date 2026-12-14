@@ -134,6 +134,45 @@ test("a Done-when review is not something that landed; a stream still open is no
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a leg under a leg names its parent, a leg that waits names what it waits on; a flat leg has neither", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/depth-`);
+  mkdirSync(`${dir}/p`);
+  const line = (o: Record<string, string>) =>
+    JSON.stringify({ t: "2026-12-14T04:00:00Z", by: "paseo-1", kind: "leg", ...o });
+  const lines = [
+    line({ leg: "brief", state: "now", text: "the brief" }),
+    line({ leg: "tint", state: "next", text: "the hues", under: "brief" }),
+    line({ leg: "fence", state: "next", text: "the fence", waits: "brief,tint" }),
+  ];
+  writeFileSync(`${dir}/p/x.jsonl`, lines.join("\n") + "\n");
+  const { server, tab } = await joined(dir);
+
+  const got = await tab.run(board.api["board.read"], { input: {} });
+  const [x] = got.projects.flatMap((p) => p.missions);
+  expect(x?.legs).toEqual([
+    { leg: "brief", state: "now", text: "the brief", since: "2026-12-14T04:00:00Z" },
+    { leg: "tint", state: "next", text: "the hues", since: "2026-12-14T04:00:00Z", under: "brief" },
+    {
+      leg: "fence",
+      state: "next",
+      text: "the fence",
+      since: "2026-12-14T04:00:00Z",
+      waits: ["brief", "tint"],
+    },
+  ]);
+
+  const one = await tab.run(board.api["mission.read"], { input: { project: "p", slug: "x" } });
+  expect(one.kind === "found" ? one.legs.map((l) => [l.leg, l.under, l.waits]) : []).toEqual([
+    ["brief", undefined, undefined],
+    ["tint", "brief", undefined],
+    ["fence", undefined, ["brief", "tint"]],
+  ]);
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("a retired mission: its asks leave what waits on the human, its retire is in what landed, until a lead writes", async () => {
   const dir = mkdtempSync(`${tmpdir()}/retired-`);
   mkdirSync(`${dir}/p`);
