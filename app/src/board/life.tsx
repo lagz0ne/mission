@@ -175,7 +175,16 @@ export function AdminFailed() {
   );
 }
 
-/** How the lead is, in a dot and a word: none, at work, or waiting. */
+/** What the foot says of a lead, by its status in Paseo; another status is said as it is. */
+const leadWords: Readonly<Record<string, string>> = {
+  "": "No lead",
+  running: "The lead works",
+  idle: "The lead waits",
+  initializing: "The lead starts",
+  error: "The lead has an error",
+};
+
+/** How the lead is, in a dot and a word: none, at work, waiting, starting, or in error. */
 function LeadWord({ status }: { status: string }) {
   return (
     <>
@@ -188,7 +197,7 @@ function LeadWord({ status }: { status: string }) {
         )}
       />
       <span className="min-w-0 flex-1 truncate text-sm">
-        {status === "" ? "No lead" : status === "running" ? "The lead works" : "The lead waits"}
+        {leadWords[status] ?? `The lead is ${status}`}
         {status === "" ? (
           <span className="text-muted-foreground"> · a new one reads the handoff</span>
         ) : null}

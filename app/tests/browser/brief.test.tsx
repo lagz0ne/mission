@@ -148,3 +148,22 @@ test("a long leg breaks no line: its marks cut short, its text keeps room, opene
   await close();
   await browser.viewport(414, 896);
 });
+
+test("the foot says how the lead is: it works, waits, starts, or has an error", async () => {
+  const { element, router, close } = await openMission("/m/mission/sick", {
+    missions: [mission("sick", [leg("build", "now")]), mission("fresh", [leg("build", "now")])],
+    leads: { sick: "error", fresh: "initializing" },
+  });
+  await expect
+    .poll(() => foot(element).querySelector("[data-admin-lead]")?.textContent, { timeout: 10_000 })
+    .toContain("The lead has an error");
+
+  await act(() =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "fresh" } }),
+  );
+  await expect
+    .poll(() => foot(element).querySelector("[data-admin-lead]")?.textContent)
+    .toContain("The lead starts");
+
+  await close();
+});
