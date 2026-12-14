@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { connection } from "./connection";
+import { connection, type Status } from "./connection";
 
 /** What the probe found of Mission's server while the link is down (src/shell/connection.ts). */
 const server = {
@@ -21,6 +21,9 @@ const titles = {
   paseo: "Paseo out of reach",
 } as const;
 
+/** What a screen reader hears of each kind: its title; nothing while all is well, or signed out (its own bar). */
+const spoken = { well: "", "signed-out": "", ...titles } as const;
+
 /**
  * A small pill over the screen while the link to Mission is not well (src/shell/connection.ts): what is wrong in a
  * word, and Retry now; a tap on it opens what Mission does about it and how old the data on screen is (the human, for
@@ -31,8 +34,20 @@ const titles = {
  */
 export function ConnectionBar() {
   const now = useData(connection.status);
-  const retry = useRun(connection.retry);
+  return (
+    <>
+      {/* what a screen reader hears: the title only, from a region there all the time, so a change is read */}
+      <span role="status" className="sr-only">
+        {spoken[now.kind]}
+      </span>
+      <Pill now={now} />
+    </>
+  );
+}
 
+/** The pill for what the bar says now; nothing while all is well or signed out. */
+function Pill({ now }: { now: Status }) {
+  const retry = useRun(connection.retry);
   switch (now.kind) {
     case "well":
     case "signed-out":
@@ -70,7 +85,7 @@ export function ConnectionBar() {
 /**
  * The pill itself: centred over the screen, under its bar (the tallest, the missions menu's, is 3 rem on a phone),
  * clear of the notch's sides; one line, of one width and one height, so a new title moves nothing. Its long words
- * open under it (a native details: no state), over the screen. Only the pill takes clicks: the row around it lets
+ * open under it, the pill's width, in a box of their own (a native details: no state), over the screen. Only the pill takes clicks: the row around it lets
  * them through.
  */
 function Line({
@@ -88,12 +103,11 @@ function Line({
       className="pointer-events-none absolute top-[3.25rem] right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-30 flex justify-center"
     >
       <div
-        role="status"
         data-connection={kind}
-        className="pointer-events-auto flex w-72 max-w-full items-start rounded-md border bg-card text-sm shadow-md"
+        className="pointer-events-auto relative flex w-72 max-w-full items-start rounded-md border bg-card text-sm shadow-md"
       >
         <details className="group min-w-0 flex-1">
-          <summary className="flex h-8 cursor-pointer list-none items-center gap-2 pr-2 pl-3 [&::-webkit-details-marker]:hidden">
+          <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md pr-2 pl-3 outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
             <RefreshCw className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1 truncate font-medium">{titles[kind]}</span>
             <ChevronDown
@@ -101,7 +115,10 @@ function Line({
               aria-hidden
             />
           </summary>
-          <p data-connection-text className="px-3 pb-2 text-xs text-muted-foreground">
+          <p
+            data-connection-text
+            className="absolute inset-x-0 top-full mt-1 rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground shadow-md"
+          >
             {children}
           </p>
         </details>

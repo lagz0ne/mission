@@ -92,12 +92,15 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   };
 
   expect(bar()).toBeNull();
+  expect(host.querySelector("[role='status']")?.textContent).toBe("");
 
   // offline, the socket still up: what is wrong and what Mission does; the data is not stale yet
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
   await expect.poll(says).toBe("Offline | Offline. Mission reconnects when the network is back.");
-  expect(bar()?.getAttribute("role")).toBe("status");
+  // a screen reader hears the title, from a status region that is there all the time
+  expect(host.querySelector("[role='status']")?.textContent).toBe("Offline");
+  expect(bar()?.getAttribute("role")).toBeNull();
   expect(bar()?.getAttribute("data-connection")).toBe("offline");
 
   // back on line: Back, briefly

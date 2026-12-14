@@ -16,16 +16,6 @@ import { linkRounds } from "@/shell/connection";
 
 type Key = { project: string; slug: string; last: string; round: number };
 
-/**
- * The read for a key, as React shows it: the last answer while the next one is on its way (`reading`), so a read
- * again shows that it reads, not a spinner in place of the answer.
- */
-function usePage(key: Key) {
-  const now = useData(missionPageOf(key));
-  const shown = useDeferredValue(now);
-  return { got: use(shown), reading: shown !== now };
-}
-
 /** A read that failed, where its answer goes: why, and Read again (off, saying it reads, while it does). */
 function Unread({ link, reading }: { link: boolean; reading: boolean }) {
   const again = useRun(readPageAgain);
@@ -45,7 +35,11 @@ function Unread({ link, reading }: { link: boolean; reading: boolean }) {
 
 /** The worktree row, for a project with worktrees in the config; nothing for the others. */
 function WorktreeRow(key: Key) {
-  const { got, reading } = usePage(key);
+  // the last answer stays while the next one is on its way (reading): a read again shows that it reads
+  const now = useData(missionPageOf(key));
+  const shown = useDeferredValue(now);
+  const got = use(shown);
+  const reading = shown !== now;
   switch (got.kind) {
     case "unread":
       return <Unread link={got.link} reading={reading} />;
@@ -58,7 +52,10 @@ function WorktreeRow(key: Key) {
 
 /** The mission page as the lead wrote it, where the mission works. */
 function PageText(key: Key) {
-  const { got, reading } = usePage(key);
+  const now = useData(missionPageOf(key));
+  const shown = useDeferredValue(now);
+  const got = use(shown);
+  const reading = shown !== now;
   switch (got.kind) {
     case "unread":
       return (
