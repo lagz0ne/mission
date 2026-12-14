@@ -10,7 +10,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { memo, Suspense, type ComponentType } from "react";
+import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -146,8 +146,8 @@ export function ChatActions({ agent }: { agent: string }) {
   );
 }
 
-/** A chat's lines, newest at the bottom, and the composer. */
-export function ChatBody({ agent }: { agent: string }) {
+/** A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). */
+export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
   const ids = useData(order({ agent }));
@@ -223,6 +223,7 @@ export function ChatBody({ agent }: { agent: string }) {
         </button>
         </Tip>
       </div>
+      {dock}
       <Composer agent={agent} />
     </>
   );

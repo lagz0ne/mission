@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 
 import { board } from "@/board";
+import { answered } from "@/board/answer";
 import { Answer, AskText } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
@@ -296,8 +297,48 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
   );
 }
 
+/**
+ * What waits on you, over the lead's chat (the human could not find an ask from the chat: on a phone the brief lies
+ * under it, folded wide it is a red count): one line a leg, "<leg> waits on you · Answer"; a tap opens the question
+ * and its box. Answered, it says so until the lead moves the leg on. Flat, as the brief's asks: a rule over it.
+ */
+function AskBar({ project, slug, lead }: Key & { lead: string }) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const done = useData(answered);
+  const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
+  if (asks.length === 0) return null;
+
+  return (
+    <ol data-ask-bar aria-label="Asks" className="shrink-0 divide-y border-t">
+      {asks.map((leg) => (
+        <li key={leg.leg} data-ask={leg.leg}>
+          <details className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
+              <LegIcon state="ask" className="size-3.5" />
+              <span className="min-w-0 truncate font-mono text-signal">{leg.leg}</span>
+              <span className="shrink-0"> waits on you · </span>
+              <span className="shrink-0 text-foreground">Answer</span>
+              <ChevronRight className="ml-auto size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
+            </summary>
+            <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
+              <AskText text={leg.text} small />
+              {done.includes(`${project}/${slug} ${leg.leg}`) ? (
+                <p data-answered className="text-xs text-muted-foreground">
+                  Answered, waits on the lead
+                </p>
+              ) : (
+                <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
+              )}
+            </div>
+          </details>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. */
-function ChatPane({ lead }: { lead: string }) {
+function ChatPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
   const mark = useResource(marks);
@@ -341,7 +382,7 @@ function ChatPane({ lead }: { lead: string }) {
         brief.run({ input: true });
       }}
     >
-      <ChatBody agent={lead} />
+      <ChatBody agent={lead} dock={<AskBar project={project} slug={slug} lead={lead} />} />
     </section>
   );
 }
@@ -693,7 +734,7 @@ export function MissionChat({ project, slug }: Key) {
           </h1>
         </TopBar>
         <div className="relative flex min-h-0 flex-1">
-          {lead ? <ChatPane lead={lead} /> : null}
+          {lead ? <ChatPane project={project} slug={slug} lead={lead} /> : null}
           <BriefPane project={project} slug={slug} lead={lead} />
         </div>
       </Paged>

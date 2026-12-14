@@ -1,0 +1,74 @@
+import { act } from "react";
+import { expect, test } from "vite-plus/test";
+
+import { click, leg, mission, openMission } from "./mission-screen";
+
+// The ask in the chat (b-ask-chat: the human could not find an ask from the chat view): over the composer, one line a
+// leg that waits on the human; it opens to the question and a box; answered, it says it waits on the lead.
+
+/** The one element `selector` names in `within`; none is a failure. */
+const one = <T extends Element = HTMLElement>(within: ParentNode, selector: string) => {
+  const found = within.querySelector<T>(selector);
+  if (!found) throw new Error(`no ${selector}`);
+
+  return found;
+};
+
+test("over the composer, one line an ask; it opens to the question and its box; answered, it waits on the lead", async () => {
+  const { element, answers, close } = await openMission("/m/mission/app", {
+    missions: [
+      mission("app", [
+        leg("plan", "done"),
+        leg("logo", "ask", "Which logo? I pick the round one."),
+        leg("name", "ask", "Which name?"),
+      ]),
+    ],
+    leads: { app: "idle" },
+  });
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane] [data-ask-bar]"), { timeout: 10_000 })
+    .not.toBeNull();
+  const bar = one(element, "[data-chat-pane] [data-ask-bar]");
+  const line = (name: string) => one(bar, `[data-ask='${name}']`);
+
+  // one line a leg, each says it waits on you; over the composer, in sight on a phone
+  const legs = [...bar.querySelectorAll("[data-ask]")].map((each) => each.getAttribute("data-ask"));
+  expect(legs).toEqual(["logo", "name"]);
+  expect(one(line("logo"), "summary").textContent).toBe("logo waits on you · Answer");
+  const composer = one(element, "[data-chat-pane] [data-composer]");
+  expect(bar.compareDocumentPosition(composer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(bar.checkVisibility()).toBe(true);
+  // flat: a rule over it, no card
+  expect(getComputedStyle(bar).borderTopWidth).toBe("1px");
+  expect(getComputedStyle(line("logo")).borderTopLeftRadius).toBe("0px");
+
+  // a tap opens the question and the box to answer it
+  await click(one(line("logo"), "summary"));
+  expect(one(line("logo"), "[data-ask-text]").textContent).toContain("Which logo?");
+  const box = one<HTMLTextAreaElement>(line("logo"), "textarea[aria-label='Answer logo']");
+  box.value = "The round one";
+  await act(async () => box.form?.requestSubmit());
+
+  // answered: the leg keeps it, and the line says it waits on the lead, with no box
+  await expect.poll(() => answers).toEqual(["logo: The round one"]);
+  await expect
+    .poll(() => line("logo").querySelector("[data-answered]")?.textContent)
+    .toBe("Answered, waits on the lead");
+  expect(line("logo").querySelector("textarea")).toBeNull();
+  expect(one(line("name"), "summary").textContent).toBe("name waits on you · Answer");
+
+  await close();
+});
+
+test("no ask: no bar over the composer", async () => {
+  const { element, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")])],
+    leads: { calm: "idle" },
+  });
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane] [data-composer]"), { timeout: 10_000 })
+    .not.toBeNull();
+  expect(element.querySelector("[data-ask-bar]")).toBeNull();
+
+  await close();
+});
