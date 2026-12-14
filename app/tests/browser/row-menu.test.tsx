@@ -1,3 +1,4 @@
+import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
@@ -140,6 +141,48 @@ test("The brief on another mission goes there and shows its brief, after the rou
   await expect
     .poll(() => element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside"))
     .toBe(true);
+
+  await close();
+});
+
+test("The brief on a mission still loading, then another mission's chat: the other keeps its chat", async () => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  const { element, router, close } = await openMission("/m/mission/calm", {
+    missions: [
+      mission("calm", [leg("build", "now")]),
+      mission("slow", [leg("build", "now")]),
+      mission("other", [leg("build", "now")]),
+    ],
+    leads: { calm: "idle", slow: "idle", other: "idle" },
+    hold: { slow: held },
+  });
+  await expect
+    .poll(
+      () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/other']"),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+
+  // the brief of slow: its navigation waits on its loader
+  const slow = await hold(element, "slow");
+  await click(named(slow(), "The brief"));
+  await expect.poll(shut).toBe(true);
+  expect(router.state.resolvedLocation?.pathname).toBe("/m/mission/calm");
+
+  // other's chat, before slow commits: it goes there, and slow's navigation is let go
+  const other = await hold(element, "other");
+  await click(named(other(), "The chat"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/other");
+  await act(async () => {
+    release();
+    await new Promise((done) => setTimeout(done, 300));
+  });
+
+  expect(router.state.location.pathname).toBe("/m/mission/other");
+  expect(element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside")).toBe(false);
 
   await close();
 });

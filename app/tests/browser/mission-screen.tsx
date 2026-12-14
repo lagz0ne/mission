@@ -85,11 +85,12 @@ const daemon: Daemon = {
 
 /**
  * A tab on `path`, with these missions and leads (`<slug>: <status>`, the lead's id `lead-<slug>`). The page of a
- * mission is "# <slug>" in a project with worktrees, none made yet.
+ * mission is "# <slug>" in a project with worktrees, none made yet. A mission in `hold` loads when its promise does,
+ * so a test can keep a navigation to it pending.
  */
 export async function openMission(
   path: string,
-  given: { missions: Mission[]; leads?: Record<string, string> },
+  given: { missions: Mission[]; leads?: Record<string, string>; hold?: Record<string, Promise<void>> },
 ) {
   const asked: string[] = [];
   const stopped: string[] = [];
@@ -204,6 +205,7 @@ export async function openMission(
       void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
     onStay: ({ params, pathname }) =>
       void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
+    loader: ({ params }) => given.hold?.[params.slug],
     component: () => <MissionChat {...screen.useParams()} />,
   });
   const router = createRouter({

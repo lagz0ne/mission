@@ -1,5 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowDown, ArrowUp, ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -71,6 +71,7 @@ export function RowMenu({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const router = useRouter();
   const swiper = useResource(swipe);
   const chat = useRun(setChat);
   const lead = useData(
@@ -123,12 +124,14 @@ export function RowMenu({
               ) : null}
               <ContextMenu.Item
                 className={item}
-                onClick={() =>
-                  // the route opens the chat as it enters (src/routes.tsx), so the brief goes after it
-                  void navigate({ to: "/m/$project/$slug", params }).then(() =>
-                    chat.run({ input: false }),
-                  )
-                }
+                onClick={() => {
+                  // the route opens the chat as it enters (src/routes.tsx), so the brief goes after it; a navigation a
+                  // later one took over resolves too, so only while the tab is still on this mission
+                  const to = router.buildLocation({ to: "/m/$project/$slug", params }).pathname;
+                  void navigate({ to: "/m/$project/$slug", params }).then(() => {
+                    if (router.state.location.pathname === to) chat.run({ input: false });
+                  });
+                }}
               >
                 <ScrollText />
                 The brief
