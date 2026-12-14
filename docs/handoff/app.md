@@ -376,7 +376,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   (@getpaseo/client/internal/hosts), as hosts.client opens one; a failed one is opened again at the next call. While a
   host's page or chat shows, host.agents streams its agents (watchHost: observeAgents on the route) into hostViews, so
   rows, status and permits stay live. daemon.call takes an optional server too (36a85ec): a host agent's pictures go
-  there; any tab call can name a host.
+  there; any tab call can name a host. A host's workspace rows open Files (226212f): the same pages with host=<server>
+  in the search; listDirectory and file.read name that server.
 - Files (12-14, leg p2-rest, 731bb50): a workspace row has Files: /workspaces/<id>/files?path= lists a folder (Paseo's
   listDirectory through daemon.call), /workspaces/<id>/file?path= shows one file: file.read on the server calls
   readFile (at most 256 KB; its bytes do not survive JSON) and sends text, or bytes/large/failed. Reads run from stable
