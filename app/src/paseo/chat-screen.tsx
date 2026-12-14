@@ -25,7 +25,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
 import type { Agent } from "./contract";
-import { feeds, follow, order, shown, stepsOf, type Block, type Line } from "./feed";
+import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
@@ -166,26 +166,52 @@ export function ChatActions({ agent }: { agent: string }) {
 export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
-  const ids = useData(order({ agent }));
+  const ids = useData(runs({ agent }));
   const feed = useData(feeds.of({ agent }));
   return (
     <>
       <FindBar agent={agent} />
       {/* Reversed: the view keeps to the bottom as lines come, with no script. Scrolled up a screen, a button goes back
-          down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. */}
+          down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. Scrolled up at
+          all, what the human reads stays where it is while lines grow or come (CSS scroll anchoring, by hand for a
+          browser with none: the line in the middle of the view is held, and a change of its place is scrolled back). */}
       <div data-chat-scroll className="group/scroll relative flex min-h-0 flex-1 flex-col">
         <div
           data-scroller
           className="flex min-h-0 flex-1 flex-col-reverse overflow-auto"
           ref={(scroller) => {
             if (!scroller) return;
-            const mark = () =>
+
+            const held: { line: Element; top: number } = { line: document.body, top: 0 };
+            const mark = () => {
               scroller.parentElement?.toggleAttribute(
                 "data-away",
                 scroller.scrollTop < -scroller.clientHeight / 2,
               );
+              const box = scroller.getBoundingClientRect();
+              const line = document.elementFromPoint(
+                box.left + box.width / 2,
+                box.top + box.height / 2,
+              );
+              held.line =
+                scroller.scrollTop < -1 && line && scroller.contains(line) ? line : document.body;
+              held.top = held.line.getBoundingClientRect().top;
+            };
+            const keep = new ResizeObserver(() => {
+              const moved = held.line.isConnected
+                ? held.line.getBoundingClientRect().top - held.top
+                : 0;
+              if (held.line !== document.body && Math.abs(moved) >= 1) {
+                scroller.scrollTop += moved;
+              }
+            });
+
+            if (scroller.firstElementChild) keep.observe(scroller.firstElementChild);
             scroller.addEventListener("scroll", mark, { passive: true });
-            return () => scroller.removeEventListener("scroll", mark);
+            return () => {
+              scroller.removeEventListener("scroll", mark);
+              keep.disconnect();
+            };
           }}
         >
           {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
@@ -201,15 +227,14 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
             ) : null}
             <Older agent={agent} />
             {ids ? (
-              ids
-                .split(" ")
-                .map((run) =>
-                  run.includes(",") ? (
-                    <Steps key={run.split(",")[0]} agent={agent} ids={run} />
-                  ) : (
-                    <Row key={run} agent={agent} id={run} />
-                  ),
-                )
+              ids.split(" ").map((run) =>
+                // a run of steps is one line from its first step on: a step that joins it keeps the line in place
+                run.startsWith("~") ? (
+                  <Steps key={run.slice(1).split(",")[0]} agent={agent} ids={run.slice(1)} />
+                ) : (
+                  <Row key={run} agent={agent} id={run} />
+                ),
+              )
             ) : feed ? (
               <Empty>
                 <EmptyHeader>
@@ -415,6 +440,9 @@ export function Newest({ agent, away }: { agent: string; away: boolean }) {
   ) : null;
 }
 
+/** The items that are one line of type: a step. */
+const steps = new Set<Line["item"]["type"]>(["tool_call", "reasoning"]);
+
 /**
  * One line; it draws again only when its own item changes. Off screen, the browser skips it; a line with a menu open
  * (rewind, fork) is drawn whole, since the skip's containment would paint the next line over the menu.
@@ -425,10 +453,11 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
     case "gone":
       return null;
     case "plain":
+      // off screen, a step's line is held at about its one line of type, a message's at about three
       return (
         <div
           data-at={id}
-          className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
+          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1.25rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           <Plain line={view.line} />
         </div>
@@ -448,7 +477,11 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
   }
 });
 
-/** A run of the agent's steps as one line: how many, which tools; a tap opens each. Closed, the browser lays out none. */
+/**
+ * A run of the agent's steps as one line, from its first step on: how many, which tools; a tap opens each. A step that
+ * joins it changes only its words, on one line that never wraps, so nothing moves and an open run stays open. Closed,
+ * the browser lays out none.
+ */
 export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: string }) {
   const said = useData(stepsOf({ agent, ids }));
   return (
@@ -458,7 +491,7 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
-        {said}
+        <span className="min-w-0 truncate">{said}</span>
       </summary>
       <div className="mt-2 flex flex-col gap-3 border-l pl-3">
         {ids.split(",").map((id) => (
