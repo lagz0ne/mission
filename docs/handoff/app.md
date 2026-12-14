@@ -335,6 +335,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   folded), icons tinted by state (7995d14); wide, it folds right to a strip with its progress (215781f, `briefOpen`
   kept in localStorage). Legs under a leg (mission/depth's `under`, `waits` in the contract) follow it on a rail,
   the parent with its tally, a leg not done with what it waits on (leg brief-branch).
+- The menu's order (12-14): kept by the server (src/board/order.server.ts: APP_STATE_DIR/menu-order.json, else the
+  user's config folder in production), live in each tab (`menus.live`, `menus.api`); groups by project, moves by
+  drag or Alt+Shift+Up/Down (src/chats/menu-groups.tsx); a mission not in it yet goes first (17ad35e, 185875d).
+  The Menu does not use it yet (leg menu-groups).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -387,6 +391,11 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - tinker/react-state: no useState or useEffect in page code; a panel's open state is a cell (`shell.panel`).
 - A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
   run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
+- Paseo closes an idle agent's runtime after 60 minutes (its idle runtime cleanup): status `closed`, not archived,
+  and a message wakes it. A closed lead is still the lead; only an archived one is gone, and archived agents leave
+  the daemon's list (08d5c51). Do not filter leads by status.
+- Offload (work/perf, 12-14): one full check per change; single test files before it; screenshots and every
+  browser or vitest run through offload too, never on this box.
 
 ## Start here
 1. Read this file and the mission page.
