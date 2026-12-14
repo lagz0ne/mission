@@ -83,6 +83,7 @@ push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}
 shell.keptActiveDays value writes{shell.activeDays}
+shell.keptBrief value writes{shell.briefOpen}
 shell.keptFaces value writes{shell.codeFace,shell.textFace}
 shell.keptFaces value writes{shell.codeFace}
 shell.keptFaces value writes{}
@@ -90,6 +91,7 @@ shell.keptMenu value writes{shell.menu}
 shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}
+shell.setBrief value writes{shell.briefOpen}
 shell.setCodeFace value writes{shell.codeFace}
 shell.setMenu value writes{shell.menu}
 shell.setOlder value writes{shell.older}

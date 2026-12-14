@@ -163,3 +163,27 @@ test("wide, the missions menu is auto at first; shut is kept for the next start,
   expect(next.resolve(again.menu).get()).toBe("auto");
   await next.close();
 });
+
+test("a lead's brief, wide, is open at first; folded is kept for the next start", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = shell({ store });
+  const tab = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), first] })
+    .ready;
+  expect(tab.resolve(first.briefOpen).get()).toBe(true);
+  expect(await tab.run(first.setBrief, { input: false })).toBe(false);
+  expect(kept.get("mission.brief")).toBe("folded");
+  await tab.close();
+
+  const again = shell({ store });
+  const next = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), again] })
+    .ready;
+  expect(next.resolve(again.briefOpen).get()).toBe(false);
+  expect(await next.run(again.setBrief, { input: true })).toBe(true);
+  expect(kept.get("mission.brief")).toBe("open");
+  expect(await next.run(again.keptBrief)).toBe(true);
+  await next.close();
+});

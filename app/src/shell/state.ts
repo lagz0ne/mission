@@ -136,6 +136,35 @@ export const keptMenu = operation({
   },
 });
 
+/** A lead's brief, wide: open beside its chat, or folded to a strip at the right edge (false); the tab keeps it. */
+export const briefOpen = data({ label: "shell.briefOpen", initial: true });
+
+/** Where the tab keeps the brief folded or open. */
+export const briefKey = "mission.brief";
+
+/** Opens or folds a lead's brief, wide (the human, 12-14: "the mission detail should also be collapsable to the right"). */
+export const setBrief = operation({
+  label: "shell.setBrief",
+  input: z.boolean(),
+  depends: { open: briefOpen.controller, store: store.optional },
+  run: ({ open, store }, { input }) => {
+    open.set(input);
+    if (store.present) store.value.setItem(briefKey, input ? "open" : "folded");
+    return input;
+  },
+});
+
+/** The brief the tab kept, read at the start: folded, or open. */
+export const keptBrief = operation({
+  label: "shell.keptBrief",
+  depends: { open: briefOpen.controller, store: store.optional },
+  run: ({ open, store }) => {
+    const value = !(store.present && store.value.getItem(briefKey) === "folded");
+    open.set(value);
+    return value;
+  },
+});
+
 /** The ⌘K palette: open or shut. */
 export const palette = data({ label: "shell.palette", initial: false });
 

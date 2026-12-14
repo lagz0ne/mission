@@ -53,6 +53,13 @@
   }
 }
 
+/* A lead's brief folded, wide (src/chats/mission-chat.tsx, BriefPane and BriefStrip): only its strip shows. */
+@container mission (width >= 58rem) {
+  [data-brief-pane][data-folded] > :not([data-brief-strip]) {
+    display: none;
+  }
+}
+
 /* Find in a chat: the match's words (src/paseo/chat-screen.tsx, marks). */
 ::highlight(find) {
   background-color: color-mix(in oklab, var(--primary) 35%, transparent);

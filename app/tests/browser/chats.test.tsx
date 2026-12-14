@@ -22,7 +22,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { Rail } from "@/shell/rail";
-import { keepChat, lastChatKey, menuKey, setActiveDays, setMenu } from "@/shell/state";
+import { briefKey, keepChat, lastChatKey, menuKey, setActiveDays, setMenu } from "@/shell/state";
 
 import "@/style.css";
 
@@ -818,4 +818,38 @@ test("the brief in three groups: Blockers, In progress (now first, then not yet 
   expect(new Set(fills).size).toBe(3);
 
   await close();
+});
+
+test("wide, a lead's brief folds to the right: a strip at the edge, its progress upright, faintly in the primary; a tap opens it", async () => {
+  localStorage.removeItem(briefKey);
+  await browser.viewport(1440, 900);
+  const { element, close } = await open("/m/mission/app", true);
+  const pane = () => element.querySelector("[data-brief-pane]");
+  const strip = () => element.querySelector<HTMLElement>("[data-brief-strip]");
+  const width = (node: Element | null | undefined) => node?.getBoundingClientRect().width ?? 0;
+  const shows = (node: Element | null | undefined) => (node ? getComputedStyle(node).display !== "none" : false);
+
+  await expect.poll(() => width(pane())).toBe(448);
+  expect(strip()).toBeNull();
+  await act(async () => element.querySelector<HTMLElement>("[data-head] [aria-label='Fold the brief']")?.click());
+
+  // folded: a strip at the right edge, the chat takes the rest; its progress reads upright
+  expect(width(pane())).toBe(40);
+  expect(shows(strip())).toBe(true);
+  expect(shows(element.querySelector("[data-head]"))).toBe(false);
+  expect(width(element.querySelector("[data-chat-pane]"))).toBe(1440 - 48 - 40);
+  expect(strip()?.getAttribute("aria-label")).toBe("Open the brief");
+  expect(strip()?.querySelector("[data-strip-done]")?.textContent).toBe("1 of 2");
+  expect(getComputedStyle(strip()?.querySelector("[data-strip-done]") ?? document.body).writingMode).toBe("vertical-rl");
+  expect(getComputedStyle(strip() ?? document.body).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+  expect(localStorage.getItem(briefKey)).toBe("folded");
+
+  // a tap on the strip opens it again
+  await act(async () => strip()?.click());
+  expect(width(pane())).toBe(448);
+  expect(strip()).toBeNull();
+
+  localStorage.removeItem(briefKey);
+  await close();
+  await browser.viewport(414, 896);
 });

@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Menu as MenuIcon,
   PanelRight,
+  PanelRightClose,
+  PanelRightOpen,
   ScrollText,
   SlidersHorizontal,
 } from "lucide-react";
@@ -20,7 +22,19 @@ import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import { marks, toggleFind } from "@/paseo/find";
-import { activeDays, chat, menu, older, panel, setChat, setMenu, setOlder, setPanel } from "@/shell/state";
+import {
+  activeDays,
+  briefOpen,
+  chat,
+  menu,
+  older,
+  panel,
+  setBrief,
+  setChat,
+  setMenu,
+  setOlder,
+  setPanel,
+} from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
 
@@ -40,8 +54,9 @@ import { swipe } from "./swipe";
 type Key = { project: string; slug: string };
 
 /** How far the road is: the legs done of all, the bar under it. Docked over what scrolls (BriefPane). */
-function Head({ project, slug }: Key) {
+function Head({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
+  const fold = useRun(setBrief);
   // its rows are there before the mission is read, so nothing under it moves
   if (!mission) return <div data-head className="h-13 shrink-0 border-b bg-card" />;
 
@@ -52,8 +67,22 @@ function Head({ project, slug }: Key) {
       <div className="mx-auto flex h-full w-full max-w-2xl flex-col justify-center gap-2 px-6 max-sm:px-4">
         <span className="flex items-center justify-between font-mono text-xs text-muted-foreground">
           <span>Progress</span>
-          <span className="text-foreground tabular-nums">
-            {done} of {total}
+          <span className="flex items-center gap-1.5">
+            <span className="text-foreground tabular-nums">
+              {done} of {total}
+            </span>
+            {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
+            {lead ? (
+              <button
+                type="button"
+                aria-label="Fold the brief"
+                title="Fold the brief"
+                onClick={() => fold.run({ input: false })}
+                className="-mr-1.5 hidden size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground @min-[58rem]/mission:grid"
+              >
+                <PanelRightClose className="size-3.5" />
+              </button>
+            ) : null}
           </span>
         </span>
         <Bar legs={mission.legs} />
@@ -301,6 +330,49 @@ function ChatPane({ lead }: { lead: string }) {
 }
 
 /**
+ * A lead's brief folded, wide (the human, 12-14: "the mission detail should also be collapsable to the right, when
+ * collapsed to the right, it'll vertical and showing the progress, highlight in faded primary color to the side
+ * panel"): a strip at the right edge, faintly in the primary; how far, upright, and as a bar that fills down; the asks
+ * as a red count. A tap opens the brief again. Open, or no lead: nothing.
+ */
+function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
+  const open = useData(briefOpen);
+  const unfold = useRun(setBrief);
+  const mission = useData(board.live.missions.of({ project, slug }));
+  if (open || !lead || !mission) return null;
+
+  const total = mission.legs.filter((leg) => leg.state !== "cut").length;
+  const done = mission.legs.filter((leg) => leg.state === "done").length;
+  const asks = mission.legs.filter((leg) => leg.state === "ask").length;
+  return (
+    <button
+      type="button"
+      data-brief-strip
+      aria-label="Open the brief"
+      title="Open the brief"
+      onClick={() => unfold.run({ input: true })}
+      className="hidden min-h-0 flex-1 flex-col items-center gap-3 bg-primary/8 py-3 text-muted-foreground hover:bg-primary/12 hover:text-foreground @min-[58rem]/mission:flex"
+    >
+      <PanelRightOpen className="size-4 shrink-0" />
+      <span data-strip-done className="font-mono text-xs text-foreground tabular-nums [writing-mode:vertical-rl]">
+        {done} of {total}
+      </span>
+      <span aria-hidden="true" className="relative min-h-8 w-1 flex-1 overflow-hidden rounded-full bg-muted">
+        <span
+          className="absolute inset-x-0 top-0 rounded-full bg-foreground"
+          style={{ height: `${(done / total) * 100 || 0}%` }}
+        />
+      </span>
+      {asks ? (
+        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-signal font-mono text-[10px] text-signal-foreground">
+          {asks}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/**
  * The brief to skim; with a lead, beside its chat (a column of its own when wide). Docked, so it is no long page (the
  * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): how far at
  * its head; at its foot the road in a line, and with no lead what to do with the mission (src/chats/admin.tsx). Only
@@ -308,19 +380,23 @@ function ChatPane({ lead }: { lead: string }) {
  */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
+  const open = useData(briefOpen);
   return (
     <section
       data-brief-pane
       aria-label="Brief"
+      // folded, wide: only its strip shows (style.css), 2.5rem at the right edge
+      data-folded={Boolean(lead) && !open ? "" : undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        lead && "@min-[58rem]/mission:w-md @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card",
+        lead && "@min-[58rem]/mission:w-md @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card @min-[58rem]/mission:data-folded:w-10",
         // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
         lead && "@max-[58rem]/mission:absolute @max-[58rem]/mission:inset-y-0 @max-[58rem]/mission:right-0 @max-[58rem]/mission:left-14 @max-[58rem]/mission:transition-[visibility] @max-[58rem]/mission:duration-200",
         lead && shown && "@max-[58rem]/mission:invisible",
       )}
     >
-      <Head project={project} slug={slug} />
+      <BriefStrip project={project} slug={slug} lead={lead} />
+      <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
           <MissionSpace project={project} slug={slug} />

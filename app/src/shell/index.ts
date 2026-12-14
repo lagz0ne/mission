@@ -3,11 +3,13 @@ import { capsule } from "@tinkered/core";
 import { codeFace, keptFaces, setCodeFace, setTextFace, textFace } from "./fonts";
 import {
   activeDays,
+  briefOpen,
   chat,
   dark,
   flipPalette,
   keepChat,
   keptActiveDays,
+  keptBrief,
   keptMenu,
   keptTheme,
   menu,
@@ -19,6 +21,7 @@ import {
   setActiveDays,
   setOlder,
   setPalette,
+  setBrief,
   setChat,
   setMenu,
   setPanel,
@@ -55,6 +58,9 @@ export const shell = capsule({
     menu,
     setMenu,
     keptMenu,
+    briefOpen,
+    setBrief,
+    keptBrief,
     textFace,
     codeFace,
     setTextFace,
@@ -69,6 +75,7 @@ export const shell = capsule({
       await run(keptTheme, {}, { role: "handler", explain: "The kept theme" });
       await run(keptActiveDays, {}, { role: "handler", explain: "The kept active days" });
       await run(keptMenu, {}, { role: "handler", explain: "The kept missions menu" });
+      await run(keptBrief, {}, { role: "handler", explain: "The kept brief" });
 
       // the faces the tab kept: the page names them already (cmds/index.html), the cells follow
       await run(keptFaces, {}, { role: "handler", explain: "The kept faces" });
