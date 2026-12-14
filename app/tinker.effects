@@ -1,4 +1,7 @@
 # tinker.effects 1
+board.order.kept value writes{board.order}
+board.order.kept value writes{}
+board.order.set value writes{board.order}
 first.page value writes{}
 gate.guard refused writes{}
 gate.guard value writes{}

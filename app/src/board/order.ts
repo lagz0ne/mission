@@ -1,0 +1,120 @@
+import { capsule, data, operation, remoteData, resource, rpc } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { activeDays, older } from "@/shell/state";
+
+import { type Mission } from "./contract";
+import { board } from "./index";
+
+// The missions menu's order (the human, 12-14: "Categorized the menu mission by project, static position and can change
+// position"). As Slack's sidebar sections and Linear's: the missions in groups by project, each at a place that stays
+// while they work (no sort by what moved last, so no row jumps), and the human moves a mission in its project, or a
+// project, where they want. The server keeps the order (order.server.ts), so the phone and the desk show the same one.
+// A project or a mission not in it yet goes after the ones that are, by name.
+
+/** The order: the projects as the human set them, and each project's missions. */
+export const menuOrder = z.object({
+  projects: z.array(z.string()),
+  missions: z.record(z.string(), z.array(z.string())),
+});
+
+export type MenuOrder = z.infer<typeof menuOrder>;
+
+/** The order the server keeps, live in each tab. */
+export const order = data<MenuOrder>({ label: "board.order", initial: { projects: [], missions: {} } });
+
+/** The order, live: the server serves it, each tab reads it. */
+export const orderLive = remoteData({ order });
+
+/** A new order for the server to keep; it answers with the order it keeps. */
+export const orderApi = rpc({ "order.set": { input: menuOrder, output: menuOrder } });
+
+/** The menu's order: the live cell and the call that sets it (`menus.live`, `menus.api`). */
+export const menus = capsule({ label: "menus", exports: { live: orderLive, api: orderApi } });
+
+/** One project's missions in the menu, by slug. */
+export type Group = { project: string; missions: string[] };
+
+/** Sorts what is shown by the kept order: the projects, then each project's missions; the rest after, by name. */
+export const ordered = resource({
+  label: "board.order.view",
+  depends: {},
+  factory: () => ({
+    groups: (all: readonly Mission[], kept: MenuOrder): Group[] =>
+      [...new Set(all.filter((one) => !one.retired).map((one) => one.project))]
+        .sort(
+          (a, b) =>
+            (kept.projects.indexOf(a) + 1 || Infinity) - (kept.projects.indexOf(b) + 1 || Infinity) ||
+            a.localeCompare(b),
+        )
+        .map((project) => ({
+          project,
+          missions: all
+            .filter((one) => one.project === project && !one.retired)
+            .map((one) => one.slug)
+            .sort(
+              (a, b) =>
+                ((kept.missions[project] ?? []).indexOf(a) + 1 || Infinity) -
+                  ((kept.missions[project] ?? []).indexOf(b) + 1 || Infinity) || a.localeCompare(b),
+            ),
+        })),
+  }),
+});
+
+const all = board.live.missions.where({});
+
+/**
+ * The menu's groups: the active missions in theirs (a step in the tab's active days, Settings), then, when the older
+ * ones are shown, theirs under the older row. A group with none is left out.
+ */
+export const groupsOf = resource({
+  label: "board.order.groups",
+  config: {},
+  depends: { rows: all, kept: orderLive.order, days: activeDays, wide: older, ordered },
+  factory: ({ rows, kept, days, wide, ordered }) => {
+    const missions = [...rows.get()];
+    const newest = Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
+    const since = new Date(newest - days * 86_400_000).toISOString();
+    const fresh = new Set(missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`));
+    const groups = ordered.groups(missions, kept.get());
+
+    const active = groups
+      .map((one) => ({ ...one, missions: one.missions.filter((slug) => fresh.has(`${one.project}/${slug}`)) }))
+      .filter((one) => one.missions.length > 0);
+    const quiet = groups
+      .map((one) => ({ ...one, missions: one.missions.filter((slug) => !fresh.has(`${one.project}/${slug}`)) }))
+      .filter((one) => one.missions.length > 0);
+    return { active, older: wide ? quiet : [], hidden: quiet.reduce((sum, one) => sum + one.missions.length, 0) };
+  },
+});
+
+/** A mission to a place in its project (0 is the top; past the end is the end). The server keeps the new order. */
+export const moveMission = operation({
+  label: "board.order.moveMission",
+  input: z.object({ project: z.string(), slug: z.string(), to: z.number() }),
+  depends: { rows: all, kept: orderLive.order, ordered, set: orderApi["order.set"] },
+  run: async ({ rows, kept, ordered, set }, { input }) => {
+    const groups = ordered.groups([...rows.get()], kept.get());
+    const missions = Object.fromEntries(groups.map((one) => [one.project, one.missions]));
+    const list = (missions[input.project] ?? []).filter((one) => one !== input.slug);
+    list.splice(Math.max(0, Math.min(list.length, input.to)), 0, input.slug);
+
+    const projects = groups.map((one) => one.project);
+    return set.run({ input: { projects, missions: { ...missions, [input.project]: list } } });
+  },
+});
+
+/** A project to a place among the projects (0 is the top). The server keeps the new order. */
+export const moveProject = operation({
+  label: "board.order.moveProject",
+  input: z.object({ project: z.string(), to: z.number() }),
+  depends: { rows: all, kept: orderLive.order, ordered, set: orderApi["order.set"] },
+  run: async ({ rows, kept, ordered, set }, { input }) => {
+    const groups = ordered.groups([...rows.get()], kept.get());
+    const projects = groups.map((one) => one.project).filter((one) => one !== input.project);
+    projects.splice(Math.max(0, Math.min(projects.length, input.to)), 0, input.project);
+
+    const missions = Object.fromEntries(groups.map((one) => [one.project, one.missions]));
+    return set.run({ input: { projects, missions } });
+  },
+});

@@ -12,6 +12,8 @@ import { telemetry } from "~/components/telemetry/index.server";
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
 import { missionLife } from "@/board/lifecycle.server";
+import { menus } from "@/board/order";
+import { orderServer } from "@/board/order.server";
 import { missionPage } from "@/board/page.server";
 import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
@@ -85,6 +87,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     services: [
       board.api,
       board.live,
+      menus.api,
+      menus.live,
       bridge.api,
       bridge.live,
       push.api,
@@ -122,6 +126,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL });
   const pushed = pushServer({ env });
+  // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
+  const ordered = orderServer({ env });
   const inspected = inspectServer({ env });
   const app = createScope({
     signal,
@@ -156,6 +162,10 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       }),
       // The live board: the missions, written as the ledgers change, read by each tab.
       board.live({ serve: true, onStart }),
+      // The menu's order: live in each tab, set by a move in any of them.
+      ordered,
+      menus.api({ implement: { "order.set": ordered.set }, onStart }),
+      menus.live({ serve: true, onStart }),
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
       bridge.api({

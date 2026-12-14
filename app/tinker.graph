@@ -1,6 +1,10 @@
 # tinker.graph 4
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.answered.get} writes{board.answered.set} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer if if paseo.chat.say ?:} own{3} depth{3} reach{5} weight{20}
 board.newMission exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run} own{0} depth{0} reach{1} weight{0}
+board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
+board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
+board.order.moveProject exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map .filter .map ?} own{0} depth{1} reach{0} weight{0}
+board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.file} tree{if} own{1} depth{1} reach{0} weight{1}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/project.add,board.project.place} uses{} tree{board.project.place if board.api/project.add if .filter} own{2} depth{1} reach{3} weight{5}
 board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if if} own{3} depth{1} reach{1} weight{3}
@@ -141,6 +145,8 @@ view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.p
 view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat,shell.setPanel}
 view src/chats/admin.tsx#Admin reads{board.missions.of} runs{board.api/mission.run,board.retire,shell.setPanel}
 view src/chats/admin.tsx#WorktreeAction reads{?} runs{board.api/mission.run}
+view src/chats/menu-groups.tsx#MissionItem reads{} runs{board.order.moveMission}
+view src/chats/menu-groups.tsx#ProjectGroup reads{} runs{board.order.moveProject}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOpen.get} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
@@ -231,6 +237,7 @@ capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.order.server exports{kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
 capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule build.live.wire exports{answer=remoteData.answer,build=build.live.wire/build,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
@@ -245,6 +252,10 @@ capsule inspect.live.wire exports{answer=remoteData.answer,inspectAsks.ask=inspe
 capsule inspect.server exports{answer=inspect.answer.take,ask=inspect.ask,listener=inspect.listener} governs{} config{env} hooks{start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule lifecycle exports{run=lifecycle.run} governs{} config{cli} hooks{}
+capsule menus exports{api=menus.api,live=menus.live} governs{} config{} hooks{}
+capsule menus.api exports{answer=rpc.answer,order.set=menus.api/order.set,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule menus.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,order=board.order,states=remoteData.states} governs{order} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule menus.live.wire exports{answer=remoteData.answer,order=menus.live.wire/order,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule page exports{add=page.addProject,projects=page.projects,read=page.read} governs{} config{env,host,ledgers} hooks{}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
@@ -256,6 +267,7 @@ capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panel=shell.panel,panes=shell.panes,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setPanel=shell.setPanel,setTextFace=shell.setTextFace,setTip=shell.setTip,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
+hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
@@ -268,4 +280,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{77} lines{10881}
+outside tests files{79} lines{11088}
