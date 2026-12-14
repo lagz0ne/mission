@@ -240,6 +240,18 @@ const reading = resource({
         held.frame ||= requestAnimationFrame(self.mark);
       },
 
+      // a tap on a fold (a sub-agent's card, a run of steps), scrolled up: the reversed list would grow it upward, under
+      // the finger (b-card-shift); its line is held instead, so it opens downward and only what is newer moves
+      tap: (event: Event) => {
+        const scroller = held.scroller;
+        const line = event.target instanceof Element ? event.target.closest("summary") : null;
+        if (!scroller || !line || !scroller.contains(line) || scroller.scrollTop >= -1) return;
+
+        cancelAnimationFrame(held.frame);
+        held.frame = 0;
+        held.lines = [{ line, top: self.place(line) }];
+      },
+
       // the list grew: the first held line still in the page goes back to its place; the scroller resized, or no held
       // line is left: the places are taken again
       keep: (changed: ResizeObserverEntry[]) => {
@@ -270,8 +282,11 @@ const reading = resource({
         if (scroller.firstElementChild) watch.observe(scroller.firstElementChild);
 
         scroller.addEventListener("scroll", self.soon, { passive: true });
+        // before the fold toggles: its place is taken as the tap finds it
+        scroller.addEventListener("click", self.tap, { capture: true });
         return () => {
           scroller.removeEventListener("scroll", self.soon);
+          scroller.removeEventListener("click", self.tap, { capture: true });
           cancelAnimationFrame(held.frame);
           held.frame = 0;
 
