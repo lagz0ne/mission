@@ -42,6 +42,7 @@ cmd.rules value writes{}
 cmd.send value writes{}
 cmd.start value writes{}
 cmd.status value writes{}
+cmd.term value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
 ctx.actor value writes{}
@@ -56,6 +57,12 @@ ctx.scope value writes{}
 ctx.split value writes{}
 ctx.worktreeMade value writes{}
 ctx.worktreeOf value writes{}
+daemon.carriedConfig value writes{}
+daemon.childEnv value writes{}
+daemon.cmd value writes{}
+daemon.homeConfig value writes{}
+daemon.nodeOk value writes{}
+daemon.prepare value writes{}
 doctor.audit value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
@@ -68,6 +75,7 @@ lead.mtag value writes{}
 lead.nextGen value writes{}
 lead.noHandoff value writes{}
 lead.one value writes{}
+lead.session value writes{}
 lead.spawn value writes{}
 lead.taken value writes{}
 lead.unlanded value writes{}
@@ -92,6 +100,12 @@ ledger.road value writes{}
 ledger.roadShort value writes{}
 ledger.runCheck value writes{}
 ledger.show value writes{}
+mcp.answer value writes{}
+mcp.argv value writes{}
+mcp.handle value writes{}
+mcp.line value writes{}
+mcp.serve value writes{}
+mcp.wrong value writes{}
 mission.main value writes{mission.caller}
 mission.main value writes{}
 rules.takeover value writes{}
@@ -99,6 +113,7 @@ rules.text value writes{}
 telemetry.batch value writes{}
 telemetry.record value writes{}
 telemetry.ship value writes{}
+term.options value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}

@@ -7,7 +7,24 @@ import { join, relative } from "node:path";
 
 import { spawnSync } from "node:child_process";
 
-import { carriedConfig, childEnv, daemonCmd, homeConfig, MARK, nodeOk, PIN, type Ran, RUNNER, type Runner, runNode, USAGE_DAEMON } from "../cmds/daemon.ts";
+import { createScope, type Operation } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { exits } from "@tinkered/cli/test";
+
+import { type DaemonWhere, daemonTool, type Io, MARK, PIN, type Ran, RUNNER, type Runner, USAGE_DAEMON } from "../cmds/daemon.ts";
+
+/** one operation of mission daemon, through a scope of its own, with a made-up runner and io when given */
+const through = async <T, I>(op: Operation.Handle<T, I>, input: I, io?: Io, run?: Runner): Promise<Awaited<T>> => {
+  const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [...(io ? [preset(daemonTool.io, () => io)] : []), ...(run ? [preset(daemonTool.runner, () => run)] : [])] }).ready;
+  try { return await s.run(op, { input }); } finally { await s.close(); }
+};
+const daemonCmd = (argv: string[], where: DaemonWhere, env: Record<string, string | undefined>, io: Io, run: Runner) => through(daemonTool.cmd, { argv, where, env }, io, run);
+const homeConfig = (home: string) => through(daemonTool.homeConfig, home);
+const carriedConfig = (home: string, live: Record<string, unknown>, mine: Record<string, unknown> = {}) => through(daemonTool.carriedConfig, { home, live, mine });
+const childEnv = (env: Record<string, string | undefined>) => through(daemonTool.childEnv, env);
+const nodeOk = (version: string) => through(daemonTool.nodeOk, version);
+/** the real runner */
+const runNode: Runner = async (...a) => { const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool] }).ready; try { return await s.resolve(daemonTool.runner)(...a); } finally { await s.close(); } };
 
 const world = (version = PIN) => {
   const d = mkdtempSync(join(tmpdir(), "mission-daemon-"));
@@ -98,7 +115,7 @@ describe("mission daemon", () => {
     const w2 = world(), x = io();
     expect(await daemonCmd(["start"], w2, {}, x.io, fake({ ok: true }, "v20.11.0").run)).toBe(1);
     expect(x.o.err).toContain("Node v20.11.0 is too old");
-    expect([nodeOk("v22.16.0"), nodeOk("v22.15.9"), nodeOk("v23.0.0"), nodeOk("junk")]).toEqual([true, false, true, false]);
+    expect([await nodeOk("v22.16.0"), await nodeOk("v22.15.9"), await nodeOk("v23.0.0"), await nodeOk("junk")]).toEqual([true, false, true, false]);
   });
   test("start makes a private, marked home with its config, runs in the server folder, prints the pid and the socket", async () => {
     const w = world(), { o, io: i } = io(), f = fake({ ok: true, spawned: true, pid: 42, listen: "/h/paseo.sock" });
@@ -106,7 +123,7 @@ describe("mission daemon", () => {
     expect(o.out).toBe("daemon: started · pid 42 · /h/paseo.sock\n");
     expect(statSync(w.home).mode & 0o777).toBe(0o700);
     expect(existsSync(join(w.home, MARK))).toBe(true);
-    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(await homeConfig(w.home));
     const r = f.calls[1];
     expect(r.cwd).toBe(w.server);
     expect(r.args.slice(3)).toEqual(["start", w.home, join(w.server, "node_modules", "@getpaseo", "server", "dist", "scripts", "supervisor-entrypoint.js"), "300000", ""]);
@@ -177,10 +194,10 @@ describe("mission daemon", () => {
   test("no live config: the home config of its own, kept as before; the home itself, or a live config that is no JSON, is not carried", async () => {
     const w = world(), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
     expect(await daemonCmd(["start"], { ...w, from: join(w.home, "..", "none") }, {}, io().io, f.run)).toBe(0);
-    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(await homeConfig(w.home));
     // from the home itself (PASEO_HOME of a lead on Mission's daemon): nothing to carry, the config stays
     expect(await daemonCmd(["start"], { ...w, from: w.home }, {}, io().io, f.run)).toBe(0);
-    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(await homeConfig(w.home));
     const bad = join(w.home, "..", "bad");
     mkdirSync(bad, { recursive: true });
     writeFileSync(join(bad, "config.json"), "{ not json");
@@ -189,8 +206,8 @@ describe("mission daemon", () => {
     expect(o.err).toContain(`cannot carry ${join(bad, "config.json")}`);
     expect(readFileSync(join(w.home, "config.json"), "utf8")).toBe(before);
   });
-  test("all else carries (a system prompt, speech providers); the host names, the password, the log, the worktrees and the socket do not", () => {
-    const got = carriedConfig("/h", { daemon: { auth: { password: "x" }, appendSystemPrompt: "p", hostnames: ["a"], allowedHosts: true, trustedProxies: ["b"], listen: "0.0.0.0:1" }, providers: { speech: 1 }, log: { file: "/live/daemon.log" }, worktrees: { root: "/w" } });
+  test("all else carries (a system prompt, speech providers); the host names, the password, the log, the worktrees and the socket do not", async () => {
+    const got = await carriedConfig("/h", { daemon: { auth: { password: "x" }, appendSystemPrompt: "p", hostnames: ["a"], allowedHosts: true, trustedProxies: ["b"], listen: "0.0.0.0:1" }, providers: { speech: 1 }, log: { file: "/live/daemon.log" }, worktrees: { root: "/w" } });
     expect(got).toEqual({
       version: 1,
       daemon: { appendSystemPrompt: "p", listen: "unix:///h/paseo.sock" },
@@ -199,7 +216,7 @@ describe("mission daemon", () => {
       agents: { skills: { selection: { mode: "custom", skills: [] } } },
     });
     // a daemon part that is no object: Mission's socket only
-    expect((carriedConfig("/h", { daemon: "x" }).daemon)).toEqual({ listen: "unix:///h/paseo.sock" });
+    expect((await carriedConfig("/h", { daemon: "x" })).daemon).toEqual({ listen: "unix:///h/paseo.sock" });
   });
   test("Mission's own parts of the home's config stay (a password set on it); a check folder a killed start left goes", async () => {
     const w = world(), from = join(w.home, "..", "live"), ok = fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run;
@@ -282,7 +299,7 @@ describe("mission daemon", () => {
     expect(readFileSync(join(w.home, "config.json"), "utf8")).toContain("TOKEN");
     rmSync(join(from, "config.json"));
     expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
-    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(await homeConfig(w.home));
     expect(existsSync(join(w.home, "plugin-settings"))).toBe(false);
     expect(readdirSync(w.home).filter((n) => !["config.json", MARK, ".config-started"].includes(n))).toEqual([]);
     // and from then on the user's own config stays
@@ -291,15 +308,15 @@ describe("mission daemon", () => {
     expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
     expect(readFileSync(join(w.home, "config.json"), "utf8")).toBe(mine);
   });
-  test("the home config: a socket in the home, nothing that reaches out, no skill sync", () => {
-    expect(homeConfig("/h")).toEqual({
+  test("the home config: a socket in the home, nothing that reaches out, no skill sync", async () => {
+    expect(await homeConfig("/h")).toEqual({
       version: 1,
       daemon: { listen: "unix:///h/paseo.sock", relay: { enabled: false } },
       features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
       agents: { skills: { selection: { mode: "custom", skills: [] } } },
     });
   });
-  test("the child's environment: no marks of the caller's session, its logins kept", () => {
+  test("the child's environment: no marks of the caller's session, its logins kept", async () => {
     // the marks seen in a lead's session (12-14)
     const marks = ["PASEO_AGENT_ID", "PASEO_AGENT_CWD", "PASEO_WORKSPACE_ID", "PASEO_LISTEN", "MISSION_CONFIG", "TASK_ACTOR", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT", "CLAUDE_AGENT_SDK_VERSION",
       "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_CHILD_SESSION",
@@ -307,7 +324,7 @@ describe("mission daemon", () => {
       "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS"];
     const keep = { HOME: "/h", PATH: "/bin", PASEOX: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1",
       CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_CLIENT_CERT: "/c", CLAUDE_CODE_CLIENT_KEY: "/k", ANTHROPIC_API_KEY: "k" };
-    expect(childEnv({ ...keep, ...Object.fromEntries(marks.map((m) => [m, "x"])) })).toEqual(keep);
+    expect(await childEnv({ ...keep, ...Object.fromEntries(marks.map((m) => [m, "x"])) })).toEqual(keep);
   });
   test("the config word daemon: own points the command line at Mission's daemon; left out, at paseoHome as before", () => {
     const d = mkdtempSync(join(tmpdir(), "mission-switch-")), main = join(import.meta.dir, "..", "cmds", "mission.ts");

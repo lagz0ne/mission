@@ -6,13 +6,32 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { handle, INSTRUCTIONS, type Run, serveMcp, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { createScope } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { exits } from "@tinkered/cli/test";
+
+import { INSTRUCTIONS, mcpTool, type Msg, type Run, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+
+/** a scope of the server's own, with a made-up run, and the answers to write when given */
+const scoped = (run: Run, write?: (s: string) => void) => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), mcpTool], presets: [preset(mcpTool.runner, () => run), ...(write ? [preset(mcpTool.wire, () => ({ write, flushed: () => Promise.resolve() }))] : [])] }).ready;
+const handle = async (m: Msg, run: Run, env: Record<string, string | undefined>, signal?: AbortSignal) => {
+  const s = await scoped(run);
+  try { return await s.run(mcpTool.handle, { input: { m, env, signal } }); } finally { await s.close(); }
+};
+const serveMcp = async (o: { input: AsyncIterable<Buffer | string>; write: (s: string) => void; run: Run; env: Record<string, string | undefined> }) => {
+  const s = await scoped(o.run, o.write);
+  try { return await s.run(mcpTool.serve, { input: { input: o.input, env: o.env } }); } finally { await s.close(); }
+};
 
 const fake = (code = 0, out = "ok\n", err = "") => { const calls: string[][] = []; const run: Run = async (argv) => { calls.push(argv); return { code, out, err }; }; return { run, calls }; };
 const call = (name: string, args: object, id = 1) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
 const AGENT = { PASEO_AGENT_ID: "a1" };
 
 describe("mission mcp: the messages", () => {
+  test("each tool runs the command of its own name", async () => {
+    const s = await scoped(fake().run);
+    try { for (const t of TOOLS) expect((await s.run(mcpTool.argv, { input: { name: t.name, a: {} } }))[0]).toBe(t.name); } finally { await s.close(); }
+  });
   test("initialize: the version the client asks when we speak it, else the newest; tools; the instructions", async () => {
     const f = fake();
     const a: any = await handle({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } }, f.run, AGENT);

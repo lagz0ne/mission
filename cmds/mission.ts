@@ -9,8 +9,8 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { daemonPort } from "../server/daemon-port.ts";
-import { daemonCmd } from "./daemon.ts";
-import { serveMcp } from "./mcp.ts";
+import { daemonTool } from "./daemon.ts";
+import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
@@ -48,22 +48,17 @@ else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const
 // This program, as the MCP server of a lead names it: MISSION_SELF or the config word self (the installed path, which
 // stays when dist/ is built again), else the compiled bin, else bun and the script. None with PASEO_HOST: that daemon is
 // not the one the config names, so no session goes to it.
-let selfWhy = "";
-function selfCmd(): string[] {
-  if (env.PASEO_HOST) { selfWhy = "remote"; return []; }
-  const named = env.MISSION_SELF || words.self;
-  if (named) {
-    const p = named.replace(tilde, home);
-    if (isAbsolute(p) && existsSync(p)) return [p];
-    selfWhy = `self is "${named}": give the full path of the installed bin`;
-    return [];
-  }
-  const a1 = process.argv[1] ?? "";
-  if (a1.startsWith("/$bunfs/")) return [process.execPath];
-  if (/\.[cm]?[jt]s$/.test(a1)) return [process.execPath, resolve(a1)];
-  selfWhy = "set the config word self to the installed bin";
-  return [];
-}
+const named = env.MISSION_SELF || words.self, namedPath = named ? named.replace(tilde, home) : "", a1 = process.argv[1] ?? "";
+const [selfArgv, selfWhy]: [string[], string] =
+  // another daemon than the config names: no MCP server of ours goes to it
+  env.PASEO_HOST ? [[], "remote"]
+  // the path the config or MISSION_SELF names, when it is a full path that is there
+  : named ? (isAbsolute(namedPath) && existsSync(namedPath) ? [[namedPath], ""] : [[], `self is "${named}": give the full path of the installed bin`])
+  // the compiled bin
+  : a1.startsWith("/$bunfs/") ? [[process.execPath], ""]
+  // bun and the script
+  : /\.[cm]?[jt]s$/.test(a1) ? [[process.execPath, resolve(a1)], ""]
+  : [[], "set the config word self to the installed bin"];
 // mission daemon: the Paseo daemon Mission owns, in its own home (cmds/daemon.ts). The config words daemonHome,
 // daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
 const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
@@ -86,7 +81,7 @@ const cfg: Config = {
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,
-  self: selfCmd(),
+  self: selfArgv,
   selfWhy,
   configFile: file,
 };
@@ -112,11 +107,20 @@ if (bad === "" && process.argv[2] === "daemon") {
     // daemon that is this home)
     from: liveHome,
   };
-  process.exit(await daemonCmd(process.argv.slice(3), w, env, { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));
+  // a scope of its own, before the app's: the daemon needs no app
+  const live = await createScope({ capsules: [daemonTool] }).ready;
+  const code = await live.run(daemonTool.cmd, { input: { argv: process.argv.slice(3), where: w, env } });
+  await live.close();
+  process.exit(code);
 }
 
 // mission mcp: the mission tools as an MCP server on stdio (cmds/mcp.ts); each tool runs this program once
-if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) process.exit(await serveMcp({ signals: true }));
+if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
+  const live = await createScope({ capsules: [mcpTool] }).ready;
+  const code = await live.run(mcpTool.serve, { input: { signals: true } });
+  await live.close();
+  process.exit(code);
+}
 
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
 if (env.MISSION_SHIP === "1") {

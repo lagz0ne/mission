@@ -95,7 +95,7 @@ test("Mission's own daemon: the README says how to set it up, with each config w
   expect(part).toContain(`Node ${NODE_MIN.join(".")}`);
   // the tools it names are the MCP server's, all of them
   const named = /\(tools ([a-z, ]+)\)/.exec(part)?.[1]?.split(", ") ?? [];
-  expect(named).toEqual(toolList().map((t) => t.name));
+  expect(named).toEqual(toolList.map((t) => t.name));
   // the status exit codes are the command's
   const daemonSrc = readFileSync(join(ROOT, "cmds", "daemon.ts"), "utf8");
   expect(part).toContain("exit 0 running, 3 not running, 150 starting, 4 error");

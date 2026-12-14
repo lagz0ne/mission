@@ -71,14 +71,14 @@ await client.close();
 // many answers, then the end of the input, and a reader that comes late: every answer is out before the server ends
 const many = Array.from({ length: 400 }, (_, i) => JSON.stringify({ jsonrpc: "2.0", id: i, method: "tools/list" })).join("\n") + "\n";
 const p = Bun.spawn([BIN, "mcp"], { env, cwd: proj, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
-p.stdin.write(many); await p.stdin.end();
+await p.stdin.write(many); await p.stdin.end();
 await Bun.sleep(3000);
 const lines = (await new Response(p.stdout).text()).split("\n").filter((l) => l !== "").length;
 await p.exited;
 ok(lines === 400, `400 answers to a late reader: ${lines}`);
 // a signal to the server while a call runs: the call goes with it, and writes nothing after
 const q = Bun.spawn([BIN, "mcp"], { env, cwd: proj, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
-q.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "open", arguments: { mission: "demo/one", stream: "s4", text: "killed", check: "sleep 44.25" } } }) + "\n");
+await q.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "open", arguments: { mission: "demo/one", stream: "s4", text: "killed", check: "sleep 44.25" } } }) + "\n");
 await Bun.sleep(1500);
 q.kill("SIGTERM");
 await q.exited;
