@@ -353,3 +353,33 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   await tab.close();
   await server.close();
 });
+
+test("mission new with no answer: after the server's time and a margin the step fails, and one that breaks says why", async () => {
+  const { server, tab, element, page, clock } = await mount();
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "held-stuck", "a goal");
+  await expect.poll(steps).toEqual(["new waiting", "lead later", "board later"]);
+
+  // the server's 120 s and a margin, with no answer: failed, with what to look at, and Start back
+  await act(async () => clock.advance(150_000));
+  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("no answer after 150 s");
+  expect(button("Start")?.disabled).toBe(false);
+
+  // a call that breaks: failed, with what the wire said (the server keeps its own error to itself)
+  await fill(form(), "boom", "a goal");
+  await expect
+    .poll(() => dialog()?.querySelector("[data-said]")?.textContent)
+    .toContain("mission new did not run");
+  expect(steps()).toEqual(["new failed", "lead later", "board later"]);
+  expect(button("Start")?.disabled).toBe(false);
+
+  held.get("held-stuck")?.({ kind: "ran", code: 0, out: "", err: "" });
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});

@@ -25,6 +25,12 @@ export type MakeStep = (typeof makeSteps)[number];
 export const slowMs = 90_000;
 
 /**
+ * How long the app waits for `mission new` to answer: the server stops the command after 120 s (cmds/server.ts), and
+ * a margin for the wire. Longer, the step fails, so Start comes back.
+ */
+export const newMs = 150_000;
+
+/**
  * The new mission being made: its step ("ready" when all are done), when that step began and how long each done one
  * took (ms, the scope's clock), whether `mission new` failed and what it said then (kept until the next Start or a
  * put away, so a failure while the dialog was shut is there when it opens), whether the step waits longer than slowMs.
@@ -176,11 +182,22 @@ export const newMission = operation({
       said: null,
       slow: false,
     });
-    const told = await life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => {
-      // a call that did not come back (the server out of reach) ends the create too, so Start comes back
-      stepTo.run({ input: { project, slug, step: "new", failed: true } });
-      throw error;
-    });
+    // a call that breaks, or no answer in newMs, fails the step too, so Start comes back
+    const late = new AbortController();
+    const told: Ran = await Promise.race([
+      life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
+        kind: "failed" as const,
+        why: `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
+      })),
+      clock.sleep(newMs, late.signal).then(
+        () => ({
+          kind: "failed" as const,
+          why: `The server gave no answer after ${newMs / 1000} s. mission new may have run all the same: look for the mission in the menu before you start it again.`,
+        }),
+        () => ({ kind: "failed" as const, why: "" }),
+      ),
+    ]);
+    late.abort();
     const answer = { ...told, project, slug };
     if (told.kind !== "ran" || told.code !== 0) {
       stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
