@@ -169,6 +169,22 @@ for (const end = Date.now() + 10000; !kept && Date.now() < end; await Bun.sleep(
 
 if (!kept) fails.push("an open with no shell kept no shell");
 
+// With no shell kept, an open of another page (the offline page itself here) keeps the shell, never that page.
+await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
+await page.goto(url + "offline.html", { waitUntil: "load" }).catch(() => undefined);
+
+let shellText = "";
+
+for (const end = Date.now() + 10000; !shellText && Date.now() < end; await Bun.sleep(250)) {
+  shellText = await page
+    .evaluate("caches.match('/').then((kept) => (kept ? kept.text() : ''))")
+    .then(String)
+    .catch(() => "");
+}
+
+if (!shellText) fails.push("an open of another page with no shell kept no shell");
+if (shellText.includes("data-offline-what")) fails.push("the offline page was kept as the shell");
+
 again.server.kill();
 await again.server.exited;
 await browser.close();
@@ -176,7 +192,7 @@ await browser.close();
 console.log(
   fails.length
     ? "check-sw: FAILED\n" + fails.join("\n")
-    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows (a 502 too), and opens the app when the server is back, which is kept",
+    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows (a 502 too), and opens the app when the server is back, which is kept; another page is never kept as the shell",
 );
 
 process.exit(fails.length ? 1 : 0);

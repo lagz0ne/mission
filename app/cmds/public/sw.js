@@ -119,17 +119,29 @@ self.addEventListener("message", (event) => {
   );
 });
 
-/** The offline page, for a page that cannot open; none kept (an older worker's install): the network's own error. */
-const offline = async () => (await caches.match(OFFLINE)) ?? Response.error();
+/**
+ * The offline page, for a page that cannot open. None kept (an older worker's install, or the install got something
+ * else): one more try to keep it, else the answer given (a proxy's 502), else the network's own error.
+ */
+const offline = async (given = Response.error()) => {
+  const kept = await caches.match(OFFLINE);
+  if (kept) return kept;
+  await keepOffline().catch(() => undefined);
+  return (await caches.match(OFFLINE)) ?? given;
+};
 
 /** A proxy in front of a server that is down or restarting (a deploy) answers one of these. */
 const gateway = (response) => [502, 503, 504].includes(response.status);
 
-/** No shell kept: the network's page, kept as the shell when it is one; no answer, or a proxy's: the offline page. */
+/**
+ * No shell kept: the network's answer; then the shell is kept again, fetched as the other callers do (this answer may
+ * be another page, an icon or a proxy's). No answer, or a proxy's error: the offline page.
+ */
 const network = async (event) => {
   const response = await fetch(event.request).catch(() => null);
-  if (!response || gateway(response)) return offline();
-  if (!out(response)) event.waitUntil(keep(response.clone()).catch(() => false));
+  if (!response) return offline();
+  if (gateway(response)) return offline(response);
+  if (response.ok) event.waitUntil(ask().then(keep).catch(() => false));
   return response;
 };
 
