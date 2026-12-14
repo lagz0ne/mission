@@ -365,6 +365,16 @@ export const keptRecents = operation({
   },
 });
 
+/** A mission's path: `/m/<project>/<slug>`. */
+export const missionPath = /^\/m\/[^/]+\/[^/]+$/;
+
+/**
+ * The router's view transition from one mission to another (the human, 12-14: "switching between missions actually
+ * should be done in a well refined animation as others"): cmds/browser.tsx types it so, and src/style.css crossfades
+ * the mission pane alone in it. No other move has one.
+ */
+export const switchType = "mission-switch";
+
 /** A mission's progress panel: open or shut. */
 export const panel = data({ label: "shell.panel", initial: false });
 

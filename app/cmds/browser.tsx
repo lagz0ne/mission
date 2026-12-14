@@ -19,7 +19,7 @@ import { routeTree } from "@/routes";
 import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
-import { lastChatKey } from "@/shell/state";
+import { lastChatKey, missionPath, switchType } from "@/shell/state";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -114,6 +114,17 @@ const router = createRouter({
   scrollRestoration: true,
   // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
   defaultPreload: "intent",
+  // One mission to another crossfades the mission pane (src/style.css); no other move has a view transition. A browser
+  // with none, or with no types, swaps at once.
+  defaultViewTransition: {
+    types: ({ fromLocation, toLocation }) =>
+      fromLocation &&
+      fromLocation.pathname !== toLocation.pathname &&
+      missionPath.test(fromLocation.pathname) &&
+      missionPath.test(toLocation.pathname)
+        ? [switchType]
+        : false,
+  },
   defaultErrorComponent: TinkerError,
   defaultNotFoundComponent: TinkerNotFound,
   Wrap: ({ children }) => <ScopeProvider scope={app}>{children}</ScopeProvider>,
@@ -135,7 +146,8 @@ window.addEventListener("load", () => {
     1000,
   );
   setTimeout(
-    () => void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
+    () =>
+      void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
     2000,
   );
 });

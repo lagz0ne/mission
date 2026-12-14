@@ -1,9 +1,18 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { missionPath, switchType } from "@/shell/state";
 
 import "@/style.css";
 
@@ -70,4 +79,141 @@ test("a button gives under a press: scale 0.97, and its scale is part of its tra
 
   await act(async () => root.unmount());
   host.remove();
+});
+
+/** The style rules under the page's reduce-motion media rules. */
+const reduced = () =>
+  [...document.styleSheets].flatMap((sheet) =>
+    [...sheet.cssRules].flatMap((rule) =>
+      rule instanceof CSSMediaRule && rule.conditionText.includes("prefers-reduced-motion: reduce")
+        ? rules(rule.cssRules)
+        : [],
+    ),
+  );
+
+/** The properties a keyframe effect moves, by name, sorted. */
+const movesOf = (frames: ComputedKeyframe[]) => {
+  const skip = new Set(["offset", "computedOffset", "easing", "composite"]);
+  const moved = new Set(
+    frames.flatMap((frame) => Object.keys(frame).filter((key) => !skip.has(key))),
+  );
+  return [...moved].toSorted((a, b) => a.localeCompare(b));
+};
+
+/** What a view transition's animation does: its picture, its time, its curve and the properties it moves. */
+const look = (effect: KeyframeEffect) => {
+  // a CSS animation's curve sits on its keyframes
+  const frames = effect.getKeyframes();
+
+  return {
+    picture: effect.pseudoElement ?? "",
+    time: Number(effect.getComputedTiming().duration),
+    curve: frames[0]?.easing ?? "",
+    moves: movesOf(frames),
+  };
+};
+
+/** A tab's router on a mission, a menu beside it, with the app's view transitions; each one started is kept. */
+const missions = async () => {
+  const started: { types: string[]; ready: Promise<void> }[] = [];
+  const own = document.startViewTransition.bind(document);
+  document.startViewTransition = (update) => {
+    const transition = own(update);
+    started.push({
+      types: typeof update === "object" ? [...(update.types ?? [])] : [],
+      ready: transition.ready,
+    });
+    return transition;
+  };
+
+  const root = createRootRoute({
+    component: () => (
+      <div className="flex h-40">
+        <nav aria-label="Missions menu" className="w-20" />
+        <Outlet />
+      </div>
+    ),
+  });
+  const mission = createRoute({
+    getParentRoute: () => root,
+    path: "/m/$project/$slug",
+    component: () => (
+      <div data-swipe className="flex-1 bg-background">
+        {mission.useParams().slug}
+      </div>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      mission,
+      createRoute({ getParentRoute: () => root, path: "/settings", component: () => null }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/m/demo/a"] }),
+    // as cmds/browser.tsx gives it
+    defaultViewTransition: {
+      types: ({ fromLocation, toLocation }) =>
+        fromLocation &&
+        fromLocation.pathname !== toLocation.pathname &&
+        missionPath.test(fromLocation.pathname) &&
+        missionPath.test(toLocation.pathname)
+          ? [switchType]
+          : false,
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () => page.render(<RouterProvider router={router} />));
+
+  return {
+    host,
+    router,
+    started,
+    close: async () => {
+      await act(async () => page.unmount());
+      host.remove();
+      document.startViewTransition = own;
+    },
+  };
+};
+
+test("switching missions crossfades the mission pane, 200 ms on ease-out by opacity and transform; the rest stays; nothing else does", async () => {
+  const { host, router, started, close } = await missions();
+  await expect.poll(() => host.textContent).toBe("a");
+
+  // one mission to another: the pane alone, by its name, fades and slides a few px
+  await act(async () =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "demo", slug: "b" } }),
+  );
+  expect(started.map((one) => one.types)).toEqual([[switchType]]);
+  await started[0]?.ready;
+  const moving = document
+    .getAnimations()
+    .flatMap((one) => (one.effect instanceof KeyframeEffect ? [look(one.effect)] : []))
+    .filter((one) => one.picture.startsWith("::view-transition"));
+  expect(moving.map((one) => one.picture).toSorted((a, b) => a.localeCompare(b))).toEqual([
+    "::view-transition-new(mission-pane)",
+    "::view-transition-old(mission-pane)",
+  ]);
+  for (const one of moving) {
+    expect(one.time).toBeLessThanOrEqual(300);
+    expect(one.curve).toBe("cubic-bezier(0.23, 1, 0.32, 1)");
+    expect(one.moves).toEqual(["opacity", "transform"]);
+  }
+  await expect.poll(() => host.textContent).toBe("b");
+
+  // to another place, or the same mission again: no transition
+  await act(async () => router.navigate({ to: "/settings" }));
+  await act(async () =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "demo", slug: "b" } }),
+  );
+  expect(started).toHaveLength(1);
+
+  // a phone set to reduce motion swaps the pane in place
+  const still = reduced().filter((rule) => rule.selectorText.includes("(mission-pane)"));
+  expect(still.map((rule) => rule.style.animationName)).toEqual(["none"]);
+  expect(still[0]?.selectorText).toContain("::view-transition-old(mission-pane)");
+  expect(still[0]?.selectorText).toContain("::view-transition-new(mission-pane)");
+
+  await close();
 });
