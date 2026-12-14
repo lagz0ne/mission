@@ -128,13 +128,16 @@ export function RowMenu({
                   // the route opens the chat as it enters (src/routes.tsx), so the brief goes after it; a navigation a
                   // later one took over resolves too, so only while the tab is still on this mission's route: the
                   // router's match, as a path with a trailing slash or a search is this mission too (an exact match
-                  // fails on the slash; the route has no children, so fuzzy adds no other page)
+                  // fails on the slash; the route has no children, so fuzzy adds no other page). While the router is
+                  // pending, the match reads the last resolved location, so the latest one must be this mission too
+                  const to = router.buildLocation({ to: "/m/$project/$slug", params }).pathname;
                   void navigate({ to: "/m/$project/$slug", params }).then(() => {
                     const here = router.matchRoute(
                       { to: "/m/$project/$slug", params },
                       { fuzzy: true, includeSearch: false },
                     );
-                    if (here) chat.run({ input: false });
+                    const latest = router.latestLocation.pathname.replace(/\/+$/, "");
+                    if (here && latest === to) chat.run({ input: false });
                   });
                 }}
               >

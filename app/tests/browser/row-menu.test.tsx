@@ -209,3 +209,51 @@ test("The brief on the mission open at a path with a trailing slash shows its br
 
   await close();
 });
+
+test("The brief on this mission while the tab leaves for a page still loading: the chat stays as it was", async () => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  const { element, router, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("other", [leg("build", "now")])],
+    leads: { calm: "idle", other: "idle" },
+    hold: { "/": held },
+  });
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside"), {
+      timeout: 10_000,
+    })
+    .toBe(false);
+
+  // the brief of calm, and at once the tab goes to "/", whose load waits: the brief's navigation ends while the
+  // router is still pending, on its last resolved location (calm)
+  const calm = await hold(element, "calm");
+  const brief = named(calm(), "The brief");
+  if (!brief) throw new Error("no The brief");
+  let left: Promise<void> = Promise.resolve();
+  await act(async () => {
+    brief.click();
+    left = router.navigate({ to: "/" });
+    await new Promise((done) => setTimeout(done, 300));
+  });
+  expect(router.state.status).toBe("pending");
+  await act(async () => {
+    release();
+    await left;
+  });
+  expect(router.state.location.pathname).toBe("/");
+
+  // back on calm (the last mission shown, so its entry leaves the chat as it is): its chat, not its brief
+  await act(async () =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "calm" } }),
+  );
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/calm");
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside"))
+    .toBe(false);
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  expect(element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside")).toBe(false);
+
+  await close();
+});

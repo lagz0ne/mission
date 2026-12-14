@@ -210,7 +210,13 @@ export async function openMission(
   });
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      // "/" in `hold`: it loads when that promise does
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        loader: () => given.hold?.["/"],
+        component: () => null,
+      }),
       screen,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
