@@ -1,65 +1,104 @@
-// A tab open across a deploy (b-stale-chunk): the server now serves a newer build, and a lazy file of the build this tab
-// runs is gone (a 404). Vite's advice ("Load Error Handling", `vite:preloadError`): reload onto the new page. Every lazy
-// import goes through `fresh`, and Vite's own event through `listenStale`, so both take the same path: the worker takes
-// the new page, then the tab reloads on it; what waited on the file waits for the reload instead of drawing an error.
-// Once per build the tab runs: the same build failing again is a file that is really broken, and its error shows instead
-// of a loop. A newer build that misses a file may reload once more (its stamp is another).
+import { capsule, data, operation, tag } from "@tinkered/core";
 
-/** What a stale file uses: where the reload is marked (the tab's session), the build it runs, and the reload itself. */
-type Reloader = { store: Storage; stamp: () => string; reload: () => void };
+import { ownBuild } from "./build";
 
-/** The mark: the stamp of the last build this tab reloaded from. */
+// A tab open across a deploy (b-stale-chunk): a lazy file of the old build is gone (a 404). The service worker takes the
+// new page, then the tab reloads on it (Vite's advice for `vite:preloadError`), once per build, so a file that is really
+// broken shows its error instead of a loop. Each lazy import ends in `.catch(gone)`: what waits on the file waits for the
+// reload, not an error. The page's events reach the operation through this capsule's start hook (the capsule skill's "A
+// foreign callback lives in a capsule").
+
+/** The page that fires Vite's `vite:preloadError` and the lazy imports' asks: `window`, or a test's target. */
+const page = tag<EventTarget>({ label: "shell.stale.page" });
+
+/** Where the tab keeps the build it reloaded for, across the reload: `sessionStorage`. */
+const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.stale.store" });
+
+/** What reloads the tab: `location`. */
+const tab = tag<Pick<Location, "reload">>({ label: "shell.stale.tab" });
+
+/** The tab's service workers, which fetch the new page first; none in a test or with no worker. */
+const workers = tag<Pick<ServiceWorkerContainer, "controller" | "addEventListener"> | null>({
+  label: "shell.stale.workers",
+});
+
+/** This page has started its reload: one more missing file waits for it too. */
+const reloading = data({ label: "shell.stale.reloading", initial: false });
+
 const key = "mission.reloaded";
 
-/** The stamp of the build this page runs (its meta, src/shell/build.ts); "" in dev, where the build did not fill it in. */
-const pageStamp = () => {
-  const content =
-    globalThis.document?.querySelector('meta[name="mission-build"]')?.getAttribute("content") ?? "";
-  return content.includes("%") ? "" : content;
-};
+/** A file of this build did not load: reload once for the build, wait if the reload has started, else give up. */
+const check = operation({
+  label: "shell.stale.check",
+  depends: { store, tab, workers, stamp: ownBuild, reloading: reloading.controller },
+  run: ({ store, tab, workers, stamp, reloading }) => {
+    if (reloading.get()) return { kind: "reloading" } as const;
+    if (store.getItem(key) === stamp) return { kind: "spent" } as const;
 
-/** The worker takes the new page (cmds/public/sw.js, "refresh"), then the tab reloads: at its answer, or 2 s at most. */
-const reloadPage = () => {
-  const worker = globalThis.navigator?.serviceWorker?.controller;
-  const reload = () => globalThis.location.reload();
-  worker?.postMessage("refresh");
-  globalThis.navigator?.serviceWorker?.addEventListener("message", reload, { once: true });
-  setTimeout(reload, worker ? 2000 : 0);
-};
-
-let hooks: Reloader = { store: globalThis.sessionStorage, stamp: pageStamp, reload: reloadPage };
-
-/** For a test: the store, the stamp and the reload that a stale file uses from now on. */
-export const setReloader = (next: Partial<Reloader>) => {
-  hooks = { ...hooks, ...next };
-};
-
-/** A file of this build is gone: the tab reloads, once for the build it runs. Says whether it reloads. */
-export const staleFile = () => {
-  const stamp = hooks.stamp();
-  if (hooks.store.getItem(key) === stamp) return false;
-
-  hooks.store.setItem(key, stamp);
-  hooks.reload();
-  return true;
-};
-
-/** A promise that never settles: what waited on a gone file waits for the reload (a Suspense shows its fallback). */
-const forReload = <T>() => new Promise<T>(() => undefined);
+    store.setItem(key, stamp);
+    reloading.set(true);
+    const worker = workers?.controller;
+    worker?.postMessage("refresh");
+    workers?.addEventListener("message", () => tab.reload(), { once: true });
+    setTimeout(() => tab.reload(), worker ? 2000 : 0);
+    return { kind: "reload" } as const;
+  },
+});
 
 /**
- * A lazy import (`fresh(() => import("./file"))`): its module; or, when the file does not load, the reload once for this
- * build, waited on; a second failure on the same build is thrown. No module (Vite's preload error, prevented by
- * listenStale, which reloads) waits for that reload too.
+ * The end of each lazy import, `import("./file").catch(gone)`: when the file does not load, the page asks the stale
+ * capsule. While the tab reloads, the import waits (a Suspense fallback shows, not an error); else it fails with its
+ * error. With no capsule to ask, it fails at once.
  */
-export const fresh = <T>(load: () => Promise<T | undefined>): Promise<T> =>
-  load().then(
-    (got) => (got === undefined ? forReload<T>() : got),
-    (error: unknown) => (staleFile() ? forReload<T>() : Promise.reject(error)),
-  );
-
-/** Vite's `vite:preloadError` on the page: the first on a build is taken (no throw) and reloads; a later one throws. */
-export const listenStale = (target: EventTarget) =>
-  target.addEventListener("vite:preloadError", (event) => {
-    if (staleFile()) event.preventDefault();
+export const gone = (error: unknown) =>
+  new Promise<never>((_, fail) => {
+    const answer = new AbortController();
+    answer.signal.addEventListener("abort", () => fail(error), { once: true });
+    if (
+      globalThis.dispatchEvent(
+        new CustomEvent("mission:stale", { cancelable: true, detail: answer }),
+      )
+    ) {
+      answer.abort();
+    }
   });
+
+/** The tab's reload on a missing file: `stale({ page: window, store: sessionStorage, tab: location, workers })`. */
+export const stale = capsule({
+  label: "stale",
+  config: {
+    page: page.required,
+    store: store.required,
+    tab: tab.required,
+    workers: workers.required,
+  },
+  exports: { check, reloading },
+  hooks: {
+    async start({ next, run, config, closing }) {
+      const why = { role: "handler", explain: "A file of this build did not load" } as const;
+      // Vite's preload failed: the import throws on (into `gone`), and the tab reloads.
+      config.page.addEventListener(
+        "vite:preloadError",
+        () => void run(check, {}, why).catch(() => undefined),
+        { signal: closing },
+      );
+      // A lazy import asks: it waits unless the build is spent.
+      config.page.addEventListener(
+        "mission:stale",
+        (event) => {
+          if (!(event instanceof CustomEvent) || !(event.detail instanceof AbortController)) return;
+          const answer = event.detail;
+          event.preventDefault();
+          void run(check, {}, why).then(
+            (said) => {
+              if (said.kind === "spent") answer.abort();
+            },
+            () => answer.abort(),
+          );
+        },
+        { signal: closing },
+      );
+      return next();
+    },
+  },
+});

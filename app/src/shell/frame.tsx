@@ -4,21 +4,20 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
-import { fresh } from "@/shell/stale";
+import { gone } from "@/shell/stale";
 
-import { connection } from "./connection";
 import { ConnectionBar } from "./connection-bar";
+import { connection } from "./connection";
 import { Desk } from "./keys";
 import { Rail } from "./rail";
 import { palette } from "./state";
 import { UpdateBanner } from "./update-banner";
 
 // The palette (cmdk and its dialog) is not start code: its file loads on the first ⌘K (skill core/performance).
-const Palette = lazy(() => fresh(() => import("./palette")).then((m) => ({ default: m.Palette })));
+const Palette = lazy(() => import("./palette").catch(gone).then((m) => ({ default: m.Palette })));
 
 /** The strip under a phone's status bar, and installed, a hairline under it (see Frame). */
-export const topStrip =
-  "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
+export const topStrip = "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
 
 /**
  * The app frame: the Rail (none on a phone), the screen, and the ⌘K palette while it is open. On a phone each screen

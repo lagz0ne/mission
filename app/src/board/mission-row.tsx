@@ -5,7 +5,7 @@ import { cloneElement, lazy, memo, Suspense } from "react";
 
 import { WorkingRing } from "@/components/working-ring";
 import { agents } from "@/paseo/chat";
-import { fresh } from "@/shell/stale";
+import { gone } from "@/shell/stale";
 
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
@@ -30,11 +30,11 @@ export function Age({ at }: { at: string }) {
 }
 
 // A line's own menu, held (row-menu.tsx): Base UI's ContextMenu is not start code; until it loads the line is plain.
-const RowMenu = lazy(() => fresh(() => import("./row-menu")).then((m) => ({ default: m.RowMenu })));
+const RowMenu = lazy(() => import("./row-menu").catch(gone).then((m) => ({ default: m.RowMenu })));
 
 // Every leg by name on hover: the tooltip's code is not start code; until it loads the road shows without it.
 const RoadPeek = lazy(() =>
-  fresh(() => import("./road-peek")).then((m) => ({ default: m.RoadPeek })),
+  import("./road-peek").catch(gone).then((m) => ({ default: m.RoadPeek })),
 );
 
 /** One leg as a station: its state's icon without a glyph, a dot (style.css: done and ask filled, now ringed); a cut leg a dash. */

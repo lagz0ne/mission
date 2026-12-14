@@ -1,32 +1,50 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
 import { act, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
-import { fresh, listenStale, setReloader } from "@/shell/stale";
+import { gone, stale } from "@/shell/stale";
 
 // A tab open across a deploy (b-stale-chunk): a lazy file of the old build is gone. The tab reloads once onto the new
 // build, and what waited on the file waits for the reload, not an error; the same build failing again throws, so a file
 // that is really broken shows its error instead of a loop.
 
 /** A file the server does not have, a new name each time: as a chunk of an older build after a deploy. */
-const gone = () => "/assets/gone-" + crypto.randomUUID() + ".js";
+const missing = () => "/assets/gone-" + crypto.randomUUID() + ".js";
 
-/** A store of its own for each test, a build stamp, and the reloads counted instead of done. */
-const tab = (stamp: string) => {
+/** A lazy import of a file that is gone, as the app writes one. */
+const load = () => import(/* @vite-ignore */ missing()).catch(gone);
+
+/** The stamp of the build this page runs, as the built page names it. */
+const builtAs = (stamp: string) => {
+  document.querySelector('meta[name="mission-build"]')?.remove();
+  const meta = document.createElement("meta");
+  meta.name = "mission-build";
+  meta.content = stamp;
+  document.head.append(meta);
+};
+
+/** The session's store, kept across the pages of one tab. */
+const session = () => {
   const kept = new Map<string, string>();
-  const store: Storage = {
-    get length() {
-      return kept.size;
-    },
-    clear: () => kept.clear(),
-    getItem: (name) => kept.get(name) ?? null,
-    key: (at) => [...kept.keys()][at] ?? null,
-    removeItem: (name) => void kept.delete(name),
-    setItem: (name, value) => void kept.set(name, value),
+  return {
+    getItem: (name: string) => kept.get(name) ?? null,
+    setItem: (name: string, value: string) => void kept.set(name, value),
   };
-  const seen = { reloads: 0, stamp };
-  setReloader({ store, stamp: () => seen.stamp, reload: () => void seen.reloads++ });
-  return seen;
+};
+
+/** One page of the tab: a scope with the stale capsule on `window`, and its reloads counted instead of done. */
+const page = async (store = session()) => {
+  const seen = { reloads: 0 };
+  const kit = stale({
+    page: window,
+    store,
+    tab: { reload: () => void seen.reloads++ },
+    workers: null,
+  });
+  const scope = await createScope({ capsules: [exits({ store: localStorage }), kit] }).ready;
+  return { scope, seen, store };
 };
 
 /** Whether a promise is still waiting after a while. */
@@ -39,29 +57,49 @@ const waiting = (promise: Promise<unknown>) =>
     new Promise((done) => setTimeout(() => done("waiting"), 300)),
   ]);
 
-test("a lazy file that is gone: the tab reloads once, and the import waits for it instead of failing", async () => {
-  const seen = tab("2026.12.14-1700");
+test("the check: a reload once for a build, a wait while it reloads, and a spent build after it", async () => {
+  builtAs("2026.12.14-1700");
+  const first = await page();
+  expect(first.scope.run(stale.check, {})).toEqual({ kind: "reload" });
+  expect(first.scope.run(stale.check, {})).toEqual({ kind: "reloading" });
+  await new Promise((done) => setTimeout(done, 50));
+  expect(first.seen.reloads).toBe(1);
+  await first.scope.close();
 
-  const first = fresh(() => import(/* @vite-ignore */ gone()));
-  expect(await waiting(first)).toBe("waiting");
-  expect(seen.reloads).toBe(1);
+  // the page after the reload, on the same build: spent, no reload
+  const second = await page(first.store);
+  expect(second.scope.run(stale.check, {})).toEqual({ kind: "spent" });
+  await second.scope.close();
 
-  // the same build, another file gone: no second reload; the error shows
-  await expect(fresh(() => import(/* @vite-ignore */ gone()))).rejects.toBeTruthy();
-  expect(seen.reloads).toBe(1);
+  // a newer build reloads once more
+  builtAs("2026.12.14-1800");
+  const third = await page(first.store);
+  expect(third.scope.run(stale.check, {})).toEqual({ kind: "reload" });
+  await third.scope.close();
+});
 
-  // after the reload, a newer build that misses a file reloads once more, then stops
-  seen.stamp = "2026.12.14-1800";
-  expect(await waiting(fresh(() => import(/* @vite-ignore */ gone())))).toBe("waiting");
-  await expect(fresh(() => import(/* @vite-ignore */ gone()))).rejects.toBeTruthy();
-  expect(seen.reloads).toBe(2);
+test("a lazy file that is gone: the tab reloads once, and the import waits for it; on a spent build it fails", async () => {
+  builtAs("2026.12.14-1700");
+  const first = await page();
+  expect(await waiting(load())).toBe("waiting");
+  expect(await waiting(load())).toBe("waiting");
+  expect(first.seen.reloads).toBe(1);
+  await first.scope.close();
+
+  const second = await page(first.store);
+  await expect(load()).rejects.toBeInstanceOf(Error);
+  expect(second.seen.reloads).toBe(0);
+  await second.scope.close();
+});
+
+test("with no stale capsule, a lazy file that is gone fails at once", async () => {
+  await expect(load()).rejects.toBeInstanceOf(Error);
 });
 
 test("a screen whose file is gone shows its fallback while the tab reloads, not an error", async () => {
-  const seen = tab("2026.12.14-1700");
-  const Gone = lazy(() =>
-    fresh(() => import(/* @vite-ignore */ gone())).then(() => ({ default: () => <p>drawn</p> })),
-  );
+  builtAs("2026.12.14-1700");
+  const tab = await page();
+  const Gone = lazy(() => load().then(() => ({ default: () => <p>drawn</p> })));
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -76,26 +114,22 @@ test("a screen whose file is gone shows its fallback while the tab reloads, not 
   await new Promise((done) => setTimeout(done, 300));
 
   expect(host.querySelector("[data-fallback]")).not.toBeNull();
-  expect(seen.reloads).toBe(1);
+  expect(tab.seen.reloads).toBe(1);
   await act(async () => root.unmount());
   host.remove();
+  await tab.scope.close();
 });
 
-test("Vite's preloadError: the first on a build is taken (prevented) and reloads; a second is left to throw", async () => {
-  const seen = tab("2026.12.14-1700");
-  const target = new EventTarget();
-  listenStale(target);
-  const fire = () => {
-    const event = new Event("vite:preloadError", { cancelable: true });
-    target.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
+test("Vite's preloadError reloads, and is left to throw on into the import, which then waits", async () => {
+  builtAs("2026.12.14-1700");
+  const tab = await page();
+  const event = new Event("vite:preloadError", { cancelable: true });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(tab.seen.reloads).toBe(1);
 
-  expect(fire()).toBe(true);
-  expect(seen.reloads).toBe(1);
-  expect(fire()).toBe(false);
-  expect(seen.reloads).toBe(1);
-
-  // what Vite gives a prevented import, no module: the import waits for the reload
-  expect(await waiting(fresh(() => Promise.resolve(undefined)))).toBe("waiting");
+  expect(await waiting(load())).toBe("waiting");
+  expect(tab.seen.reloads).toBe(1);
+  await tab.scope.close();
 });

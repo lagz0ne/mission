@@ -6,7 +6,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { pagesOf } from "@/chats/pages";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { fresh } from "@/shell/stale";
+import { gone } from "@/shell/stale";
 
 import {
   briefOpen,
@@ -55,8 +55,7 @@ export const keys = resource({
     return {
       /** The names in the table's order. */
       names: Object.keys(keymap).filter((name): name is KeyName => name in keymap),
-      caps: (name: KeyName): string[] =>
-        keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
+      caps: (name: KeyName): string[] => keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
       is: (event: KeyboardEvent, name: KeyName): boolean => {
         const parts: readonly string[] = keymap[name].keys;
         const key = parts.at(-1) ?? "";
@@ -84,7 +83,7 @@ export function KeyCaps({ name }: { name: KeyName }) {
 
 // The sheet is not start code: its file loads on the first ?.
 const KeySheet = lazy(() =>
-  fresh(() => import("./key-sheet")).then((m) => ({ default: m.KeySheet })),
+  import("./key-sheet").catch(gone).then((m) => ({ default: m.KeySheet })),
 );
 
 /**
@@ -133,9 +132,7 @@ function Keys() {
             const typing =
               event.target instanceof Element &&
               event.target.closest("input, textarea, select, [contenteditable='true']");
-            const name = typing
-              ? undefined
-              : all.names.find((one) => actions[one] && all.is(event, one));
+            const name = typing ? undefined : all.names.find((one) => actions[one] && all.is(event, one));
             if (!name) return;
 
             event.preventDefault();
@@ -185,8 +182,7 @@ function TipWatch() {
         document.addEventListener(
           "pointerover",
           (event) => {
-            const target =
-              event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
             if (event.pointerType !== "mouse" || !target || target === at.on) return;
 
             window.clearTimeout(at.timer);
@@ -210,8 +206,7 @@ function TipWatch() {
         document.addEventListener(
           "focusin",
           (event) => {
-            const target =
-              event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
             if (!target?.matches(":focus-visible")) return;
 
             window.clearTimeout(at.timer);
@@ -292,8 +287,7 @@ function TipLayer() {
 
         layer.style.marginLeft = "";
         const edge = layer.getBoundingClientRect();
-        const shift =
-          edge.left < 8 ? 8 - edge.left : Math.min(0, window.innerWidth - 8 - edge.right);
+        const shift = edge.left < 8 ? 8 - edge.left : Math.min(0, window.innerWidth - 8 - edge.right);
         layer.style.marginLeft = `${shift}px`;
       }}
       style={{ left: x, top: y }}

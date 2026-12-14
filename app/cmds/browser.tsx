@@ -21,7 +21,7 @@ import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
 import { connection, workerProbe } from "@/shell/connection";
-import { fresh, listenStale } from "@/shell/stale";
+import { gone, stale } from "@/shell/stale";
 import { lastChatKey } from "@/shell/state";
 
 /**
@@ -83,6 +83,14 @@ const app = createScope({
     inspect.api({ remote: ws.client }),
     // The build the server serves: another than this page's, and the frame offers the update (src/shell/build.ts).
     builds.live({ read: ws.client }),
+    // A file of an older build is gone after a deploy: the tab reloads onto the new one, once per build; each lazy
+    // import ends in `.catch(gone)` (src/shell/stale.ts).
+    stale({
+      page: window,
+      store: sessionStorage,
+      tab: location,
+      workers: navigator.serviceWorker ?? null,
+    }),
     // Paseo: its chats and its plugins, through the server.
     paseo({
       store: localStorage,
@@ -143,14 +151,15 @@ window.addEventListener("load", () => {
   setTimeout(
     () =>
       void Promise.all([
-        fresh(() => import("@/chats/mission-chat")),
-        fresh(() => import("@/paseo/chat-screen")),
+        import("@/chats/mission-chat").catch(gone),
+        import("@/paseo/chat-screen").catch(gone),
       ]),
     1000,
   );
   setTimeout(
     () =>
-      void fresh(() => import("@/inspect/tab"))
+      void import("@/inspect/tab")
+        .catch(gone)
         .then((tab) => app.resolve(tab.answerer))
         .catch(() => undefined),
     2000,
@@ -189,8 +198,3 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     }
   });
 }
-
-// A deploy replaced the code this tab runs, and a file of the old build is gone: the worker takes the new page, then the
-// tab reloads on it, once per build (src/shell/stale.ts; Vite's advice for `vite:preloadError`). Each lazy import goes
-// through `fresh` too, so a file Vite does not preload takes the same path.
-listenStale(window);

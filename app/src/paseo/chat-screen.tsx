@@ -19,7 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { fresh } from "@/shell/stale";
+import { gone } from "@/shell/stale";
 import { TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork, Rewind } from "./agent-menu";
@@ -44,7 +44,7 @@ import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
 /** One sub-agent's timeline beside the chat; TanStack's lazy draws at once once loaded (React.lazy waits 300 ms). */
 const SubagentPanel = lazyRouteComponent(
-  () => fresh(() => import("./subagent-panel")),
+  () => import("./subagent-panel").catch(gone),
   "SubagentPanel",
 );
 
