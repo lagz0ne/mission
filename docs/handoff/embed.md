@@ -38,6 +38,10 @@ own; the human picks; then plan the build.
   (output change needs the human); the bin path is stored in each lead's config for its life.
 - b-skill (9770a83): mission-setup writes a `mission` pointer skill into `~/.agents/skills` and `~/.claude/skills`
   with a manifest `.mission-setup.json` (by, sha256 of SKILL.md); changes and takes out only its own; `--no-skill`.
+- b-tinker (e822de5, 2606e8a): cmds/daemon.ts and cmds/mcp.ts are Tinker units (resources for side effects, operations,
+  capsules daemonTool and mcpTool, a scope each in cmds/mission.ts); their tests run in tinker.json tests with the exits
+  capsule. Root check: `offload -- bunx tinker check` OK; after a change to an operation,
+  `offload --pull tinker.graph --pull tinker.effects -- bunx tinker check --write`.
   No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
 ## In flight
