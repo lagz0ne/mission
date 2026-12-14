@@ -80,6 +80,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   serves it, in `tests/browser/genui/`) through Mission's host. A plugin runs only after this browser allows it
   (Settings, kept in localStorage), so a reply with a `ui` fence and no plugin says where to turn it on. A reply the
   plugin draws keeps its fork (`ForkBar`). To refresh the bundle: `getPluginCatalog()` on the daemon, entry `genui`.
+- Plugin look (12-14, genui-style, 9291958): the `react-native` a plugin gets has its parts dressed (runtime.tsx
+  `dressed`, look.ts `dress`): corners become --radius unless they make a circle, monospace becomes --font-mono, outer
+  text gets --font-sans. The theme's surface2 is --background (the ground), not --muted. The bundle stays Paseo's.
+  Known: genui's Table is 2px wider than its box (two hairline borders on top), so its right edge is cut; plugin-side.
 - Phone feel (258baaa):
   - In a mission's chat, a swipe from the left (the finger goes right) goes back to all missions, and one from the
     right opens the progress panel (`src/chats/swipe.ts`). It moves only the transform, and `style.css` holds
