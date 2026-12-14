@@ -5,7 +5,7 @@ board.failAdmin exits{value} faults{} reads{} writes{board.adminFailed.set} call
 board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{|| if ?: ?: ??} own{4} depth{1} reach{0} weight{4}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(&& ?:(.some(&&) .some(&&)) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{26} depth{4} reach{0} weight{26}
-board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get} writes{board.making.set} calls{board.makeStep,board.runNew,board.waitReady} uses{} tree{.map board.runNew || if(board.makeStep) board.waitReady catch(?: board.makeStep ??)} own{5} depth{5} reach{5} weight{49}
+board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get} writes{board.making.set} calls{board.makeStep,board.runNew,board.waitReady} uses{} tree{.map board.runNew || if(board.makeStep) board.waitReady catch(?: ?: board.makeStep ??)} own{7} depth{5} reach{5} weight{51}
 board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newOpen.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
@@ -352,5 +352,5 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
-outside scripts files{13} lines{920}
-outside tests files{93} lines{14260}
+outside scripts files{13} lines{936}
+outside tests files{93} lines{14313}
