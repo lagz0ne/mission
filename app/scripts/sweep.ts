@@ -1,7 +1,9 @@
 // The sweep: a scripted, read-only pass over the live app on a phone and a desktop, to find bugs a person would meet.
 // Per viewport: open the board, switch between missions (the menu, the recents), scroll a long chat, open and shut a
 // steps fold and a sub-agent card (and its side panel), the brief, the New mission dialog (shut, never started), a
-// row's held menu (shut with Escape, no command), offline and back, and tooltips hovered and left fast.
+// row's held menu (shut with Escape, no command), offline and back, and tooltips hovered and left fast; then the brief's
+// Commits (one commit's files and a diff, shut), a workspace's files (a folder, a subfolder, a file), a host's page, a
+// host agent's chat (scrolled, a fold opened and shut) and a host workspace's files.
 // It never writes: no mission made, no message sent, no lead started or stopped, no ask or permit answered, no command.
 // The click script alone does not hold that: the relay below lets through only reads (see "Read only").
 // Per step it records console errors and warnings, page errors, failed and 4xx/5xx requests, the layout shift (summed),
@@ -94,6 +96,10 @@ const reads = new Set([
   "agent.follow",
   "host.read",
   "terminal.follow",
+  // a host's agents, as a watch: Paseo's own list of them, told as it changes
+  "host.agents",
+  // a workspace's file, read whole (Paseo's readFile): its text, or what it is
+  "file.read",
 ]);
 
 /** What "daemon.observe" may watch: the daemon's lists and events, never a plugin's own calls (observePluginRpc). */
@@ -123,6 +129,10 @@ const daemonReads = new Set([
   "searchAgentTimeline",
   "getDirectorySuggestions",
   "getCheckoutDiff",
+  // a folder's entries; a workspace's commits; a file's diff in one commit (git log, git show): each reads only
+  "listDirectory",
+  "listCheckoutCommits",
+  "getCommitFileDiff",
   // a getter of the client's last server info, cached on the server's side: no message goes to the daemon
   "getLastServerInfoMessage",
   // plugin.list.request and plugin.catalog.get.request: reads (the catalog also refreshes the client's bundle cache)
@@ -529,11 +539,11 @@ const Scroll = z.object({ height: z.number(), top: z.number(), client: z.number(
 
 const scroller = "[data-chat-pane] [data-scroller]";
 
-const readScroll = async (page: Page) =>
+const readScroll = async (page: Page, where = scroller) =>
   Scroll.parse(
     await page.evaluate(
       "(() => { const s = document.querySelector(" +
-        JSON.stringify(scroller) +
+        JSON.stringify(where) +
         "); return s ? { height: s.scrollHeight, top: s.scrollTop, client: s.clientHeight } : { height: 0, top: 0, client: 0 }; })()",
     ),
   );
@@ -1083,6 +1093,255 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const left = await page.locator("[role='tooltip']").filter({ visible: true }).count();
     if (left) throw new Error(left + " tooltip(s) stayed after the pointer left");
     return count + " controls hovered; a tip showed " + seen + " times; none stayed";
+  });
+
+  // Round 3: what shipped 12-14 that no step saw: the brief's Commits, a workspace's files, a host's page, a host
+  // agent's chat, and a host workspace's files. Each says "skipped" and why when the live app has none to show.
+
+  /** The brief in sight: beside the chat (wide), or over it (a phone). */
+  const openBrief = async () => {
+    const brief = page.locator("[data-brief]").first();
+    if (await brief.isVisible()) return;
+
+    const button = await shown(page, "[aria-label='The brief'], [aria-label='Open the brief']");
+    if (!button) throw new Error("no button opens the brief");
+
+    await button.click();
+    await brief.waitFor({ state: "visible", timeout: 5000 });
+    await page.waitForTimeout(400);
+  };
+
+  /** Waits while a part says "Reading…" (up to 15 s); then a refusal in it fails the step. */
+  const readIn = async (part: ReturnType<Page["locator"]>, what: string) => {
+    for (let at = 0; at < 75; at++) {
+      const text = await part.innerText().catch(() => "");
+      if (!text.includes("Reading…")) break;
+      await page.waitForTimeout(200);
+    }
+
+    const refused = part.locator("[role='alert']");
+    if (await refused.count()) {
+      throw new Error(what + " not read: " + (await refused.first().innerText()));
+    }
+  };
+
+  /** Scrolls a chat by `dy`, `times` times. */
+  const scrollBy = async (where: string, dy: number, times: number) => {
+    for (let at = 0; at < times; at++) {
+      await page.evaluate(
+        "(() => { const s = document.querySelector(" +
+          JSON.stringify(where) +
+          "); if (s) s.scrollBy(0, " +
+          dy +
+          "); })()",
+      );
+      await page.waitForTimeout(dy < 0 ? 200 : 120);
+    }
+  };
+
+  /** The list of a folder in the files page, by its path. */
+  const folderAt = (path: string) => page.locator("[data-files=" + JSON.stringify(path) + "]");
+
+  /** The folder's first subfolder, opened by its link (the path in the search), then back. */
+  const subfolder = async () => {
+    const folder = folderAt("").locator("li[data-entry] a[href*='/files']").first();
+    if (!(await folder.count())) return "none";
+
+    const path = (await folder.locator("..").getAttribute("data-entry")) ?? "";
+    await folder.click();
+    await page.waitForURL((url) => url.searchParams.get("path") === path, { timeout: 10000 });
+    const inner = folderAt(path);
+    await inner.locator("ul, [role='alert']").first().waitFor({ state: "visible", timeout: 15000 });
+    await readIn(inner, path);
+
+    const entries = await inner.locator("li[data-entry]").count();
+    await page.goBack();
+    await folderAt("").locator("ul").first().waitFor({ state: "visible", timeout: 10000 });
+    return path + " (" + entries + " entries)";
+  };
+
+  /** The folder's first file, whole, then back. */
+  const oneFile = async () => {
+    const link = folderAt("").locator("li[data-entry] a[href*='/file?']").first();
+    if (!(await link.count())) return "none";
+
+    const path = (await link.locator("..").getAttribute("data-entry")) ?? "";
+    await link.click();
+    const whole = page.locator("[data-file=" + JSON.stringify(path) + "]");
+    await whole.locator("pre, p").first().waitFor({ state: "visible", timeout: 15000 });
+    await readIn(whole, path);
+
+    const text = whole.locator("pre");
+    const said = (await text.count())
+      ? (await text.innerText()).split("\n").length + " lines"
+      : (await whole.locator("p").first().innerText()).slice(0, 80);
+    await page.goBack();
+    await folderAt("").locator("ul").first().waitFor({ state: "visible", timeout: 10000 });
+    return path + ": " + said;
+  };
+
+  /** A workspace's files, opened by `open`: the folder, its first subfolder, one file whole; back each time. */
+  const browse = async (open: () => Promise<void>) => {
+    await open();
+    const top = folderAt("");
+    await top.locator("ul, [role='alert']").first().waitFor({ state: "visible", timeout: 15000 });
+    await readIn(top, "the folder");
+
+    const entries = await top.locator("li[data-entry]").count();
+    const sub = await subfolder();
+    const whole = await oneFile();
+    return entries + " entries; subfolder " + sub + "; file " + whole + "; back each time";
+  };
+
+  /** A commit's first changed file: its diff shown, then shut. */
+  const commitDiff = async (row: ReturnType<Page["locator"]>) => {
+    const changed = row.locator("li[data-commit-file]").first();
+    if (!(await changed.count())) return "no files";
+
+    const line = changed.locator("> button");
+    await line.click();
+    await changed.locator("[data-line], p").first().waitFor({ state: "visible", timeout: 10000 });
+    await readIn(changed, "a commit's diff");
+
+    const lines = await changed.locator("[data-line]").count();
+    await line.click();
+    const files = await row.locator("li[data-commit-file]").count();
+    return files + " files, the first with " + lines + " diff lines";
+  };
+
+  await step("brief-commits", async () => {
+    const space = page.locator("[data-mission-space]").filter({ visible: true }).first();
+    const looked: string[] = [];
+    for (const one of missions.filter((each) => each.lead)) {
+      looked.push(one.key);
+      await pick(one.key);
+      await openBrief();
+      if (await space.count()) break;
+    }
+
+    if (!(await space.count())) return "skipped: no workspace in the brief of " + looked.join(", ");
+
+    const commits = space.locator("details[data-commits]");
+    const head = commits.locator("> summary");
+    await head.scrollIntoViewIfNeeded();
+    await head.click();
+    await commits.locator("ul, p").first().waitFor({ state: "visible", timeout: 10000 });
+    await readIn(commits, "Commits");
+
+    const row = commits.locator("li[data-commit]").first();
+    const count = await commits.locator("li[data-commit]").count();
+    let opened = "";
+    if (count) {
+      const line = row.locator("> button");
+      await line.click();
+      await page.waitForTimeout(600);
+
+      const sha = await row.getAttribute("data-commit");
+      opened = "; commit " + sha + ": " + (await commitDiff(row));
+      await line.click();
+    }
+
+    await head.click();
+    return looked.at(-1) + ": " + count + " commits" + opened + "; all shut";
+  });
+
+  await step("files-local", async () => {
+    const link = page
+      .locator("[data-mission-space] a[aria-label^='Files of ']")
+      .filter({ visible: true })
+      .first();
+    if (!(await link.count())) return "skipped: no workspace in sight to open";
+    return browse(() => link.click());
+  });
+
+  let host = "";
+
+  /** The counts on a host's page once it is read: its heads ("Workspaces · 2"), and whether it lists any. */
+  const readHostPage = async () => {
+    const shownHost = page.locator("[data-host-page]");
+    await shownHost.waitFor({ state: "visible", timeout: 10000 });
+    // read: the heads count what the host has once it answers
+    await page.waitForTimeout(3000);
+    await readIn(shownHost, "the host");
+
+    const heads = await shownHost.locator("h2").allInnerTexts();
+    const some = (await shownHost.locator("li").count()) > 0;
+    return { server: (await shownHost.getAttribute("data-host-page")) ?? "", heads, some };
+  };
+
+  await step("host-page", async () => {
+    const settings = await shown(page, "a[href='/settings']");
+    if (settings) await settings.click();
+    else await page.goto(app + "/settings", { waitUntil: "load", timeout: 30000 });
+    await page.waitForURL((url) => url.pathname === "/settings", { timeout: 10000 });
+
+    const open = page.locator("a[aria-label^='Open '][href^='/hosts/']");
+    await open
+      .first()
+      .waitFor({ state: "attached", timeout: 10000 })
+      .catch(() => undefined);
+    const hosts = await open.count();
+    if (!hosts) return "skipped: Settings lists no host";
+
+    // each host in turn, until one lists a workspace or an agent; Settings again between them
+    const states = await page
+      .locator("[data-host-status]")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("data-host-status")));
+    const seen: string[] = [];
+    for (let at = 0; at < hosts && !host; at++) {
+      await open.nth(at).scrollIntoViewIfNeeded();
+      await open.nth(at).click();
+      const read = await readHostPage();
+      seen.push("host " + (at + 1) + " (" + (states[at] ?? "?") + "): " + read.heads.join(", "));
+      if (read.some) host = read.server;
+      else if (at < hosts - 1) await page.goBack();
+    }
+
+    return hosts + " hosts; " + seen.join("; ");
+  });
+
+  await step("host-chat", async () => {
+    if (!host) return "skipped: no host page";
+    const agent = page.locator("[data-host-agents] a").first();
+    if (!(await agent.count())) return "skipped: the host lists no agent";
+
+    await agent.click();
+    await page.waitForURL((url) => url.pathname.includes("/a/"), { timeout: 10000 });
+    const chat = "[data-scroller]";
+    await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
+    await page
+      .locator(chat + " [data-at], " + chat + " [data-steps]")
+      .first()
+      .waitFor({ state: "attached", timeout: 15000 });
+
+    const first = await readScroll(page, chat);
+    await scrollBy(chat, -1200, 8);
+    const up = await readScroll(page, chat);
+
+    const fold = page
+      .locator(chat + " details > summary")
+      .filter({ visible: true })
+      .first();
+    const folds = await fold.count();
+    if (folds) {
+      await fold.click();
+      await page.waitForTimeout(400);
+      await fold.click();
+      await page.waitForTimeout(300);
+    }
+
+    await scrollBy(chat, 1200, 8);
+    await page.goBack();
+    await page.locator("[data-host-page]").waitFor({ state: "visible", timeout: 10000 });
+    const folded = folds ? "a fold opened and shut" : "no fold in sight";
+    return "height " + first.height + " -> " + up.height + " up; " + folded + "; back to the host";
+  });
+
+  await step("files-host", async () => {
+    if (!host) return "skipped: no host page";
+    const link = page.locator("[data-host-workspaces] a[aria-label^='Files of ']").first();
+    if (!(await link.count())) return "skipped: the host lists no workspace";
+    return browse(() => link.click());
   });
 
   await page.close();
