@@ -92,6 +92,7 @@ export type Link = {
     dir: string,
     path: string,
     most: number,
+    server?: string,
   ): Promise<{ kind: string; mime: string; size: number; bytes: Uint8Array }>;
   /** Follows a host's agents through its route: all of them, then each change. The call it gives stops it. */
   watchHost(server: string, listener: (told: Told) => void): () => void;
@@ -311,7 +312,8 @@ export const link = resource({
         },
         error: () => listener({ kind: "reach", reach: "out" }),
       }),
-      file: (dir: string, path: string, most: number) => client.readFile(dir, path, undefined, most),
+      file: async (dir: string, path: string, most: number, server?: string) =>
+        (await self.via(server)).readFile(dir, path, undefined, most),
       watchHost: (server: string, listener: (told: Told) => void) => {
         // the host's route opens first; a stop before then stops the watch as it comes
         const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
@@ -826,7 +828,7 @@ export const fileReadOf = operation({
   input: paseoApi["file.read"].input,
   depends: { link },
   run: async ({ link }, { input }): Promise<FileRead> => {
-    const read = await link.file(input.dir, input.path, mostShown).catch((failed: unknown) => ({
+    const read = await link.file(input.dir, input.path, mostShown, input.server).catch((failed: unknown) => ({
       error: failed instanceof Error ? failed.message : String(failed),
     }));
     if ("error" in read) return { kind: "failed", error: read.error };

@@ -16,6 +16,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { FileScreen, FilesScreen } from "@/paseo/files-screen";
+import { readHost } from "@/paseo/hosts";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -71,16 +72,16 @@ const setUp = async (start: string) => {
     [],
     false,
     {
-      call: async (method, args) => {
-        asked.push(`${method} ${JSON.stringify(args)}`);
+      call: async (method, args, server) => {
+        asked.push(`${method} ${JSON.stringify(args)}${server ? ` on ${server}` : ""}`);
         const [, path] = args;
         if (path === "gone") throw new Error("ENOENT: no such folder");
         if (path === "odd") return { entries: "none" };
 
         return { path, entries: tree[String(path)] ?? [] };
       },
-      file: async (dir, path, most) => {
-        asked.push(`file ${dir} ${path} ${most}`);
+      file: async (dir, path, most, server) => {
+        asked.push(`file ${dir} ${path} ${most}${server ? ` on ${server}` : ""}`);
         const files: Record<string, { kind: string; mime: string; size: number; bytes: Uint8Array }> = {
           "README.md": { kind: "text", mime: "text/plain", size: 12, bytes: text("# Site\nHello") },
           "src/main.ts": { kind: "text", mime: "text/plain", size: 20, bytes: text("export const a = 1;\n") },
@@ -92,6 +93,11 @@ const setUp = async (start: string) => {
 
         return one;
       },
+      // a host with one workspace of its own
+      host: async () => ({
+        spaces: [{ ...space, id: "rw1", title: "Box", workspaceDirectory: "/box/site" }],
+        entries: [],
+      }),
     },
     [space],
   );
@@ -106,6 +112,7 @@ const setUp = async (start: string) => {
   document.body.append(element);
   const pathSearch = (search: Record<string, unknown>) => ({
     path: typeof search.path === "string" ? search.path : "",
+    host: typeof search.host === "string" ? search.host : "",
   });
   const root = createRootRoute();
   const filesPage = createRoute({
@@ -134,6 +141,7 @@ const setUp = async (start: string) => {
   );
   return {
     asked,
+    live,
     element,
     router,
     close: async () => {
@@ -159,7 +167,7 @@ test("a workspace's folder: folders first; a folder opens in the list, a file wh
 
   await opens(element, "src");
   await expect.poll(() => names(element)).toEqual(["src/main.ts"]);
-  expect(router.state.location.search).toEqual({ path: "src" });
+  expect(router.state.location.search).toEqual({ path: "src", host: "" });
   expect(element.textContent).toContain("Site/src");
 
   // a file whole: its text, under the folders on its way, each a link back
@@ -170,11 +178,11 @@ test("a workspace's folder: folders first; a folder opens in the list, a file wh
   await expect.poll(() => names(element)).toEqual(["src/main.ts"]);
 
   // a picture, and a file too long: each says what it is
-  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "logo.png" } });
+  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "logo.png", host: "" } });
   await expect.poll(() => element.querySelector("[data-file] p")?.textContent).toBe(
     "A image/png file of 2 KB: not shown here.",
   );
-  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "big.log" } });
+  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "big.log", host: "" } });
   await expect.poll(() => element.querySelector("[data-file] p")?.textContent).toBe("879 KB: too long to show here.");
   expect(asked).toContain("file /srv/site big.log 262144");
 
@@ -185,10 +193,26 @@ test("a folder or a file not read says why", async () => {
   const { element, router, close } = await setUp("/workspaces/w1/files?path=gone");
 
   await expect.poll(() => element.querySelector("[role=alert]")?.textContent).toBe("ENOENT: no such folder");
-  await router.navigate({ to: "/workspaces/$space/files", params: { space: "w1" }, search: { path: "odd" } });
+  await router.navigate({ to: "/workspaces/$space/files", params: { space: "w1" }, search: { path: "odd", host: "" } });
   await expect.poll(() => element.querySelector("[role=alert]")?.textContent).toBe("Paseo's answer did not read");
-  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "nope.txt" } });
+  await router.navigate({ to: "/workspaces/$space/file", params: { space: "w1" }, search: { path: "nope.txt", host: "" } });
   await expect.poll(() => element.querySelector("[role=alert]")?.textContent).toBe("ENOENT: no such file nope.txt");
+
+  await close();
+});
+
+test("a workspace on another host: its folder and its files are read there, through the daemon's route", async () => {
+  const { asked, live, element, close } = await setUp("/workspaces/rw1/files?host=srv-h1");
+
+  // the route reads the host (src/routes.tsx); here the test does
+  expect((await live.run(readHost, { input: { server: "srv-h1" } })).kind).toBe("read");
+  await expect.poll(() => names(element)).toEqual(["src", "big.log", "logo.png", "README.md"]);
+  expect(asked).toContain('listDirectory ["/box/site","."] on srv-h1');
+  expect(element.textContent).toContain("Box");
+
+  await opens(element, "README.md");
+  await expect.poll(() => element.querySelector("pre")?.textContent).toBe("# Site\nHello");
+  expect(asked).toContain("file /box/site README.md 262144 on srv-h1");
 
   await close();
 });

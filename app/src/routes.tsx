@@ -146,7 +146,22 @@ const spaceFiles = createRoute({
   path: "/workspaces/$space/files",
   validateSearch: (search: Record<string, unknown>) => ({
     path: typeof search.path === "string" ? search.path : "",
+    host: typeof search.host === "string" ? search.host : "",
   }),
+  // a workspace on another host: its host is read, for the workspace's folder
+  loaderDeps: ({ search }) => ({ host: search.host }),
+  loader: ({ context, deps }) => {
+    if (!deps.host) return;
+
+    void import("@/paseo/hosts")
+      .then((m) =>
+        Promise.all([
+          context.scope.run(m.loadHosts, { input: {} }),
+          context.scope.run(m.readHost, { input: { server: deps.host } }),
+        ]),
+      )
+      .catch(() => undefined);
+  },
   component: () => <FilesScreen {...spaceFiles.useParams()} {...spaceFiles.useSearch()} />,
 });
 
@@ -155,7 +170,21 @@ const spaceFile = createRoute({
   path: "/workspaces/$space/file",
   validateSearch: (search: Record<string, unknown>) => ({
     path: typeof search.path === "string" ? search.path : "",
+    host: typeof search.host === "string" ? search.host : "",
   }),
+  loaderDeps: ({ search }) => ({ host: search.host }),
+  loader: ({ context, deps }) => {
+    if (!deps.host) return;
+
+    void import("@/paseo/hosts")
+      .then((m) =>
+        Promise.all([
+          context.scope.run(m.loadHosts, { input: {} }),
+          context.scope.run(m.readHost, { input: { server: deps.host } }),
+        ]),
+      )
+      .catch(() => undefined);
+  },
   component: () => <FileScreen {...spaceFile.useParams()} {...spaceFile.useSearch()} />,
 });
 

@@ -100,7 +100,7 @@ function FilesLink({ space }: { space: Workspace }) {
     <Link
       to="/workspaces/$space/files"
       params={{ space: space.id }}
-      search={{ path: "" }}
+      search={{ path: "", host: "" }}
       aria-label={`Files of ${space.name}`}
       data-tip="Files"
       className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"

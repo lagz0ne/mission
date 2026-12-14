@@ -239,7 +239,7 @@ export const paseoApi = rpc({
     mode: "stream" as const,
   },
   "file.read": {
-    input: z.object({ dir: z.string(), path: z.string() }),
+    input: z.object({ dir: z.string(), path: z.string(), server: z.optional(z.string()) }),
     output: z.custom<FileRead>(),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },

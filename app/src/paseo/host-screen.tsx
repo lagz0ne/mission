@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
-import { Bot, FolderGit2 } from "lucide-react";
+import { Bot, FolderGit2, FolderOpen } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,7 +43,7 @@ export function HostScreen({ server }: { server: string }) {
             <AlertDescription>{view.error}</AlertDescription>
           </Alert>
         ) : null}
-        <SpaceRows spaces={view.workspaces} />
+        <SpaceRows server={server} spaces={view.workspaces} />
         <AgentRows server={server} agents={view.agents} />
       </div>
     </>
@@ -59,8 +59,8 @@ function Head({ title, count }: { title: string; count: number }) {
   );
 }
 
-/** The host's workspaces: each one's name, its folder and its branch. */
-function SpaceRows({ spaces }: { spaces: readonly Workspace[] }) {
+/** The host's workspaces: each one's name, its folder and its branch; its files a tap away. */
+function SpaceRows({ server, spaces }: { server: string; spaces: readonly Workspace[] }) {
   return (
     <section data-host-workspaces>
       <Head title="Workspaces" count={spaces.length} />
@@ -72,6 +72,15 @@ function SpaceRows({ spaces }: { spaces: readonly Workspace[] }) {
             <span className="max-w-1/2 truncate font-mono text-xs text-muted-foreground">
               {one.branch ?? one.dir}
             </span>
+            <Link
+              to="/workspaces/$space/files"
+              params={{ space: one.id }}
+              search={{ path: "", host: server }}
+              aria-label={`Files of ${one.name}`}
+              className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <FolderOpen className="size-4" />
+            </Link>
           </li>
         ))}
       </ul>

@@ -6,13 +6,15 @@ import type { FileRead } from "./contract";
 
 // A workspace's files, as Paseo's app has them (P2 files): a folder lists its folders and files (listDirectory), a file
 // shows its text (file.read: the server reads it and sends text, or says what it is). Read when a page shows, never
-// watched: a phone pays nothing for a folder it does not look at (Done when 9).
+// watched: a phone pays nothing for a folder it does not look at (Done when 9). A workspace on another host (`host`,
+// its server id; "" is this daemon's) is read the same way, through Mission's daemon routed to it.
 
 /** One entry of a folder, as Paseo lists it. */
 export type Entry = { name: string; path: string; kind: string; size: number };
 
 /** A folder of a workspace, as last read. `path` is from the workspace's folder; "" is the folder itself. */
 export type Folder = {
+  host: string;
   dir: string;
   path: string;
   state: "reading" | "read" | "failed";
@@ -23,16 +25,16 @@ export type Folder = {
 export const folders = data({
   label: "paseo.files.folders",
   mode: "keyed",
-  key: (one: Folder) => ({ dir: one.dir, path: one.path }),
+  key: (one: Folder) => ({ host: one.host, dir: one.dir, path: one.path }),
 });
 
 /** A file of a workspace, as last read; no member yet: it is being read. */
-export type Shown = { dir: string; path: string; read: FileRead };
+export type Shown = { host: string; dir: string; path: string; read: FileRead };
 
 export const shownFiles = data({
   label: "paseo.files.shown",
   mode: "keyed",
-  key: (one: Shown) => ({ dir: one.dir, path: one.path }),
+  key: (one: Shown) => ({ host: one.host, dir: one.dir, path: one.path }),
 });
 
 /** What Paseo lists. */
@@ -43,21 +45,23 @@ const listed = z.object({
 /** Reads a folder: its folders first, then its files, each by name. */
 export const readFolder = operation({
   label: "paseo.files.folder",
-  input: z.object({ dir: z.string(), path: z.string() }),
+  input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
   depends: { call: bridge.api["daemon.call"], folders: folders.controller },
-  run: async ({ call, folders }, { input: { dir, path } }) => {
-    folders.set({ dir, path, state: "reading", entries: [], error: "" });
+  run: async ({ call, folders }, { input: { host, dir, path } }) => {
+    folders.set({ host, dir, path, state: "reading", entries: [], error: "" });
 
-    const answer = await call.run({ input: { method: "listDirectory", args: [dir, path || "."] } });
+    const answer = await call.run({
+      input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
+    });
     if (answer.kind === "failed") {
-      folders.set({ dir, path, state: "failed", entries: [], error: answer.error });
+      folders.set({ host, dir, path, state: "failed", entries: [], error: answer.error });
       return answer;
     }
 
     const read = listed.safeParse(answer.value);
     if (!read.success) {
       const error = "Paseo's answer did not read";
-      folders.set({ dir, path, state: "failed", entries: [], error });
+      folders.set({ host, dir, path, state: "failed", entries: [], error });
       return { kind: "refused", error } as const;
     }
 
@@ -65,7 +69,7 @@ export const readFolder = operation({
       (a, b) =>
         Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name),
     );
-    folders.set({ dir, path, state: "read", entries, error: "" });
+    folders.set({ host, dir, path, state: "read", entries, error: "" });
     return { kind: "read", entries: entries.length } as const;
   },
 });
@@ -73,13 +77,13 @@ export const readFolder = operation({
 /** Reads a file to show it. */
 export const readShown = operation({
   label: "paseo.files.read",
-  input: z.object({ dir: z.string(), path: z.string() }),
+  input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
   depends: { read: bridge.api["file.read"], shown: shownFiles.controller },
-  run: async ({ read, shown }, { input: { dir, path } }) => {
-    shown.delete({ dir, path });
+  run: async ({ read, shown }, { input: { host, dir, path } }) => {
+    shown.delete({ host, dir, path });
 
-    const answer = await read.run({ input: { dir, path } });
-    shown.set({ dir, path, read: answer });
+    const answer = await read.run({ input: { dir, path, server: host || undefined } });
+    shown.set({ host, dir, path, read: answer });
     return answer.kind;
   },
 });
@@ -92,8 +96,10 @@ export const filesKit = resource({
     // a box's ref is the same call for the same folder or file: a render does not read it again
     const refs = new Map<string, (box: HTMLElement | null) => undefined>();
     const self = {
-      folder: (dir: string, path: string) => self.ref(`folder ${dir}\n${path}`, () => readFolder.run({ input: { dir, path } })),
-      file: (dir: string, path: string) => self.ref(`file ${dir}\n${path}`, () => readShown.run({ input: { dir, path } })),
+      folder: (host: string, dir: string, path: string) =>
+        self.ref(`folder ${host}\n${dir}\n${path}`, () => readFolder.run({ input: { host, dir, path } })),
+      file: (host: string, dir: string, path: string) =>
+        self.ref(`file ${host}\n${dir}\n${path}`, () => readShown.run({ input: { host, dir, path } })),
       ref: (key: string, read: () => Promise<unknown>) => {
         const known = refs.get(key);
         if (known) return known;
