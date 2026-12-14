@@ -295,6 +295,19 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   dots and the next mission loaded ahead are gone. The menu's swipe back (pull, drop) begins on onTouchStartCapture: a
   mission's line is Base UI's ContextMenu trigger, which calls stopPropagation on touchstart, so a bubbling begin never
   ran on a line. Any other ContextMenu trigger under a swipe needs the same.
+- Docked brief (12-14, dock, bdcdb8f; the human: "The mission detail panel should also have header and footer ...
+  Those should be docked"): BriefPane is how far (Head) over what scrolls (data-brief: workspace, waits, road) over a
+  footer (data-brief-foot: the road's line, and with no lead the Admin under it). The foot carries the home bar's inset.
+- Back swipe (12-14, back-swipe, 3e59992; "The setting page should also be able to swipe to go back to previous"):
+  src/shell/back-swipe.tsx wraps Settings and a plugin's settings with swipe.ts move/end; back is history.back, or
+  "/" when the tab opened on it. Wrap any other page screen in it to give it the same.
+- Hosts (12-14, hosts, 77e831d; "connect to be host from mission. Make use of what's provided by paseo already"):
+  Settings > Hosts is the daemon's own host list (listHosts, addHost, updateHost, removeHost, as `paseo host`); the
+  server passes those four. Read on each Settings visit; observeHosts would make the status live (not done).
+- New project (12-14, projects, 3d6f506; "create new project"): New mission > New project. Paseo makes or finds the
+  folder (createProjectDirectory, cloneGithubProject into a parent, addProject); then board.api project.add has the
+  server write the mission config's projects (page.server.ts addProjectOf, by a new file and a rename; only
+  `projects` changes). projects.read lists the config's projects, so a project with no mission can be picked.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
