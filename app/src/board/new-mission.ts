@@ -239,7 +239,7 @@ const waitReady = operation({
  * What a throw in a create says, by how far it got: ready (it came as the app opened the mission), made (on the way to
  * ready: the mission is there), or before `mission new` ran.
  */
-const failWords = operation({
+export const failWords = operation({
   label: "board.failWords",
   input: z.object({
     project: z.string(),

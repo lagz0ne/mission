@@ -16,7 +16,7 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { making, newMission, waitStep } from "@/board/new-mission";
+import { failWords, making, newMission, waitStep } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -504,4 +504,22 @@ test("a create that throws once the mission is ready keeps what happened: opened
   element.remove();
   await tab.close();
   await server.close();
+});
+
+test("what a throw in a create says, by how far it got: before mission new ran, once it made the mission, once ready", async () => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const words = (step: "new" | "lead" | "board" | "ready", made: boolean) =>
+    scope.run(failWords, {
+      input: { project: "mission", slug: "fresh", step, made, what: "it broke" },
+    });
+
+  expect(words("new", false)).toBe("The create stopped: it broke");
+  expect(words("lead", true)).toBe(
+    "mission/fresh is made, but the app stopped waiting for it: it broke. The mission is there: find it in the menu once its lead writes its first line.",
+  );
+  expect(words("ready", true)).toBe(
+    "mission/fresh is ready, but the app could not open it: it broke. Open it from the menu.",
+  );
+
+  await scope.close();
 });
