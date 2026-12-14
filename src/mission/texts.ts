@@ -21,11 +21,13 @@ export const REVIEW_END = "  mission ledger KEY --verify runs every dw check aga
   "  An item no command can prove: a note with its evidence (mission note KEY <leg> \"found: dw.<n>: ...\"), and tell the human which items rest on a note: the human decides. A missing one: a leg (mission leg KEY <leg> next \"...\").\n" +
   "  All proven: write State: done <date> on the page, then tell the human: mission retire KEY\n";
 
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] [--under <leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] [--under <leg>] [--waits <leg>,<leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
 /** Two lines of the lead rules (the human's yes, 2026-12-02, road-loop): notes on legs, and small results. KEY is filled in.
  *  The kind words and the notes that come by themselves after a compaction: the human's yes 12-04 (note-kinds 1+2+3).
  *  how: and the How block of the handoff: the human's yes 12-08 (what-to-note, L-cut). */
+export const RULES_DEPTH = "  A leg with steps of its own: put them under it, one level: mission leg KEY <leg> next \"<what>\" --under <parent>; the road draws them as a branch. A leg that needs other legs done first: --waits <leg>,<leg>; the road marks it ⊘ until they are done.\n";
+
 export const RULES_NOTES = 'Notes: a fact you learn from an image, a binary or a tool output goes on its leg, not only in the context: mission note KEY <leg> "<kind>: <fact>". Kinds: human: (their words, with the time), decided: (what, with whom), dead end: (what failed and why), found: (a measured fact and where), how: (a command as you ran it), evidence: (a path that lasts). A command the whole mission uses (ship, sign in, a test run) goes under How in the handoff file. No ship receipts (close keeps the sha); no emails, hosts or where secrets live. After a compaction the notes of the now leg come by themselves.\n' +
   "Context: return the lines you need (a preview, a count), not whole files or outputs; run a long script from a file by its path; change a file with an edit, not a rewrite.\n";
 
@@ -80,6 +82,7 @@ export const rulesLead = operation({
     "Road: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n" +
     "  mission leg " + v.p + "/" + v.s + " <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n" +
     "  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\n" +
+    RULES_DEPTH.replaceAll("KEY", () => v.p + "/" + v.s) +
     RULES_NOTES.replaceAll("KEY", () => v.p + "/" + v.s) +
     "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block" + FENCE + ". Then the news, outside the block. Then the end line.\n" +
     "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +

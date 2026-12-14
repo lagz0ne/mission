@@ -214,7 +214,7 @@
     "gamma/depth-waits",
     "ui"
    ],
-   "stdout": "leg gamma/depth-waits ui · now since 12-01 04:00 UTC · 4 of 5 on the road\nbefore it: look (ask) · after it: docs (next)\nGoal: the screens\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/depth-waits ui \"<text>\"\n",
+   "stdout": "leg gamma/depth-waits ui · now since 12-01 04:00 UTC · 4 of 5 on the road\nbefore it: look (ask) · after it: docs (next)\nwaits on: api (done), db (done)\nGoal: the screens\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/depth-waits ui \"<text>\"\n",
    "stderr": "",
    "code": 0
   },
@@ -329,10 +329,95 @@
    "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░░░░░  2 of 9 legs done · 0 proven by a run · now: ui, z · waits on you: look\n\n  ✔? api                  a1b2c3d\n  ✔? db                   b2c3d4e\n  ?  look                 ◀ waits on you\n                          which look? pick: rails\n  ▶  ui                   the screens                              ◀ now\n                          blocks: docs (next)\n  ○  docs                 the docs · ⊘ waits on ui\n                          blocks: z (now)\n  ○  x1                   back, waits on nothing\n  ○  a-leg-with-a-long-n… one\n                          blocks: z (now)\n  ○  another-long-leg-na… two\n                          blocks: z (now)\n  ▶  z                    a leg th… · ⊘ waits on a-leg-with-a-lon… ◀ now\n  ◎  end                  Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/depth-waits",
+    "docs"
+   ],
+   "stdout": "leg gamma/depth-waits docs · next since 12-01 04:00 UTC · 5 of 9 on the road\nbefore it: ui (now) · after it: x1 (next)\nwaits on: ui (now)\nblocks: z (now)\nGoal: the docs\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/depth-waits docs \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "p",
+    "next",
+    "a parent"
+   ],
+   "stdout": "road gamma/depth-waits: p next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "k1",
+    "now",
+    "under p",
+    "--under",
+    "p"
+   ],
+   "stdout": "road gamma/depth-waits: k1 now, under p\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "k2",
+    "done",
+    "under p",
+    "--under",
+    "p"
+   ],
+   "stdout": "road gamma/depth-waits: k2 done, under p\nhint: no note on leg k2; the next session knows only what notes say: mission note gamma/depth-waits k2 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/depth-waits",
+    "p"
+   ],
+   "stdout": "leg gamma/depth-waits p · next since 12-01 04:00 UTC · 10 of 12 on the road\nbefore it: z (now) · after it: k1 (now)\nlegs under it (1 of 2 done): k1 (now), k2 (done)\nGoal: a parent\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/depth-waits p \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/depth-waits",
+    "k1"
+   ],
+   "stdout": "leg gamma/depth-waits k1 · now since 12-01 04:00 UTC · 11 of 12 on the road\nbefore it: p (next) · after it: k2 (done)\nunder: p (next)\nGoal: under p\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/depth-waits k1 \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "p",
+    "done",
+    "the parent, early"
+   ],
+   "stdout": "road gamma/depth-waits: p done\nhint: no note on leg p; the next session knows only what notes say: mission note gamma/depth-waits p \"<kind>: <fact>\"\nhint: k1 (now) under p is not done; the road shows p done with 1 of 2\n",
+   "stderr": "",
+   "code": 0
   }
  ],
  "wrote": {
-  "gamma/depth-waits.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"now\",\"text\":\"the api\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"next\",\"text\":\"the schema\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"look\",\"state\":\"ask\",\"text\":\"which look? pick: rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"next\",\"text\":\"the screens\",\"waits\":\"api,db\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"look,ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"now\",\"text\":\"the screens\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"now\",\"text\":\"the docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"done\",\"text\":\"a1b2c3d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"done\",\"text\":\"b2c3d4e\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"x1\",\"waits\":\"docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"cut\",\"text\":\"x1\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"back, waits on nothing\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a-leg-with-a-long-name\",\"state\":\"next\",\"text\":\"one\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"another-long-leg-name\",\"state\":\"next\",\"text\":\"two\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"z\",\"state\":\"now\",\"text\":\"a leg that waits on three legs with long names and a text long enough to be cut\",\"waits\":\"a-leg-with-a-long-name,another-long-leg-name,docs\"}\n"
+  "gamma/depth-waits.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"now\",\"text\":\"the api\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"next\",\"text\":\"the schema\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"look\",\"state\":\"ask\",\"text\":\"which look? pick: rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"next\",\"text\":\"the screens\",\"waits\":\"api,db\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"look,ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"now\",\"text\":\"the screens\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"now\",\"text\":\"the docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"done\",\"text\":\"a1b2c3d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"done\",\"text\":\"b2c3d4e\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"x1\",\"waits\":\"docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"cut\",\"text\":\"x1\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"back, waits on nothing\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a-leg-with-a-long-name\",\"state\":\"next\",\"text\":\"one\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"another-long-leg-name\",\"state\":\"next\",\"text\":\"two\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"z\",\"state\":\"now\",\"text\":\"a leg that waits on three legs with long names and a text long enough to be cut\",\"waits\":\"a-leg-with-a-long-name,another-long-leg-name,docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"p\",\"state\":\"next\",\"text\":\"a parent\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"k1\",\"state\":\"now\",\"text\":\"under p\",\"under\":\"p\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"k2\",\"state\":\"done\",\"text\":\"under p\",\"under\":\"p\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"p\",\"state\":\"done\",\"text\":\"the parent, early\"}\n"
  },
  "paseo": []
 }

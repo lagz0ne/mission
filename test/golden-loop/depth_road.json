@@ -271,7 +271,7 @@
     "gamma/depth-road",
     "brief"
    ],
-   "stdout": "leg gamma/depth-road brief · done since 12-01 04:00 UTC · 3 of 12 on the road\nbefore it: cli (done) · after it: groups (done)\nGoal: the brief as a git tree\nLast word: f6a7b8c\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/depth-road brief \"<text>\"\n",
+   "stdout": "leg gamma/depth-road brief · done since 12-01 04:00 UTC · 3 of 12 on the road\nbefore it: cli (done) · after it: groups (done)\nlegs under it (4 of 4 done): groups (done), tint (done), a-long-leg-name (done), look (done)\nGoal: the brief as a git tree\nLast word: f6a7b8c\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/depth-road brief \"<text>\"\n",
    "stderr": "",
    "code": 0
   }

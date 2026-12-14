@@ -147,6 +147,9 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", W, "a-leg-with-a-long-name", "next", "one"), s("leg", W, "another-long-leg-name", "next", "two"),
     s("leg", W, "z", "now", "a leg that waits on three legs with long names and a text long enough to be cut", "--waits", "a-leg-with-a-long-name,another-long-leg-name,docs"),
     s("road", W),
+    // the card names the parent, the legs under it, what it waits on and what it holds; a parent done early hints
+    s("leg", "show", W, "docs"), s("leg", W, "p", "next", "a parent"), s("leg", W, "k1", "now", "under p", "--under", "p"), s("leg", W, "k2", "done", "under p", "--under", "p"),
+    s("leg", "show", W, "p"), s("leg", "show", W, "k1"), s("leg", W, "p", "done", "the parent, early"),
   ] });
   return cases;
 }

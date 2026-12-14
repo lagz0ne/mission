@@ -1,6 +1,6 @@
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
-import { DONE_HINT, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
+import { DONE_HINT, RULES_DEPTH, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
 import type { Gold } from "./golden-run.ts";
 
 /** The usage line of the bash CLI; the binary adds the commands of road-loop (note). */
@@ -13,9 +13,10 @@ const hinted = (s: string, argv: readonly string[]): string => {
   return m ? s + DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? m[1] ?? "" : m[2] ?? "")) : s;
 };
 
-/** The lead rules gain two lines (notes, small results) after the lines of the road (the human's yes, road-loop). */
+/** The lead rules gain two lines (notes, small results) after the lines of the road (the human's yes, road-loop), and
+ *  before them one line on --under and --waits (the human's yes, depth, 12-14). */
 const ROAD_LINES = /(  mission leg (\S+) <leg> done\|now\|next\|ask\|cut [^\n]*\n  mission open \.\.\. --leg [^\n]*\n)/g;
-const ruled = (s: string): string => s.replace(ROAD_LINES, (_, head: string, key: string) => head + RULES_NOTES.replaceAll("KEY", () => key));
+const ruled = (s: string): string => s.replace(ROAD_LINES, (_, head: string, key: string) => head + RULES_DEPTH.replaceAll("KEY", () => key) + RULES_NOTES.replaceAll("KEY", () => key));
 
 /** The rules name no visual tool (the human's yes 12-04): a lead gains a line after the Stop hook line, a reporter's
  *  card line about a ui block becomes one about a visual tool. The plugin core (server/core) keeps its rules. */

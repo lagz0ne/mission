@@ -277,6 +277,9 @@ export const cmdLeg = operation({
     }
     // with the done line, so a done right after a cut starts a new life (whose notes are none)
     if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
+    // a parent done while legs under it are not (depth, 12-14): one hint, never a refusal
+    const open2 = all.filter((l) => l.under === id && l.leg !== id && l.state !== "done" && l.state !== "cut");
+    if (state === "done" && open2.length > 0) d.host.get().out(`hint: ${open2.map((l) => `${l.leg} (${l.state})`).join(", ")} under ${id} ${open2.length === 1 ? "is" : "are"} not done; the road shows ${id} done with ${all.filter((l) => l.under === id && l.state === "done").length} of ${all.filter((l) => l.under === id && l.state !== "cut").length}\n`);
     // the road is at its end: back to the mission page (the Done-when review)
     // only a leg that was on the road goes done here: a leg written as done when it is added (a road written after the
     // work) asks for no review at each line
@@ -530,6 +533,12 @@ export const cmdLegShow = operation({
     const head: string[] = [`leg ${ps} ${id} · ${g.state} since ${t.stamp(g.since)} UTC` + (i === -1 ? " · off the road" : ` · ${i + 1} of ${R.length} on the road`)];
     const prev = i > 0 ? R[i - 1] : undefined, next = i !== -1 ? R[i + 1] : undefined;
     if (prev || next) head.push([prev ? `before it: ${prev.leg} (${prev.state})` : "", next ? `after it: ${next.leg} (${next.state})` : ""].filter((x) => x !== "").join(" · "));
+    // depth (12-14): its parent, the legs under it, what it waits on and what it holds; none of them: no line
+    const up = R.find((l) => l.leg === g.under), kids = R.filter((l) => l.under === id), wo = R.filter((l) => g.waits.includes(l.leg)), hb = g.state === "now" || g.state === "next" ? R.filter((l) => l.waits.includes(id) && l.state !== "done") : [];
+    if (up) head.push(`under: ${up.leg} (${up.state})`);
+    for (const [k, xs] of [[`legs under it (${kids.filter((l) => l.state === "done").length} of ${kids.length} done)`, kids], ["waits on", wo], ["blocks", hb]] as const) {
+      if (xs.length > 0) head.push(t.cut(`${k}: ${xs.map((l) => `${l.leg} (${l.state})`).join(", ")}`, 300));
+    }
     head.push(`Goal: ${t.indent(t.cut(t.txt(first?.text ?? g.text), 600))}`);
     if (first && t.txt(first.text) !== t.txt(g.text)) head.push(`Last word: ${t.indent(t.cut(t.txt(g.text), 300))}`);
     // the streams of this leg: by --leg, by name or word (as the road proves a leg); a closed one only of this life
