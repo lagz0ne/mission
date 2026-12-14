@@ -2,7 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { capsule, operation, resource, tag } from "@tinkered/core";
 
-import { menuOrder, order } from "./order";
+import { missions } from "./contract";
+import { type MenuOrder, menuOrder, order } from "./order";
 
 /**
  * The menu's order on the server: in the live cell for every tab, and in a file so it outlives a restart. The cmd
@@ -55,15 +56,64 @@ export const setOrder = operation({
   },
 });
 
-/** The server's side of the order (`orderServer({ env })`): read from its file at the start, kept at each change. */
+/**
+ * Puts each mission the order does not name yet into it, as the board's missions come and change: first in its project,
+ * a new project first among the projects (the human opens a new mission next), the newest on top. With no order kept
+ * yet (the first start) they all go in by name, so the menu starts calm. A retired mission keeps its place.
+ */
+export const followOrder = resource({
+  label: "board.order.follow",
+  depends: { rows: missions.where({}), order: order.controller, set: setOrder },
+  factory: ({ rows, order, set }, { defer }) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const fill = () => {
+      const now = order.get();
+      const fresh = rows.get().filter((one) => !(now.missions[one.project] ?? []).includes(one.slug));
+      if (fresh.length === 0) return;
+
+      // the first fill by name, to the end; a new one after that to the top, the oldest first so the newest ends on top
+      const seed = now.projects.length === 0;
+      const sorted = fresh.sort((a, b) => (seed ? `${b.project}/${b.slug}`.localeCompare(`${a.project}/${a.slug}`) : a.last.localeCompare(b.last)));
+      const next = sorted.reduce<MenuOrder>(
+        (kept, one) => ({
+          projects: kept.projects.includes(one.project) ? kept.projects : [one.project, ...kept.projects],
+          missions: { ...kept.missions, [one.project]: [one.slug, ...(kept.missions[one.project] ?? [])] },
+        }),
+        now,
+      );
+
+      // the cell first, so a change right after reads it; then the file
+      order.set(next);
+      void set.run({ input: next });
+    };
+
+    // the ledgers come in a burst (one set a mission): one fill after it
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(fill, 50);
+    };
+
+    defer(rows.watch(soon));
+    defer(() => clearTimeout(timer));
+    soon();
+    return { fill };
+  },
+});
+
+/**
+ * The server's side of the order (`orderServer({ env })`): read from its file at the start, kept at each change, and
+ * each new mission put into it as it comes.
+ */
 export const orderServer = capsule({
   label: "board.order.server",
   config: { env: orderEnv },
-  exports: { set: setOrder, kept: keptOrder },
+  exports: { set: setOrder, kept: keptOrder, follow: followOrder },
   hooks: {
-    async start({ next, run }) {
+    async start({ next, run, load }) {
       const done = await next();
       await run(keptOrder, {}, { role: "handler", explain: "The menu's order, as the server kept it" });
+      await load(followOrder, { role: "worker", explain: "Puts each new mission into the menu's order" });
       return done;
     },
   },

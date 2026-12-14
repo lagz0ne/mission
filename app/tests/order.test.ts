@@ -71,11 +71,11 @@ async function joined(env: Record<string, string>) {
     await tab.close();
     await server.close();
   };
-  return { server, tab, frame, groups, close };
+  return { server, tab, frame, groups, close, write: server.controller(missions) };
 }
 
 test("the menu: a group a project, by name until the human moves one; a quiet mission waits under the older row", async () => {
-  const { tab, frame, groups, close } = await joined({});
+  const { tab, frame, groups, write, close } = await joined({});
 
   await expect.poll(() => groups.get().active).toEqual([
     { project: "alpha", missions: ["a", "b"] },
@@ -86,6 +86,12 @@ test("the menu: a group a project, by name until the human moves one; a quiet mi
 
   await tab.run(frame.setOlder, { input: true });
   await expect.poll(() => groups.get().older).toEqual([{ project: "beta", missions: ["x"] }]);
+
+  // a mission made after that goes first in its project, a new project first among them: the human opens it next
+  write.set(mission("alpha", "c", "2026-12-14T07:00:00Z"));
+  await expect.poll(() => groups.get().active[0]).toEqual({ project: "alpha", missions: ["c", "a", "b"] });
+  write.set(mission("delta", "d", "2026-12-14T07:30:00Z"));
+  await expect.poll(() => groups.get().active.map((one) => one.project)).toEqual(["delta", "alpha", "gamma"]);
 
   await close();
 });

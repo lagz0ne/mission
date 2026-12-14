@@ -10,7 +10,9 @@ import { board } from "./index";
 // position"). As Slack's sidebar sections and Linear's: the missions in groups by project, each at a place that stays
 // while they work (no sort by what moved last, so no row jumps), and the human moves a mission in its project, or a
 // project, where they want. The server keeps the order (order.server.ts), so the phone and the desk show the same one.
-// A project or a mission not in it yet goes after the ones that are, by name.
+// A mission not in it yet goes first in its project, the newest first, and a new project first among the projects (the
+// human opens a new mission next; mission/bugee, b-create): the server adds it to the order as it comes, so its place
+// stays after that (order.server.ts).
 
 /** The order: the projects as the human set them, and each project's missions. */
 export const menuOrder = z.object({
@@ -35,28 +37,25 @@ export const menus = capsule({ label: "menus", exports: { live: orderLive, api: 
 /** One project's missions in the menu, by slug. */
 export type Group = { project: string; missions: string[] };
 
-/** Sorts what is shown by the kept order: the projects, then each project's missions; the rest after, by name. */
+/** Sorts what is shown by the kept order: the projects, then each project's missions; one not in it yet first. */
 export const ordered = resource({
   label: "board.order.view",
   depends: {},
   factory: () => ({
     groups: (all: readonly Mission[], kept: MenuOrder): Group[] =>
       [...new Set(all.filter((one) => !one.retired).map((one) => one.project))]
-        .sort(
-          (a, b) =>
-            (kept.projects.indexOf(a) + 1 || Infinity) - (kept.projects.indexOf(b) + 1 || Infinity) ||
-            a.localeCompare(b),
-        )
+        .sort((a, b) => kept.projects.indexOf(a) - kept.projects.indexOf(b) || a.localeCompare(b))
         .map((project) => ({
           project,
           missions: all
             .filter((one) => one.project === project && !one.retired)
-            .map((one) => one.slug)
             .sort(
               (a, b) =>
-                ((kept.missions[project] ?? []).indexOf(a) + 1 || Infinity) -
-                  ((kept.missions[project] ?? []).indexOf(b) + 1 || Infinity) || a.localeCompare(b),
-            ),
+                (kept.missions[project] ?? []).indexOf(a.slug) - (kept.missions[project] ?? []).indexOf(b.slug) ||
+                b.last.localeCompare(a.last) ||
+                a.slug.localeCompare(b.slug),
+            )
+            .map((one) => one.slug),
         })),
   }),
 });
