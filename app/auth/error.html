@@ -81,7 +81,7 @@ colours are brand/theme.css, copied; change them there first. */}}<!doctype html
           <circle cx="25.5" cy="25" r="3.3" fill="var(--mark-signal)" />
         </svg>
         <b>mission</b>
-        <span>{{.StatusCode}} · sign-in</span>
+        <span data-where>{{.StatusCode}} · sign-in</span>
       </header>
       <section>
         <h1 data-title>{{.Title}}</h1>
@@ -117,6 +117,11 @@ colours are brand/theme.css, copied; change them there first. */}}<!doctype html
         var detail = main.dataset.detail || "";
         var status = Number(main.dataset.status);
         var cases = [
+          // A proxy error: the sign-in passed, but Mission's server behind it did not answer (down, or restarting
+          // for a deploy). oauth2-proxy says 502 with the dial error; a retry of the same page is the way on.
+          { when: function () { return status === 502 || status === 503 || status === 504; }, server: true,
+            title: "Mission isn't answering",
+            body: "You're signed in, but Mission's server didn't answer. It is likely restarting after an update. Try again in a moment." },
           { when: /missing github user/i, github: true,
             title: "This GitHub account can't open Mission",
             body: "GitHub signed you in with an account that isn't allowed here. Sign in again and pick the allowed account. If GitHub doesn't ask which one, sign out of GitHub first." },
@@ -146,6 +151,12 @@ colours are brand/theme.css, copied; change them there first. */}}<!doctype html
             main.querySelector("[data-body]").textContent = c.body;
             document.title = "mission · " + c.title;
             if (c.github) main.querySelector("[data-github]").hidden = false;
+            if (c.server) {
+              var again = main.querySelector("[data-again]");
+              again.textContent = "Try again";
+              again.href = location.href;
+              main.querySelector("[data-where]").textContent = status + " · server";
+            }
             break;
           }
         }
