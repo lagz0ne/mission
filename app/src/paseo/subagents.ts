@@ -446,6 +446,20 @@ export const closeSubagent = operation({
   },
 });
 
+/** The chat's watch let go (it left the chat): its sub-agent panel closes, and its timeline goes, never shown stale. */
+export const releasePanel = operation({
+  label: "paseo.subagents.release",
+  depends: { panel: subagentPanel.controller, views: subagentViews.controller },
+  run: ({ panel, views }, { input: { agent } }: Operation.Ctx<{ agent: string }>) => {
+    const shown = panel.get();
+    if (shown?.agent !== agent) return { kind: "none" } as const;
+
+    views.delete({ agent, id: shown.id });
+    panel.set({ ...shown, open: false });
+    return { kind: "released" } as const;
+  },
+});
+
 const leadId = tag<string>({ label: "paseo.subagents.agent" });
 
 const callId = tag<string>({ label: "paseo.subagents.call" });
@@ -462,10 +476,13 @@ export const watchSubagents = resource({
     load: loadSubagents,
     take: takeSubagent,
     refresh: refreshSubagent,
+    release: releasePanel,
   },
-  factory: ({ observe, load, take, refresh }, { config: { agent }, defer }) => {
+  factory: ({ observe, load, take, refresh, release }, { config: { agent }, defer }) => {
     const left = new AbortController();
     defer(left.abort.bind(left));
+    // let go, the chat is gone: its panel goes with it
+    defer(() => void release.run({ input: { agent } }));
     // a watch that ended or failed: how many tries since one last came in, and the next try; a list given up, its next
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;

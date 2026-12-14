@@ -680,3 +680,21 @@ test("the list over the composer: running first, by when they began, then the la
   held();
   await live.close();
 });
+
+test("a chat's watch let go closes its sub-agent panel, and its timeline goes", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+
+  held();
+  await expect
+    .poll(() => live.resolve(subagentPanel))
+    .toEqual({ agent: "a1", id: "s1", open: false });
+  expect(live.resolve(subagentViews.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
+  await live.close();
+});
