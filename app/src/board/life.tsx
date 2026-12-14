@@ -65,7 +65,12 @@ export function Said({ ran }: { ran: Ran }) {
 }
 
 /** Retire's question: what it does, Keep or the label again; the label says a working lead stops first. */
-function RetireQuestion(props: { project: string; slug: string; working: boolean; onYes: () => void }) {
+function RetireQuestion(props: {
+  project: string;
+  slug: string;
+  working: boolean;
+  onYes: () => void;
+}) {
   const label = props.working ? "Stop and retire" : "Retire";
   return (
     <AlertDialogContent size="sm">
@@ -75,8 +80,8 @@ function RetireQuestion(props: { project: string; slug: string; working: boolean
         </AlertDialogTitle>
         <AlertDialogDescription>
           {props.working ? "Its lead stops its turn first. " : ""}Its lead is archived, its open
-          streams are parked and its claims are freed. A new lead can start again any time; it
-          reads the handoff.
+          streams are parked and its claims are freed. A new lead can start again any time; it reads
+          the handoff.
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
@@ -132,7 +137,8 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
   const fail = useRun(failAdmin);
   const retire = useRun(retireMission, {
     onSuccess: (ran) => {
-      const why = ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
+      const why =
+        ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
       if (why) fail.run({ input: `${key}: ${why}` });
     },
   });
@@ -308,7 +314,15 @@ function SaidLine({ ran, look }: { ran: Ran | undefined; look: Look }) {
  * the stop and retire or creating lead stuff"; "add administrative command to menu off mission item"): no lead, start
  * one; a lead, stop its running turn. Retire either way, after a yes; a lead at work stops its turn first (retire.ts).
  */
-export function LeadControls({ project, slug, look }: { project: string; slug: string; look: Look }) {
+export function LeadControls({
+  project,
+  slug,
+  look,
+}: {
+  project: string;
+  slug: string;
+  look: Look;
+}) {
   const lead = useData(agents, (list) =>
     list.find(
       (agent) =>
