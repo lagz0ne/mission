@@ -45,6 +45,7 @@ import {
   makeSteps,
   newMission,
   newOpen,
+  letGo,
   openAnyway,
   setNewOpen,
   slowMs,
@@ -595,9 +596,31 @@ function StepList({ now }: { now: Making }) {
   );
 }
 
-/** Under the steps while it goes on: a slow step's words with Open anyway, and that shutting does not stop it. */
+/** A failed step: what the command said, kept until the next Start or it is put away. */
+function MakingFailed({ now }: { now: Making }) {
+  const away = useRun(letGo);
+  return (
+    <>
+      {now.said ? <Said ran={now.said} /> : null}
+      <Button
+        size="sm"
+        variant="plain"
+        className="self-start"
+        onClick={() => away.run({ input: { project: now.project, slug: now.slug } })}
+      >
+        Put it away
+      </Button>
+    </>
+  );
+}
+
+/**
+ * Under the steps: while it goes on, a slow step's words with Open anyway, and that shutting does not stop it; failed,
+ * what it said.
+ */
 function MakingFoot({ now }: { now: Making }) {
-  if (now.step === "ready" || now.failed) return null;
+  if (now.failed) return <MakingFailed now={now} />;
+  if (now.step === "ready") return null;
   // only a step that waits on Paseo or the board can be slow
   const slow = now.step === "new" ? "" : stepWords[now.step].slow;
   return (
@@ -700,7 +723,6 @@ export function NewMission() {
             />
           </label>
           <MakingSteps />
-          {life.data ? <Said ran={life.data} /> : null}
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? <Spinner /> : null}
             Start

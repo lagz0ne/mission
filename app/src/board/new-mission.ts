@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
 
+import { ran, type Ran } from "./contract";
 import { board } from "./index";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>"` on the server. Made, its dialog shuts and the
@@ -25,7 +26,8 @@ export const slowMs = 90_000;
 
 /**
  * The new mission being made: its step ("ready" when all are done), when that step began and how long each done one
- * took (ms, the scope's clock), whether `mission new` failed, whether the step waits longer than slowMs.
+ * took (ms, the scope's clock), whether `mission new` failed and what it said then (kept until the next Start or a
+ * put away, so a failure while the dialog was shut is there when it opens), whether the step waits longer than slowMs.
  */
 export type Making = {
   project: string;
@@ -34,6 +36,7 @@ export type Making = {
   since: number;
   took: readonly number[];
   failed: boolean;
+  said: Ran | null;
   slow: boolean;
 };
 
@@ -43,16 +46,17 @@ export const making = data<Making | null>({ label: "board.making", initial: null
 /** The New mission dialog: open or shut. */
 export const newOpen = data({ label: "board.newOpen", initial: false });
 
-/** Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way. */
+/**
+ * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
+ * failed (put away, it goes).
+ */
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
   depends: { open: newOpen.controller, making: making.controller },
   run: ({ open, making }, { input }) => {
     open.set(input);
-    const now = making.get();
-    const going = now !== null && now.step !== "ready" && !now.failed;
-    if (input && !going) making.set(null);
+    if (input && making.get()?.step === "ready") making.set(null);
     return input;
   },
 });
@@ -67,6 +71,7 @@ const stepTo = operation({
     slug: z.string(),
     step: z.enum([...makeSteps, "ready"]),
     failed: z.boolean(),
+    said: z.optional(ran),
   }),
   depends: { making: making.controller },
   run: ({ making }, { input, clock }) => {
@@ -81,6 +86,7 @@ const stepTo = operation({
       since: moved ? at : now.since,
       took: moved ? [...now.took, at - now.since] : now.took,
       failed: input.failed,
+      said: input.said ?? now.said,
       slow: false,
     });
     return making.get();
@@ -167,16 +173,17 @@ export const newMission = operation({
       since: clock.currentTimeMillis(),
       took: [],
       failed: false,
+      said: null,
       slow: false,
     });
-    const ran = await life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => {
+    const told = await life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => {
       // a call that did not come back (the server out of reach) ends the create too, so Start comes back
       stepTo.run({ input: { project, slug, step: "new", failed: true } });
       throw error;
     });
-    const answer = { ...ran, project, slug };
-    if (ran.kind !== "ran" || ran.code !== 0) {
-      stepTo.run({ input: { project, slug, step: "new", failed: true } });
+    const answer = { ...told, project, slug };
+    if (told.kind !== "ran" || told.code !== 0) {
+      stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
       return answer;
     }
 
@@ -208,6 +215,18 @@ export const openAnyway = operation({
     making.set(null);
     open.set(false);
     go(`/m/${input.project}/${input.slug}`);
+    return input;
+  },
+});
+
+/** Puts away the mission being made, as it is: a failure the human has read. The create, if it goes on, is let go. */
+export const letGo = operation({
+  label: "board.letGo",
+  input: mission,
+  depends: { making: making.controller },
+  run: ({ making }, { input }) => {
+    const now = making.get();
+    if (now && now.project === input.project && now.slug === input.slug) making.set(null);
     return input;
   },
 });

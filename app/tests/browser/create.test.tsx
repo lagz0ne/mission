@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
-import { boardApi, missions, type Mission } from "@/board/contract";
+import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { making } from "@/board/new-mission";
 import { paseo } from "@/paseo";
@@ -42,6 +42,9 @@ const daemon: Daemon = {
 };
 
 const asked: string[] = [];
+
+/** The answers `mission new` holds back, by slug: a slug that starts "held-" waits until the test answers it. */
+const held = new Map<string, (ran: Ran) => void>();
 
 /** A lead as the daemon lists it. */
 const lead = (slug: string) =>
@@ -109,9 +112,12 @@ const api = board.api({
     "mission.run": operation({
       label: "test.create.run",
       input: boardApi["mission.run"].input,
-      run: (_, { input }) => {
+      run: async (_, { input }) => {
         asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}`);
-        return { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" } as const;
+        if (input.slug === "boom") throw new Error("the server fell over");
+        const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
+        if (!input.slug.startsWith("held-")) return answer;
+        return new Promise<Ran>((done) => held.set(input.slug, done));
       },
     }),
   },
@@ -305,6 +311,42 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   expect(steps()).toEqual([]);
   expect(router.state.location.pathname).toBe("/");
   expect(asked.slice(-2)).toEqual(['new mission/slow "a goal"', 'new mission/later "a goal"']);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a create that fails with the dialog shut: opened again, the failed step and what mission new said stay until put away", async () => {
+  const { server, tab, element, page } = await mount();
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "held-fail", "a goal");
+  await expect.poll(steps).toEqual(["new waiting", "lead later", "board later"]);
+  await click(button("Close"));
+  await expect.poll(dialog).toBeNull();
+
+  // mission new says no while the dialog is shut
+  held.get("held-fail")?.({ kind: "ran", code: 1, out: "", err: "mission: held-fail is taken\n" });
+  await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+
+  // opened again: the failed step and its words, with Start back
+  await open(element);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("held-fail is taken");
+  expect(button("Start")?.disabled).toBe(false);
+
+  // shut and opened again: still there, until it is put away
+  await click(button("Close"));
+  await expect.poll(dialog).toBeNull();
+  await open(element);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  await click(button("Put it away"));
+  await expect.poll(steps).toEqual([]);
+  expect(dialog()?.querySelector("[data-said]")).toBeNull();
 
   await act(async () => page.unmount());
   element.remove();
