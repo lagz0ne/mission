@@ -18,12 +18,16 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 - 558f4a2 b-recents, b-switch-anim, build 2026.12.14-0856.
 - 0b427c2 b-detail, b-ask-chat, b-long-entry, b-row-admin, build 2026.12.14-0905.
 - 6ed5551 b-subagents (data, card under the Agent call, count), build 2026.12.14-0911.
+- 807de2e b-create-menu (the dialog shows each real step, opens the mission when ready), build 2026.12.14-0955.
+- efcd2af b-detail-follow, build 2026.12.14-1000.
+- cb61d41 b-subagents-ui (one-line card and composer list, side panel with the live timeline), build 2026.12.14-1241.
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
-- b-create-menu: the create dialog waits until the mission is on the board and shows each real step, then opens it.
-- b-subagents-ui: the list over the composer linking to the cards, a side panel with the live timeline, 3 review nits.
-Next leg: b-detail-follow (review nits: test route mirrors showMission, The brief guards the location, a stale
-comment), after mission/app's menu groups land in mission-chat.tsx, row-menu.tsx and cmds/browser.tsx.
+- b-offline (worktree-agent-addd0af40fab9aedf): offline.html, a reconnect bar, a service-worker probe; second
+  review round (a look loop on wait Infinity, the shell kept from any navigation, a 502 with no offline page).
+- b-tool-shift: the stutter and layout shift as a tool call grows (steps fold remount, rescans, markdown reparse,
+  scroll anchor); it rebases onto cb61d41.
+Next leg: b-polish (low review nits from round 1).
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
@@ -51,6 +55,8 @@ comment), after mission/app's menu groups land in mission-chat.tsx, row-menu.tsx
   close (offload browser checks time out in its line).
 - A dist built before another lead's push rolls back their change: rebuild after every rebase before you deploy.
 - offload has 1 slot on each host; four runs at once wait in line. Do not pin --host for tests: vibea2-only runs queue while vibea sits free.
+- A test that races a timer (setTimeout 400 ms vs the next key) can miss an exit under offload load and fail the
+  exits stage: answer on a gate the test opens instead (slash.test.tsx, cb61d41).
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
 
 ## How
