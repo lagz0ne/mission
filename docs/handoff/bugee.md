@@ -30,9 +30,15 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 - 46dc657 b-md-split, b-polish3 (the streamed split matches a whole parse; failWords tested), build 2026.12.14-1525.
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
-Round 1 is done (leg r1). Round 2 (leg r2) started 15:29 with a green baseline: root bun test 551 pass, tsc ok,
-app tinker check OK at 46dc657, no errors in the hosted log for 7 h. ask-r2 asks the human for the next bugs.
-- b-leftovers (worktree-agent-a9349d6e45f649e71): tilde fence regex, CRLF fast path, a fence test, a check-sw comment.
+Round 1 is done (leg r1). Round 2 (leg r2): green baseline at 15:29, then the human asked for a sweep (16:43).
+app/scripts/sweep.ts is a read-only Playwright pass over the live app (offload --host vibea, the only host that
+reaches it; a localhost relay with a per-run key, an allowlist of read calls, 405 for writes). It found, all now live:
+- d9fa2b5 b-offline-start, b-bar-shift (brief reads in place and reread on link return; the bar is a one-line pill), 1819.
+- 0e53ce5 b-older-shift (the chat hold is the only scroll anchor; Chrome's own anchoring doubled the correction), 1753.
+- bddccab b-telemetry (tab telemetry every 5 s in batches; filed upstream as lagz0ne/tinkered#136), 1758.
+- 93895a9 b-stale-chunk (a tab open across a deploy reloads once on vite:preloadError, after the worker keeps the
+  new shell), 1903.
+In flight: b-stale-lows and a re-sweep of the live app (run5-after in the sweep folder).
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
@@ -63,6 +69,9 @@ app tinker check OK at 46dc657, no errors in the hosted log for 7 h. ask-r2 asks
   for browser test files and the full check; plain tests, typecheck, lint and check-sw go unpinned. Tell subagents.
 - A test that races a timer (setTimeout 400 ms vs the next key) can miss an exit under offload load and fail the
   exits stage: answer on a gate the test opens instead (slash.test.tsx, cb61d41).
+- Another lead's dist can be built before your push and roll it back (1540 lost b94fd74): after any deploy, grep the
+  live dist for a string your change added, and rebuild from main if it is missing.
+- tinker/plain covers every named function in src/, cmds/ and tinker/; a const arrow passed by reference does not pass.
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
 
 ## How
