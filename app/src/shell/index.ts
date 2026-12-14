@@ -36,6 +36,7 @@ import {
   showMission,
   setPanel,
   store,
+  switchTypes,
   tip,
   toggleTheme,
 } from "./state";
@@ -64,6 +65,7 @@ export const shell = capsule({
     recents,
     keepRecent,
     showMission,
+    switchTypes,
     keptRecents,
     activeDays,
     setActiveDays,

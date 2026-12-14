@@ -204,10 +204,10 @@ body:has([data-moved]) [data-under] {
 
 /*
  * Switching missions (src/shell/state.ts, switchTypes): the router's view transition, typed mission-switch, names the mission pane
- * (the strip beside the menu, data-swipe) and crossfades it alone, 200 ms on ease-out with a 4 px rise; the page
+ * (the strip beside the menu: the data-swipe child of data-panes; a sheet swipes too) and crossfades it alone, 200 ms on ease-out with a 4 px rise; the page
  * around it, the menu and the Rail, swaps in place. The pane's box does not move: only its two pictures do.
  */
-:active-view-transition-type(mission-switch) [data-swipe] {
+:active-view-transition-type(mission-switch) [data-panes] > [data-swipe] {
   view-transition-name: mission-pane;
 }
 ::view-transition-old(root),

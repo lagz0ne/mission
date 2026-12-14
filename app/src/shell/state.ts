@@ -366,14 +366,24 @@ export const keptRecents = operation({
 });
 
 /** A mission's path: `/m/<project>/<slug>`. */
-export const missionPath = /^\/m\/[^/]+\/[^/]+$/;
+const missionPath = /^\/m\/[^/]+\/[^/]+$/;
 
 /**
- * The router's view transition from one mission to another (the human, 12-14: "switching between missions actually
- * should be done in a well refined animation as others"): cmds/browser.tsx types it so, and src/style.css crossfades
- * the mission pane alone in it. No other move has one.
+ * The type of the router's view transition from one mission to another (the human, 12-14: "switching between missions
+ * actually should be done in a well refined animation as others"): src/style.css crossfades the mission pane alone in
+ * it.
  */
 export const switchType = "mission-switch";
+
+/** The router's view transition types for a move (cmds/browser.tsx): one mission to another, the switch; else none. */
+export const switchTypes = operation({
+  label: "shell.switchTypes",
+  input: z.object({ from: z.string(), to: z.string() }),
+  run: (_, { input }) => {
+    const missions = missionPath.test(input.from) && missionPath.test(input.to);
+    return missions && input.from !== input.to ? [switchType] : false;
+  },
+});
 
 /** A mission's progress panel: open or shut. */
 export const panel = data({ label: "shell.panel", initial: false });

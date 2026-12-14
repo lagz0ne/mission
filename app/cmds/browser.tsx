@@ -19,7 +19,7 @@ import { routeTree } from "@/routes";
 import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
-import { lastChatKey, missionPath, switchType } from "@/shell/state";
+import { lastChatKey } from "@/shell/state";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -114,17 +114,6 @@ const router = createRouter({
   scrollRestoration: true,
   // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
   defaultPreload: "intent",
-  // One mission to another crossfades the mission pane (src/style.css); no other move has a view transition. A browser
-  // with none, or with no types, swaps at once.
-  defaultViewTransition: {
-    types: ({ fromLocation, toLocation }) =>
-      fromLocation &&
-      fromLocation.pathname !== toLocation.pathname &&
-      missionPath.test(fromLocation.pathname) &&
-      missionPath.test(toLocation.pathname)
-        ? [switchType]
-        : false,
-  },
   defaultErrorComponent: TinkerError,
   defaultNotFoundComponent: TinkerNotFound,
   Wrap: ({ children }) => <ScopeProvider scope={app}>{children}</ScopeProvider>,
@@ -150,6 +139,26 @@ window.addEventListener("load", () => {
       void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
     2000,
   );
+});
+
+// One mission to another crossfades the mission pane (shell.switchTypes, src/style.css); no other move has a view
+// transition. The started scope answers each move at once, so the router gets it once the scope has started. A browser
+// with no typed view transitions gets none: TanStack would run an untyped one on every move.
+window.addEventListener("load", () => {
+  if (!CSS.supports("selector(:active-view-transition-type(a))")) return;
+  void app.ready
+    .then((scope) =>
+      router.update({
+        ...router.options,
+        defaultViewTransition: {
+          types: ({ fromLocation, toLocation }) =>
+            scope.run(shell.switchTypes, {
+              input: { from: fromLocation?.pathname ?? "", to: toLocation.pathname },
+            }),
+        },
+      }),
+    )
+    .catch(() => undefined);
 });
 
 // The next open comes from the service worker's cache (cmds/public/sw.js). It registers after the load, so it

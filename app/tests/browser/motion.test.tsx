@@ -6,13 +6,16 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { missionPath, switchType } from "@/shell/state";
+import { shell } from "@/shell";
+import { switchType } from "@/shell/state";
 
 import "@/style.css";
 
@@ -115,6 +118,8 @@ const look = (effect: KeyframeEffect) => {
 
 /** A tab's router on a mission, a menu beside it, with the app's view transitions; each one started is kept. */
 const missions = async () => {
+  const frame = shell();
+  const tab = await createScope({ capsules: [exits({ store: localStorage }), frame] }).ready;
   const started: { types: string[]; ready: Promise<void> }[] = [];
   const own = document.startViewTransition.bind(document);
   document.startViewTransition = (update) => {
@@ -128,10 +133,14 @@ const missions = async () => {
 
   const root = createRootRoute({
     component: () => (
-      <div className="flex h-40">
-        <nav aria-label="Missions menu" className="w-20" />
-        <Outlet />
-      </div>
+      <>
+        <div data-panes className="flex h-40">
+          <nav aria-label="Missions menu" className="w-20" />
+          <Outlet />
+        </div>
+        {/* another strip that swipes (a sheet's): not the mission pane */}
+        <div data-swipe className="h-10" />
+      </>
     ),
   });
   const mission = createRoute({
@@ -149,15 +158,12 @@ const missions = async () => {
       createRoute({ getParentRoute: () => root, path: "/settings", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/m/demo/a"] }),
-    // as cmds/browser.tsx gives it
+    // as cmds/browser.tsx gives it: the move asks shell.switchTypes
     defaultViewTransition: {
       types: ({ fromLocation, toLocation }) =>
-        fromLocation &&
-        fromLocation.pathname !== toLocation.pathname &&
-        missionPath.test(fromLocation.pathname) &&
-        missionPath.test(toLocation.pathname)
-          ? [switchType]
-          : false,
+        tab.run(frame.switchTypes, {
+          input: { from: fromLocation?.pathname ?? "", to: toLocation.pathname },
+        }),
     },
   });
   const host = document.createElement("div");
@@ -166,6 +172,8 @@ const missions = async () => {
   await act(async () => page.render(<RouterProvider router={router} />));
 
   return {
+    tab,
+    frame,
     host,
     router,
     started,
@@ -173,13 +181,14 @@ const missions = async () => {
       await act(async () => page.unmount());
       host.remove();
       document.startViewTransition = own;
+      await tab.close();
     },
   };
 };
 
 test("switching missions crossfades the mission pane, 200 ms on ease-out by opacity and transform; the rest stays; nothing else does", async () => {
   const { host, router, started, close } = await missions();
-  await expect.poll(() => host.textContent).toBe("a");
+  await expect.poll(() => host.querySelector("[data-panes]")?.textContent).toBe("a");
 
   // one mission to another: the pane alone, by its name, fades and slides a few px
   await act(async () =>
@@ -200,7 +209,7 @@ test("switching missions crossfades the mission pane, 200 ms on ease-out by opac
     expect(one.curve).toBe("cubic-bezier(0.23, 1, 0.32, 1)");
     expect(one.moves).toEqual(["opacity", "transform"]);
   }
-  await expect.poll(() => host.textContent).toBe("b");
+  await expect.poll(() => host.querySelector("[data-panes]")?.textContent).toBe("b");
 
   // to another place, or the same mission again: no transition
   await act(async () => router.navigate({ to: "/settings" }));
@@ -214,6 +223,20 @@ test("switching missions crossfades the mission pane, 200 ms on ease-out by opac
   expect(still.map((rule) => rule.style.animationName)).toEqual(["none"]);
   expect(still[0]?.selectorText).toContain("::view-transition-old(mission-pane)");
   expect(still[0]?.selectorText).toContain("::view-transition-new(mission-pane)");
+
+  await close();
+});
+
+test("a view transition only from one mission to another", async () => {
+  const { tab, frame, close } = await missions();
+  const types = (from: string, to: string) => tab.run(frame.switchTypes, { input: { from, to } });
+
+  expect(types("/m/demo/a", "/m/demo/b")).toEqual([switchType]);
+  expect(types("/m/demo/a", "/m/other/a")).toEqual([switchType]);
+  expect(types("/m/demo/a", "/m/demo/a")).toBe(false);
+  expect(types("/m/demo/a", "/settings")).toBe(false);
+  expect(types("/agents/a1", "/m/demo/a")).toBe(false);
+  expect(types("", "/m/demo/a")).toBe(false);
 
   await close();
 });
