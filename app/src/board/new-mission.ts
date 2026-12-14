@@ -271,15 +271,16 @@ export const newMission = operation({
       return { ...told, project, slug };
     } catch (error) {
       const what = error instanceof Error ? error.message : String(error);
-      const said = {
-        kind: "failed",
-        why: made
-          ? `${project}/${slug} is made, but the app stopped waiting for it: ${what}. The mission is there: find it in the menu once its lead writes its first line.`
-          : `The create stopped: ${what}`,
-      } as const;
-      stepTo.run({
-        input: { project, slug, step: making.get()?.step ?? "new", failed: true, said },
-      });
+      const step = making.get()?.step ?? "new";
+      // ready: the throw came as the app opened it (go); made: on the way to ready; else before mission new ran
+      const why =
+        step === "ready"
+          ? `${project}/${slug} is ready, but the app could not open it: ${what}. Open it from the menu.`
+          : made
+            ? `${project}/${slug} is made, but the app stopped waiting for it: ${what}. The mission is there: find it in the menu once its lead writes its first line.`
+            : `The create stopped: ${what}`;
+      const said = { kind: "failed", why } as const;
+      stepTo.run({ input: { project, slug, step, failed: true, said } });
       return { ...said, project, slug };
     }
   },

@@ -487,7 +487,9 @@ test("a create that throws once the mission is ready keeps what happened: opened
 
   // ready, then the throw: kept as a failure
   await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
-  expect(why()).toContain("the router fell");
+  expect(why()).toContain(
+    "mission/late-throw is ready, but the app could not open it: the router fell",
+  );
   await expect.poll(dialog).toBeNull();
 
   // opened again: the steps and what happened stay, with Start back, until put away
