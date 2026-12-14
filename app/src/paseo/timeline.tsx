@@ -205,7 +205,7 @@ type Sub = Extract<Detail, { type: "sub_agent" }>;
 function Said({ line }: { line: Line }) {
   const item = line.item;
   // a sub-agent's own Agent call has no card yet: the store is the lead's (the side panel will show those)
-  if (item.type === "tool_call") return <Call line={line} />;
+  if (item.type === "tool_call") return <CallLine line={line} />;
   if (item.type === "user_message") return <Out text={item.text} />;
   return item.type === "assistant_message" ? (
     <div className="text-sm">
@@ -315,7 +315,7 @@ function Launched({ line, call }: { line: Line; call: Call }) {
 }
 
 /** A tool call in one line: its state, its name, its subject. It opens to what the tool did, or its error. */
-function Call({ line }: { line: Line }) {
+function CallLine({ line }: { line: Line }) {
   const item = line.item;
   if (item.type !== "tool_call") return null;
 
@@ -343,7 +343,7 @@ export function Tool({ line }: { line: Line }) {
 
   return (
     <div>
-      <Call line={line} />
+      <CallLine line={line} />
       <Launched line={line} call={item} />
     </div>
   );
