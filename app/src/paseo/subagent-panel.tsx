@@ -46,7 +46,7 @@ export function SubagentPanel({ agent }: { agent: string }) {
       <SheetContent
         side={phone ? "bottom" : "right"}
         data-subagent-panel
-        className="gap-0 data-[side=bottom]:h-[80dvh] data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+        className="gap-0 data-[side=bottom]:h-[80dvh] data-[side=bottom]:pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
       >
         <Head agent={agent} id={id} />
         {/* reversed: it keeps to the newest as lines come, with no script */}

@@ -222,7 +222,9 @@ test("over the composer, a list of the sub-agents links to their cards; one with
       <ScopeProvider scope={live}>
         <div>
           <div data-scroller>
-            <div data-subagent="toolu_s1">the card</div>
+            <div data-subagent="toolu_s1">
+              the card <button type="button">Open</button>
+            </div>
           </div>
           <SubagentList agent="a1" />
           <SubagentList agent="a2" />
@@ -242,6 +244,8 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   expect(entries.map((one) => one.dataset.entry)).toEqual(["s1", "s2", "d3", "d2"]);
   expect(list.textContent).toContain("+1 more");
   expect(first.textContent).toContain("Config hunt");
+  // a screen reader hears it runs; the eye sees the dot and the time
+  expect(first.querySelector(".sr-only")?.textContent).toBe("running");
   expect(first.querySelector("[data-elapsed]")?.textContent).toMatch(/^\d+[hm] \d+[ms]$/);
   expect(second.textContent).toContain("failed");
   // its height is capped: on a phone the chat keeps its room
@@ -249,18 +253,48 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   if (!rows) throw new Error("no rows");
   expect(getComputedStyle(rows).maxHeight).not.toBe("none");
 
-  // its card is in the chat: it scrolls there and lights up a moment
-  const card = host.querySelector("[data-subagent=toolu_s1]");
-  await act(async () => first.click());
-  expect(card?.hasAttribute("data-flash")).toBe(true);
-  await expect.poll(() => card?.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
-  expect(live.resolve(subagentPanel)).toBeNull();
-
   // no card for it in the chat as loaded: the panel opens
   await act(async () => second.click());
   await expect
     .poll(() => live.resolve(subagentPanel))
     .toEqual({ agent: "a1", id: "s2", open: true });
+
+  await end();
+});
+
+test("a tap on a row scrolls to its card, lights it a moment and hands it the keys", async () => {
+  const { live, host, root, end } = await mount([described("s1", "running")], 1);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <div>
+          <div data-scroller>
+            <div data-subagent="toolu_s1">
+              the card <button type="button">Open</button>
+            </div>
+          </div>
+          <SubagentList agent="a1" />
+        </div>
+      </ScopeProvider>,
+    ),
+  );
+
+  const first = host.querySelector("[data-entry=s1]");
+  if (!(first instanceof HTMLElement)) throw new Error("no row");
+  // its card is in the chat: it scrolls there and lights up a moment
+  const card = host.querySelector("[data-subagent=toolu_s1]");
+  await act(async () => first.click());
+  expect(card?.hasAttribute("data-flash")).toBe(true);
+  // the keys go on from the card: its Open has the focus
+  expect(document.activeElement?.textContent).toBe("Open");
+  expect(card?.contains(document.activeElement)).toBe(true);
+  // a second tap lights it again: the first one's end does not cut it short
+  await new Promise((done) => setTimeout(done, 1000));
+  await act(async () => first.click());
+  await new Promise((done) => setTimeout(done, 800));
+  expect(card?.hasAttribute("data-flash")).toBe(true);
+  await expect.poll(() => card?.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
+  expect(live.resolve(subagentPanel)).toBeNull();
 
   await end();
 });

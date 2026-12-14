@@ -638,9 +638,10 @@ export const subagentList = resource({
     const running = all
       .filter((one) => one.status === "running")
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // a time the daemon gave in a shape Date does not read sorts as the oldest
     const done = all
       .filter((one) => one.status !== "running")
-      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
     const shown = [...running, ...done.slice(0, doneShown)].slice(0, listShown);
     return { shown, more: all.length - shown.length };
   },

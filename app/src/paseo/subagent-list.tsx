@@ -85,8 +85,16 @@ export function SubagentList({ agent }: { agent: string }) {
 
                 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
                 card.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+                // the keys go on from the card; the scroll is done already
+                card.querySelector("button")?.focus({ preventScroll: true });
+                // one light per card: a tap again starts it again (its timer is the card's own animation)
+                card
+                  .getAnimations()
+                  .find((each) => each.id === "flash")
+                  ?.cancel();
                 card.setAttribute("data-flash", "");
-                setTimeout(() => card.removeAttribute("data-flash"), 1500);
+                const lit = card.animate([], { duration: 1500, id: "flash" });
+                lit.onfinish = () => card.removeAttribute("data-flash");
               }}
             >
               <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`} />
@@ -94,7 +102,10 @@ export function SubagentList({ agent }: { agent: string }) {
                 {one.title || one.description || "Sub-agent"}
               </span>
               {one.status === "running" ? (
-                <Elapsed since={one.createdAt} />
+                <>
+                  <span className="sr-only">running</span>
+                  <Elapsed since={one.createdAt} />
+                </>
               ) : (
                 <span className="shrink-0">{words[one.status]}</span>
               )}
