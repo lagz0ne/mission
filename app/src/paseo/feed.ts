@@ -76,6 +76,18 @@ export const feeds = data({
   key: (feed: Feed) => ({ agent: feed.agent }),
 });
 
+/**
+ * A chat's writes that go together: a page of older items, the stream events of one frame. Core has no batch of
+ * writes: it tells a cell's readers of each write at once, but tells them of the writes a watcher makes after it ends
+ * (ADR 0152), and a part reads them all then. So the follow writes its agent's tick, and its own watcher of the tick
+ * makes the lines' writes: what reads the chat's lines builds once for all of them, not once a line.
+ */
+const ticks = data({
+  label: "paseo.chat.ticks",
+  mode: "keyed",
+  key: (tick: { agent: string; n: number }) => ({ agent: tick.agent }),
+});
+
 const agentId = tag<string>({ label: "paseo.chat.agent" });
 
 const lineId = tag<string>({ label: "paseo.chat.line" });
@@ -104,8 +116,12 @@ export const follow = resource({
     lines: lines.controller,
     feeds: feeds.controller,
     homes: homes.controller,
+    ticks: ticks.controller,
   },
-  factory: async ({ timeline, stream, screen, seed, lines, feeds, homes }, { config, defer }) => {
+  factory: async (
+    { timeline, stream, screen, seed, lines, feeds, homes, ticks },
+    { config, defer },
+  ) => {
     const agent = config.agent;
     // an agent on another host: each read and the stream go to it, routed through the daemon
     const home = homes.get()[agent];
@@ -127,6 +143,9 @@ export const follow = resource({
     // a link that dropped: how many tries since a message last came, and the next try
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    // the writes that wait for the tick's watcher, and the tick
+    const jobs: (() => void)[] = [];
+    let tick = 0;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
       agent,
@@ -139,6 +158,18 @@ export const follow = resource({
 
     // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
     const feed = {
+      // Writes that go together: the tick's watcher makes them, so the lines' readers hear of them once.
+      together: (work: () => void) => {
+        jobs.push(work);
+        tick += 1;
+        ticks.set({ agent, n: tick });
+      },
+
+      // The tick came: each write that waits for it, in order.
+      ticked: () => {
+        for (const work of jobs.splice(0)) work();
+      },
+
       put: (line: Line) => {
         const at = shown.findLastIndex((kept) => kept.id === line.id);
         if (at < 0) shown.push(line);
@@ -230,10 +261,12 @@ export const follow = resource({
       },
 
       replace: (page: TimelinePage) => {
-        for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
-        for (const entry of page.entries) {
-          if (!feed.again(entry.item, entry.timestamp)) feed.put(lineOf(entry));
-        }
+        feed.together(() => {
+          for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
+          for (const entry of page.entries) {
+            if (!feed.again(entry.item, entry.timestamp)) feed.put(lineOf(entry));
+          }
+        });
 
         last = page.endCursor?.seq ?? last;
         epoch = page.endCursor?.epoch ?? epoch;
@@ -244,17 +277,19 @@ export const follow = resource({
 
       // Shown again: what came while the tab hid joins the lines it kept, and those draw nothing again.
       catchUp: (page: TimelinePage) => {
-        for (const entry of page.entries) {
-          const twin = shown.find((kept) => kept.id === String(entry.seqStart));
-          if (twin) {
-            feed.put({ ...twin, item: entry.item, phase: "complete", time: entry.timestamp });
-          } else {
-            feed.place(entry.item, entry.seqStart, entry.timestamp);
+        feed.together(() => {
+          for (const entry of page.entries) {
+            const twin = shown.find((kept) => kept.id === String(entry.seqStart));
+            if (twin) {
+              feed.put({ ...twin, item: entry.item, phase: "complete", time: entry.timestamp });
+            } else {
+              feed.place(entry.item, entry.seqStart, entry.timestamp);
+            }
           }
-        }
+          if (page.agent?.status !== "running") feed.settle();
+        });
 
         last = page.endCursor?.seq ?? last;
-        if (page.agent?.status !== "running") feed.settle();
         feed.tell({ state: "live", error: "" });
       },
 
@@ -320,7 +355,7 @@ export const follow = resource({
 
         const batch = pending;
         pending = [];
-        batch.forEach(feed.take);
+        feed.together(() => batch.forEach(feed.take));
       },
 
       receive: (message: TimelineMessage) => {
@@ -427,7 +462,9 @@ export const follow = resource({
           )
           .map(lineOf);
         shown.unshift(...made);
-        for (const line of made) lines.set(line);
+        feed.together(() => {
+          for (const line of made) lines.set(line);
+        });
         cap += made.length;
         older = page.hasOlder && made.length > 0;
         return made.length > 0;
@@ -466,6 +503,7 @@ export const follow = resource({
       show: () => (screen.visible() ? void feed.open() : feed.pause()),
     };
 
+    defer(ticks.of({ agent }).watch(feed.ticked));
     defer(screen.watch(feed.show));
     defer(feed.pause);
     // The first read waits for a frame: the build that a reader starts writes no cell.
@@ -575,24 +613,69 @@ export const order = resource({
 
 const runIds = tag<string>({ label: "paseo.chat.run" });
 
+/** The sequence number of a chat's newest line; none: -Infinity. A page of older items leaves it the same. */
+const lastAt = resource({
+  label: "paseo.chat.last",
+  config: { agent: agentId.required },
+  depends: (c) => ({ marks: marksOf({ agent: c.agent }) }),
+  factory: ({ marks }) => Math.max(-Infinity, ...marks.get().map((mark) => mark.at)),
+});
+
+/**
+ * A run's own lines, as its few words need them, in order: one line each, its sequence number, type, and for a tool
+ * call its name and state. It reads only the run's lines, so a line of another run leaves it be, and a chunk leaves
+ * its text the same.
+ */
+const runOf = resource({
+  label: "paseo.chat.run",
+  config: { agent: agentId.required, ids: runIds.required },
+  depends: (c) =>
+    Object.fromEntries(c.ids.split(",").map((id) => [id, lines.of({ agent: c.agent, id })])),
+  factory: (mine) =>
+    Object.values(mine)
+      .flatMap((one) => {
+        const line = one.get();
+        return line ? [line] : [];
+      })
+      .sort((a, b) => a.at - b.at)
+      .map(({ at, item }) =>
+        [
+          String(at),
+          item.type,
+          ...(item.type === "tool_call" ? [item.name, item.status] : []),
+        ].join("\x1f"),
+      )
+      .join("\x1e"),
+});
+
 /**
  * A run of steps in a few words: how many, its tools in the order they first came (a new step never reorders them),
- * and whether one still runs. A run of thinking alone says so.
+ * and whether one still runs. A run of thinking alone says so. It reads the run's own lines and the newest line's
+ * number, so a page of older items or a step of another run builds it not again.
  */
 export const stepsOf = resource({
   label: "paseo.chat.steps",
   config: { agent: agentId.required, ids: runIds.required },
-  depends: (c) => ({ marks: marksOf({ agent: c.agent }) }),
-  factory: ({ marks }, { config }) => {
+  depends: (c) => ({
+    run: runOf({ agent: c.agent, ids: c.ids }),
+    last: lastAt({ agent: c.agent }),
+  }),
+  factory: ({ run, last }, { config }) => {
     const ids = new Set(config.ids.split(","));
-    const all = marks.get();
-    const mine = all.filter((mark) => ids.has(mark.id));
+    const mine = run
+      .get()
+      .split("\x1e")
+      .filter(Boolean)
+      .map((row) => {
+        const [at = "", type = "", name = "", status = ""] = row.split("\x1f");
+        return { at: Number(at), type, name, status };
+      });
     const calls = mine.filter((mark) => mark.type === "tool_call");
 
     // Something came after the run: it has ended, though Paseo may still mark a call running (one sent to the
     // background, one cut by a compaction), so it says "running" no more.
     const end = Math.max(...mine.map((mark) => mark.at));
-    const ended = all.some((mark) => mark.at > end);
+    const ended = last.get() > end;
 
     const names = [...new Set(calls.map((call) => call.name))];
     const more = names.length > 3 ? ` +${names.length - 3}` : "";

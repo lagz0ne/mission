@@ -10,6 +10,7 @@ import {
   follow,
   lines,
   order,
+  outline,
   say,
   screen,
   shown,
@@ -189,7 +190,12 @@ const noHost: Host = {
   stop: async () => undefined,
 };
 
-async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen(), seeded?: Seed) {
+async function start(
+  fake: ReturnType<typeof fakeDaemon>,
+  tab = fakeScreen(),
+  seeded?: Seed,
+  observe?: Parameters<typeof joined>[1]["observe"],
+) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
@@ -197,6 +203,7 @@ async function start(fake: ReturnType<typeof fakeDaemon>, tab = fakeScreen(), se
   });
   const live = await joined(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
+    observe,
     capsules: [backend],
     presets: [
       preset(backend.daemon, async (): Promise<Daemon> => fake.daemon),
@@ -511,6 +518,49 @@ test("a chat whose newest page has none of the agent's words reads back until it
     { epoch: "e1", seq: 18 },
   ]);
 
+  chat.release();
+  await live.close();
+});
+
+test("a page of older items writes in one go: the outline builds once, a run already shown builds not at all", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = pageOf(
+    [
+      [50, { type: "assistant_message", text: "Now." }],
+      [51, step(51)],
+      [52, step(52)],
+    ],
+    true,
+  );
+  const older = Array.from({ length: 20 }, (_, at): [number, object] => [
+    30 + at,
+    at % 2 ? step(30 + at) : { type: "assistant_message", text: `Said ${at}.` },
+  ]);
+  fake.before[50] = pageOf(older, false);
+  // the spans of the tab, by name: each build of a resource is one
+  const built: string[] = [];
+  const { live, tab } = await start(fake, fakeScreen(), undefined, {
+    export: (span) => void built.push(span.name),
+  });
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("50 51,52");
+
+  // the screen reads the outline and the run's few words
+  const held = [
+    live.resolve(outline({ agent: "a1" })).watch(() => undefined),
+    live.resolve(stepsOf({ agent: "a1", ids: "51,52" })).watch(() => undefined),
+  ];
+  built.length = 0;
+
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  expect(await feed.back()).toBe(true);
+  expect(chat.order().split(" ")).toHaveLength(22);
+  expect(built.filter((name) => name === "paseo.chat.outline")).toHaveLength(1);
+  expect(built.filter((name) => name === "paseo.chat.steps")).toHaveLength(0);
+  expect(live.resolve(stepsOf({ agent: "a1", ids: "51,52" })).get()).toBe("2 steps · Bash");
+
+  held.forEach((stop) => stop());
   chat.release();
   await live.close();
 });

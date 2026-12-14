@@ -166,6 +166,8 @@ export async function joined(
     capsules: Capsules;
     presets?: Presets;
     clock?: Clock.Handle;
+    /** What the tab's scope observes: a test counts its spans. */
+    observe?: Scope.RootOptions["observe"];
   },
 ) {
   const side = serverSide(fake);
@@ -175,6 +177,7 @@ export async function joined(
   }).ready;
   const live = await createScope({
     clock: tab.clock,
+    observe: tab.observe,
     capsules: [tab.first(), memory.client({ peer: server }), ...tabSide(), ...tab.capsules],
     presets: tab.presets ?? [],
   }).ready;
