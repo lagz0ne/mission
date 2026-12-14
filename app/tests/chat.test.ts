@@ -474,18 +474,32 @@ test("a frame that reads the chat again, then streams, keeps the lines that came
   expect(chat.order()).toBe("10 11");
   const ids = () => [...live.resolve(lines.where({ agent: "a1" })).get()].map((line) => line.id);
 
+  // a second follower of the agent, after the chat's: once it heard both events, the chat's stream brought them too
+  const heard: unknown[] = [];
+  const left = new AbortController();
+  const events = await live.run(bridge.api["agent.follow"], {
+    input: { agent: "a1" },
+    signal: left.signal,
+  });
+  const listening = (async () => {
+    for await (const message of events) heard.push(message);
+  })();
+  await expect.poll(() => fake.listeners.size).toBe(2);
+
   // one frame: the daemon restores the chat's stream, then the human says more
   fake.emit(
     JSON.parse(JSON.stringify({ type: "agent.timeline.subscription_restored", payload: {} })),
   );
   fake.emit(streamed(60, timeline({ type: "user_message", text: "After.", messageId: "u9" })));
-  await expect.poll(() => tab.pending()).toBe(1);
-  await new Promise((done) => setTimeout(done, 10));
+  await expect.poll(() => heard.length).toBe(2);
+  expect(tab.pending()).toBe(1);
   tab.step();
 
   // the seed's lines go first, as the read does, then the line that came after it
   expect(ids().sort()).toEqual(["10", "11", "60"]);
 
+  left.abort();
+  await listening.catch(() => undefined);
   await tab.draw();
   chat.release();
   await live.close();

@@ -177,13 +177,20 @@ export const follow = resource({
       },
 
       // The tick came: each write that waits for it, in order.
+      // A write that throws leaves the others to go; the first error goes to the writer after them.
       ticked: () => {
         draining = true;
-        try {
-          for (const work of jobs.splice(0)) work();
-        } finally {
-          draining = false;
+        let failed: { error: unknown } | undefined;
+        for (const work of jobs.splice(0)) {
+          if (closed) break;
+          try {
+            work();
+          } catch (error) {
+            failed ??= { error };
+          }
         }
+        draining = false;
+        if (failed) throw failed.error;
       },
 
       // The follow ended: its tick has no watcher now, so nothing waits for it.
@@ -283,18 +290,20 @@ export const follow = resource({
       },
 
       replace: (page: TimelinePage) => {
-        feed.together(() => {
+        const wrote = feed.together(() => {
           for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
           for (const entry of page.entries) {
             if (!feed.again(entry.item, entry.timestamp)) feed.put(lineOf(entry));
           }
         });
+        if (!wrote) return false;
 
         last = page.endCursor?.seq ?? last;
         epoch = page.endCursor?.epoch ?? epoch;
         cap = keep;
         older = page.hasOlder;
         feed.tell({ state: "live", error: "" });
+        return true;
       },
 
       // Shown again: what came while the tab hid joins the lines it kept, and those draw nothing again.
@@ -451,11 +460,11 @@ export const follow = resource({
       // Show older: the page before the chat's first line goes above it; one read at a time.
       back: () => {
         const first = shown[0];
-        if (!older || !first || !epoch) return Promise.resolve(false);
+        if (closed || !older || !first || !epoch) return Promise.resolve(false);
 
         reading ??= feed.before(first, opened).finally(() => {
           reading = undefined;
-          feed.tell();
+          if (!closed) feed.tell();
         });
         feed.tell();
         return reading;
@@ -465,7 +474,7 @@ export const follow = resource({
         const page = await timeline
           .run({ input: { agent, ...where, limit: firstItems, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
-        if (mine !== opened || typeof page === "string" || page.reset) return false;
+        if (closed || mine !== opened || typeof page === "string" || page.reset) return false;
 
         // a "Compacting…" whose end the chat already shows, or that this page ends below it, is that end: Paseo keeps both
         const later = [
@@ -502,6 +511,7 @@ export const follow = resource({
       // A find's match: a line the chat has shows; else the chat reads the items from the match on, as Paseo's find does,
       // and is away from the newest until it opens again. Reading back to an old match could be thousands of items.
       jump: async (seq: number) => {
+        if (closed) return false;
         if (feed.has(seq)) return true;
         return epoch ? feed.window(seq, opened) : false;
       },
@@ -515,11 +525,10 @@ export const follow = resource({
         const page = await timeline
           .run({ input: { agent, ...where, limit: firstItems, after: { epoch, seq: seq - 1 } } })
           .catch((error: unknown) => String(error));
-        if (mine !== opened || typeof page === "string" || page.reset) return false;
+        if (closed || mine !== opened || typeof page === "string" || page.reset) return false;
 
         away = true;
-        feed.replace(page);
-        return true;
+        return feed.replace(page);
       },
 
       show: () => (screen.visible() ? void feed.open() : feed.pause()),
