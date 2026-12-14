@@ -5,7 +5,7 @@
 // /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the page reloads.
 // It also shows the server's push notifications, and a tap on one opens its screen. A page that cannot open (no shell
 // kept, and no network or no server) gets the offline page, kept at install: it says which, and opens the app once the
-// server answers again.
+// server answers again. A page whose live link stays down asks how the shell answers ("probe", src/shell/connection.ts).
 const CACHE = "mission-shell-v2";
 const SHELL = "/";
 const OFFLINE = "/offline.html";
@@ -96,6 +96,20 @@ self.addEventListener("message", (event) => {
       .then(keep)
       .catch(() => undefined)
       .then(() => event.source?.postMessage("refreshed")),
+  );
+});
+
+// A page's live link stays down (src/shell/connection.ts): how does the shell answer? "ok", "out" (a sign-in: the
+// session is gone), or "down" (no network, no server, or an error in its place). The answer goes back on the port.
+self.addEventListener("message", (event) => {
+  if (event.data !== "probe") return;
+  event.waitUntil(
+    ask()
+      .then(
+        (response) => (out(response) ? "out" : response.ok ? "ok" : "down"),
+        () => "down",
+      )
+      .then((said) => event.ports[0]?.postMessage(said)),
   );
 });
 
