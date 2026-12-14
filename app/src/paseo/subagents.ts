@@ -753,13 +753,42 @@ export const watchSubagents = resource({
   },
 });
 
-/** The sub-agent an Agent call launched, if the daemon has told of it. */
+/**
+ * A lead's Agent calls and the sub-agent each launched, as one text: "call id" pairs, the first sub-agent of a call as
+ * the list has it. A sub-agent's state, title or words leave it the same, so what reads it does not run again.
+ */
+const launches = resource({
+  label: "paseo.subagents.calls",
+  config: { agent: leadId.required },
+  depends: (c) => ({ mine: subagents.where({ agent: c.agent }) }),
+  factory: ({ mine }) => {
+    const first = new Map<string, string>();
+    for (const one of mine.get()) {
+      if (one.callId && !first.has(one.callId)) first.set(one.callId, one.id);
+    }
+
+    return [...first].map((pair) => pair.join("\x1f")).join("\x1e");
+  },
+});
+
+/**
+ * The id of the sub-agent an Agent call launched, "" if the daemon has not told of one; the card reads that sub-agent
+ * with `subagents.of`. It reads only which call launched which, so another sub-agent's change builds no card again.
+ */
 export const subagentOf = resource({
   label: "paseo.subagents.of",
   config: { agent: leadId.required, call: callId.required },
-  depends: (c) => ({ mine: subagents.where({ agent: c.agent }) }),
-  factory: ({ mine }, { config }) =>
-    config.call ? ([...mine.get()].find((one) => one.callId === config.call) ?? null) : null,
+  depends: (c) => ({ calls: launches({ agent: c.agent }) }),
+  factory: ({ calls }, { config }) => {
+    const head = `${config.call}\x1f`;
+    const pair = config.call
+      ? calls
+          .get()
+          .split("\x1e")
+          .find((one) => one.startsWith(head))
+      : "";
+    return pair ? pair.slice(head.length) : "";
+  },
 });
 
 /**

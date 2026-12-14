@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Elapsed } from "./elapsed";
 import type { Line } from "./feed";
 import { Subject } from "./permits";
-import { openSubagent, subagentOf, subagentViews, type Subagent } from "./subagents";
+import { openSubagent, subagentOf, subagents, subagentViews, type Subagent } from "./subagents";
 
 // The agent's work in the chat, each kind in its own look: a tool call in one line that opens to what
 // it did, the todo list, and the daemon's notes.
@@ -338,7 +338,8 @@ function Card({ agent, call, found, sub }: Props) {
  * has no card.
  */
 function Launched({ line, call }: { line: Line; call: Call }) {
-  const found = useData(subagentOf({ agent: line.agent, call: call.callId }));
+  const id = useData(subagentOf({ agent: line.agent, call: call.callId }));
+  const found = useData(subagents.of({ agent: line.agent, id })) ?? null;
   const sub = call.detail.type === "sub_agent" ? call.detail : null;
   if (!found && !sub) return null;
   return <Card agent={line.agent} call={call} found={found} sub={sub} />;

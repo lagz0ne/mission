@@ -196,12 +196,43 @@ async function panelSide() {
 /** The wait after a read, in the store. */
 const settle = 250;
 
-const start = (fake: ReturnType<typeof fakeDaemon>, clock?: ReturnType<typeof makeTestClock>) =>
+const start = (
+  fake: ReturnType<typeof fakeDaemon>,
+  clock?: ReturnType<typeof makeTestClock>,
+  observe?: Parameters<typeof joined>[1]["observe"],
+) =>
   joined(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
     capsules: [],
     clock,
+    observe,
   });
+
+test("a sub-agent's change builds no other call's card again", async () => {
+  const fake = fakeDaemon([described("s1", "running"), described("s2", "running")]);
+  // the spans of the tab, by name: each build of a resource is one
+  const built: string[] = [];
+  const live = await start(fake, undefined, { export: (span) => void built.push(span.name) });
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const mine = live.resolve(subagents.where({ agent: "a1" }));
+  await expect.poll(() => mine.get().length).toBe(2);
+
+  // the card under s1's call reads it
+  const card = live.resolve(subagentOf({ agent: "a1", call: "toolu_s1" })).watch(() => undefined);
+  built.length = 0;
+
+  // s2 ends: s1's card builds not again, and still shows s1 as it is
+  fake.emit({ kind: "upsert", subagent: described("s2", "completed") });
+  await expect
+    .poll(() => live.resolve(subagents.of({ agent: "a1", id: "s2" })).get()?.status)
+    .toBe("completed");
+  expect(built.filter((name) => name === "paseo.subagents.of")).toEqual([]);
+  expect(live.resolve(subagents.of({ agent: "a1", id: "s1" })).get()?.status).toBe("running");
+
+  card();
+  held();
+  await live.close();
+});
 
 test("a lead's sub-agents come from the daemon: listed at first, then each change", async () => {
   const fake = fakeDaemon([described("s1", "running")]);
@@ -211,10 +242,8 @@ test("a lead's sub-agents come from the daemon: listed at first, then each chang
 
   await expect.poll(() => [...mine.get()]).toEqual([kept("s1", "running")]);
   expect(fake.asked).toContain('observeEvents [["agent.provider_subagents.update"]]');
-  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_s1" })).get()).toEqual(
-    kept("s1", "running"),
-  );
-  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_none" })).get()).toBeNull();
+  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_s1" })).get()).toBe("s1");
+  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_none" })).get()).toBe("");
 
   // a second one starts, the first ends; another lead's, and a sub-agent's own timeline, are not this lead's
   fake.emit({ kind: "upsert", subagent: described("s2", "running") });
