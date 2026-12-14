@@ -188,7 +188,7 @@ export const missionPage = operation({
   },
 });
 
-/** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] */
+/** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>] [--under <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
   depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, append, actor, missionPage },
@@ -197,14 +197,15 @@ export const cmdLeg = operation({
     const id = a[1], state = a[2];
     if (id === undefined) throw new Die("give <leg>, such as p6");
     if (state === undefined) throw new Die("give done, now, next, ask or cut");
-    let txt = a[3] ?? "", after = "", waits: string | undefined;
+    let txt = a[3] ?? "", after = "", waits: string | undefined, under: string | undefined;
     if (!/^[a-z0-9][a-z0-9._-]{0,23}$/.test(id)) throw new Die("leg name: a-z 0-9 . _ - (such as p6, slice-6, s1)");
     if (!/^(done|now|next|ask|cut)$/.test(state)) throw new Die("state: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road)");
     const rest = a.slice(4);
     for (let i = 0; i < rest.length; i += 2) {
-      if (rest[i] !== "--after" && rest[i] !== "--waits") throw new Die(`unknown: ${rest[i]}`);
+      if (rest[i] !== "--after" && rest[i] !== "--waits" && rest[i] !== "--under") throw new Die(`unknown: ${rest[i]}`);
       const v = rest[i + 1];
       if (rest[i] === "--waits") { if (v === undefined) throw new Die("give the ask leg it waits on (\"\" to clear)"); waits = v; continue; }
+      if (rest[i] === "--under") { if (v === undefined) throw new Die("give the leg it is under (\"\" to take it out)"); under = v; continue; }
       if (!v) throw new Die("give the leg");
       after = v;
     }
@@ -213,10 +214,25 @@ export const cmdLeg = operation({
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
     if (waits !== undefined && waits !== "" && (waits === id || !all.some((l) => l.leg === waits))) throw new Die(waits === id ? "a leg cannot wait on itself" : `no leg ${waits} on the road`);
+    // depth 1 (depth, 12-14): a leg goes under a leg on the trunk, and a leg with legs under it stays on the trunk
+    const kids = all.filter((l) => l.under === id && l.state !== "cut").map((l) => l.leg);
+    if (under !== undefined && under !== "") {
+      const p = all.find((l) => l.leg === under && l.state !== "cut");
+      if (under === id) throw new Die("a leg cannot be under itself");
+      if (!p) throw new Die(`no leg ${under} on the road`);
+      if (p.under != null && all.some((l) => l.leg === p.under && l.state !== "cut")) throw new Die(`depth is 1: ${under} is under ${p.under}. Put ${id} under ${p.under}: --under ${p.under}`);
+      if (kids.length > 0) throw new Die(`depth is 1: ${kids.join(", ")} ${kids.length === 1 ? "is" : "are"} under ${id}, so ${id} stays on the trunk. Take them out first: --under ""`);
+    }
+    if (state === "cut" && kids.length > 0) throw new Die(`${kids.join(", ")} ${kids.length === 1 ? "is" : "are"} under ${id}: cut ${kids.length === 1 ? "it" : "them"} or take ${kids.length === 1 ? "it" : "them"} out first (--under "")`);
+    // --after orders legs on one branch: the trunk, or the legs under one leg
+    if (after !== "") {
+      const me = all.find((l) => l.leg === id), mine = under !== undefined ? (under === "" ? null : under) : (me?.under ?? null), theirs = all.find((l) => l.leg === after)?.under ?? null;
+      if (mine !== theirs) throw new Die(`--after orders legs on one branch: ${after} is ${theirs === null ? "on the trunk" : `under ${theirs}`}, ${id} ${mine === null ? "is on the trunk" : `goes under ${mine}`}`);
+    }
     d.scope.run({ input: m });
-    const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
+    const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}), ...(under !== undefined ? { under } : {}) };
     d.append.run({ input: { file: f, line } });
-    d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}\n`);
+    d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
     if (state === "now") {
       const ns = d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).notes;

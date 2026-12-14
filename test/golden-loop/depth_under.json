@@ -1,0 +1,231 @@
+{
+ "name": "depth under",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "a",
+    "next",
+    "the parent"
+   ],
+   "stdout": "road gamma/depth: a next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "b",
+    "next",
+    "on the trunk"
+   ],
+   "stdout": "road gamma/depth: b next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "c",
+    "next",
+    "under a",
+    "--under",
+    "a"
+   ],
+   "stdout": "road gamma/depth: c next, under a\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "d",
+    "next",
+    "also under a",
+    "--under",
+    "a"
+   ],
+   "stdout": "road gamma/depth: d next, under a\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth"
+   ],
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run\n\n  ○  a      the parent\n  ○  c      under a\n  ○  d      also under a\n  ○  b      on the trunk\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "e",
+    "next",
+    "under c",
+    "--under",
+    "c"
+   ],
+   "stdout": "",
+   "stderr": "mission: depth is 1: c is under a. Put e under a: --under a\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "a",
+    "now",
+    "the parent",
+    "--under",
+    "b"
+   ],
+   "stdout": "",
+   "stderr": "mission: depth is 1: c, d are under a, so a stays on the trunk. Take them out first: --under \"\"\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "f",
+    "next",
+    "under itself",
+    "--under",
+    "f"
+   ],
+   "stdout": "",
+   "stderr": "mission: a leg cannot be under itself\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "f",
+    "next",
+    "no parent",
+    "--under",
+    "nope"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg nope on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "f",
+    "next",
+    "x",
+    "--under"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the leg it is under (\"\" to take it out)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "c",
+    "now"
+   ],
+   "stdout": "road gamma/depth: c now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "d",
+    "next",
+    "also under a",
+    "--under",
+    ""
+   ],
+   "stdout": "road gamma/depth: d next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth"
+   ],
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: c\n\n  ○  a      the parent\n  ▶  c      under a                                                ◀ now\n  ○  b      on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "c",
+    "next",
+    "back on the trunk",
+    "--under",
+    ""
+   ],
+   "stdout": "road gamma/depth: c next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth",
+    "a",
+    "now",
+    "the parent",
+    "--under",
+    "b"
+   ],
+   "stdout": "road gamma/depth: a now, under b\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth"
+   ],
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: a\n\n  ○  b      on the trunk\n  ▶  a      the parent                                             ◀ now\n  ○  c      back on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/depth"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/depth, open streams:\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "gamma/depth",
+    "--all"
+   ],
+   "bash": true,
+   "stdout": "ledger gamma/depth, open streams:\n\nclosed (last 10):\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/depth.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"next\",\"text\":\"the parent\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"next\",\"text\":\"on the trunk\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"under a\",\"under\":\"a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"also under a\",\"under\":\"a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"now\",\"text\":\"under a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"next\",\"text\":\"also under a\",\"under\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"next\",\"text\":\"back on the trunk\",\"under\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"now\",\"text\":\"the parent\",\"under\":\"b\"}\n"
+ },
+ "paseo": []
+}

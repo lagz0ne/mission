@@ -10,7 +10,7 @@ export interface StreamState {
   stream: string; open: boolean; opened: string; by: unknown; kind: string; last: unknown; at: string; bys: string[];
   check: string; proof: Proof; leg: string; res: string; res_at: string; res_proof: string;
 }
-export interface Leg { leg: string; state: string; text: unknown; at: string; after: string | null; since: string; waits: string | null }
+export interface Leg { leg: string; state: string; text: unknown; at: string; after: string | null; since: string; waits: string | null; under: string | null }
 
 /** [[ -s file ]] */
 export const hasData = operation({
@@ -109,7 +109,8 @@ export const lstate = operation({
   },
 });
 
-/** The legs of the road in order: first use sets the place, --after moves a leg behind another. */
+/** The legs of the road in order: first use sets the place, --after moves a leg behind another, and the legs under a leg
+ *  (--under, depth 1) follow it, in their own order. */
 export const legs = operation({
   label: "ledger.legs",
   depends: { text },
@@ -126,14 +127,22 @@ export const legs = operation({
       const after = e.map((x) => x.after).find((x) => x != null && x !== false);
       // the ask this leg waits on (leg six, 12-08): the last --waits wins, --waits "" clears it
       const wl = [...e].reverse().find((x) => typeof x.waits === "string"), waits = wl && wl.waits !== "" ? t.S(wl.waits) : null;
-      all.push({ leg: id, state: t.S(z.state), text: z.text, at: t.S(z.t), after: after == null ? null : t.S(after), since: t.S(i === -1 ? e[0]?.t : e[i + 1]?.t), waits });
+      // the leg it is under (depth, 12-14): the last --under of this life wins, --under "" takes it out; a leg used again
+      // after a cut starts on the trunk
+      const cut = z.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");
+      const ul = e.slice(cut + 1).reverse().find((x) => typeof x.under === "string"), under = ul && ul.under !== "" ? t.S(ul.under) : null;
+      all.push({ leg: id, state: t.S(z.state), text: z.text, at: t.S(z.t), after: after == null ? null : t.S(after), since: t.S(i === -1 ? e[0]?.t : e[i + 1]?.t), waits, under });
     }
     let cur = all;
     for (const m of all.filter((x) => x.after != null)) {
       const r = cur.filter((x) => x.leg !== m.leg), i = r.findIndex((x) => x.leg === m.after);
       if (i !== -1) cur = [...r.slice(0, i + 1), m, ...r.slice(i + 1)];
     }
-    return cur;
+    // a leg under a leg on the trunk follows it; else (its parent cut, gone, or under a leg itself) it stays where it is
+    const top = (x: Leg): boolean => x.under == null
+      || !cur.some((p) => p.leg === x.under && p.state !== "cut" && (p.under == null || !cur.some((q) => q.leg === p.under && q.state !== "cut")));
+    if (cur.every(top)) return cur;
+    return cur.filter(top).flatMap((p) => [p, ...cur.filter((c) => !top(c) && c.under === p.leg)]);
   },
 });
 

@@ -83,5 +83,26 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", N, "a", "done", "done"), s("leg", N, "b", "done", "done"), s("leg", "show", N), s("rules", N),
     b("road", N, "--all"),
   ] });
+  // depth (the human's yes 12-14): a leg under a leg, one level; the legs under a leg follow it; refusals say the fix
+  const D = "gamma/depth";
+  cases.push({ name: "depth under", steps: [
+    s("leg", D, "a", "next", "the parent"), s("leg", D, "b", "next", "on the trunk"),
+    s("leg", D, "c", "next", "under a", "--under", "a"), s("leg", D, "d", "next", "also under a", "--under", "a"), s("road", D),
+    s("leg", D, "e", "next", "under c", "--under", "c"), s("leg", D, "a", "now", "the parent", "--under", "b"),
+    s("leg", D, "f", "next", "under itself", "--under", "f"), s("leg", D, "f", "next", "no parent", "--under", "nope"), s("leg", D, "f", "next", "x", "--under"),
+    s("leg", D, "c", "now"), s("leg", D, "d", "next", "also under a", "--under", ""), s("road", D),
+    s("leg", D, "c", "next", "back on the trunk", "--under", ""), s("leg", D, "a", "now", "the parent", "--under", "b"), s("road", D),
+    b("ledger", D), b("ledger", D, "--all"),
+  ] });
+  // depth and cuts (the cross-review, 12-14): a parent with legs under it is not cut; a leg used again after a cut starts
+  // on the trunk; --after orders legs on one branch
+  const C = "gamma/depth-cut";
+  cases.push({ name: "depth cuts", steps: [
+    s("leg", C, "a", "next", "the parent"), s("leg", C, "b", "next", "on the trunk"), s("leg", C, "c", "next", "under a", "--under", "a"),
+    s("leg", C, "a", "cut"), s("leg", C, "c", "cut"), s("road", C), s("leg", C, "a", "next", "the parent", "--under", "b"),
+    s("leg", C, "c", "next", "back, on the trunk"), s("road", C),
+    s("leg", C, "d", "next", "under b", "--under", "b"), s("leg", C, "e", "next", "x", "--under", "b", "--after", "c"), s("leg", C, "e", "next", "x", "--after", "d"),
+    s("leg", C, "e", "next", "under b, after a", "--under", "b", "--after", "a"), s("road", C),
+  ] });
   return cases;
 }
