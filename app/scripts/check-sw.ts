@@ -189,11 +189,25 @@ if (shellText.includes("data-offline-what")) fails.push("the offline page was ke
 // The offline page's timer fetches "/" and reloads, which keeps the shell too. So a marker page (no script, no timer)
 // stands as the shell; its open shows it, and the worker's revalidate puts the real shell over it. Once the marker is
 // gone (that put is done, so it cannot race the delete), the shell is dropped and seen gone right before the open.
+// The marker goes in from a page with no timer: about:blank ends the offline page, then a sign-in path (the worker
+// lets it go to the network as it is, so its open keeps nothing) gives the origin's caches back.
 const marker = "<!doctype html><title>check-sw marker</title>";
 
-await page.evaluate(
-  `caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.put('/', new Response(${JSON.stringify(marker)}, { headers: { "content-type": "text/html" } }))))))`,
-);
+await page.goto("about:blank").catch(() => undefined);
+await page.goto(url + "oauth2/check-sw", { waitUntil: "load" }).catch(() => undefined);
+
+const cacheNames = await page
+  .evaluate("caches.keys()")
+  .then((names) => (Array.isArray(names) ? names.length : 0))
+  .catch(() => 0);
+
+if (!cacheNames) fails.push("no cache to put the marker in before the 404 step");
+
+await page
+  .evaluate(
+    `caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.put('/', new Response(${JSON.stringify(marker)}, { headers: { "content-type": "text/html" } }))))))`,
+  )
+  .catch((error: unknown) => fails.push("the marker was not put: " + String(error)));
 
 await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
 
