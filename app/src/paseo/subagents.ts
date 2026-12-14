@@ -86,6 +86,9 @@ const page = z.object({
   ),
 });
 
+/** A list the daemon has not answered in this long is given up, so the next one can go. */
+const deadline = 15_000;
+
 /** A card reads at most this many of the sub-agent's newest items. */
 const newest = 80;
 
@@ -276,9 +279,14 @@ export const watchSubagents = resource({
         );
       },
 
+      // A watch let go reads no more; a list that hangs is given up at its deadline, and the queue goes on.
       list: () => {
+        if (left.signal.aborted) return undefined;
+
         touched = new Set();
-        return load.run({ input: { agent, touched } });
+        const signal = AbortSignal.any([left.signal, AbortSignal.timeout(deadline)]);
+        const given = new Promise((done) => signal.addEventListener("abort", done, { once: true }));
+        return Promise.race([load.run({ input: { agent, touched }, signal }), given]);
       },
 
       took: (message: unknown) => {
@@ -320,7 +328,7 @@ export const watchSubagents = resource({
           .catch(() => undefined)
           .then(self.lost),
 
-      // A lost watch (offline, a sleep, a server restart) opens again, at once and then slower, at most every 30 s.
+      // A lost watch (offline, a sleep, a server restart) opens again after 1 s, then slower, at most every 30 s.
       lost: () => {
         if (left.signal.aborted) return;
 
