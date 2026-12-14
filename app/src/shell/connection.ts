@@ -44,14 +44,15 @@ type Facts = {
   backAt: number | null;
 };
 
-/** What the bar says, in order: offline, signed out, reconnecting, Paseo out of reach; Back; nothing. */
-export type Status =
-  | { kind: "well" }
-  | { kind: "back" }
+/** A trouble the bar says, in order: offline, signed out, reconnecting, Paseo out of reach. */
+type Trouble =
   | { kind: "offline"; since: number | null }
   | { kind: "signed-out" }
   | { kind: "reconnecting"; since: number; server: "unknown" | "down" | "trouble"; next: number }
   | { kind: "paseo" };
+
+/** What the bar says: a trouble; Back; nothing. */
+export type Status = { kind: "well" } | { kind: "back" } | Trouble;
 
 const facts = data<Facts>({
   label: "connection.facts",
@@ -142,7 +143,7 @@ const pick = operation({
   label: "connection.pick",
   input: z.number(),
   depends: { facts, nextCheck },
-  run: ({ facts: seen, nextCheck }, { input: cut }): Status => {
+  run: ({ facts: seen, nextCheck }, { input: cut }): Trouble => {
     const off = (seen.offSince ?? Infinity) <= cut;
     const link = (seen.linkSince ?? Infinity) <= cut;
     if (off) return { kind: "offline", since: seen.linkSince };
@@ -184,7 +185,8 @@ const due = operation({
 /**
  * Looks at the link and says it: each trouble shows once past its own blip; while none has, the bar keeps what it
  * says; none at all says Back or nothing. Answers when to look again (ms, or only at the next change: the next blip's
- * end, or the next check) and whether to probe.
+ * end, or the next check) and whether to probe. Exported only so a test can read its answer (tests/connection.test.ts);
+ * the page never runs it: the start hook does.
  */
 const look = operation({
   label: "connection.look",
