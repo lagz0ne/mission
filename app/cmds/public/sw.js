@@ -69,7 +69,12 @@ const signedOut = async (event) => {
 
 /** Keeps the offline page: only the page itself (its marker), never a sign-in or the app sent in its place. */
 const keepOffline = async () => {
-  const response = await fetch(OFFLINE, { cache: "no-cache", redirect: "manual" });
+  // a fetch that hangs ends after 8 s, as no answer
+  const response = await fetch(OFFLINE, {
+    cache: "no-cache",
+    redirect: "manual",
+    signal: AbortSignal.timeout(8000),
+  });
   if (!response.ok || response.type !== "basic") return;
   if (!(await response.clone().text()).includes("data-offline-what")) return;
   const cache = await caches.open(CACHE);
