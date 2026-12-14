@@ -1,4 +1,5 @@
 import { exits } from "@tinkered/cli/test";
+import { makeTestClock } from "@tinkered/core/testing";
 import { expect, test, vi } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
@@ -152,10 +153,14 @@ function fakeDaemon(listed: object[]) {
   };
 }
 
-/** A live chat on the fake daemon with s1 and s3, its watch held: how many reads of a timeline, and a raw word. */
+/**
+ * A live chat on the fake daemon with s1 and s3, its watch held, on a clock the test moves: how many reads of a timeline,
+ * a raw word, and `later`, which moves the clock past the wait after a read until the reads come to `count`.
+ */
 async function panelSide() {
   const fake = fakeDaemon([described("s1", "running"), described("s3", "running")]);
-  const live = await start(fake);
+  const clock = makeTestClock();
+  const live = await start(fake, clock);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(2);
 
@@ -173,16 +178,30 @@ async function panelSide() {
       seq,
       epoch: "e",
     });
+  const later = (id: string, count: number) =>
+    expect
+      .poll(() => {
+        clock.advance(settle);
+        return reads(id);
+      })
+      .toBe(count);
   const end = async () => {
     held();
     await live.close();
   };
 
-  return { fake, live, reads, raw, end };
+  return { fake, live, reads, raw, clock, later, end };
 }
 
-const start = (fake: ReturnType<typeof fakeDaemon>) =>
-  joined(fake.link, { first: () => exits({ file: process.env.TINKER_EXITS }), capsules: [] });
+/** The wait after a read, in the store. */
+const settle = 250;
+
+const start = (fake: ReturnType<typeof fakeDaemon>, clock?: ReturnType<typeof makeTestClock>) =>
+  joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+    clock,
+  });
 
 test("a lead's sub-agents come from the daemon: listed at first, then each change", async () => {
   const fake = fakeDaemon([described("s1", "running")]);
@@ -776,7 +795,7 @@ test("a sub-agent the list no longer has leaves as a removed one does: its panel
 });
 
 test("a sub-agent that streams is read again a moment after a read, and rows that did not change stay as they were", async () => {
-  const { fake, live, reads, raw, end } = await panelSide();
+  const { fake, live, reads, raw, later, end } = await panelSide();
   const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
     kind: "opened",
@@ -815,7 +834,7 @@ test("a sub-agent that streams is read again a moment after a read, and rows tha
     .poll(() => view.get()?.lines.at(-1)?.item)
     .toMatchObject({ text: "Found it, in app/." });
   expect(reads("s1")).toBe(2);
-  await expect.poll(() => reads("s1"), { timeout: 2000 }).toBe(3);
+  await later("s1", 3);
   await expect.poll(() => view.get()?.busy).toBe(false);
 
   // the row that did not change is the same line: its row draws nothing again
@@ -827,7 +846,7 @@ test("a sub-agent that streams is read again a moment after a read, and rows tha
 });
 
 test("closed and opened again while its timeline is read, a sub-agent's panel waits for that read, and reads once more", async () => {
-  const { fake, live, reads, end } = await panelSide();
+  const { fake, live, reads, later, end } = await panelSide();
   const view = live.resolve(subagentViews.of({ agent: "a1", id: "s3" }));
   const reading = live.run(openSubagent, { input: { agent: "a1", id: "s3" } });
   await expect.poll(() => view.get()?.state).toBe("reading");
@@ -841,14 +860,57 @@ test("closed and opened again while its timeline is read, a sub-agent's panel wa
 
   fake.tails.s3 = [{ seq: 1, timestamp: "t1", item: { type: "assistant_message", text: "Begun" } }];
   fake.release();
+  await later("s3", 2);
   expect(await reading).toEqual({ kind: "opened", count: 1 });
   expect(reads("s3")).toBe(2);
   expect(view.get()).toMatchObject({ state: "read", busy: false });
   await end();
 });
 
+test("closed while it waits to read again, a sub-agent's panel is not left busy: opened again, it reads", async () => {
+  const { fake, live, reads, raw, clock, end } = await panelSide();
+  const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+
+  // a word, then a second while the read is out: after the read, the panel waits to read again
+  const gate = Promise.withResolvers<void>();
+  const answer = fake.timelines.s1;
+  if (!answer) throw new Error("no timeline for s1");
+  fake.timelines.s1 = async () => {
+    fake.timelines.s1 = answer;
+    await gate.promise;
+    return answer();
+  };
+  fake.tails.s1 = [{ seq: 5, timestamp: "t5", item: { type: "assistant_message", text: "On" } }];
+  raw("s1", 5);
+  await expect.poll(() => reads("s1")).toBe(2);
+  raw("s1", 6);
+  await new Promise((done) => setTimeout(done, 50));
+  gate.resolve();
+  await expect.poll(() => view.get()?.lines.map((one) => one.id)).toEqual(["5"]);
+  expect(view.get()?.busy).toBe(true);
+
+  // shut inside that wait: the wait ends with no read, and the view is not busy
+  expect(await live.run(closeSubagent)).toEqual({ kind: "closed" });
+  clock.advance(300);
+  await expect.poll(() => view.get()?.busy).toBe(false);
+  expect(reads("s1")).toBe(2);
+
+  // opened again: a new read
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 1,
+  });
+  expect(reads("s1")).toBe(3);
+  expect(view.get()).toMatchObject({ state: "read", busy: false });
+  await end();
+});
+
 test("a word that comes while a read fails is not lost: the tail is read once more", async () => {
-  const { fake, live, reads, raw, end } = await panelSide();
+  const { fake, live, reads, raw, later, end } = await panelSide();
   const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
     kind: "opened",
@@ -870,7 +932,7 @@ test("a word that comes while a read fails is not lost: the tail is read once mo
   raw("s1", 7);
   gate.resolve();
 
-  await expect.poll(() => reads("s1"), { timeout: 2000 }).toBe(3);
+  await later("s1", 3);
   await expect.poll(() => view.get()?.lines.map((one) => one.id)).toEqual(["7"]);
   expect(view.get()).toMatchObject({ state: "read", error: "", busy: false });
   await end();

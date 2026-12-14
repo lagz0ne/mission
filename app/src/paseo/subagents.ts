@@ -441,6 +441,23 @@ const outcomeOf = operation({
 });
 
 /**
+ * A chain of reads ended (its answer landed, the panel shut, a wait cut short, a read that threw): the view it held busy
+ * is free, so the next open or word reads again. The panel shut on it keeps the lines; moved away, they go.
+ */
+const idleView = operation({
+  label: "paseo.subagents.idle",
+  depends: { views: subagentViews.controller, where: panelAt },
+  run: (
+    { views, where },
+    { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
+  ) => {
+    const view = views.of({ agent, id }).get();
+    if (where.run({ input: { agent, id } }) === "away") views.delete({ agent, id });
+    else if (view?.busy) views.set({ ...view, busy: false });
+  },
+});
+
+/**
  * Reads the shown sub-agent's tail into its panel, whole: the daemon's projection replaces the lines, in its order. A
  * word that came while it read reads it once more, a moment later.
  */
@@ -452,25 +469,31 @@ const fillSubagent = operation({
     read: readSubagent,
     land: landRead,
     outcome: outcomeOf,
+    idle: idleView,
   },
   run: async (
-    { views, shown, read, land, outcome },
-    { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
+    { views, shown, read, land, outcome, idle },
+    { input: { agent, id }, clock, signal }: Operation.Ctx<{ agent: string; id: string }>,
   ) => {
     let failed = 0;
-    for (;;) {
-      const view = shown.run({ input: { agent, id } });
-      if (!view) return { kind: "closed" } as const;
+    try {
+      for (;;) {
+        const view = shown.run({ input: { agent, id } });
+        if (!view) return { kind: "closed" } as const;
 
-      views.set({ ...view, busy: true, stale: false });
-      // one read at a time for a panel: the next waits for this one
-      const answer = await read.run({ input: { agent, id } });
-      const next = land.run({ input: { agent, id, answer, failed } });
-      if (next === "closed") return { kind: "closed" } as const;
-      if (next === "done") return outcome.run({ input: answer });
-      if (answer.kind === "failed") failed += 1;
+        views.set({ ...view, busy: true, stale: false });
+        // one read at a time for a panel: the next waits for this one
+        const answer = await read.run({ input: { agent, id } });
+        const next = land.run({ input: { agent, id, answer, failed } });
+        if (next === "closed") return { kind: "closed" } as const;
+        if (next === "done") return outcome.run({ input: answer });
+        if (answer.kind === "failed") failed += 1;
 
-      await new Promise((done) => setTimeout(done, settle));
+        // the scope's clock: a scope that closes cuts the wait short
+        await clock.sleep(settle, signal);
+      }
+    } finally {
+      idle.run({ input: { agent, id } });
     }
   },
 });

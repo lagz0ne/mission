@@ -1,4 +1,4 @@
-import { type Capsule, createScope, operation, type Scope } from "@tinkered/core";
+import { type Capsule, type Clock, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 
 import { menuOrder, menus, order } from "@/board/order";
@@ -123,11 +123,16 @@ export const tabSide = () => [
 
 /**
  * A server with Paseo's bridge on `fake`, and a tab joined to it: `first` makes the exits capsule each starts with; then the
- * wire, Paseo's half, then the tab's own capsules. Closing the tab closes the server.
+ * wire, Paseo's half, then the tab's own capsules; the tab runs on `clock` when one is given. Closing the tab closes the server.
  */
 export async function joined(
   fake: Link,
-  tab: { first: () => Capsule.Installable; capsules: Capsules; presets?: Presets },
+  tab: {
+    first: () => Capsule.Installable;
+    capsules: Capsules;
+    presets?: Presets;
+    clock?: Clock.Handle;
+  },
 ) {
   const side = serverSide(fake);
   const server = await createScope({
@@ -135,6 +140,7 @@ export async function joined(
     presets: side.presets,
   }).ready;
   const live = await createScope({
+    clock: tab.clock,
     capsules: [tab.first(), memory.client({ peer: server }), ...tabSide(), ...tab.capsules],
     presets: tab.presets ?? [],
   }).ready;
