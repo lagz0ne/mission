@@ -29,6 +29,16 @@
       "src/components/ui/drawer.tsx": {
         "useDrawer": "shadcn's Drawer as `shadcn add` writes it: a React hook that reads the drawer's context; the check reads it as a plain function."
       },
+      "src/shell/stale.ts": {
+        "pageStamp": "The build this page runs, read from its meta. A lazy file's loader runs with no scope: React.lazy, the router and Vite's vite:preloadError call it before or outside any root, so the reload once per build (Vite's Load Error Handling) is plain code.",
+        "reloadPage": "The worker's new page, then the reload. A lazy file's loader runs with no scope: React.lazy, the router and Vite's vite:preloadError call it before or outside any root, so the reload once per build (Vite's Load Error Handling) is plain code.",
+        "reload": "A step of reloadPage.",
+        "setReloader": "A test's store, stamp and reload for staleFile.",
+        "staleFile": "A lazy file's loader runs with no scope: React.lazy, the router and Vite's vite:preloadError call it before or outside any root, so the reload once per build (Vite's Load Error Handling) is plain code.",
+        "forReload": "A step of fresh: the promise a gone file's import waits on.",
+        "fresh": "A lazy file's loader runs with no scope: React.lazy, the router and Vite's vite:preloadError call it before or outside any root, so the reload once per build (Vite's Load Error Handling) is plain code.",
+        "listenStale": "Vite's vite:preloadError listener on the page, set in cmds/browser.tsx before the root. A lazy file's loader runs with no scope: React.lazy, the router and Vite's vite:preloadError call it before or outside any root, so the reload once per build (Vite's Load Error Handling) is plain code."
+      },
       "src/paseo/runtime.tsx": {
         "useSettings": "Paseo's plugin API: a plugin's component calls this hook by its name, as `useSettings` from `@getpaseo/plugin/client`; React runs it, not Core."
       }

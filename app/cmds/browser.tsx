@@ -21,6 +21,7 @@ import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
 import { connection, workerProbe } from "@/shell/connection";
+import { fresh, listenStale } from "@/shell/stale";
 import { lastChatKey } from "@/shell/state";
 
 /**
@@ -140,12 +141,18 @@ createRoot(document.getElementById("app")!).render(<RouterProvider router={route
 // no file. Once; it runs nothing. Then the tab starts to answer the server's inspections.
 window.addEventListener("load", () => {
   setTimeout(
-    () => void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]),
+    () =>
+      void Promise.all([
+        fresh(() => import("@/chats/mission-chat")),
+        fresh(() => import("@/paseo/chat-screen")),
+      ]),
     1000,
   );
   setTimeout(
     () =>
-      void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
+      void fresh(() => import("@/inspect/tab"))
+        .then((tab) => app.resolve(tab.answerer))
+        .catch(() => undefined),
     2000,
   );
 });
@@ -183,17 +190,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
   });
 }
 
-// A deploy replaced the code this tab runs, and a screen's file of the old build is gone: the worker takes the new
-// page, then the tab reloads on it (Vite's advice for `vite:preloadError`). Once a minute at most, so a file that
-// is really broken shows its error instead of a loop.
-window.addEventListener("vite:preloadError", (event) => {
-  if (Date.now() - Number(sessionStorage.getItem("mission.reloaded") ?? 0) < 60_000) return;
-
-  event.preventDefault();
-  sessionStorage.setItem("mission.reloaded", String(Date.now()));
-  const worker = navigator.serviceWorker?.controller;
-  worker?.postMessage("refresh");
-  const reload = () => location.reload();
-  navigator.serviceWorker?.addEventListener("message", reload, { once: true });
-  setTimeout(reload, worker ? 2000 : 0);
-});
+// A deploy replaced the code this tab runs, and a file of the old build is gone: the worker takes the new page, then the
+// tab reloads on it, once per build (src/shell/stale.ts; Vite's advice for `vite:preloadError`). Each lazy import goes
+// through `fresh` too, so a file Vite does not preload takes the same path.
+listenStale(window);

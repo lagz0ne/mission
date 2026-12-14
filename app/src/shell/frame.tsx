@@ -4,6 +4,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
+import { fresh } from "@/shell/stale";
 
 import { connection } from "./connection";
 import { ConnectionBar } from "./connection-bar";
@@ -13,7 +14,7 @@ import { palette } from "./state";
 import { UpdateBanner } from "./update-banner";
 
 // The palette (cmdk and its dialog) is not start code: its file loads on the first ⌘K (skill core/performance).
-const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette })));
+const Palette = lazy(() => fresh(() => import("./palette")).then((m) => ({ default: m.Palette })));
 
 /** The strip under a phone's status bar, and installed, a hairline under it (see Frame). */
 export const topStrip =

@@ -19,6 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { fresh } from "@/shell/stale";
 import { TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork, Rewind } from "./agent-menu";
@@ -42,7 +43,10 @@ import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 // loads when one first opens.
 
 /** One sub-agent's timeline beside the chat; TanStack's lazy draws at once once loaded (React.lazy waits 300 ms). */
-const SubagentPanel = lazyRouteComponent(() => import("./subagent-panel"), "SubagentPanel");
+const SubagentPanel = lazyRouteComponent(
+  () => fresh(() => import("./subagent-panel")),
+  "SubagentPanel",
+);
 
 /** The sub-agent panel of this chat, once one opened here: it stays, so it can close in its own motion. */
 function SubagentSheet({ agent }: { agent: string }) {

@@ -22,21 +22,24 @@ import {
 import { lazy, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
+import { fresh } from "@/shell/stale";
 
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
 import { running } from "./state";
-import { ContextRing, Working } from "./working";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import { feature, loadModels, models, tune, unlisted, type Model } from "./tune";
+import { ContextRing, Working } from "./working";
 
 // The message box, as Paseo's own: one rounded box, the words on top; under them add, the agent's model (it opens the
 // agent's settings), and send, which is stop while the agent works and the box is empty. / at the start and @ in a
 // word list commands and files over the box, only while you type them.
 
 // Composer pills: they load with the plugin runtime, when a plugin adds one.
-const ComposerPills = lazy(() => import("./pills").then((m) => ({ default: m.ComposerPills })));
+const ComposerPills = lazy(() =>
+  fresh(() => import("./pills")).then((m) => ({ default: m.ComposerPills })),
+);
 
 const noPictures: readonly Picture[] = [];
 const noModels: readonly Model[] = [];
@@ -102,7 +105,10 @@ export function Composer({ agent }: { agent: string }) {
           ?.scrollTo({ top: 0, behavior: "smooth" });
       }}
     >
-      <div data-composer-column className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl">
+      <div
+        data-composer-column
+        className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
+      >
         {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
         <Working agent={agent} />
         {send.data?.kind === "failed" ? (
@@ -325,17 +331,17 @@ function AddPicture({ agent }: { agent: string }) {
         }}
       />
       <Tip label="Add an image" side="top">
-      <button
-        type="button"
-        aria-label="Add an image"
-        className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
-        onClick={(event) => {
-          const field = event.currentTarget.form?.elements.namedItem("images");
-          if (field instanceof HTMLInputElement) field.click();
-        }}
-      >
-        <Plus className="size-5" />
-      </button>
+        <button
+          type="button"
+          aria-label="Add an image"
+          className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
+          onClick={(event) => {
+            const field = event.currentTarget.form?.elements.namedItem("images");
+            if (field instanceof HTMLInputElement) field.click();
+          }}
+        >
+          <Plus className="size-5" />
+        </button>
       </Tip>
     </>
   );
