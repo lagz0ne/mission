@@ -15,6 +15,10 @@ import { connection, type Probe } from "@/shell/connection";
 /** What the worker's probe answers in a test (or it throws), and how often it was asked. */
 const answer = data<Probe>({ label: "test.connection.answer", initial: "ok" });
 const fails = data({ label: "test.connection.fails", initial: false });
+const holds = data({ label: "test.connection.holds", initial: false });
+
+/** Lets a held probe answer. */
+const held = { release: () => {} };
 const asked = data({ label: "test.connection.asked", initial: 0 });
 
 const probes = capsule({
@@ -22,9 +26,14 @@ const probes = capsule({
   exports: {
     ask: operation({
       label: "test.connection.ask",
-      depends: { answer, fails, asked: asked.controller },
-      run: async ({ answer, fails, asked }) => {
+      depends: { answer, fails, holds, asked: asked.controller },
+      run: async ({ answer, fails, holds, asked }) => {
         asked.update((n) => n + 1);
+        if (holds) {
+          await new Promise<void>((go) => {
+            held.release = go;
+          });
+        }
         if (fails) throw new Error("the worker broke");
         return answer;
       },
@@ -117,6 +126,59 @@ test("Paseo out of reach for 2 s: Mission is up, Paseo is not; in reach again: B
 
   await tab.close();
   await server.close();
+});
+
+test("a settled trouble names no wait: the tab looks again only at the next change", async () => {
+  const { tab, server, status, pass } = await joined();
+
+  // Paseo out, settled
+  server.controller(daemonReach).set("out");
+  await pass(0);
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "paseo" });
+  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({ wait: null, probe: false });
+
+  // offline, settled
+  goOffline();
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "offline", since: null });
+  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({ wait: null, probe: false });
+  goOnline();
+
+  // signed out, settled
+  tab.controller(answer).set("out");
+  await server.close();
+  await pass(0);
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "signed-out" });
+  expect(tab.run(connection.look, { input: { link: true, paseo: true } })).toEqual({ wait: null, probe: false });
+
+  tab.controller(answer).set("ok");
+  await tab.close();
+});
+
+test("a check in flight: the bar names no past check time, and a tap during it is kept", async () => {
+  const { tab, server, status, pass } = await joined();
+  tab.controller(holds).set(true);
+  await server.close();
+  await pass(0);
+  await pass(2_000);
+
+  // the check runs now and has no answer yet: no time of a check that is past
+  const first = start + 2_000;
+  expect(tab.controller(asked).get()).toBe(1);
+  expect(status()).toMatchObject({ kind: "reconnecting", next: -Infinity });
+
+  // a tap while it runs: the next check is 15 s after this one began, not 30 s
+  expect(tab.run(connection.retry)).toEqual({ at: first + 15_000 });
+  tab.controller(holds).set(false);
+  held.release();
+  await pass(0);
+  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "trouble", next: first + 15_000 });
+  await pass(15_000);
+  expect(tab.controller(asked).get()).toBe(2);
+
+  await tab.close();
 });
 
 test("each trouble waits out its own blip: a link blip while Paseo is out does not flash Reconnecting", async () => {

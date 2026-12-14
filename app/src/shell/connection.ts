@@ -121,11 +121,17 @@ const mark = operation({
 /** What the probe says of the server, while the link is down. */
 const servers = { ok: "trouble", down: "down", none: "unknown", out: "unknown" } as const;
 
-/** When the worker is asked next: 30 s after the last ask, or sooner at a tap of Retry now. */
+/**
+ * When the worker is asked next: 30 s after the last ask, or sooner at a tap of Retry now. Due now (it is asked, or
+ * about to be): none (-Infinity), so the bar names no time that is past.
+ */
 const nextCheck = operation({
   label: "connection.nextCheck",
   depends: { facts },
-  run: ({ facts: seen }) => Math.min((seen.probedAt ?? -Infinity) + probeEvery, seen.askAt ?? Infinity),
+  run: ({ facts: seen }, { clock }) => {
+    const at = Math.min((seen.probedAt ?? -Infinity) + probeEvery, seen.askAt ?? Infinity);
+    return at > clock.currentTimeMillis() ? at : -Infinity;
+  },
 });
 
 /**
@@ -196,23 +202,26 @@ const look = operation({
 
     status.set(pick.run({ input: now - blip }));
     facts.set({ ...facts.get(), shown: true, backAt: null });
+    // a settled trouble names no time: the tab looks again at the next change (an Infinity sleep is 0 in a browser)
     const next = due.run();
-    return { probe: next.probe, wait: Math.min(next.wait ?? Infinity, blipEnd ?? Infinity) };
+    const wait = Math.min(next.wait ?? Infinity, blipEnd ?? Infinity);
+    return { probe: next.probe, wait: Number.isFinite(wait) ? wait : null };
   },
 });
 
-/** Asks the worker how the page answers, and keeps the answer. The ask counts even when it throws: no spin. */
+/**
+ * Asks the worker how the page answers, and keeps the answer. The ask counts from its start, even when it throws: no
+ * spin. A tap of Retry now while it runs is kept for after it.
+ */
 const probe = operation({
   label: "connection.probe",
   depends: { asker, facts: facts.controller },
   run: async ({ asker, facts }, { clock }) => {
-    try {
-      const said = await asker.run();
-      facts.set({ ...facts.get(), probe: said });
-      return said;
-    } finally {
-      facts.set({ ...facts.get(), probedAt: clock.currentTimeMillis(), askAt: null });
-    }
+    const began = clock.currentTimeMillis();
+    facts.set({ ...facts.get(), probedAt: began, askAt: null });
+    const said = await asker.run();
+    facts.set({ ...facts.get(), probe: said });
+    return said;
   },
 });
 
@@ -240,7 +249,7 @@ const retry = operation({
 export const connection = capsule({
   label: "connection",
   config: { probe: asker.required },
-  exports: { status, retry },
+  exports: { status, retry, look },
   hooks: {
     async start({ next, run, load, clock, closing }) {
       const done = await next();
