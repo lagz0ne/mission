@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./core/config.ts";
+import type { LeadSession } from "../src/mission/types.ts";
 import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
@@ -47,11 +48,14 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
       .filter((w) => view === "ls" || !w.archivingAt).map(workspaceOf),
     run: (r) => as("Failed to create agent", async () => {
       const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
+      const s = (r as { session?: LeadSession }).session;
       const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
       if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
       // no callerAgentId: the lead starts as the human, with no parent
       const a = await c.createAgent({ provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model, thinkingOptionId: r.thinking, initialPrompt: r.prompt,
-        labels: Object.keys(r.labels).length > 0 ? r.labels : undefined });
+        labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
+        // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
+        ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) });
       return a.id;
     }),
     send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.steer ? "steer" : undefined })) ?? {}),

@@ -12,7 +12,7 @@ import { append, missionPage } from "./ledger-cmds.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
-import type { Host, PortAgent } from "./types.ts";
+import type { Host, LeadSession, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -162,10 +162,31 @@ export const nextGen = operation({
   },
 });
 
+/** The session of a lead on a daemon Mission owns (its home has the mark of mission daemon, cmds/daemon.ts): the lead
+ *  rules as its system prompt, so every harness keeps them past a compaction, and the mission tools as an MCP server
+ *  told the lead's id, which Mission chooses (the human's pick, docs/research/embed.md). On another daemon, none: the
+ *  old plugin gives the rules there, and the bash CLI's run stays as it was. */
+export const leadSession = operation({
+  label: "lead.session",
+  depends: { cfg, host: host.required, rules },
+  run: (d, { input: m }: { input: Mission }): LeadSession | undefined => {
+    const c = d.cfg, [command, ...pre] = c.self ?? [];
+    if (!d.host.get().exists(`${c.paseoHome}/.mission-daemon`)) return undefined;
+    if (!command) {
+      if (c.selfWhy !== "remote") d.host.get().err(`mission: this program cannot be named for the lead's MCP server (${c.selfWhy || "set the config word self"}): no session\n`);
+      return undefined;
+    }
+    const agentId = crypto.randomUUID();
+    // the server reads the same daemon home and config as this command: a harness may pass it none of its own env
+    const env: Record<string, string> = { PASEO_AGENT_ID: agentId, PASEO_HOME: c.paseoHome, ...(c.configFile ? { MISSION_CONFIG: c.configFile } : {}) };
+    return { agentId, systemPrompt: d.rules.run({ input: m }), mcpServers: { mission: { type: "stdio", command, args: [...pre, "mcp"], env } } };
+  },
+});
+
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules },
   run: async (d, { input }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -174,8 +195,21 @@ export const spawnLead = operation({
     if (prev !== "") labels.prev = prev.slice(0, 7);
     h.err(`Using workspace ${w}\n`);
     let id = "";
-    try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt }); }
-    catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${m.p}/${m.s}`); }
+    const session = d.leadSession.run({ input: m });
+    // with a session the rules are in the system prompt: the first prompt points there instead of carrying them twice.
+    // Only for a harness that takes one: the ACP ones (Copilot, Cursor, Kimi, Kiro, Trae ...) do not (docs/research/embed.md)
+    const rulesText = session ? d.rules.run({ input: m }) : "";
+    const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes(c.lead.split("/")[0] ?? "");
+    const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
+    try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
+    catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      h.err(`Error: ${msg}\n`);
+      // a daemon older than the client takes no id from the caller
+      if (session && /caller-selected creation IDs/.test(msg)) h.err("mission: the daemon is older than this command line: mission daemon stop, then mission daemon start\n");
+      throw new Die(`paseo run failed for ${m.p}/${m.s}`);
+    }
+    if (session && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
   },

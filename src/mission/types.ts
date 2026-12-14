@@ -19,6 +19,13 @@ export interface Config {
   cacheDir: string;
   /** the projects whose missions each work in their own git worktree, with the command that readies a new one */
   worktrees: Record<string, { setup: string }>;
+  /** this program as a command to run (the bin, or bun and the script), for the MCP server of a lead; empty when it
+   *  cannot be named or the daemon is not the config's (PASEO_HOST) */
+  self?: string[];
+  /** the config file this program read, for the MCP server of a lead to read the same */
+  configFile?: string;
+  /** why self is empty: "remote" (PASEO_HOST names another daemon: no session, nothing said), or what to fix */
+  selfWhy?: string;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -76,7 +83,10 @@ export interface PortAgent {
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
-export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string }
+/** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
+ *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). */
+export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, { type: "stdio"; command: string; args: string[]; env: Record<string, string> }> }
+export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
 export type View = "ls" | "all";
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }
 export interface PaseoPort {

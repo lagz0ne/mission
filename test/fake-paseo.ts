@@ -11,6 +11,8 @@ export interface FakeState {
   agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[];
   /** changes that fail, by their op, with the reason Paseo gives */
   fail?: Record<string, string>;
+  /** a daemon that gives a lead an id of its own, not the one Mission chose */
+  ignoreId?: boolean;
 }
 
 export const loadState = (file: string): FakeState => JSON.parse(readFileSync(file, "utf8"));
@@ -26,7 +28,7 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
   switch (call.op) {
     case "run": {
       const w = ws(call.workspace), n = String(++st.seq);
-      out = `a${n.padStart(7, "0")}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+      out = (st.ignoreId ? undefined : call.session?.agentId) ?? `a${n.padStart(7, "0")}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
       st.agents.push({ id: out, title: call.title ?? null, status: "running", labels: call.labels ?? {}, metadata: {}, workspaceId: w.id, cwd: w.dir, createdAt: now, background: false, archivedAt: null });
       break;
     }

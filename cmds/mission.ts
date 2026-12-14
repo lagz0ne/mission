@@ -3,7 +3,7 @@
 // the config file, gives the app its host and its way to Paseo, runs one command and exits with its code.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
@@ -45,6 +45,25 @@ else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const
   const s = x !== null && typeof x === "object" && "setup" in x ? x.setup : undefined;
   worktrees[p] = { setup: typeof s === "string" ? s : "" };
 }
+// This program, as the MCP server of a lead names it: MISSION_SELF or the config word self (the installed path, which
+// stays when dist/ is built again), else the compiled bin, else bun and the script. None with PASEO_HOST: that daemon is
+// not the one the config names, so no session goes to it.
+let selfWhy = "";
+function selfCmd(): string[] {
+  if (env.PASEO_HOST) { selfWhy = "remote"; return []; }
+  const named = env.MISSION_SELF || words.self;
+  if (named) {
+    const p = named.replace(tilde, home);
+    if (isAbsolute(p) && existsSync(p)) return [p];
+    selfWhy = `self is "${named}": give the full path of the installed bin`;
+    return [];
+  }
+  const a1 = process.argv[1] ?? "";
+  if (a1.startsWith("/$bunfs/")) return [process.execPath];
+  if (/\.[cm]?[jt]s$/.test(a1)) return [process.execPath, resolve(a1)];
+  selfWhy = "set the config word self to the installed bin";
+  return [];
+}
 const cfg: Config = {
   projects,
   ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
@@ -60,6 +79,9 @@ const cfg: Config = {
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,
+  self: selfCmd(),
+  selfWhy,
+  configFile: file,
 };
 
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.

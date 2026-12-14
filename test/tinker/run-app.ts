@@ -19,7 +19,9 @@ export async function runApp(st: Step, now: number): Promise<Ran> {
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
   const port: PaseoPort = fakePort(STATE, now);
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
-  const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  // the bin names itself and its config for a lead's MCP server (cmds/mission.ts); a test says it in MISSION_SELF
+  const self = st.env?.MISSION_SELF ? { self: [st.env.MISSION_SELF], configFile: `${ROOT}/config.json` } : st.env?.SELF_WHY ? { self: [], selfWhy: st.env.SELF_WHY } : {};
+  const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache`, ...self }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT } });
   await live.close();
