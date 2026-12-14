@@ -23,7 +23,7 @@ export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
   return (
     <>
-      <div className="flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
+      <div className="group/frame flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
         <div aria-hidden className="h-[env(safe-area-inset-top)] shrink-0 bg-card" />
         <div className="flex min-h-0 flex-1">
           <Rail />

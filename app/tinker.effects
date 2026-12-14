@@ -86,10 +86,12 @@ shell.keptActiveDays value writes{shell.activeDays}
 shell.keptFaces value writes{shell.codeFace,shell.textFace}
 shell.keptFaces value writes{shell.codeFace}
 shell.keptFaces value writes{}
+shell.keptMenu value writes{shell.menu}
 shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}
 shell.setCodeFace value writes{shell.codeFace}
+shell.setMenu value writes{shell.menu}
 shell.setOlder value writes{shell.older}
 shell.setPalette value writes{shell.palette}
 shell.setTextFace value writes{shell.textFace}

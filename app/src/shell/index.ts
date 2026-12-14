@@ -8,7 +8,9 @@ import {
   flipPalette,
   keepChat,
   keptActiveDays,
+  keptMenu,
   keptTheme,
+  menu,
   older,
   palette,
   panel,
@@ -18,6 +20,7 @@ import {
   setOlder,
   setPalette,
   setChat,
+  setMenu,
   setPanel,
   store,
   toggleTheme,
@@ -49,6 +52,9 @@ export const shell = capsule({
     keptActiveDays,
     older,
     setOlder,
+    menu,
+    setMenu,
+    keptMenu,
     textFace,
     codeFace,
     setTextFace,
@@ -58,9 +64,12 @@ export const shell = capsule({
   hooks: {
     async start({ next, run, closing }) {
       await next();
+
       // the look the tab kept: the page has its class already (cmds/index.html), the cell follows
       await run(keptTheme, {}, { role: "handler", explain: "The kept theme" });
       await run(keptActiveDays, {}, { role: "handler", explain: "The kept active days" });
+      await run(keptMenu, {}, { role: "handler", explain: "The kept missions menu" });
+
       // the faces the tab kept: the page names them already (cmds/index.html), the cells follow
       await run(keptFaces, {}, { role: "handler", explain: "The kept faces" });
       // ⌘K (Ctrl+K off a Mac) anywhere in the tab. The listener goes when the scope closes.

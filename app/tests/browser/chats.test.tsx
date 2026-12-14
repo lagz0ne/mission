@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -12,6 +13,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
@@ -19,7 +21,8 @@ import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
-import { keepChat, lastChatKey, setActiveDays } from "@/shell/state";
+import { Rail } from "@/shell/rail";
+import { keepChat, lastChatKey, menuKey, setActiveDays } from "@/shell/state";
 
 import "@/style.css";
 
@@ -128,8 +131,8 @@ const api = board.api({
   },
 });
 
-/** A tab on a server with three missions and two agents, on `path`. */
-const open = async (path: string) => {
+/** A tab on a server with three missions and two agents, on `path`; `framed`, the Rail beside, as the app's Frame. */
+const open = async (path: string, framed = false) => {
   const paseoSide = serverSide(link.link);
   const server = await createScope({
     capsules: [
@@ -186,7 +189,18 @@ const open = async (path: string) => {
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
 
-  const root = createRootRoute();
+  const root = createRootRoute({
+    component: framed
+      ? () => (
+          <div className="group/frame flex h-dvh">
+            <Rail />
+            <main className="flex min-w-0 flex-1 flex-col">
+              <Outlet />
+            </main>
+          </div>
+        )
+      : undefined,
+  });
   const chat = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
@@ -650,3 +664,54 @@ test("a chat shown is the one the tab opens on next; a path that is no chat is n
   await close();
 });
 
+test("wide, the Rail folds the missions: a lead's chat and brief side by side fold them by themselves, the mission's key stands on the Rail; its toggle opens and shuts them, shut is kept", async () => {
+  localStorage.removeItem(menuKey);
+  await browser.viewport(1440, 900);
+  const { element, router, close } = await open("/m/mission/app", true);
+  const shows = (node: Element | null | undefined) =>
+    node ? getComputedStyle(node).display !== "none" : false;
+  const menu = () => element.querySelector("[aria-label='Missions menu']");
+  const key = () => element.querySelector("[data-rail-mission]");
+  const toggle = () => element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']");
+
+  // the lead's chat and its brief share the width: the missions fold, the mission's key stands on the Rail, upright
+  await expect.poll(() => shows(element.querySelector("[data-chat-pane]"))).toBe(true);
+  await expect.poll(() => shows(menu())).toBe(false);
+  expect(shows(key())).toBe(true);
+  expect(key()?.textContent).toBe("mission/app");
+  const word = key()?.querySelector("button");
+  expect(word ? getComputedStyle(word).writingMode : "").toBe("vertical-rl");
+
+  // the Rail: the mark, the missions' toggle, the mission's key, the settings; no plugin places, no theme
+  expect(
+    [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
+      .filter((one) => shows(one.closest("[data-rail-mission]") ?? one))
+      .map((one) => one.getAttribute("aria-label")),
+  ).toEqual(["Mission", "Missions", "mission/app: show the missions", "Settings"]);
+
+  // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
+  await act(async () => toggle()?.click());
+  expect(shows(menu())).toBe(true);
+  expect(shows(key())).toBe(false);
+  await act(async () => toggle()?.click());
+  expect(shows(menu())).toBe(false);
+  expect(shows(key())).toBe(true);
+  expect(localStorage.getItem(menuKey)).toBe("shut");
+
+  // shut, a mission with no lead keeps them shut; its key on the Rail opens them
+  await act(async () => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "asks" } }));
+  await expect.poll(() => key()?.textContent).toBe("mission/asks");
+  expect(shows(menu())).toBe(false);
+  await act(async () => key()?.querySelector("button")?.click());
+  expect(shows(menu())).toBe(true);
+
+  // opened by hand, a tap on a mission gives the fold back: the lead's mission folds them again
+  await act(async () => menu()?.querySelector<HTMLElement>("li[data-mission='mission/app'] a")?.click());
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
+  await expect.poll(() => shows(menu())).toBe(false);
+  expect(localStorage.getItem(menuKey)).toBe("auto");
+
+  localStorage.removeItem(menuKey);
+  await close();
+  await browser.viewport(414, 896);
+});

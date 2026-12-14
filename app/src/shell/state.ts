@@ -103,6 +103,39 @@ export const setOlder = operation({
   },
 });
 
+/**
+ * The missions menu, wide: auto folds it while a lead's chat and its brief share the width (the human, 12-14: "when
+ * we do that, the mission will be collapse automatically"), open or shut as the Rail's toggle left it.
+ */
+export const menu = data<"auto" | "open" | "shut">({ label: "shell.menu", initial: "auto" });
+
+/** Where the tab keeps the menu shut; open by hand lasts until a mission is picked, and is not kept. */
+export const menuKey = "mission.menu";
+
+/** Folds or opens the missions menu, or gives the fold back (auto); the tab keeps it shut, if it is. */
+export const setMenu = operation({
+  label: "shell.setMenu",
+  input: z.enum(["auto", "open", "shut"]),
+  depends: { menu: menu.controller, store: store.optional },
+  run: ({ menu, store }, { input }) => {
+    menu.set(input);
+    if (store.present) store.value.setItem(menuKey, input === "shut" ? "shut" : "auto");
+    return input;
+  },
+});
+
+/** The menu the tab kept, read at the start: shut, or auto. */
+export const keptMenu = operation({
+  label: "shell.keptMenu",
+  depends: { menu: menu.controller, store: store.optional },
+  run: ({ menu, store }) => {
+    const shut = store.present && store.value.getItem(menuKey) === "shut";
+    const value = shut ? "shut" : "auto";
+    menu.set(value);
+    return value;
+  },
+});
+
 /** The ⌘K palette: open or shut. */
 export const palette = data({ label: "shell.palette", initial: false });
 

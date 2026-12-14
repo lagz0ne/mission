@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { lazy, Suspense } from "react";
 
@@ -7,38 +6,6 @@ import { running } from "./state";
 // The plugin slots in the frame, start code: small, and the plugin runtime loads only once a plugin runs. Each part
 // draws in its plugin's own Frame, loaded with it, so it shows at once.
 const PluginLayer = lazy(() => import("./runtime").then((m) => ({ default: m.PluginLayer })));
-
-/** Plugin places in the Rail, under Mission's own; a phone keeps to its four tabs. */
-export function PluginRail() {
-  const all = useData(running);
-  const navigate = useNavigate();
-  const rows = Object.values(all).flatMap((one) =>
-    one.items.flatMap((item) => (item.slot === "sidebar" ? [{ one, item }] : [])),
-  );
-  if (!rows.length) return null;
-  return (
-    <div className="mt-2 flex flex-col items-center gap-1 border-t pt-2 max-sm:hidden">
-      {rows.map(({ one, item }) => (
-        <one.Frame key={`${one.plugin}/${item.id}`} installation={one.installation}>
-          {(host) => (
-            <item.Component
-              {...host}
-              currentScreen={null}
-              openScreen={({ screenId, params }) =>
-                void navigate({
-                  to: "/plugins/$plugin/$screen",
-                  params: { plugin: one.plugin, screen: screenId },
-                  search: params ?? {},
-                })
-              }
-              openPopover={() => undefined}
-            />
-          )}
-        </one.Frame>
-      ))}
-    </div>
-  );
-}
 
 /** The toasts layer, while a plugin runs. */
 export function PluginToasts() {

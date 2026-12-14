@@ -137,3 +137,29 @@ test("a face for the text and one for code: each loads, shows and is kept; a kep
   expect(await next.run(again.keptFaces)).toEqual({ text: "geist", code: "fira" });
   await next.close();
 });
+
+test("wide, the missions menu is auto at first; shut is kept for the next start, open is not", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = shell({ store });
+  const tab = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), first] })
+    .ready;
+  expect(tab.resolve(first.menu).get()).toBe("auto");
+  expect(await tab.run(first.setMenu, { input: "shut" })).toBe("shut");
+  expect(tab.resolve(first.menu).get()).toBe("shut");
+  expect(kept.get("mission.menu")).toBe("shut");
+  await tab.close();
+
+  const again = shell({ store });
+  const next = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), again] })
+    .ready;
+  expect(next.resolve(again.menu).get()).toBe("shut");
+  expect(await next.run(again.setMenu, { input: "open" })).toBe("open");
+  expect(kept.get("mission.menu")).toBe("auto");
+  expect(await next.run(again.keptMenu)).toBe("auto");
+  expect(next.resolve(again.menu).get()).toBe("auto");
+  await next.close();
+});

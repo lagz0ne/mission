@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import { marks, toggleFind } from "@/paseo/find";
-import { activeDays, chat, older, panel, setChat, setOlder, setPanel } from "@/shell/state";
+import { activeDays, chat, menu, older, panel, setChat, setMenu, setOlder, setPanel } from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
 
@@ -369,17 +369,26 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
  * 12-13: "I also don't need the home screen, the current menu is fine"): the active ones, then the older ones a tap
  * away at its end; at its foot only the settings.
  */
-function Menu({ pages }: { pages: Key[] }) {
+function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
   const swiper = useResource(swipe);
+  const fold = useData(menu);
+  const pick = useRun(setMenu);
   const hidden = useData(olderOf({}));
   const wide = useData(older);
+
   // the older ones, when shown, come last (pages.ts): the row that folds them sits above them
   const active = pages.length - (wide ? hidden : 0);
   return (
     <nav
       data-under
       aria-label="Missions menu"
-      className="invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card"
+      // wide, folded when shut, or by itself while a lead's chat and its brief share the width (xl); the Rail reads it
+      data-fold={fold === "auto" ? (lead ? "split" : "open") : fold}
+      className={cn(
+        "invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card",
+        fold === "shut" && "md:hidden",
+        fold === "auto" && lead && "xl:hidden",
+      )}
       // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
       // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged). It begins
       // as the touch comes down, before a mission's line: the line's held menu (Base UI) keeps its touch from the menu
@@ -397,6 +406,8 @@ function Menu({ pages }: { pages: Key[] }) {
         if (event.target instanceof Element && event.target.closest("a")) {
           // the chat is the menu's next sibling (Paged)
           swiper.shut(event.currentTarget.nextElementSibling);
+          // opened by hand over the fold: the mission picked gives the fold back
+          if (fold === "open") pick.run({ input: "auto" });
         }
       }}
     >
@@ -467,7 +478,7 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
   const pages = useData(pagesOf({}));
   return (
     <div className="flex min-h-0 flex-1">
-      <Menu pages={pages} />
+      <Menu pages={pages} lead={lead} />
       <Strip lead={lead}>{children}</Strip>
     </div>
   );
