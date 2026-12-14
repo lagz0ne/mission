@@ -10,6 +10,7 @@ import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktre
 import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, ladd } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdRules } from "./rules.ts";
+import { cmdTerm } from "./term.ts";
 import { USAGE } from "./texts.ts";
 
 export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string }
@@ -19,7 +20,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd });
@@ -49,6 +50,7 @@ const main = operation({
         case "retire": code = await d.cmdRetire.run({ input: a }); break;
         case "adopt": code = await d.cmdAdopt.run({ input: a }); break;
         case "reporter": code = await d.cmdReporter.run({ input: a }); break;
+        case "term": code = await d.cmdTerm.run({ input: a }); break;
         default: throw new Die(USAGE);
       }
       return typeof code === "number" ? code : 0;

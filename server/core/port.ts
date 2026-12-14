@@ -36,6 +36,9 @@ export type View = "ls" | "all";
 
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }
 
+/** A terminal that runs a command for the human, in the workspace of the agent that asks (mission term). */
+export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
+
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
@@ -56,6 +59,11 @@ export interface PaseoPort {
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
+  /** Terminals, as the Paseo app shows them; only a port on the daemon has them. openTerminal gives the new id. */
+  openTerminal?(req: TerminalRequest): Promise<string>;
+  /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */
+  followTerminal?(id: string, chunk: (text: string) => void, signal: AbortSignal): Promise<string>;
+  killTerminal?(id: string): Promise<void>;
 }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */

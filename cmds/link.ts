@@ -4,7 +4,7 @@
 import { resource, type Resource, tag } from "@tinkered/core";
 
 import { PaseoFail } from "../src/mission/fail.ts";
-import type { PaseoLink, PaseoPort, PortAgent, PortSchedule, PortWorkspace, View } from "../src/mission/types.ts";
+import type { PaseoLink, PaseoPort, PortAgent, PortSchedule, PortWorkspace, TerminalRequest, View } from "../src/mission/types.ts";
 
 export interface Opened { port: PaseoPort; close(): Promise<void> }
 export interface Opener { open(): Promise<Opened> }
@@ -24,6 +24,7 @@ export const paseoLink = resource({
       open: async (): Promise<PaseoPort> => {
         memo.opened ??= o.open();
         const p = (await memo.opened.catch((e: unknown) => { throw new PaseoFail(e); })).port;
+        const ot = p.openTerminal, ft = p.followTerminal, kt = p.killTerminal;
         // after a change, Paseo is not what the reads saw: they are made again
         return {
           agents: (v) => { const k = `${memo.gen} ${v}`, hit = memo.agents.get(k) ?? p.agents(v).catch((e: unknown) => { throw new PaseoFail(e); }); memo.agents.set(k, hit); return hit; },
@@ -40,6 +41,12 @@ export const paseoLink = resource({
           archiveWorkspace: (i) => p.archiveWorkspace(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           createWorktree: (r) => p.createWorktree(r).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           pauseSchedule: (i) => p.pauseSchedule(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
+          // terminals: only a port on the daemon has them; they change no read the link keeps
+          ...(ot && ft && kt ? {
+            openTerminal: (r: TerminalRequest) => ot.call(p, r).catch((e: unknown) => { throw new PaseoFail(e); }),
+            followTerminal: (i: string, chunk: (text: string) => void, signal: AbortSignal) => ft.call(p, i, chunk, signal).catch((e: unknown) => { throw new PaseoFail(e); }),
+            killTerminal: (i: string) => kt.call(p, i).catch((e: unknown) => { throw new PaseoFail(e); }),
+          } : {}),
         };
       },
     };

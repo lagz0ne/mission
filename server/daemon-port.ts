@@ -94,6 +94,26 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
       if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to pause schedule: ${id}`);
       return scheduleRow(r.schedule);
     },
+    // terminals, as the Paseo app shows them (mission term)
+    openTerminal: (r) => as("Failed to create terminal", async () => {
+      const made = await c.createTerminal(r.cwd, r.name, undefined, { workspaceId: r.workspaceId, command: r.command, args: r.args });
+      if (!made.terminal) throw new Error(made.error ?? "Paseo made no terminal");
+      return String(made.terminal.id);
+    }),
+    followTerminal: (id, chunk, signal) => new Promise<string>((done) => {
+      const words = new TextDecoder();
+      // the first answer replays the screen; then each output; the stream's end says the terminal is gone
+      const owned = c.observeTerminal(id, (e: any) => {
+        const bytes = e.type === "output" ? e.data : e.replay?.type === "data" ? e.replay.data : null;
+        if (bytes) chunk(words.decode(bytes, { stream: true }));
+      });
+      const end = (why: string): void => { owned.release().catch(() => {}); done(why); };
+      owned.ready.then((first: any) => { if (first?.error) end(String(first.error)); }, (err: unknown) => end(err instanceof Error ? err.message : String(err)));
+      owned.subscribe({ snapshot: () => {}, update: (m: any) => { if (m.type === "terminal_stream_exit") end(m.payload?.error ?? ""); } });
+      if (signal.aborted) end("stopped");
+      else signal.addEventListener("abort", () => end("stopped"), { once: true });
+    }),
+    killTerminal: (id) => as("Failed to kill terminal", async () => { await c.killTerminal(id); }),
   };
   // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
   return { port, close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
