@@ -226,8 +226,19 @@ test("a sub-agent's change builds no other call's card again", async () => {
   await expect
     .poll(() => live.resolve(subagents.of({ agent: "a1", id: "s2" })).get()?.status)
     .toBe("completed");
-  expect(built.filter((name) => name === "paseo.subagents.of")).toEqual([]);
+  expect(built.filter((name) => name === "paseo.subagents.launched")).toEqual([]);
   expect(live.resolve(subagents.of({ agent: "a1", id: "s1" })).get()?.status).toBe("running");
+  const launched = (call: string) => live.resolve(subagentOf({ agent: "a1", call })).get();
+  expect(launched("toolu_s2")).toBe("s2");
+
+  // a second sub-agent on s2's call: the call's card stays with the first
+  fake.emit({ kind: "upsert", subagent: described("s4", "running", { toolCallId: "toolu_s2" }) });
+  await expect.poll(() => mine.get().length).toBe(3);
+  expect(launched("toolu_s2")).toBe("s2");
+
+  // s1 is forgotten: its call launched none now
+  fake.emit({ kind: "remove", parentAgentId: "a1", subagentId: "s1" });
+  await expect.poll(() => launched("toolu_s1")).toBe("");
 
   card();
   held();

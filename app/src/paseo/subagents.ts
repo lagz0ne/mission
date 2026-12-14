@@ -776,7 +776,7 @@ const launches = resource({
  * with `subagents.of`. It reads only which call launched which, so another sub-agent's change builds no card again.
  */
 export const subagentOf = resource({
-  label: "paseo.subagents.of",
+  label: "paseo.subagents.launched",
   config: { agent: leadId.required, call: callId.required },
   depends: (c) => ({ calls: launches({ agent: c.agent }) }),
   factory: ({ calls }, { config }) => {
