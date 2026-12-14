@@ -385,6 +385,7 @@ test("a list wins over what the chat kept, whatever its time (a daemon that rest
   expect(one.get()).toMatchObject({ status: "running", updatedAt: "2026-12-14T10:01:00Z" });
   await live.close();
 });
+
 test("a card closed while its timeline is read stays closed", async () => {
   const fake = fakeDaemon([described("s3", "running")]);
   const live = await start(fake);

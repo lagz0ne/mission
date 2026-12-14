@@ -142,11 +142,12 @@ export const loadSubagents = operation({
     }
 
     const kept = new Set(read.data.subagents.map((one) => one.id));
-    for (const gone of all.where({ agent }).get()) {
-      if (!kept.has(gone.id) && !touched.has(gone.id)) all.delete({ agent, id: gone.id });
-    }
-    for (const one of read.data.subagents) {
-      if (!touched.has(one.id)) all.set(entry.run({ input: one }));
+    const gone = [...all.where({ agent }).get()].filter(
+      (one) => !kept.has(one.id) && !touched.has(one.id),
+    );
+    for (const one of gone) all.delete({ agent, id: one.id });
+    for (const one of read.data.subagents.filter((each) => !touched.has(each.id))) {
+      all.set(entry.run({ input: one }));
     }
     return { kind: "read", count: read.data.subagents.length } as const;
   },
@@ -282,7 +283,14 @@ export const watchSubagents = resource({
 
       took: (message: unknown) => {
         const answer = take.run({ input: { agent, message } });
-        if ("id" in answer) touched.add(answer.id);
+        switch (answer.kind) {
+          case "other":
+            return;
+          case "taken":
+          case "removed":
+          case "stale":
+            touched.add(answer.id);
+        }
       },
 
       // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
