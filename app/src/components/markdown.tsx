@@ -14,7 +14,12 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { memo } from "react";
+import ReactMarkdown, {
+  defaultUrlTransform,
+  type Components,
+  type Options as Parse,
+} from "react-markdown";
 import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
@@ -55,25 +60,63 @@ const highlight: Options = {
   },
 };
 
-/** Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. */
+/** The parse's plugins, made once: a new array each draw would be a new parser for react-markdown. */
+const remarkPlugins = [remarkGfm];
+
+const rehypePlugins: Parse["rehypePlugins"] = [[rehypeHighlight, highlight]];
+
+// a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code
+const components: Components = { img: Picture, pre: Fence };
+
+/** A block of markdown: it parses again only when its own text changes. */
+const Block = memo(function Block({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
+      // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
+      // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
+      urlTransform={(url) =>
+        url.startsWith("file://") && url.includes("/paseo-attachments/")
+          ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
+          : defaultUrlTransform(url)
+      }
+      components={components}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
+/** A fence's opening or closing line. */
+const fence = /^ {0,3}(?:`{3,}|~{3,})/gm;
+
+/**
+ * Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. It parses block by
+ * block, as the Vercel AI SDK's memoised markdown does: while a reply streams, only its last block parses again. A block
+ * ends at a blank line that an unindented line follows, outside a fence; a text that defines links or footnotes by name
+ * parses whole, since a block alone would lose them.
+ */
 export function Markdown({ children }: { children: string }) {
+  const parts = /^ {0,3}\[[^\]]+\]:/m.test(children)
+    ? [children]
+    : children.split(/(?<=\n[ \t]*\n)(?=\S)/);
+  const blocks = parts.reduce<string[]>((all, part) => {
+    const last = all.at(-1);
+    // a fence still open goes on into the next part
+    if (last !== undefined && (last.match(fence)?.length ?? 0) % 2 === 1) {
+      all[all.length - 1] = last + part;
+    } else {
+      all.push(part);
+    }
+
+    return all;
+  }, []);
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeHighlight, highlight]]}
-        // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
-        // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
-        urlTransform={(url) =>
-          url.startsWith("file://") && url.includes("/paseo-attachments/")
-            ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
-            : defaultUrlTransform(url)
-        }
-        // a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code
-        components={{ img: Picture, pre: Fence }}
-      >
-        {children}
-      </ReactMarkdown>
+      {blocks.map((text, at) => (
+        <Block key={at} text={text} />
+      ))}
     </div>
   );
 }
