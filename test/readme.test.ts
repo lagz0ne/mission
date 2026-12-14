@@ -15,10 +15,12 @@ test("a new machine is set up in 5 steps or fewer, and they are numbered in orde
   expect(steps.length).toBeGreaterThan(2);
   expect(steps.length).toBeLessThanOrEqual(5);
   expect(steps).toEqual(steps.map((_, i) => i + 1));
-  expect(setupPart).toContain("paseo plugin install");
-  // on a new Paseo home an installed plugin stays "disabled" until plugins are on as a whole
-  expect(setupPart.indexOf("paseo daemon config set pluginsEnabled true")).toBeGreaterThan(-1);
-  expect(setupPart.indexOf("paseo daemon config set pluginsEnabled true")).toBeLessThan(setupPart.indexOf("paseo plugin install"));
+  // Mission is a Paseo client: the setup builds the command line and adds the hooks, with no plugin
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  expect(pkg.scripts.build).toContain("--outfile dist/mission");
+  for (const line of ["bun run build", "bun bin/mission-setup.ts", "cp dist/mission ~/.local/bin/mission"]) expect(setupPart).toContain(line);
+  expect(setupPart.indexOf("bun bin/mission-setup.ts")).toBeLessThan(setupPart.indexOf("cp dist/mission"));
+  expect(setupPart).not.toContain("paseo plugin install");
 });
 test("the config file it shows is filled in, loads, and shows the defaults as they are", () => {
   const json = /```json\n([\s\S]*?)```/.exec(setupPart)?.[1] ?? "", dir = mkdtempSync(join(tmpdir(), "mission-readme-"));
@@ -46,11 +48,10 @@ test("each command, tool, file and flag it names is there", () => {
   for (const m of readme.matchAll(/mission-setup`? (--[a-z-]+)|`(--dry-run)`/g)) expect({ flag: m[1] ?? m[2], known: setup.includes(`"${m[1] ?? m[2]}"`) }).toEqual({ flag: m[1] ?? m[2], known: true });
   for (const m of readme.matchAll(/`mission-hook ([a-z-]+)`/g)) expect({ event: m[1], known: hook.includes(`"${m[1]}"`) }).toEqual({ event: m[1], known: true });
   expect(existsSync(join(ROOT, "bin", "mission-setup"))).toBe(true);
-  // the tab it names is the one the plugin adds, and it reads as often as it says
-  expect(readme).toContain("| the Mission tab |");
-  expect(readFileSync(join(ROOT, "index.client.tsx"), "utf8")).toContain('title: "Mission"');
-  expect(readme).toContain("every 10 seconds");
-  expect(readFileSync(join(ROOT, "client", "panel.tsx"), "utf8")).toContain("EVERY_MS = 10_000");
+  // the plugin is legacy: its part names the files that are still there, and how it still installs
+  const legacy = readme.slice(readme.indexOf("## Legacy: the plugin"));
+  expect(legacy).toContain("paseo plugin install");
+  for (const f of ["server", "client", "paseo-plugin.json", "index.client.tsx", "index.server.ts"]) expect({ f, there: existsSync(join(ROOT, f)) }).toEqual({ f, there: true });
 });
 test("nothing of one machine or one person is in it", () => {
   expect(readme).not.toMatch(/\/home\/[a-z]|\/Users\/[A-Za-z]|@[a-z0-9-]+\.(com|dev|io)\b/);
