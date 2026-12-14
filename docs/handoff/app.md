@@ -115,7 +115,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Swipe back without a flash (12-12): Chats is kept in the root (KeptChats, src/chats/chats-screen.tsx), home on "/"
   and hidden under a mission's chat; the swipe marks the chat data-moved and style.css shows the list under it, so
   the chat slides off the real list (before: a blank, then the list). Back home it is the same list (scroll kept).
-  tests/oauth.test.ts tokens live 1 s now: at 150 ms a busy vibea2 saw two refreshes.
+  tests/oauth.test.ts tokens live 1 s now: at 150 ms a busy test box saw two refreshes.
 - Plugin parts draw at once (12-12): a part behind React.lazy that suspends shows only after ~300 ms (React's
   Suspense reveal throttle), so a genui reply was blank for that long on a chat's first open. Running carries the
   plugin's Frame (runtime.tsx PluginFrame, loaded with the plugin by host.ts); chat-screen and the rail use it with no
@@ -190,7 +190,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   so the button was always grey, and with no live lead it was not shown. src/board/retire.ts: "Stop and retire"
   cancels the lead's turn (daemon.call cancelAgent, as the chat's stop), waits up to 20 s for idle, then retires;
   with no lead, Retire is beside Start.
-- Bun AOT trial (12-12, vibea2, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
+- Bun AOT trial (12-12, the offload box, 1.5.0-canary.1, measure only): `bun build --compile --aot` of dist/host.js and the
   worker, client as `--asset`. scripts/bench-server.ts, median of 7: startup 807 vs 1265 ms, memory 97 vs 131 MB,
   CPU for 2000 requests 80 vs 180 ms; the worker runs. Cost: 138 MB per deploy vs 34. Not adopted: canary only.
 
@@ -326,6 +326,15 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   OUR ui"): Markdown's `pre` is src/components/road-fence.tsx Fence. A fence with no language whose first line is
   `<project>/<slug> · road · <when>` draws as the road (key, bar, tally, a row a leg, streams and an ask's question
   under it). It parses roadLines' output (server/core/ledger-cmds.ts): a change to that format needs this too.
+- Desktop refinements (12-14, "something need to be more refined for the desktop app"): thin scrollbars with a mouse
+  only (style.css, `@media (pointer: fine)`, 1d55a0f); keys from one table, src/shell/keys.tsx `keymap` (handlers,
+  tips, palette, the ? sheet; none while typing; 8ba3c4b); tips are `<Tip>` (src/components/tip.tsx), which only
+  marks its control with data-tip: TipWatch and TipLayer in keys.tsx show one tip for the app (0817fcf). Base UI's
+  Tooltip in start code cost 30 KB gzip (floating-ui): do not put it back there. Resize handles: leg resize.
+- The brief (12-14): three groups, Blockers (the asks), In progress (now, then next), Finished (last three, the rest
+  folded), icons tinted by state (7995d14); wide, it folds right to a strip with its progress (215781f, `briefOpen`
+  kept in localStorage). Legs under a leg (mission/depth's `under`, `waits` in the contract) follow it on a rail,
+  the parent with its tally, a leg not done with what it waits on (leg brief-branch).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -344,12 +353,12 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 
 ## Traps
 - The server is dist/host.js, run by the installed Bun through the launcher dist/server (scripts/build-server.ts);
-  the client is read from dist/client beside it. A deploy writes about 42 MB. Keep two old dists, no more (vibea's
-  HDDs, work/perf 12-12).
+  the client is read from dist/client beside it. A deploy writes about 42 MB. Keep two old dists, no more (the
+  host's slow disks, 12-12).
 - Load ahead of use (the human, 12-12): read what a screen will show from its route's loader, which also runs on hover
   or touch, not when the human opens the part. Keep a row's space before its data comes, so nothing shifts.
-- On vibea, run `tinker check`, `tsc -p .` and browser tests only through offload (work/perf, 12-12: the HDDs and the
-  live apps). Only single-file lint and fmt run locally.
+- On the live host, run `tinker check`, `tsc -p .` and browser tests only through offload (12-12: its slow disks and
+  the live apps). Only single-file lint and fmt run locally.
 - tinker/plain flags a helper called by name unless it closes over state: make steps members of
   one object the factory returns (see `src/paseo/feed.ts`), or inline them.
 - A Tinker keyed resource's build must not write a cell: the chat's first read waits for a frame.

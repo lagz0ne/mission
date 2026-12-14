@@ -16,6 +16,8 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
 ```
 
 - `DEV_PORT` and `API_PORT` move the two ports.
+- `PASEO_URL` is the Paseo daemon's socket; the server holds the one link to it (`cmds/server.ts`, the
+  `daemonUrl` tag in `src/paseo/bridge.server.ts`). Unset: `ws://127.0.0.1:6767/ws`, the daemon's default.
 - `APP_LEDGER_DIR` names the ledger folder. Unset, the board reads the repo's scrubbed fixtures
   (`../test/fixtures/ledgers`).
 - The three telemetry keys are required by the template's telemetry (a missing one exits 78); an
