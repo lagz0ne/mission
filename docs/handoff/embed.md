@@ -31,18 +31,19 @@ own; the human picks; then plan the build.
   Each tool runs the bin once with the command's words. Writes need PASEO_AGENT_ID in the server's env (the
   command's scope then holds); b-rules must put it in the mcpServers env it gives a lead. A call runs in its own
   session: cancel, MISSION_MCP_CALL_MS (600s) or a signal to the server kills its checks too.
+- **The human, 2026-12-14 (ask-mcp-tools): yes, tools rules, free and send too.** b-mcp-more (e8b016b).
 
 ## In flight
 
 ## Next steps
 1. b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt and the mission mcpServers entry with
    PASEO_AGENT_ID): mission/bugee freed lead-cmds.ts; its cmdNew change is held for the human and rebases onto ours.
-2. b-mcp-more if the human says yes (ask-mcp-tools), b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+2. b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- ask-mcp-tools: add tools rules, free and send to mission mcp (pick: yes). ask-live comes back after b-parity.
+- Nothing now. ask-live comes back after b-parity.
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
