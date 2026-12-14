@@ -167,6 +167,10 @@ function fakeScreen() {
   return {
     screen,
     pending: () => frames.length,
+    /** Runs the frames that wait, and nothing after them. */
+    step: () => {
+      for (const task of frames.splice(0)) task();
+    },
     draw: async () => {
       await settle();
       while (frames.length) {
@@ -455,6 +459,34 @@ test("a chat the page brought draws at once, then reads only what came after it"
   await expect.poll(() => fake.asked).toEqual([{ epoch: "e1", seq: 11 }]);
   expect(fake.reads.timeline).toBe(1);
 
+  chat.release();
+  await live.close();
+});
+
+test("a frame that reads the chat again, then streams, keeps the lines that came after the read", async () => {
+  const fake = fakeDaemon();
+  // a page with no cursor: the chat reads its seed again when it opens again
+  const loose = { ...page, endCursor: undefined };
+  fake.head.page = loose;
+  const { live, tab } = await start(fake, fakeScreen(), { agent: "a1", page: loose });
+  const chat = openChat(live);
+  await tab.draw();
+  expect(chat.order()).toBe("10 11");
+  const ids = () => [...live.resolve(lines.where({ agent: "a1" })).get()].map((line) => line.id);
+
+  // one frame: the daemon restores the chat's stream, then the human says more
+  fake.emit(
+    JSON.parse(JSON.stringify({ type: "agent.timeline.subscription_restored", payload: {} })),
+  );
+  fake.emit(streamed(60, timeline({ type: "user_message", text: "After.", messageId: "u9" })));
+  await expect.poll(() => tab.pending()).toBe(1);
+  await new Promise((done) => setTimeout(done, 10));
+  tab.step();
+
+  // the seed's lines go first, as the read does, then the line that came after it
+  expect(ids().sort()).toEqual(["10", "11", "60"]);
+
+  await tab.draw();
   chat.release();
   await live.close();
 });

@@ -146,6 +146,8 @@ export const follow = resource({
     // the writes that wait for the tick's watcher, and the tick
     const jobs: (() => void)[] = [];
     let tick = 0;
+    let draining = false;
+    let closed = false;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
       agent,
@@ -158,16 +160,34 @@ export const follow = resource({
 
     // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
     const feed = {
-      // Writes that go together: the tick's watcher makes them, so the lines' readers hear of them once.
+      // Writes that go together: the tick's watcher makes them, so the lines' readers hear of them once. Asked while
+      // the watcher makes others, they go at once, in their order; a feed that ended makes none, and says so.
       together: (work: () => void) => {
+        if (closed) return false;
+        if (draining) {
+          work();
+          return true;
+        }
         jobs.push(work);
         tick += 1;
         ticks.set({ agent, n: tick });
+        return true;
       },
 
       // The tick came: each write that waits for it, in order.
       ticked: () => {
-        for (const work of jobs.splice(0)) work();
+        draining = true;
+        try {
+          for (const work of jobs.splice(0)) work();
+        } finally {
+          draining = false;
+        }
+      },
+
+      // The follow ended: its tick has no watcher now, so nothing waits for it.
+      close: () => {
+        closed = true;
+        jobs.length = 0;
       },
 
       put: (line: Line) => {
@@ -462,12 +482,12 @@ export const follow = resource({
           )
           .map(lineOf);
         shown.unshift(...made);
-        feed.together(() => {
+        const wrote = feed.together(() => {
           for (const line of made) lines.set(line);
         });
         cap += made.length;
         older = page.hasOlder && made.length > 0;
-        return made.length > 0;
+        return wrote && made.length > 0;
       },
 
       // A first look with none of the agent's words reads back until it has some, as far as the chat keeps.
@@ -504,6 +524,7 @@ export const follow = resource({
     };
 
     defer(ticks.of({ agent }).watch(feed.ticked));
+    defer(feed.close);
     defer(screen.watch(feed.show));
     defer(feed.pause);
     // The first read waits for a frame: the build that a reader starts writes no cell.
@@ -627,7 +648,7 @@ const lastAt = resource({
  * its text the same.
  */
 const runOf = resource({
-  label: "paseo.chat.run",
+  label: "paseo.chat.run.lines",
   config: { agent: agentId.required, ids: runIds.required },
   depends: (c) =>
     Object.fromEntries(c.ids.split(",").map((id) => [id, lines.of({ agent: c.agent, id })])),
@@ -651,7 +672,8 @@ const runOf = resource({
 /**
  * A run of steps in a few words: how many, its tools in the order they first came (a new step never reorders them),
  * and whether one still runs. A run of thinking alone says so. It reads the run's own lines and the newest line's
- * number, so a page of older items or a step of another run builds it not again.
+ * number: a new line at the end builds it again (the run may have ended), but a page of older items, another run's
+ * step, or a chunk of a line does not.
  */
 export const stepsOf = resource({
   label: "paseo.chat.steps",
