@@ -4,7 +4,7 @@
   "description": "Mission-based development: one lead for each mission, a ledger with checks, a road and a board.",
   "media": [],
   "requirements": {
-    "paseo": ">=0.17.6"
+    "paseo": ">=0.21.0"
   },
   "build": [
     [

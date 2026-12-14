@@ -51,6 +51,7 @@ test("each command, tool, file and flag it names is there", () => {
   // the plugin is legacy: its part names the files that are still there, and how it still installs
   const legacy = readme.slice(readme.indexOf("## Legacy: the plugin"));
   expect(legacy).toContain("paseo plugin install");
+  expect(legacy).toContain("pluginsEnabled");
   for (const f of ["server", "client", "paseo-plugin.json", "index.client.tsx", "index.server.ts"]) expect({ f, there: existsSync(join(ROOT, f)) }).toEqual({ f, there: true });
 });
 test("nothing of one machine or one person is in it", () => {

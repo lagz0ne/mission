@@ -5,7 +5,7 @@
     "": {
       "name": "paseo-plugin-mission",
       "dependencies": {
-        "@getpaseo/client": "0.17.6",
+        "@getpaseo/client": "0.21.0",
         "@tinkered/core": "0.45.0",
       },
       "devDependencies": {
@@ -96,13 +96,13 @@
 
     "@blazediff/core": ["@blazediff/core@1.10.0", "", {}, "sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ=="],
 
-    "@getpaseo/client": ["@getpaseo/client@0.17.6", "", { "dependencies": { "@getpaseo/protocol": "0.17.6", "@getpaseo/relay": "0.17.6", "ws": "^8.20.0", "zod": "^4.4.3" } }, "sha512-eYfErzRB+GRPiCLN45hfB8KIgwn63lFByedKcsEEnytXMMAPTxra2IpU9U/bd7VNVSNWRN+fj7G2WGBWqMoxcw=="],
+    "@getpaseo/client": ["@getpaseo/client@0.21.0", "", { "dependencies": { "@getpaseo/protocol": "0.21.0", "@getpaseo/relay": "0.21.0", "ws": "8.20.0", "zod": "4.4.3" } }, "sha512-to94wdTSl+ndenPnV95Q/Y/FC/r3AibF+ynOLCqUU2G3x9/Mz0f2x3QINQs4BvJkOooLcz3VjdfA8lRGs5fZHg=="],
 
     "@getpaseo/plugin": ["@getpaseo/plugin@0.17.6", "", { "dependencies": { "@agentclientprotocol/sdk": "^1.4.0", "i18next": "^26.3.0", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@getpaseo/client": "0.17.6", "@getpaseo/protocol": "0.17.6", "react": ">=19.1.0 <20", "react-native": ">=0.81.5", "zod": "^4.4.3" }, "optionalPeers": ["react-native"] }, "sha512-fC4dHlo9pKybfkf8Bg0ZzIj7NdffOZIhvYaGCoY7PrqIu8WBfnuwvE9j61bAPoG75aNksmof/BE5B9lfpf//YQ=="],
 
     "@getpaseo/protocol": ["@getpaseo/protocol@0.17.6", "", { "dependencies": { "semver": "^7.8.5", "zod": "^4.4.3" } }, "sha512-Tht+Q2AtPbXdslgBoLyWRkWPnnhzO+fjWIMSE+vXocuiur4uUhkoaOEwqdTWQN4dprAFYzEZ5lMa8idbeLAd0Q=="],
 
-    "@getpaseo/relay": ["@getpaseo/relay@0.17.6", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "base64-js": "^1.5.1", "tweetnacl": "^1.0.3", "ws": "^8.14.2" } }, "sha512-xiFIM2F/n8+B6rYvUdroNxrS8unxEtBjkSr4iB0uWwCFikFqkWrofRku9QA4xK3lfpenXtsoj7tH4JeLV4VmIQ=="],
+    "@getpaseo/relay": ["@getpaseo/relay@0.21.0", "", { "dependencies": { "@noble/ciphers": "2.4.0", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "base64-js": "1.5.1", "tweetnacl": "1.0.3", "ws": "8.20.0" } }, "sha512-S/WjJsqISpcYm327fgwGFp3Ep5JgadPJMARbkwIr/mX/ndX3K1C2O3+59mPaKKVbbe7g9IySO8RZSOuJg9mivw=="],
 
     "@isaacs/ttlcache": ["@isaacs/ttlcache@1.4.1", "", {}, "sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA=="],
 
@@ -962,9 +962,13 @@
 
     "@babel/helper-compilation-targets/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
 
-    "@getpaseo/client/ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
+    "@getpaseo/client/@getpaseo/protocol": ["@getpaseo/protocol@0.21.0", "", { "dependencies": { "semver": "7.8.5", "zod": "4.4.3" } }, "sha512-R564qHLbUUsNIDRVXw02KHkp75x2kf6zLI45zhD6hr4/E2S5VyNamnyFacbTCyGoSXLxlmtVppJi7gN77qoWrA=="],
 
-    "@getpaseo/relay/ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
+    "@getpaseo/client/ws": ["ws@8.20.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-sAt8BhgNbzCtgGbt2OxmpuryO63ZoDk/sqaB/znQm94T4fCEsy/yV+7CdC1kJhOU9lboAEU7R3kquuycDoibVA=="],
+
+    "@getpaseo/client/zod": ["zod@4.4.3", "", {}, "sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ=="],
+
+    "@getpaseo/relay/ws": ["ws@8.20.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-sAt8BhgNbzCtgGbt2OxmpuryO63ZoDk/sqaB/znQm94T4fCEsy/yV+7CdC1kJhOU9lboAEU7R3kquuycDoibVA=="],
 
     "@istanbuljs/load-nyc-config/camelcase": ["camelcase@5.3.1", "", {}, "sha512-L28STB170nwWS63UjtlEOE3dldQApaJXZkOI1uMFfzf3rRuPegHaHesyee+YxQ+W6SvRDQV6UrdOdRiR153wJg=="],
 
@@ -1019,6 +1023,8 @@
     "terser/commander": ["commander@2.20.3", "", {}, "sha512-GpVkmM8vF2vQUkj2LvZmD35JxeJOLCwJ9cUkugyk2nuhbv3+mJvpLYYt+0+USMxE+oj+ey/lJEnhZw75x/OMcQ=="],
 
     "wrap-ansi/ansi-styles": ["ansi-styles@4.3.0", "", { "dependencies": { "color-convert": "^2.0.1" } }, "sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg=="],
+
+    "@getpaseo/client/@getpaseo/protocol/semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
 
     "@testing-library/dom/pretty-format/react-is": ["react-is@17.0.2", "", {}, "sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w=="],
 

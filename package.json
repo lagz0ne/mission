@@ -44,7 +44,7 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
-    "@getpaseo/client": "0.17.6",
+    "@getpaseo/client": "0.21.0",
     "@tinkered/core": "0.45.0"
   },
   "bin": {
