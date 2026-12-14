@@ -123,7 +123,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
               </span>
             </span>
             <AskText text={leg.text} small />
-            <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
+            <Answer ask={{ project, slug, leg: leg.leg, since: leg.since }} agent={lead} />
           </li>
         ))}
       </ol>
@@ -310,7 +310,8 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
 /**
  * What waits on you, over the lead's chat (the human could not find an ask from the chat: on a phone the brief lies
  * under it, folded wide it is a red count): one line a leg, "<leg> waits on you · Answer"; a tap opens the question
- * and its box. Answered, it says so until the lead moves the leg on. Flat, as the brief's asks: a rule over it.
+ * and its box, one at a time. Answered, it says so until the lead moves the leg on; the same leg asked again (a new
+ * since) has its box again. Flat, as the brief's asks: a rule over it.
  */
 function AskBar({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
@@ -321,29 +322,54 @@ function AskBar({ project, slug, lead }: Key & { lead: string }) {
   return (
     <ol data-ask-bar aria-label="Asks" className="shrink-0 divide-y border-t">
       {asks.map((leg) => (
-        <li key={leg.leg} data-ask={leg.leg}>
-          <details className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
-              <LegIcon state="ask" className="size-3.5" />
-              <span className="min-w-0 truncate font-mono text-signal">{leg.leg}</span>
-              <span className="shrink-0"> waits on you · </span>
-              <span className="shrink-0 text-foreground">Answer</span>
-              <ChevronRight className="ml-auto size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
-            </summary>
-            <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
-              <AskText text={leg.text} small />
-              {done.includes(`${project}/${slug} ${leg.leg}`) ? (
-                <p data-answered className="text-xs text-muted-foreground">
-                  Answered, waits on the lead
-                </p>
-              ) : (
-                <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
-              )}
-            </div>
-          </details>
-        </li>
+        <AskLine
+          key={leg.leg}
+          ask={{ project, slug, leg: leg.leg, since: leg.since }}
+          text={leg.text}
+          lead={lead}
+          answered={done.includes(`${project}/${slug} ${leg.leg} ${leg.since}`)}
+        />
       ))}
     </ol>
+  );
+}
+
+/** One ask over the chat: its line, and opened, the question with its box, or that the lead has the answer. */
+function AskLine(props: {
+  ask: Key & { leg: string; since: string };
+  text: string;
+  lead: string;
+  answered: boolean;
+}) {
+  return (
+    <li data-ask={props.ask.leg}>
+      {/* one name for all: the browser opens one at a time, so the bar stays short over the chat */}
+      <details name="ask" className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
+          <LegIcon state="ask" className="size-3.5" />
+          <span className="min-w-0 truncate font-mono text-signal">{props.ask.leg}</span>
+          {props.answered ? (
+            <span className="shrink-0"> answered · waits on the lead</span>
+          ) : (
+            <>
+              <span className="shrink-0"> waits on you · </span>
+              <span className="shrink-0 text-foreground">Answer</span>
+            </>
+          )}
+          <ChevronRight className="ml-auto size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
+        </summary>
+        <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
+          <AskText text={props.text} small />
+          {props.answered ? (
+            <p data-answered className="text-xs text-muted-foreground">
+              Answered, waits on the lead
+            </p>
+          ) : (
+            <Answer ask={props.ask} agent={props.lead} />
+          )}
+        </div>
+      </details>
+    </li>
   );
 }
 

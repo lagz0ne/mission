@@ -95,7 +95,7 @@ export function Answer({
   ask,
   agent,
 }: {
-  ask: { project: string; slug: string; leg: string };
+  ask: { project: string; slug: string; leg: string; since: string };
   agent: string;
 }) {
   const send = useRun(answer);
@@ -172,7 +172,7 @@ function Ask({
         </span>
       </span>
       <AskText text={leg.text} />
-      <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
+      <Answer ask={{ project, slug, leg: leg.leg, since: leg.since }} agent={lead} />
     </li>
   );
 }
