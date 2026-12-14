@@ -119,8 +119,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Plugin parts draw at once (12-12): a part behind React.lazy that suspends shows only after ~300 ms (React's
   Suspense reveal throttle), so a genui reply was blank for that long on a chat's first open. Running carries the
   plugin's Frame (runtime.tsx PluginFrame, loaded with the plugin by host.ts); chat-screen and the rail use it with no
-  lazy and no Suspense. Then (12-12) the rest of a chat: Progress and ProgressPanel come with mission-chat's code;
-  ChatPanels is a TanStack lazyRouteComponent (state.ts) preloaded with the plugin runtime (host.ts); the /m and
+  lazy and no Suspense. Then (12-12) the rest of a chat comes with mission-chat's code (the progress sheet of then
+  is gone since 0b427c2: the brief and the ask bar over the composer have it); ChatPanels is a TanStack lazyRouteComponent (state.ts) preloaded with the plugin runtime (host.ts); the /m and
   /agents/$agent routes use lazyRouteComponent and their loaders wait on .preload(), so a first open is never blank.
   The service worker already serves these files from the cache: the 300 ms was React's, not the network's.
 - Lifecycle, first part (12-12): board.api "mission.run" runs the live `mission new|start|retire|worktree` on the
@@ -338,7 +338,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - The menu's order (12-14): kept by the server (src/board/order.server.ts: APP_STATE_DIR/menu-order.json, else the
   user's config folder in production), live in each tab (`menus.live`, `menus.api`); groups by project, moves by
   drag or Alt+Shift+Up/Down (src/chats/menu-groups.tsx); a mission not in it yet goes first (17ad35e, 185875d).
-  The Menu does not use it yet (leg menu-groups).
+  The Menu draws it (eeb0d06): a project's name over its missions; the swipe and Alt+Up/Down follow the same order
+  (menuOf, pagesOf); held, a line has Move up/down (c381bf6). Rows glide (FormKit auto-animate, 180 ms).
+- Changes in the brief (12-14, P2 git slice 1, bd2ec63): src/paseo/changes.ts reads Paseo's getCheckoutDiff when the
+  workspace's Changes opens (never watched); src/paseo/changes-list.tsx draws the files and a tapped file's diff.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -388,7 +391,8 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - A service worker needs a secure context: the checks set HOST=127.0.0.1 (a bare HOST is 0.0.0.0, not secure).
 - A Playwright script outside `app/` finds another Playwright with no browser: run a one-off script from `app/`
   (and delete it after), or keep it in `scripts/`.
-- tinker/react-state: no useState or useEffect in page code; a panel's open state is a cell (`shell.panel`).
+- tinker/react-state: no useState or useEffect in page code; a pane's open state is a cell (`briefOpen`, `menu` in
+  src/shell/state.ts; a list's folds too, as `openChanges` in src/paseo/changes.ts).
 - A Playwright check can pass in your shell and fail when the ledger runs it (other timing, a bare env):
   run it a few times with `env -i PATH=... sh -c '<check>'` before you open the stream.
 - Paseo closes an idle agent's runtime after 60 minutes (its idle runtime cleanup): status `closed`, not archived,
