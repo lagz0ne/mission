@@ -430,3 +430,35 @@ test("each running sub-agent tied to no call stands for one running call, not al
   held();
   await live.close();
 });
+
+test("an old word on a sub-agent leaves the list in flight free to set it", async () => {
+  const listed = [described("s1", "running")];
+  const fake = fakeDaemon(listed);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
+  const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
+  await expect.poll(lists).toBe(2);
+  await expect.poll(() => one.get()?.status).toBe("running");
+
+  // the watch tells s1 ended at 10:05; then it is lost, and the list made on its return says s1 failed at 10:06
+  fake.emit({
+    kind: "upsert",
+    subagent: described("s1", "completed", { updatedAt: "2026-12-14T10:05:00Z" }),
+  });
+  await expect.poll(() => one.get()?.status).toBe("completed");
+  listed.splice(0, 1, described("s1", "failed", { updatedAt: "2026-12-14T10:06:00Z" }));
+  const late = fake.hold();
+  fake.fail("socket closed");
+  await expect.poll(lists, { timeout: 4000 }).toBe(3);
+  // meanwhile an older word on s1 comes: it stays out, and does not keep the list off s1
+  fake.emit({
+    kind: "upsert",
+    subagent: described("s1", "running", { updatedAt: "2026-12-14T10:02:00Z" }),
+  });
+  late();
+  await expect.poll(() => one.get()?.status).toBe("failed");
+
+  held();
+  await live.close();
+});

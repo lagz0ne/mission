@@ -289,14 +289,15 @@ export const watchSubagents = resource({
         return Promise.race([load.run({ input: { agent, touched }, signal }), given]);
       },
 
+      // An old word (stale) changed nothing: the list in flight may still set that sub-agent.
       took: (message: unknown) => {
         const answer = take.run({ input: { agent, message } });
         switch (answer.kind) {
           case "other":
+          case "stale":
             return;
           case "taken":
           case "removed":
-          case "stale":
             touched.add(answer.id);
         }
       },
