@@ -493,6 +493,8 @@ export const watchSubagents = resource({
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let again: ReturnType<typeof setTimeout> | undefined;
+    // a list given up is asked once more, once each time a watch comes in
+    let retried = false;
     defer(() => {
       clearTimeout(retry);
       clearTimeout(again);
@@ -529,13 +531,14 @@ export const watchSubagents = resource({
         ]).finally(() => clearTimeout(timer));
       },
 
-      // A list given up at its deadline is asked once more, as slowly as a lost watch opens again: the daemon may be
-      // busy, and the list then stays as it was until a watch comes in again.
+      // A list given up at its deadline is asked once more a second later, once for each watch that comes in: a daemon
+      // that hangs is not asked on and on, and the reconnect keeps its own wait.
       later: () => {
-        if (left.signal.aborted) return;
+        if (left.signal.aborted || retried) return;
 
+        retried = true;
         clearTimeout(again);
-        again = setTimeout(self.read, self.wait());
+        again = setTimeout(self.read, 1000);
       },
 
       // The panel's sub-agent (or the one it shows), read again; a read out already reads once more after it.
@@ -569,6 +572,7 @@ export const watchSubagents = resource({
             if (one.kind === "error") return;
             if (one.kind === "snapshot") {
               tries = 0;
+              retried = false;
               self.read();
               self.fresh();
             }

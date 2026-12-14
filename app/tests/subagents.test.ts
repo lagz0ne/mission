@@ -519,7 +519,7 @@ test("a sub-agent's own sub-agent, tied to no call, does not stand for the lead'
   await live.close();
 });
 
-test("a list the daemon does not answer by its deadline is given up, and asked again after the lost watch's wait", async () => {
+test("a list the daemon does not answer by its deadline is given up, and asked once more a second later", async () => {
   const fake = fakeDaemon([described("s1", "running")]);
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
@@ -539,6 +539,10 @@ test("a list the daemon does not answer by its deadline is given up, and asked a
     await vi.advanceTimersByTimeAsync(14_000);
     expect(lists()).toBe(3);
     for (let step = 0; step < 300 && lists() < 4; step += 1) await vi.advanceTimersByTimeAsync(10);
+    expect(lists()).toBe(4);
+
+    // that one hangs too: given up, and no more until a watch comes in again
+    await vi.advanceTimersByTimeAsync(40_000);
     expect(lists()).toBe(4);
     hang();
   } finally {
