@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { capsule, operation, resource, tag } from "@tinkered/core";
+import { capsule, isError, operation, resource, tag } from "@tinkered/core";
 
 import { missions } from "./contract";
 import { type MenuOrder, menuOrder, order } from "./order";
@@ -83,9 +83,14 @@ export const followOrder = resource({
         now,
       );
 
-      // the cell first, so a change right after reads it; then the file
+      // the cell first, so a change right after reads it; then the file. A scope that closes while the burst waits
+      // refuses the write (Disposed): the cell is gone with it, so that is no fault.
       order.set(next);
-      void set.run({ input: next });
+      void Promise.resolve(next)
+        .then((input) => set.run({ input }))
+        .catch((error: unknown) => {
+          if (!isError(error, "Disposed")) throw error;
+        });
     };
 
     // the ledgers come in a burst (one set a mission): one fill after it
