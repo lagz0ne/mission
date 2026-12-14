@@ -88,9 +88,9 @@ const wrong = (t: Tool, a: Record<string, unknown>): string => {
     if (!p) return `no argument ${k}`;
     const ok = p.type === "array" ? Array.isArray(v) && v.every((x) => typeof x === "string") : typeof v === p.type;
     if (!ok) return `${k} must be ${p.type === "array" ? "a list of strings" : `a ${p.type}`}`;
-    if (p.enum && !p.enum.includes(v as string)) return `${k}: one of ${p.enum.join(", ")}`;
+    if (p.enum && (typeof v !== "string" || !p.enum.includes(v))) return `${k}: one of ${p.enum.join(", ")}`;
   }
-  const miss = t.required.filter((k) => a[k] === undefined || a[k] === "" || (Array.isArray(a[k]) && (a[k] as unknown[]).length === 0));
+  const miss = t.required.filter((k) => { const v = a[k]; return v === undefined || v === "" || (Array.isArray(v) && v.length === 0); });
   return miss.length > 0 ? `missing: ${miss.join(", ")}` : t.check?.(a) ?? "";
 };
 
@@ -103,6 +103,7 @@ export type Msg = { jsonrpc?: string; id?: Id; method?: string; params?: Record<
 const reply = (id: Id | undefined, result: unknown) => ({ jsonrpc: "2.0", id: id ?? null, result });
 const error = (id: Id | undefined, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 const said = (text: string, isError: boolean) => ({ content: [{ type: "text", text }], isError });
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** One request in (it has an id), its answer out. env is this server's: who asks. */
 export async function handle(m: Msg, run: Run, env: Record<string, string | undefined>, signal?: AbortSignal): Promise<object> {
@@ -117,8 +118,8 @@ export async function handle(m: Msg, run: Run, env: Record<string, string | unde
       const t = TOOLS.find((x) => x.name === m.params?.name);
       if (!t) return error(m.id, -32602, `no tool ${String(m.params?.name)}`);
       const raw = m.params?.arguments ?? {};
-      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return error(m.id, -32602, "arguments must be an object");
-      const a = raw as Record<string, unknown>, w = wrong(t, a);
+      if (!isRecord(raw)) return error(m.id, -32602, "arguments must be an object");
+      const a = raw, w = wrong(t, a);
       if (w !== "") return reply(m.id, said(w, true));
       // the command takes a caller with no agent id for the human: here the caller is always an agent, so a tool that
       // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
@@ -127,6 +128,7 @@ export async function handle(m: Msg, run: Run, env: Record<string, string | unde
       const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
       return reply(m.id, said(text === "" ? `exit ${r.code}` : text, r.code !== 0));
     }
+    case undefined:
     default: return error(m.id, -32601, `no method ${String(m.method)}`);
   }
 }
@@ -145,7 +147,7 @@ const inSession = (sid: number): number[] => {
     });
   } catch {
     const r = spawnSync("ps", ["-A", "-o", "pid=,sess="], { encoding: "utf8" });
-    return (r.stdout ?? "").split("\n").map((l) => l.trim().split(/\s+/).map(Number)).filter(([, s]) => s === sid).map(([p]) => p as number);
+    return (r.stdout ?? "").split("\n").map((l) => l.trim().split(/\s+/).map(Number)).flatMap(([p, s]) => (s === sid && p !== undefined ? [p] : []));
   }
 };
 /** Signal a session. Once its leader has exited (gone: true), its pid may be another process's: only the members then,
@@ -213,20 +215,21 @@ export async function serveMcp(o: Serve = {}): Promise<number> {
   let now: { id: string | number; stop: AbortController } | null = null, quitting = false;
   /** one message: its answer, or null (a notification, a cancelled call, an answer from the client) */
   const answer = (m: unknown): Promise<object | null> => {
-    if (m === null || typeof m !== "object" || Array.isArray(m)) return Promise.resolve(error(null, -32600, "invalid request"));
-    const x = m as Msg;
+    if (!isRecord(m)) return Promise.resolve(error(null, -32600, "invalid request"));
+    const x = m;
     if (typeof x.method !== "string") return Promise.resolve("result" in x || "error" in x ? null : error(isId(x.id) ? x.id : null, -32600, "invalid request"));
     if (x.id === undefined) {
       // a notification: nothing runs, nothing is answered; a cancel ends its call
       if (x.method === "notifications/cancelled") {
-        const rid = x.params?.requestId;
+        const rid = isRecord(x.params) ? x.params.requestId : undefined;
         if (isId(rid) && pending.has(rid)) { cancelled.add(rid); if (now !== null && now.id === rid) now.stop.abort(); }
       }
       return Promise.resolve(null);
     }
-    if (!isId(x.id) || x.jsonrpc !== "2.0") return Promise.resolve(error(null, -32600, "invalid request"));
-    if (x.method !== "tools/call") return handle(x, run, env);
     const id = x.id;
+    if (!isId(id) || x.jsonrpc !== "2.0") return Promise.resolve(error(null, -32600, "invalid request"));
+    const msg: Msg = { jsonrpc: "2.0", id, method: x.method, params: isRecord(x.params) ? x.params : undefined };
+    if (msg.method !== "tools/call") return handle(msg, run, env);
     // an id that is still pending would share its cancel with the other call
     if (pending.has(id)) return Promise.resolve(error(id, -32600, `id ${JSON.stringify(id)} is pending already`));
     pending.add(id);
@@ -234,7 +237,7 @@ export async function serveMcp(o: Serve = {}): Promise<number> {
       if (cancelled.has(id) || quitting) return null;
       const stop = new AbortController();
       now = { id, stop };
-      const a = await handle(x, run, env, stop.signal).catch((err) => error(id, -32603, String(err)));
+      const a = await handle(msg, run, env, stop.signal).catch((err) => error(id, -32603, String(err)));
       now = null;
       return cancelled.has(id) ? null : a;
     }).finally(() => { pending.delete(id); cancelled.delete(id); });

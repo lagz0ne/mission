@@ -78,6 +78,9 @@ const STARTED = ".config-started";
 const hashOf = (s: string): string => createHash("sha256").update(s).digest("hex");
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+// a thrown fs error: its code (ENOENT, ...) and its message, read without a cast
+const codeOf = (e: unknown): string | undefined => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined);
+const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** The live config, less Mission's own parts, with Mission's own over them: those of the home's config before (a
  *  password set on Mission's daemon stays), then the socket, the web UI and skill sync. */
 export const carriedConfig = (home: string, live: Obj, mine: Obj = {}): Obj => {
@@ -90,7 +93,7 @@ export const carriedConfig = (home: string, live: Obj, mine: Obj = {}): Obj => {
     const keep = isObj(was) ? was[last] : undefined;
     if (keep === undefined) continue;
     let to = out;
-    for (const k of path.slice(0, -1)) { if (!isObj(to[k])) to[k] = {}; to = to[k] as Obj; }
+    for (const k of path.slice(0, -1)) { const n = to[k]; if (isObj(n)) to = n; else { const made: Obj = {}; to[k] = made; to = made; } }
     to[last] = structuredClone(keep);
   }
   const daemon = isObj(out.daemon) ? out.daemon : {}, features = isObj(out.features) ? out.features : {}, agents = isObj(out.agents) ? out.agents : {};
@@ -154,7 +157,7 @@ export async function daemonCmd(argv: string[], where: DaemonWhere, env: Record<
   if (home === "/" || notOurs.has(home)) return fail(`${home} is not a home Mission owns (another daemon's, or the home folder): set daemonHome in the config`);
   if (Buffer.byteLength(join(home, "paseo.sock")) > SOCKET_MAX) return fail(`the socket path ${join(home, "paseo.sock")} is over ${SOCKET_MAX} bytes: set a shorter daemonHome`);
   let inHome: string[] | null = null;
-  try { inHome = readdirSync(home); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return fail(`cannot read ${home}: ${(e as Error).message}`); }
+  try { inHome = readdirSync(home); } catch (e) { if (codeOf(e) !== "ENOENT") return fail(`cannot read ${home}: ${msgOf(e)}`); }
   // an empty folder is as good as none
   const there = inHome !== null && inHome.length > 0, marked = existsSync(join(home, MARK));
   if (there && !marked) return fail(`${home} was not made by mission daemon (no ${MARK} in it): set daemonHome to a new folder`);
@@ -175,7 +178,7 @@ export async function daemonCmd(argv: string[], where: DaemonWhere, env: Record<
     if (from !== "" && from !== home) {
       const f = join(from, "config.json");
       let text: string | null = null;
-      try { text = readFileSync(f, "utf8"); } catch (e) { const c = (e as NodeJS.ErrnoException).code; if (c !== "ENOENT") return fail(`cannot carry ${f}: ${c ?? "cannot read it"}`); }
+      try { text = readFileSync(f, "utf8"); } catch (e) { const c = codeOf(e); if (c !== "ENOENT") return fail(`cannot carry ${f}: ${c ?? "cannot read it"}`); }
       if (text !== null) {
         let v: unknown;
         try { v = JSON.parse(text); } catch { return fail(`cannot carry ${f}: not valid JSON`); }
@@ -189,7 +192,7 @@ export async function daemonCmd(argv: string[], where: DaemonWhere, env: Record<
     const put = (f: string, text: string): void => {
       const tmp = join(home, `.${f}.${process.pid}.tmp`);
       writeFileSync(tmp, text, { mode: 0o600 });
-      try { linkSync(tmp, join(home, f)); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; } finally { unlinkSync(tmp); }
+      try { linkSync(tmp, join(home, f)); } catch (e) { if (codeOf(e) !== "EEXIST") throw e; } finally { unlinkSync(tmp); }
     };
     put(MARK, "This folder is the Paseo home of mission daemon.\n");
     // what a start killed half-way left (a check folder holds logins)
@@ -201,7 +204,7 @@ export async function daemonCmd(argv: string[], where: DaemonWhere, env: Record<
     const replace = (text: string): string => {
       const tmp = join(home, `.config.json.${process.pid}.tmp`);
       try { writeFileSync(tmp, text, { mode: 0o600 }); renameSync(tmp, cf); return ""; }
-      catch (e) { rmSync(tmp, { force: true }); return `cannot write ${cf}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`; }
+      catch (e) { rmSync(tmp, { force: true }); return `cannot write ${cf}: ${codeOf(e) ?? msgOf(e)}`; }
     };
     if (live !== null) {
       let mine: Obj = {};
@@ -237,7 +240,7 @@ export async function daemonCmd(argv: string[], where: DaemonWhere, env: Record<
         if (existsSync(next)) renameSync(next, settings);
         rmSync(old, { recursive: true, force: true });
       } catch (e) {
-        rmSync(next, { recursive: true, force: true }); return fail(`cannot copy the plugins' settings from ${ps}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`); }
+        rmSync(next, { recursive: true, force: true }); return fail(`cannot copy the plugins' settings from ${ps}: ${codeOf(e) ?? msgOf(e)}`); }
     } else if (existsSync(join(home, CARRIED))) {
       // the live config is gone: the home's own config again, with no login or setting of the live one in it
       const no = replace(`${JSON.stringify(homeConfig(home), null, 2)}\n`);
