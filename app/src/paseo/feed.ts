@@ -560,8 +560,8 @@ export const helpersOf = resource({
   factory: ({ part, helpers }) => {
     const listed = [...helpers.get()];
     const known = new Set(listed.map((one) => one.callId).filter(Boolean));
-    // one the daemon ties to no call may be any running call's: those calls do not count again
-    const untied = listed.some((one) => one.status === "running" && !one.callId);
+    // one the daemon ties to no call may be any running call's: it stands for one of those calls
+    const untied = listed.filter((one) => one.status === "running" && !one.callId).length;
 
     const all = [...part.get()];
     const said = all.filter(
@@ -574,11 +574,11 @@ export const helpersOf = resource({
         line.item.type === "tool_call" &&
         line.item.status === "running" &&
         line.item.detail.type === "sub_agent" &&
-        !known.has(line.item.callId) &&
-        !untied,
+        !known.has(line.item.callId),
     );
 
-    return listed.filter((one) => one.status === "running").length + unlisted.length;
+    const running = listed.filter((one) => one.status === "running").length;
+    return running + Math.max(0, unlisted.length - untied);
   },
 });
 

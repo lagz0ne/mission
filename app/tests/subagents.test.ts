@@ -414,3 +414,18 @@ test("a running sub-agent the daemon ties to no call counts once", async () => {
   held();
   await live.close();
 });
+
+test("each running sub-agent tied to no call stands for one running call, not all of them", async () => {
+  const fake = fakeDaemon([described("s1", "running", { toolCallId: null })]);
+  const live = await start(fake);
+  const write = live.controller(lines);
+  [launch(1, "s1", "running"), launch(2, "s4", "running")].forEach((one) => write.set(one));
+
+  const count = live.resolve(helpersOf({ agent: "a1" }));
+  const held = count.watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+  expect(count.get()).toBe(2);
+
+  held();
+  await live.close();
+});
