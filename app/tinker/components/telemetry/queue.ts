@@ -13,6 +13,7 @@ import { pageHide, telemetrySide } from "./settings";
  * A tab batches as OpenTelemetry's BatchSpanProcessor does: a full batch (64 records, the route's
  * cap, or its bytes) goes at once, the rest waits for a 5 s window, and the page going hidden
  * sends all of it. So a busy tab sends a request per full batch, not one per second and a tail.
+ * At most two requests are in flight: 2 x 32 KB fits the browser's 64 KB keepalive quota.
  */
 export const queue = resource({
   label: "telemetry.queue",
@@ -38,12 +39,15 @@ export const queue = resource({
     const every = browser ? 5000 : 1000;
     /** A full batch: a tab sends full batches only, a server side all it holds. */
     const early = browser ? "full" : "all";
+    /** The records of the requests in flight, their bytes, and the hides' sends. */
+    const sending = new Set<Telemetry.Record>();
+    let sendingBytes = 0;
+    let requests = 0;
+    const hides = new Set<Promise<void>>();
 
     const stdout = browser ? null : console;
     let consoleLines: string[] = [];
     let consoleBytes = 0;
-    /** `full`: send while a full batch is queued; `all`: send everything queued. */
-    let draining: "full" | "all" | false = false;
     let queueBytes = 0;
     let dropped = 0;
 
@@ -130,26 +134,19 @@ export const queue = resource({
               : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
           );
         }
-        if (state === "open" && owned.full()) {
-          draining ||= early;
-          pending ??= owned.flush();
-        }
+        if (state === "open" && owned.full()) pending ??= owned.flush(early);
       },
+      /** A full batch waits that no request holds. */
       full() {
-        return records.length >= 64 || queueBytes >= batchLimit;
+        return records.length - sending.size >= 64 || queueBytes - sendingBytes >= batchLimit;
       },
-      /** Whether the send loop goes on after a batch. */
-      more() {
-        if (!records.length || failed) return false;
-        return draining === "all" || (draining === "full" && owned.full());
+      /** Whether a send loop goes on after a batch: `full` while a full batch waits, `all` while any record does. */
+      more(mode: "full" | "all") {
+        if (records.length === sending.size || failed || requests >= 2) return false;
+        return mode === "all" || owned.full();
       },
       start(flush: () => Promise<void>) {
-        if (browser) {
-          hide(() => {
-            draining = "all";
-            void flush();
-          }, stopTimer.signal);
-        }
+        if (browser) hide(() => owned.hidden(), stopTimer.signal);
         if (side !== "ssr") {
           timer = Promise.resolve().then(async () => {
             while (!stopTimer.signal.aborted) {
@@ -164,18 +161,50 @@ export const queue = resource({
           });
         }
       },
+      /** The page went hidden: its sends are kept, so close waits for them. */
+      hidden() {
+        const send = owned.flushAll().catch(() => {
+          failed = true;
+        });
+        hides.add(send);
+        void send.finally(() => hides.delete(send));
+      },
+      /**
+       * Starts up to two batches with no wait between them, as on an unload no answer comes; while
+       * the page lives, the rest follows once they are answered.
+       */
+      async flushAll(): Promise<void> {
+        owned.flushConsole();
+        const started: Promise<void>[] = [];
+        while (requests < 2 && !stopRequests.signal.aborted) {
+          const batch = owned.takeBatch();
+          if (!batch.length) break;
+
+          started.push(owned.sendBatch(batch));
+        }
+        if (!started.length) return;
+
+        await Promise.all(started);
+        if (!failed) await owned.flushAll();
+      },
+      /** Up to 64 records that no request holds, within the batch's bytes. */
       takeBatch() {
         let bytes = frameBytes;
         const retained: typeof records = [];
-        for (const record of records.slice(0, 64)) {
+        for (const record of records) {
+          if (retained.length === 64) break;
+          if (sending.has(record)) continue;
+
           const size = record.bytes + commaBytes;
           if (bytes + size > batchLimit) continue;
+
           bytes += size;
           retained.push(record);
         }
         return retained;
       },
-      flush(): Promise<void> {
+      /** The window's flush and an early one: the mode is this call's, so no other call can change it. */
+      flush(mode: "full" | "all" = "full"): Promise<void> {
         if (!records.length && !pending) {
           owned.flushConsole();
           return Promise.resolve();
@@ -184,17 +213,33 @@ export const queue = resource({
           try {
             do {
               owned.flushConsole();
-              if (!records.length || stopRequests.signal.aborted) return;
-              await owned.sendBatch();
-            } while (owned.more());
+              const batch = owned.takeBatch();
+              if (!batch.length || requests >= 2 || stopRequests.signal.aborted) return;
+              await owned.sendBatch(batch);
+            } while (owned.more(mode));
           } finally {
             pending = undefined;
-            draining = false;
           }
         }));
       },
-      async sendBatch() {
-        const retained = owned.takeBatch();
+      /** Marks a batch in flight before any await, so a second send takes other records. */
+      hold(batch: Telemetry.Record[], held: boolean) {
+        requests += held ? 1 : -1;
+        for (const record of batch) {
+          if (held) sending.add(record);
+          else sending.delete(record);
+          sendingBytes += held ? record.bytes : -record.bytes;
+        }
+      },
+      async sendBatch(retained: Telemetry.Record[]) {
+        owned.hold(retained, true);
+        try {
+          await owned.deliver(retained);
+        } finally {
+          owned.hold(retained, false);
+        }
+      },
+      async deliver(retained: Telemetry.Record[]) {
         if (publishing) health.set({ kind: "sending", pending: records.length, dropped: dropped });
 
         const request = new AbortController();
@@ -263,6 +308,7 @@ export const queue = resource({
 
         try {
           await timer;
+          await Promise.all(hides);
           if (pending) await pending;
           while (records.length && !stopRequests.signal.aborted) {
             await owned.flush();
