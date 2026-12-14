@@ -351,3 +351,17 @@ test("a card closed while its timeline is read stays closed", async () => {
   expect(view.get()).toBeUndefined();
   await live.close();
 });
+
+test("a running sub-agent the daemon ties to no call counts once", async () => {
+  const fake = fakeDaemon([described("s1", "running", { toolCallId: null })]);
+  const live = await start(fake);
+  live.controller(lines).set(launch(1, "s1", "running"));
+
+  const count = live.resolve(helpersOf({ agent: "a1" }));
+  const held = count.watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+  expect(count.get()).toBe(1);
+
+  held();
+  await live.close();
+});
