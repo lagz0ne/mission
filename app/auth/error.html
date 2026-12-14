@@ -1,0 +1,156 @@
+{{define "error.html"}}{{/* Mission's page for an error at sign-in. oauth2-proxy (the GitHub gate in
+front of the app) renders it from --custom-templates-dir; it reads the file once, at start. Its
+fields: .StatusCode, .Title, .Message, .ProxyPrefix, .Redirect, .RequestID. With
+--show-debug-on-error, .Message is oauth2-proxy's own error text, and the script below turns the
+known ones into words; without it, .Message is a stock line and the page says what each status
+means. Self-contained: the app's CSS and fonts sit behind the sign-in this page reports on. The
+colours are brand/theme.css, copied; change them there first. */}}<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f0f0f" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>mission · {{.StatusCode}} {{.Title}}</title>
+    <script>
+      try {
+        if (localStorage.getItem("mission.theme") === "light") {
+          document.documentElement.classList.remove("dark");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f2f2f2");
+        }
+      } catch {}
+    </script>
+    <style>
+      :root {
+        --background: #f2f2f2; --foreground: #1c1c1c; --card: #ffffff; --primary: #0a0a0a; --primary-foreground: #ffffff;
+        --muted: #e8e8e8; --muted-foreground: #6a6a6a; --border: #dedede; --input: #d2d2d2; --ring: #0a0a0a;
+        --signal: #e4261c; --mark: #15171b; --mark-signal: #d63a2c;
+        --sans: "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color-scheme: light;
+      }
+      .dark {
+        --background: #0f0f0f; --foreground: #dcdcdc; --card: #1a1a1a; --primary: #e4e4e4; --primary-foreground: #111111;
+        --muted: #242424; --muted-foreground: #919191; --border: #2a2a2a; --input: #353535; --ring: #e4e4e4;
+        --signal: #e5484d; --mark: #e8e3d3; --mark-signal: #f2564a;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html { font: 450 16px/24px var(--sans); background: var(--background); color: var(--foreground); }
+      body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+        padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); }
+      main { width: 100%; max-width: 28rem; background: var(--card); border: 1px solid var(--border); border-radius: 4px; }
+      header { display: flex; align-items: center; gap: 0.5rem; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--border); }
+      header svg { width: 22px; height: 22px; flex: none; }
+      header b { font-weight: 600; font-size: 15px; letter-spacing: -0.015em; }
+      header span { margin-left: auto; font: 12px/16px var(--mono); color: var(--muted-foreground); }
+      section { padding: 1.5rem 1.25rem 1.25rem; }
+      h1 { margin: 0 0 0.5rem; font-size: 20px; line-height: 28px; font-weight: 560; letter-spacing: -0.01em; }
+      p { margin: 0; color: var(--muted-foreground); }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
+      .button { display: inline-flex; align-items: center; justify-content: center; height: 2.5rem; padding: 0 1rem;
+        border-radius: 4px; font: 560 14px/20px var(--sans); text-decoration: none; border: 1px solid transparent;
+        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms; }
+      .button:active { transform: scale(0.97); }
+      .button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      .primary { background: var(--primary); color: var(--primary-foreground); }
+      .secondary { background: transparent; color: var(--foreground); border-color: var(--input); }
+      .secondary:hover { background: var(--muted); }
+      details { border-top: 1px solid var(--border); padding: 0.75rem 1.25rem; font-size: 14px; line-height: 20px; }
+      summary { cursor: pointer; color: var(--muted-foreground); }
+      details dl { margin: 0.5rem 0 0; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; }
+      details dt { color: var(--muted-foreground); }
+      details dd { margin: 0; font: 12px/18px var(--mono); overflow-wrap: anywhere; }
+      [hidden] { display: none !important; }
+      @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main data-status="{{.StatusCode}}" data-detail="{{.Message}}">
+      <header>
+        <svg aria-hidden="true" viewBox="0 0 32 32">
+          <polyline
+            points="6.5,25.5 6.5,7.5 16,18.5 25.5,7.5 25.5,17.6"
+            fill="none"
+            stroke="var(--mark)"
+            stroke-width="4.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="25.5" cy="25" r="3.3" fill="var(--mark-signal)" />
+        </svg>
+        <b>mission</b>
+        <span>{{.StatusCode}} · sign-in</span>
+      </header>
+      <section>
+        <h1 data-title>{{.Title}}</h1>
+        <p data-body>Signing in with GitHub didn't finish. Sign in again.</p>
+        <div class="actions">
+          <a class="button primary" data-again href="{{.ProxyPrefix}}/sign_in?rd={{.Redirect}}"
+            >Sign in again</a
+          >
+          <a class="button secondary" data-github href="https://github.com/logout" hidden
+            >Sign out of GitHub</a
+          >
+        </div>
+      </section>
+      <details>
+        <summary>Details</summary>
+        <dl>
+          <dt>Status</dt>
+          <dd>{{.StatusCode}} {{.Title}}</dd>
+          {{if .Message}}
+          <dt>Error</dt>
+          <dd>{{.Message}}</dd>
+          {{end}} {{if .RequestID}}
+          <dt>Request</dt>
+          <dd>{{.RequestID}}</dd>
+          {{end}}
+        </dl>
+      </details>
+    </main>
+    <script>
+      // oauth2-proxy's error text (with --show-debug-on-error) or its status, in words. The first match wins.
+      (function () {
+        var main = document.querySelector("main");
+        var detail = main.dataset.detail || "";
+        var status = Number(main.dataset.status);
+        var cases = [
+          { when: /missing github user/i, github: true,
+            title: "This GitHub account can't open Mission",
+            body: "GitHub signed you in with an account that isn't allowed here. Sign in again and pick the allowed account. If GitHub doesn't ask which one, sign out of GitHub first." },
+          { when: /bad_verification_code|incorrect or expired/i,
+            title: "That sign-in link has expired",
+            body: "GitHub's sign-in code works once, for ten minutes. This one was used already or is too old, often because the page was reloaded. Sign in again." },
+          { when: /csrf/i,
+            title: "Sign-in started somewhere else",
+            body: "This tab doesn't hold the sign-in it was sent back to, which happens when it began in another tab or browser. Sign in again from here." },
+          { when: /access_denied|denied/i,
+            title: "GitHub sign-in was cancelled",
+            body: "GitHub didn't grant access. Sign in again and approve Mission to open it." },
+          { when: function () { return status === 403; },
+            title: "You can't open Mission",
+            body: "This account isn't allowed here. Sign in again with the allowed GitHub account." },
+          { when: function () { return status === 401; },
+            title: "Sign in to open Mission",
+            body: "Your session has ended. Sign in with GitHub to go on." },
+          { when: function () { return status >= 500; },
+            title: "Sign-in failed",
+            body: "Something went wrong between Mission and GitHub. Sign in again; if it keeps failing, the details below say why." }
+        ];
+        for (var i = 0; i < cases.length; i++) {
+          var c = cases[i];
+          if (typeof c.when === "function" ? c.when() : c.when.test(detail)) {
+            main.querySelector("[data-title]").textContent = c.title;
+            main.querySelector("[data-body]").textContent = c.body;
+            document.title = "mission · " + c.title;
+            if (c.github) main.querySelector("[data-github]").hidden = false;
+            break;
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
+{{end}}
