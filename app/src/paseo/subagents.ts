@@ -115,6 +115,9 @@ const most = 200;
 /** A row of a sub-agent's timeline, as the chat draws a line. */
 type Row = { seq: number; timestamp: string; item: TimelineItem };
 
+/** The list over the composer shows at most this many done ones, and this many in all. */
+const doneShown = 3;
+const listShown = 6;
 
 /** What the chat keeps of a sub-agent the daemon describes. */
 export const subagentEntry = operation({
@@ -537,4 +540,28 @@ export const subagentOf = resource({
   depends: (c) => ({ mine: subagents.where({ agent: c.agent }) }),
   factory: ({ mine }, { config }) =>
     config.call ? ([...mine.get()].find((one) => one.callId === config.call) ?? null) : null,
+});
+
+/**
+ * The list over the composer: this lead's sub-agents that run, by when they began, then the latest done ones; at most a
+ * few, and how many more. Reading it follows the lead's sub-agents.
+ */
+export const subagentList = resource({
+  label: "paseo.subagents.list",
+  config: { agent: leadId.required },
+  depends: (c) => ({
+    mine: subagents.where({ agent: c.agent }),
+    watch: watchSubagents({ agent: c.agent }),
+  }),
+  factory: ({ mine }) => {
+    const all = [...mine.get()];
+    const running = all
+      .filter((one) => one.status === "running")
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const done = all
+      .filter((one) => one.status !== "running")
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    const shown = [...running, ...done.slice(0, doneShown)].slice(0, listShown);
+    return { shown, more: all.length - shown.length };
+  },
 });

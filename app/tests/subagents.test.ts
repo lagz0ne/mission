@@ -8,6 +8,7 @@ import {
   loadSubagents,
   openSubagent,
   takeSubagent,
+  subagentList,
   subagentOf,
   subagentPanel,
   subagents,
@@ -596,6 +597,30 @@ test("while a sub-agent's panel shows, its timeline grows by what the watch tell
   expect(s3.get()?.lines.map((one) => one.id)).toEqual(["5"]);
   // the panel shows one sub-agent: s1's timeline went when s3's opened
   expect(view.get()).toBeUndefined();
+
+  held();
+  await live.close();
+});
+
+test("the list over the composer: running first, by when they began, then the latest done; the rest counted", async () => {
+  const at = (minute: number) => `2026-12-14T10:${String(minute).padStart(2, "0")}:00Z`;
+  const fake = fakeDaemon([
+    described("d1", "completed", { updatedAt: at(10) }),
+    described("r2", "running", { createdAt: at(5), updatedAt: at(30) }),
+    described("d2", "failed", { updatedAt: at(20) }),
+    described("r1", "running", { createdAt: at(1), updatedAt: at(31) }),
+    described("d3", "completed", { updatedAt: at(15) }),
+    described("d4", "canceled", { updatedAt: at(12) }),
+  ]);
+  const live = await start(fake);
+  const list = live.resolve(subagentList({ agent: "a1" }));
+  const held = list.watch(() => undefined);
+  await expect
+    .poll(() => list.get().shown.map((one) => one.id))
+    .toEqual(["r1", "r2", "d2", "d3", "d4"]);
+  expect(list.get().more).toBe(1);
+  expect(list.get().shown[0]).toMatchObject({ createdAt: at(1), status: "running" });
+  expect(live.resolve(subagentList({ agent: "a2" })).get()).toEqual({ shown: [], more: 0 });
 
   held();
   await live.close();

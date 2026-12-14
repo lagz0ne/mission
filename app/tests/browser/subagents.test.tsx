@@ -6,6 +6,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
 import type { Line } from "@/paseo/feed";
+import { SubagentList } from "@/paseo/subagent-list";
 import { SubagentPanel } from "@/paseo/subagent-panel";
 import { subagentPanel, subagents, watchSubagents } from "@/paseo/subagents";
 import { Tool } from "@/paseo/timeline";
@@ -16,7 +17,7 @@ import { fakeLink, joined } from "./paseo-side";
 
 // The human, 12-14: "Subagents dont seem to show up on chat view". Under the Agent call that launched it, each
 // sub-agent has a card: its state, its title, its worktree, and Open, which shows its own timeline in a side panel,
-// live while it runs.
+// live while it runs. Over the composer, a list of them links to the cards.
 
 const launch: Line = JSON.parse(
   JSON.stringify({
@@ -192,6 +193,67 @@ test("an Agent call shows its sub-agent's card; Open shows its timeline in a sid
   await act(async () => close.click());
   await expect.poll(panel).toBeNull();
   expect(live.resolve(subagentPanel)).toMatchObject({ id: "s1", open: false });
+
+  await end();
+});
+
+test("over the composer, a list of the sub-agents links to their cards; one with no card opens the panel", async () => {
+  const done = (id: string, minute: number) =>
+    described(id, "completed", { title: `Done ${id}`, updatedAt: `2026-12-14T10:${minute}:00Z` });
+  const { live, host, root, end } = await mount(
+    [
+      described("s1", "running", { title: "Config hunt" }),
+      described("s2", "failed", { title: "Lost one", updatedAt: "2026-12-14T10:30:00Z" }),
+      done("d1", 11),
+      done("d2", 12),
+      done("d3", 13),
+    ],
+    5,
+  );
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <div>
+          <div data-scroller>
+            <div data-subagent="toolu_s1">the card</div>
+          </div>
+          <SubagentList agent="a1" />
+          <SubagentList agent="a2" />
+        </div>
+      </ScopeProvider>,
+    ),
+  );
+
+  const lists = host.querySelectorAll("[data-subagents]");
+  // a lead with none: no list
+  expect(lists).toHaveLength(1);
+  const list = lists.item(0);
+  const entries = [...list.querySelectorAll("button")];
+  const [first, second] = entries;
+  if (!first || !second) throw new Error("no entries");
+  // running first, then the latest done ones; the rest counted
+  expect(entries.map((one) => one.dataset.entry)).toEqual(["s1", "s2", "d3", "d2"]);
+  expect(list.textContent).toContain("+1 more");
+  expect(first.textContent).toContain("Config hunt");
+  expect(first.querySelector("[data-elapsed]")?.textContent).toMatch(/^\d+[hm] \d+[ms]$/);
+  expect(second.textContent).toContain("failed");
+  // its height is capped: on a phone the chat keeps its room
+  const rows = list.querySelector("ul");
+  if (!rows) throw new Error("no rows");
+  expect(getComputedStyle(rows).maxHeight).not.toBe("none");
+
+  // its card is in the chat: it scrolls there and lights up a moment
+  const card = host.querySelector("[data-subagent=toolu_s1]");
+  await act(async () => first.click());
+  expect(card?.hasAttribute("data-flash")).toBe(true);
+  await expect.poll(() => card?.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
+  expect(live.resolve(subagentPanel)).toBeNull();
+
+  // no card for it in the chat as loaded: the panel opens
+  await act(async () => second.click());
+  await expect
+    .poll(() => live.resolve(subagentPanel))
+    .toEqual({ agent: "a1", id: "s2", open: true });
 
   await end();
 });

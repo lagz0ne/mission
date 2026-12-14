@@ -33,6 +33,7 @@ import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
 import { approve } from "./plugins";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
+import { SubagentList } from "./subagent-list";
 import { subagentPanel } from "./subagents";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
@@ -239,6 +240,7 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
         </Tip>
       </div>
       {dock}
+      <SubagentList agent={agent} />
       <Composer agent={agent} />
       <SubagentSheet agent={agent} />
     </>
