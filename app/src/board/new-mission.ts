@@ -32,8 +32,10 @@ export const newMs = 150_000;
 
 /**
  * The new mission being made: its step ("ready" when all are done), when that step began and how long each done one
- * took (ms, the scope's clock), whether `mission new` failed and what it said then (kept until the next Start or a
- * put away, so a failure while the dialog was shut is there when it opens), whether the step waits longer than slowMs.
+ * took (ms, the scope's clock), whether it failed and what was said then: `mission new` failed (what it said), or a
+ * throw on the way once it made the mission, or as the app opened it when ready (what happened). Kept until the next
+ * Start or a put away, so a failure while the dialog was shut is there when it opens. And whether the step waits longer
+ * than slowMs.
  */
 export type Making = {
   project: string;
