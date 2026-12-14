@@ -3,6 +3,8 @@ import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 
+import { builds } from "./build";
+
 // The tab's link to Mission, for the connection bar (connection-bar.tsx; the human: "We'll need page for offline and
 // reconnecting for pwa"). It reads what is honestly there: the browser's online and offline events, the live data's
 // faults (Tinker writes "link" while a stream is down and opens it again on its own, 50 ms doubling to 5 s) and
@@ -278,12 +280,15 @@ export const connection = capsule({
       const bell = new EventTarget();
 
       // The live data's cells as the hook reads them: an operation's own read of a remote cell can lag its watch.
-      // The link is down while Paseo's reach has a link fault: a plain key, its stream opens with the tab and stays,
-      // so its fault clears as soon as the socket is back. A keyed part's link fault outlives its last reader (no
-      // stream asks for it again), so a screen that went while the link was down would keep the bar up for good.
-      const faults = load(bridge.live.faults, why);
+      // The link is down while Paseo's reach or the served build has a link fault: plain keys, their streams open
+      // with the tab and stay, so their fault clears as soon as the socket is back. Two of them: a stream that ends on
+      // another fault (refused, failed) never asks again, and so says nothing more of the link. A keyed part's link
+      // fault outlives its last reader (no stream asks for it again), so a screen that went while the link was down
+      // would keep the bar up for good: those are not read here.
+      const paseoFaults = load(bridge.live.faults, why);
+      const buildFaults = load(builds.live.faults, why);
       const reach = load(bridge.live.reach, why);
-      for (const cell of [faults, reach, load(nudge, why)]) {
+      for (const cell of [paseoFaults, buildFaults, reach, load(nudge, why)]) {
         const stop = cell.watch(() => bell.dispatchEvent(new Event("ring")));
         closing.addEventListener("abort", stop, { once: true });
       }
@@ -310,7 +315,9 @@ export const connection = capsule({
               bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
             });
 
-            const link = faults.get().reach?.fault === "link";
+            const link =
+              paseoFaults.get().reach?.fault === "link" ||
+              buildFaults.get().build?.fault === "link";
             const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
             if (seen.probe) {
               lap.abort();

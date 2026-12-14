@@ -1,5 +1,5 @@
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope, data, operation } from "@tinkered/core";
+import { capsule, createScope, data, operation, transport } from "@tinkered/core";
 import { makeTestClock, memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
@@ -7,6 +7,7 @@ import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
+import { builds } from "@/shell/build";
 import { connection, linkRounds, type Probe } from "@/shell/connection";
 
 import { wsClient, wsServer } from "./support/ws";
@@ -47,13 +48,25 @@ const probes = capsule({
 const start = 1_765_700_000_000;
 
 /** A server with the live boards, and a tab joined to it with the connection capsule on a test clock. */
-async function joined() {
+/** A server's guard that refuses every read: its keys' streams end on "refused", and never ask again. */
+const refuseAll = operation({
+  label: "test.connection.refuse",
+  input: transport.hook.start,
+  run: (_, { input }) => input.refuse({ no: true }),
+});
+
+/**
+ * A server with the live boards, and a tab joined to it with the connection capsule on a test clock. `refused`:
+ * Paseo's live board refuses the tab, so its reach never says the link again.
+ */
+async function joined(refused = false) {
   const clock = makeTestClock({ now: start });
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
-      bridge.live({ serve: true }),
-      memory.server({ services: [board.live, bridge.live] }),
+      bridge.live(refused ? { serve: true, onStart: [refuseAll] } : { serve: true }),
+      builds.live({ serve: true }),
+      memory.server({ services: [board.live, bridge.live, builds.live] }),
     ],
   }).ready;
 
@@ -64,6 +77,7 @@ async function joined() {
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
       bridge.live({ read: memory.client }),
+      builds.live({ read: memory.client }),
       probes(),
       connection({ probe: probes.ask }),
     ],
@@ -297,20 +311,25 @@ test("the link back: a link fault left on a part no one reads now does not keep 
     last: "2026-12-11T12:00:00Z",
     focus: { leg: "build", text: "build", more: 0 },
   };
-  const transport = wsServer.server({ path: "/rpc", services: [board.live, bridge.live] });
+  const door = wsServer.server({ path: "/rpc", services: [board.live, bridge.live, builds.live] });
   const server = await createScope({
-    capsules: [board.live({ serve: true }), bridge.live({ serve: true }), transport],
+    capsules: [
+      board.live({ serve: true }),
+      bridge.live({ serve: true }),
+      builds.live({ serve: true }),
+      door,
+    ],
   }).ready;
   server.controller(missions).set(mission);
-  const door = server.resolve(transport);
+  const socket = server.resolve(door);
   // the socket's door: it closes (every socket with it) and opens again on the same port, as a network that comes back
   const open = (port: number) =>
     Bun.serve({
       port,
       idleTimeout: 0,
-      websocket: door.websocket,
+      websocket: socket.websocket,
       fetch: (request, bun) =>
-        door.upgrade(request, server, bun) ?? new Response(null, { status: 404 }),
+        socket.upgrade(request, server, bun) ?? new Response(null, { status: 404 }),
     });
   const first = open(0);
   const port = first.port;
@@ -321,6 +340,7 @@ test("the link back: a link fault left on a part no one reads now does not keep 
       wsClient.client({ url: `ws://localhost:${port}/rpc` }),
       board.live({ read: wsClient.client }),
       bridge.live({ read: wsClient.client }),
+      builds.live({ read: wsClient.client }),
       probes(),
       connection({ probe: probes.ask }),
     ],
@@ -348,3 +368,16 @@ test("the link back: a link fault left on a part no one reads now does not keep 
   await again.stop(true);
   await server.close();
 }, 30_000);
+
+test("Paseo's reach no longer streams (its read refused): the link is read from the build too, so a lost link still shows", async () => {
+  const { tab, server, status, pass } = await joined(true);
+  await pass(0);
+  await expect.poll(() => tab.resolve(bridge.live.faults).get().reach?.fault).toBe("refused");
+
+  await server.close();
+  await pass(0);
+  await pass(2_000);
+  expect(status()).toMatchObject({ kind: "reconnecting", since: start });
+
+  await tab.close();
+});

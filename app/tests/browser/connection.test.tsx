@@ -9,6 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
+import { builds } from "@/shell/build";
 import { connection, workerProbe } from "@/shell/connection";
 import { ConnectionBar } from "@/shell/connection-bar";
 
@@ -50,7 +51,8 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     capsules: [
       board.live({ serve: true }),
       bridge.live({ serve: true }),
-      memory.server({ services: [board.live, bridge.live] }),
+      builds.live({ serve: true }),
+      memory.server({ services: [board.live, bridge.live, builds.live] }),
     ],
   }).ready;
   const tab = await createScope({
@@ -60,6 +62,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
       bridge.live({ read: memory.client }),
+      builds.live({ read: memory.client }),
       probes(),
       connection({ probe: probes.ask }),
     ],
@@ -88,7 +91,9 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   // offline, the socket still up: what is wrong and what Mission does; the data is not stale yet
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
-  await expect.poll(() => bar()?.textContent).toBe("Offline. Mission reconnects when the network is back.");
+  await expect
+    .poll(() => bar()?.textContent)
+    .toBe("Offline. Mission reconnects when the network is back.");
   expect(bar()?.getAttribute("role")).toBe("status");
   expect(bar()?.getAttribute("data-connection")).toBe("offline");
 
