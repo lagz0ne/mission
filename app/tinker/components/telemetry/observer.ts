@@ -89,8 +89,9 @@ export const observer = resource({
         attributes: undefined,
         msg: "core.span",
       };
-      const encoded = queue.add("log", side, record);
-      if (side !== "browser") queue.writeConsole(encoded, record);
+      // A tab sends the span alone: its `core.span` line would only repeat it, and doubled each
+      // request a busy tab sends. The server sides keep theirs for their own journal.
+      if (side !== "browser") queue.writeConsole(queue.add("log", side, record), record);
       else if (spans) show?.info(record);
       queue.publishQueued();
     },
