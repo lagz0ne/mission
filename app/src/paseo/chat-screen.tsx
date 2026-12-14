@@ -166,8 +166,9 @@ export function ChatActions({ agent }: { agent: string }) {
 const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
 
 /**
- * Scrolled up at all, what the human reads stays where it is while lines grow or come: CSS scroll anchoring, by hand for
- * a browser with none (Safari). The chat's line in the middle of the view is held, with its place from the scroller's
+ * Scrolled up at all, what the human reads stays where it is while lines grow or come: CSS scroll anchoring, by hand, in
+ * every browser. The browser's own is turned off where it has one (Chrome): both at once moved the view when an older
+ * page came in (a layout shift of 1.3 to 3.5 on a scroll up, the sweep of 12-14). The chat's line in the middle of the view is held, with its place from the scroller's
  * top; when the list grows, a change of that place is scrolled back; when the scroller itself resizes (the box, the
  * keyboard, the window), the place is taken again. A scroll marks it once a frame. One callback for the page's life, so
  * a draw of the chat never lets go of the line.
@@ -243,6 +244,7 @@ const reading = resource({
         if (!scroller) return;
 
         held.scroller = scroller;
+        scroller.style.overflowAnchor = "none";
         const watch = new ResizeObserver(self.keep);
         watch.observe(scroller);
         if (scroller.firstElementChild) watch.observe(scroller.firstElementChild);
