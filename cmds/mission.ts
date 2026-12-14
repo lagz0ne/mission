@@ -10,6 +10,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 
 import { daemonPort } from "../server/daemon-port.ts";
 import { daemonCmd } from "./daemon.ts";
+import { serveMcp } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
@@ -83,6 +84,9 @@ if (bad === "" && process.argv[2] === "daemon") {
   };
   process.exit(await daemonCmd(process.argv.slice(3), w, env, { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));
 }
+
+// mission mcp: the mission tools as an MCP server on stdio (cmds/mcp.ts); each tool runs this program once
+if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) process.exit(await serveMcp({ signals: true }));
 
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
 if (env.MISSION_SHIP === "1") {
