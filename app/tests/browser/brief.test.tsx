@@ -1,5 +1,6 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
@@ -93,6 +94,8 @@ test("a lead: the foot is Stop and Retire; Stop stops a running turn, and is off
 });
 
 test("a long leg breaks no line: its marks cut short, its text keeps room, opened it wraps; the brief never scrolls sideways", async () => {
+  // a narrow phone: the line has less room than the default 414px
+  await browser.viewport(360, 800);
   const parent = "parent-leg-with-a-name-far-too-long-to-fit-the-line";
   const path =
     "/srv/work/a-very-long-folder-name/another-very-long-folder-name/and/a/file-with-a-long-name.tsx";
@@ -132,5 +135,16 @@ test("a long leg breaks no line: its marks cut short, its text keeps room, opene
   expect(text("path").scrollWidth).toBeLessThanOrEqual(text("path").clientWidth);
   expect(brief().scrollWidth).toBeLessThanOrEqual(brief().clientWidth);
 
+  // opened, a cut mark and a cut name show whole: a phone has no hover for their title
+  const whole = (one: HTMLElement | null) => (one ? one.scrollWidth <= one.clientWidth : false);
+  await click(brief().querySelector<HTMLElement>("[data-leg='child'] summary"));
+  expect(whole(brief().querySelector<HTMLElement>("[data-leg='child'] [data-under]"))).toBe(true);
+  await click(brief().querySelector<HTMLElement>(`[data-leg='${parent}'] summary`));
+  expect(
+    whole(brief().querySelector<HTMLElement>(`[data-leg='${parent}'] [title='${parent}']`)),
+  ).toBe(true);
+  expect(brief().scrollWidth).toBeLessThanOrEqual(brief().clientWidth);
+
   await close();
+  await browser.viewport(414, 896);
 });

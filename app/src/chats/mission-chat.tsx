@@ -221,7 +221,8 @@ function RoadGroup({
 
 /**
  * What a leg's line adds after its text (mission/depth, 12-14, as `mission road` prints it): a parent's tally of its legs
- * done, what a leg waits on while it is not done, and the parent of a leg drawn away from it (in another group).
+ * done, what a leg waits on while it is not done, and the parent of a leg drawn away from it (in another group). Cut
+ * to the line; whole when the leg is open (a phone has no hover for their title).
  */
 function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }) {
   const under = all.filter((one) => one.under === leg.leg);
@@ -233,7 +234,7 @@ function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean 
         <span
           data-under={leg.under}
           title={leg.under}
-          className="max-w-24 min-w-8 shrink truncate font-mono text-xs text-muted-foreground"
+          className="max-w-24 min-w-8 shrink truncate font-mono text-xs text-muted-foreground group-open/leg:max-w-none group-open/leg:whitespace-normal group-open/leg:wrap-anywhere"
         >
           ↳ {leg.under}
         </span>
@@ -247,7 +248,7 @@ function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean 
         <span
           data-waits
           title={waits.join(", ")}
-          className="max-w-32 min-w-8 shrink truncate font-mono text-xs text-muted-foreground"
+          className="max-w-32 min-w-8 shrink truncate font-mono text-xs text-muted-foreground group-open/leg:max-w-none group-open/leg:whitespace-normal group-open/leg:wrap-anywhere"
         >
           ⊘ {waits.join(", ")}
         </span>
@@ -280,7 +281,7 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
           <span
             title={leg.leg}
             className={cn(
-              "w-24 shrink-0 truncate font-mono text-xs in-data-branch:w-19",
+              "w-24 shrink-0 truncate font-mono text-xs in-data-branch:w-19 group-open/leg:whitespace-normal group-open/leg:wrap-anywhere",
               now ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
