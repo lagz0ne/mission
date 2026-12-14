@@ -45,6 +45,8 @@ const HostScreen = lazy(() =>
   import("@/paseo/host-screen").then((m) => ({ default: m.HostScreen })),
 );
 
+const HostChat = lazyRouteComponent(() => import("@/paseo/host-chat"), "HostChat");
+
 const TerminalsScreen = lazy(() =>
   import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalsScreen })),
 );
@@ -188,6 +190,25 @@ const hostPage = createRoute({
   component: () => <HostScreen {...hostPage.useParams()} />,
 });
 
+// A chat with an agent on a host: the host is set for the agent before its chat reads (src/paseo/homes.ts); the
+// host's list gives the agent's name.
+const hostChat = createRoute({
+  getParentRoute: () => root,
+  path: "/hosts/$server/a/$agent",
+  loader: ({ context, params }) =>
+    import("@/paseo/hosts")
+      .then((m) => {
+        void Promise.all([
+          context.scope.run(m.loadHosts, { input: {} }),
+          context.scope.run(m.readHost, { input: { server: params.server } }),
+        ]).catch(() => undefined);
+        return context.scope.run(m.chatOnHost, { input: params });
+      })
+      .then(() => HostChat.preload?.())
+      .catch(() => undefined),
+  component: () => <HostChat {...hostChat.useParams()} />,
+});
+
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -237,6 +258,7 @@ export const routeTree = root.addChildren([
   spaceTerminals,
   terminal,
   hostPage,
+  hostChat,
   archived,
   chat,
   settings,

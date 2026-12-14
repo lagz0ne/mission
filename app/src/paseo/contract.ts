@@ -176,7 +176,11 @@ export type TermInput = z.infer<typeof termInput>;
  */
 export const paseoApi = rpc({
   "agent.send": {
-    input: z.object({ agent: z.string(), text: z.string().check(z.minLength(1)) }),
+    input: z.object({
+      agent: z.string(),
+      text: z.string().check(z.minLength(1)),
+      server: z.optional(z.string()),
+    }),
     output: sent,
   },
   "agent.timeline": {
@@ -185,16 +189,22 @@ export const paseoApi = rpc({
       limit: z.number(),
       after: z.optional(z.object({ epoch: z.string(), seq: z.number() })),
       before: z.optional(z.object({ epoch: z.string(), seq: z.number() })),
+      server: z.optional(z.string()),
     }),
     output: z.custom<TimelinePage>(),
   },
   "agent.follow": {
-    input: z.object({ agent: z.string() }),
+    input: z.object({ agent: z.string(), server: z.optional(z.string()) }),
     output: z.custom<TimelineMessage>(),
     mode: "stream" as const,
   },
   "agent.permit": {
-    input: z.object({ agent: z.string(), request: z.string(), answer: z.custom<PermitAnswer>() }),
+    input: z.object({
+      agent: z.string(),
+      request: z.string(),
+      answer: z.custom<PermitAnswer>(),
+      server: z.optional(z.string()),
+    }),
     output: sent,
   },
   "daemon.call": { input: daemonCall, output: z.custom<Called>() },

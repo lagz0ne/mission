@@ -60,7 +60,8 @@ export type Link = {
   watch(listener: (told: Told) => void): () => void;
   /** Follows the workspaces and their labels: all of them at each connect, then each change. The call it gives stops it. */
   watchSpaces(listener: (told: SpaceTold) => void): () => void;
-  send(agent: string, text: string): Promise<unknown>;
+  /** A message to an agent: on this daemon, or with `server` on that host, through its route. */
+  send(agent: string, text: string, server?: string): Promise<unknown>;
   /**
    * The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost),
    * or with `before` the items before it.
@@ -70,11 +71,12 @@ export type Link = {
     limit: number,
     after?: TimelineCursor,
     before?: TimelineCursor,
+    server?: string,
   ): Promise<TimelinePage>;
   /** Follows an agent's timeline; the call it gives stops that. */
-  follow(agent: string, listener: (message: TimelineMessage) => void): () => void;
+  follow(agent: string, listener: (message: TimelineMessage) => void, server?: string): () => void;
   /** The human's answer to a permission an agent waits on. */
-  permit(agent: string, request: string, answer: PermitAnswer): Promise<unknown>;
+  permit(agent: string, request: string, answer: PermitAnswer, server?: string): Promise<unknown>;
   /** Any call of the daemon's client, by its method name. */
   call(method: string, args: readonly unknown[]): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
@@ -198,6 +200,15 @@ const hostClientModule = resource({
   },
 });
 
+/** Paseo's routes to a host through the daemon, loaded when the link opens: a host's agents chat through them. */
+const routeModule = resource({
+  label: "module:@getpaseo/client/internal/hosts",
+  factory: async () => {
+    const { createHostChannelTransport } = await import("@getpaseo/client/internal/hosts");
+    return { createHostChannelTransport };
+  },
+});
+
 /**
  * The daemon, through `@getpaseo/client` on the server. It connects, and again after a loss, by itself; at each connect
  * the agents are read whole again, so a tab never keeps an agent the daemon forgot.
@@ -211,8 +222,9 @@ export const link = resource({
     lib: daemonClientModule,
     host: hostClientModule,
     paseo: paseoApiModule,
+    hosts: routeModule,
   },
-  factory: async ({ url, own, textOf, lib, host, paseo }, { defer, closing }): Promise<Link> => {
+  factory: async ({ url, own, textOf, lib, host, paseo, hosts }, { defer, closing }): Promise<Link> => {
     // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect
     const client = new lib.DaemonClient({
       url: own === null ? url : "ws://host-connector/ws",
@@ -231,6 +243,16 @@ export const link = resource({
     defer(() => api.dispose());
     // in the background: the server starts and serves while the daemon is slow or away
     void client.connect().catch(() => undefined);
+    // each host's route, opened when a chat with one of its agents needs it; closed with the link
+    const routes = new Map<string, Promise<typeof client>>();
+    defer(async () => {
+      for (const route of routes.values()) {
+        await route.then(
+          (routed) => routed.close(),
+          () => undefined,
+        );
+      }
+    });
 
     const self = {
       watch: (listener: (told: Told) => void) => {
@@ -325,9 +347,54 @@ export const link = resource({
           error: () => undefined,
         });
       },
-      send: (agent: string, text: string) => client.sendAgentMessage(agent, text),
-      timeline: (agent: string, limit: number, after?: TimelineCursor, before?: TimelineCursor) =>
-        client.fetchAgentTimeline(agent, {
+      /** The daemon an agent is on: this one, or a host's, through a route that stays open. */
+      via: (server?: string): Promise<typeof client> => {
+        if (server === undefined || client.getLastServerInfoMessage()?.serverId === server) {
+          return Promise.resolve(client);
+        }
+
+        const open = routes.get(server) ?? self.route(server);
+        routes.set(server, open);
+        return open;
+      },
+      /** A route to a host, as Paseo's app opens one (`hosts.client`); a failed one is tried again at the next call. */
+      route: async (server: string) => {
+        const scope = crypto.randomUUID();
+        try {
+          const id = await client.openHostRoute(server, scope);
+
+          const codecs = [...client.getFrameCodecs()];
+          const routed = new lib.DaemonClient({
+            url: "ws://routed-host/ws",
+            clientId: scope,
+            ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
+            transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
+            // the first connect has its deadline; once in, the route comes back by itself after a loss
+            reconnect: { enabled: false },
+          });
+
+          await routed.connect().catch(async (failed: unknown) => {
+            await routed.close();
+            throw failed;
+          });
+
+          routed.setReconnectEnabled(true);
+          return routed;
+        } catch (failed) {
+          routes.delete(server);
+          throw failed;
+        }
+      },
+      send: async (agent: string, text: string, server?: string) =>
+        (await self.via(server)).sendAgentMessage(agent, text),
+      timeline: async (
+        agent: string,
+        limit: number,
+        after?: TimelineCursor,
+        before?: TimelineCursor,
+        server?: string,
+      ) =>
+        (await self.via(server)).fetchAgentTimeline(agent, {
           limit,
           projection: "projected",
           ...(after
@@ -336,14 +403,27 @@ export const link = resource({
               ? { direction: "before", cursor: before }
               : { direction: "tail" }),
         }),
-      follow: (agent: string, listener: (message: TimelineMessage) => void) => {
-        const followed = client.subscribeAgentTimeline(agent, listener);
-        // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
-        followed.ready.catch(() => undefined);
-        return followed;
+      follow: (agent: string, listener: (message: TimelineMessage) => void, server?: string) => {
+        // a host's agent: its route opens first, and a stop before then stops it as it comes
+        const held: { gone: boolean; followed?: () => void } = { gone: false };
+        void self.via(server).then(
+          (on) => {
+            if (held.gone) return;
+            const followed = on.subscribeAgentTimeline(agent, listener);
+            // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
+            followed.ready.catch(() => undefined);
+            held.followed = followed;
+          },
+          // no route: the chat's timeline read says why
+          () => undefined,
+        );
+        return () => {
+          held.gone = true;
+          held.followed?.();
+        };
       },
-      permit: (agent: string, request: string, answer: PermitAnswer) =>
-        client.respondToPermission(agent, request, answer),
+      permit: async (agent: string, request: string, answer: PermitAnswer, server?: string) =>
+        (await self.via(server)).respondToPermission(agent, request, answer),
       // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
       call: async (method: string, args: readonly unknown[]) =>
         Reflect.apply(Reflect.get(client, method), client, args),
@@ -604,7 +684,7 @@ export const sendOf = operation({
   input: paseoApi["agent.send"].input,
   depends: { link },
   run: async ({ link }, { input }) => {
-    const error = await link.send(input.agent, input.text).then(
+    const error = await link.send(input.agent, input.text, input.server).then(
       () => undefined,
       (failed: unknown) => String(failed),
     );
@@ -617,7 +697,8 @@ export const timelineOf = operation({
   label: "paseo.server.timeline",
   input: paseoApi["agent.timeline"].input,
   depends: { link },
-  run: ({ link }, { input }) => link.timeline(input.agent, input.limit, input.after, input.before),
+  run: ({ link }, { input }) =>
+    link.timeline(input.agent, input.limit, input.after, input.before, input.server),
 });
 
 /** An agent's timeline as it streams, to the tab that follows it, until that tab leaves. */
@@ -626,7 +707,7 @@ export const followOf = operation({
   input: paseoApi["agent.follow"].input,
   depends: { link, channel },
   run: async ({ link, channel }, { input }) => {
-    const stop = link.follow(input.agent, (message) => channel.send(message));
+    const stop = link.follow(input.agent, (message) => channel.send(message), input.server);
     if (!channel.closed.aborted) {
       await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
     }
@@ -640,7 +721,7 @@ export const permitOf = operation({
   input: paseoApi["agent.permit"].input,
   depends: { link },
   run: async ({ link }, { input }) => {
-    const error = await link.permit(input.agent, input.request, input.answer).then(
+    const error = await link.permit(input.agent, input.request, input.answer, input.server).then(
       () => undefined,
       (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
     );

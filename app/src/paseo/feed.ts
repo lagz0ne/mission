@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { firstItems } from "./contract";
+import { homes } from "./homes";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { running, seed } from "./state";
 import { subagents, watchSubagents } from "./subagents";
@@ -102,9 +103,13 @@ export const follow = resource({
     seed,
     lines: lines.controller,
     feeds: feeds.controller,
+    homes: homes.controller,
   },
-  factory: async ({ timeline, stream, screen, seed, lines, feeds }, { config, defer }) => {
+  factory: async ({ timeline, stream, screen, seed, lines, feeds, homes }, { config, defer }) => {
     const agent = config.agent;
+    // an agent on another host: each read and the stream go to it, routed through the daemon
+    const home = homes.get()[agent];
+    const where = home === undefined ? {} : { server: home };
     const shown: Line[] = [];
     let pending: TimelineMessage[] = [];
     let last = 0;
@@ -255,7 +260,7 @@ export const follow = resource({
 
       ask: (after?: TimelineCursor) =>
         timeline
-          .run({ input: { agent, limit: after ? keep : firstItems, after } })
+          .run({ input: { agent, ...where, limit: after ? keep : firstItems, after } })
           .catch((error: unknown) => String(error)),
 
       // The page's items first, if it brought this chat's: they draw before any read.
@@ -357,7 +362,7 @@ export const follow = resource({
         const left = new AbortController();
         stop = left.abort.bind(left);
 
-        const events = await stream.run({ input: { agent }, signal: left.signal });
+        const events = await stream.run({ input: { agent, ...where }, signal: left.signal });
         for await (const message of events) {
           if (mine !== opened) break;
           feed.receive(message);
@@ -401,7 +406,7 @@ export const follow = resource({
 
       before: async (first: Line, mine: number) => {
         const page = await timeline
-          .run({ input: { agent, limit: firstItems, before: { epoch, seq: first.at } } })
+          .run({ input: { agent, ...where, limit: firstItems, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
         if (mine !== opened || typeof page === "string" || page.reset) return false;
 
@@ -449,7 +454,7 @@ export const follow = resource({
 
       window: async (seq: number, mine: number) => {
         const page = await timeline
-          .run({ input: { agent, limit: firstItems, after: { epoch, seq: seq - 1 } } })
+          .run({ input: { agent, ...where, limit: firstItems, after: { epoch, seq: seq - 1 } } })
           .catch((error: unknown) => String(error));
         if (mine !== opened || typeof page === "string" || page.reset) return false;
 
@@ -764,12 +769,15 @@ export const deliver = operation({
     call: bridge.api["daemon.call"],
     pictures: pictures.controller,
     agents,
+    homes,
   },
-  run: async ({ send, call, pictures, agents }, { input: { agent, text, queue } }) => {
+  run: async ({ send, call, pictures, agents, homes }, { input: { agent, text, queue } }) => {
+
     const images = pictures.get()[agent] ?? [];
     const running = agents.some((one) => one.id === agent && one.status === "running");
     const behavior = queue ? "queue" : running ? "steer" : undefined;
-    if (!images.length && !behavior) return send.run({ input: { agent, text } });
+    // an agent on another host (`homes`): plain text, routed to it; it is never running here, so it never steers
+    if (!images.length && !behavior) return send.run({ input: { agent, text, server: homes[agent] } });
 
     const options = { images, activeTurnBehavior: behavior };
     const answer = await call.run({

@@ -26,7 +26,10 @@ export function fakeLink(
   entries: Entries,
   down = false,
   more: Partial<
-    Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input" | "host">
+    Pick<
+      Link,
+      "send" | "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input" | "host"
+    >
   > = {},
   spaces: Spaces = [],
 ) {

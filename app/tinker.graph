@@ -81,7 +81,7 @@ paseo.changes.fold exits{failed,folded,read,refused} faults{} reads{paseo.change
 paseo.changes.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.changes.mode.set,paseo.changes.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if ?:(??) || if .map(?? .flatMap)} own{4} depth{2} reach{1} weight{4}
 paseo.changes.toggle exits{closed,opened} faults{} reads{paseo.changes.open.get} writes{paseo.changes.open.set} calls{} uses{} tree{if(.filter)} own{1} depth{2} reach{0} weight{1}
 paseo.chat.attach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{.filter .map(Promise(.addEventListener .addEventListener)) ??} own{0} depth{3} reach{0} weight{0}
-paseo.chat.deliver exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{paseo.bridge.api/agent.send,paseo.bridge.api/daemon.call} uses{} tree{?? .some(&&) ?:(?:) && if(paseo.bridge.api/agent.send) paseo.bridge.api/daemon.call switch(case case)} own{7} depth{2} reach{2} weight{8}
+paseo.chat.deliver exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.chat.homes.get,paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{paseo.bridge.api/agent.send,paseo.bridge.api/daemon.call} uses{} tree{?? .some(&&) ?:(?:) && if(paseo.bridge.api/agent.send) paseo.bridge.api/daemon.call switch(case case)} own{7} depth{2} reach{2} weight{8}
 paseo.chat.feature exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.find exits{failed,found,none} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.chat.finds.set} calls{paseo.bridge.api/daemon.call} uses{} tree{&& for(paseo.bridge.api/daemon.call ?: if .map) ?:} own{7} depth{2} reach{1} weight{8}
 paseo.chat.find.step exits{found,none} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.set} calls{} uses{} tree{.find if ??} own{1} depth{1} reach{0} weight{1}
@@ -101,6 +101,7 @@ paseo.composer.unoffer exits{value} faults{} reads{} writes{paseo.composer.offer
 paseo.host.rule exits{value} faults{} reads{} writes{} calls{paseo.host.target} uses{} tree{?:(paseo.host.target) || if || ?:} own{5} depth{2} reach{1} weight{8}
 paseo.host.target exits{socket,ssh,value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.hosts.add exits{added,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .filter} own{2} depth{1} reach{1} weight{2}
+paseo.hosts.chat exits{value} faults{} reads{paseo.chat.homes.get} writes{paseo.chat.homes.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.views.get} writes{paseo.hosts.views.set} calls{paseo.bridge.api/host.read} uses{} tree{paseo.bridge.api/host.read if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.remove exits{failed,removed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
@@ -273,6 +274,7 @@ view src/paseo/composer.tsx#Pictures reads{paseo.chat.pictures.get} runs{paseo.c
 view src/paseo/composer.tsx#Thinking reads{paseo.chat.models.get} runs{paseo.chat.tune}
 view src/paseo/composer.tsx#Toggle reads{} runs{paseo.chat.feature}
 view src/paseo/composer.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
+view src/paseo/host-chat.tsx#HostChat reads{paseo.hosts.get,paseo.hosts.views.get} runs{}
 view src/paseo/host-screen.tsx#HostScreen reads{paseo.hosts.get,paseo.hosts.views.get} runs{}
 view src/paseo/hosts-screen.tsx#AddHost reads{} runs{paseo.hosts.add}
 view src/paseo/hosts-screen.tsx#HostRow reads{} runs{paseo.hosts.remove,paseo.hosts.turn}
@@ -375,4 +377,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{13} lines{963}
-outside tests files{101} lines{16254}
+outside tests files{102} lines{16428}

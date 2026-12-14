@@ -42,7 +42,7 @@ export function HostScreen({ server }: { server: string }) {
           </Alert>
         ) : null}
         <SpaceRows spaces={view.workspaces} />
-        <AgentRows agents={view.agents} />
+        <AgentRows server={server} agents={view.agents} />
       </div>
     </>
   );
@@ -77,17 +77,23 @@ function SpaceRows({ spaces }: { spaces: readonly Workspace[] }) {
   );
 }
 
-/** The host's agents: each one's name and what it does now. */
-function AgentRows({ agents }: { agents: readonly Agent[] }) {
+/** The host's agents: each one's name and what it does now; a row opens its chat. */
+function AgentRows({ server, agents }: { server: string; agents: readonly Agent[] }) {
   return (
     <section data-host-agents>
       <Head title="Agents" count={agents.length} />
       <ul className="divide-y border-y bg-card">
         {agents.map((one) => (
-          <li key={one.id} className="flex items-center gap-3 px-6 py-2.5 max-sm:px-4">
-            <Bot className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.id}</span>
-            <span className="font-mono text-xs text-muted-foreground">{one.status}</span>
+          <li key={one.id}>
+            <Link
+              to="/hosts/$server/a/$agent"
+              params={{ server, agent: one.id }}
+              className="flex items-center gap-3 px-6 py-2.5 hover:bg-muted max-sm:px-4"
+            >
+              <Bot className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.id}</span>
+              <span className="font-mono text-xs text-muted-foreground">{one.status}</span>
+            </Link>
           </li>
         ))}
       </ul>

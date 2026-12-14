@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import type { Agent, Workspace } from "./contract";
+import { homes } from "./homes";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
 // provided by paseo already"). The daemon keeps the hosts it reaches: its own, and each one added to it by a
@@ -145,5 +146,15 @@ export const readHost = operation({
     const { workspaces, agents } = answer;
     views.set({ ...views.get(), [server]: { state: "done", workspaces, agents, error: "" } });
     return { kind: "read", workspaces: workspaces.length, agents: agents.length } as const;
+  },
+});
+
+/** A chat with an agent on a host opens: its reads and sends go to that host, routed through the daemon. */
+export const chatOnHost = operation({
+  label: "paseo.hosts.chat",
+  input: z.object({ server: z.string(), agent: z.string() }),
+  depends: { homes: homes.controller },
+  run: ({ homes }, { input: { server, agent } }) => {
+    homes.set({ ...homes.get(), [agent]: server });
   },
 });
