@@ -5,6 +5,7 @@ import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
 
+import { Desk } from "./keys";
 import { Rail } from "./rail";
 import { palette } from "./state";
 import { UpdateBanner } from "./update-banner";
@@ -22,7 +23,7 @@ const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
   return (
-    <>
+    <Desk>
       <div className="group/frame flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
         <div aria-hidden className="h-[env(safe-area-inset-top)] shrink-0 bg-card" />
         <div className="flex min-h-0 flex-1">
@@ -40,7 +41,7 @@ export function Frame({ children }: { children: ReactNode }) {
       ) : null}
       <PluginToasts />
       <SignedOut />
-    </>
+    </Desk>
   );
 }
 

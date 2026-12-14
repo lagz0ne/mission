@@ -9,10 +9,12 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@/components/ui/command";
 import { PluginCommands } from "@/paseo/commands";
 
-import { palette, setPalette, toggleTheme } from "./state";
+import { KeyCaps } from "./keys";
+import { palette, setKeySheet, setPalette, toggleTheme } from "./state";
 
 const places = [
   { to: "/", label: "Missions" },
@@ -27,7 +29,9 @@ export function Palette() {
   const open = useData(palette);
   const set = useRun(setPalette);
   const theme = useRun(toggleTheme);
+  const help = useRun(setKeySheet);
   const navigate = useNavigate();
+
   return (
     <CommandDialog
       open={open}
@@ -48,11 +52,27 @@ export function Palette() {
                 }}
               >
                 {place.label}
+                {place.to === "/settings" ? (
+                  <CommandShortcut>
+                    <KeyCaps name="settings" />
+                  </CommandShortcut>
+                ) : null}
               </CommandItem>
             ))}
           </CommandGroup>
           <CommandGroup heading="Actions">
             <CommandItem onSelect={() => theme.run()}>Light or dark</CommandItem>
+            <CommandItem
+              onSelect={() => {
+                set.run({ input: false });
+                help.run({ input: true });
+              }}
+            >
+              Every key
+              <CommandShortcut>
+                <KeyCaps name="help" />
+              </CommandShortcut>
+            </CommandItem>
           </CommandGroup>
           <PluginCommands close={() => set.run({ input: false })} />
         </CommandList>

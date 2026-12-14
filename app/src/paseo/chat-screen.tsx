@@ -16,6 +16,7 @@ import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
@@ -207,6 +208,7 @@ export function ChatBody({ agent }: { agent: string }) {
             <Newest agent={agent} away={feed?.away ?? false} />
           </div>
         </div>
+        <Tip label="Go to the newest" side="top">
         <button
           type="button"
           aria-label="Go to the newest"
@@ -219,6 +221,7 @@ export function ChatBody({ agent }: { agent: string }) {
         >
           <ArrowDown className="size-4" />
         </button>
+        </Tip>
       </div>
       <Composer agent={agent} />
     </>
@@ -264,18 +267,20 @@ function FindButton({ agent }: { agent: string }) {
   const mark = useResource(marks);
   const toggle = useRun(toggleFind);
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Find in chat"
-      onClick={() => {
-        mark.clear();
-        toggle.run({ input: { agent } });
-      }}
-    >
-      <Search className="size-4" />
-    </Button>
+    <Tip label="Find in chat" keys="find">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Find in chat"
+        onClick={() => {
+          mark.clear();
+          toggle.run({ input: { agent } });
+        }}
+      >
+        <Search className="size-4" />
+      </Button>
+    </Tip>
   );
 }
 
@@ -352,6 +357,7 @@ export function FindBar({ agent }: { agent: string }) {
       >
         <ChevronDown className="size-4" />
       </Button>
+      <Tip label="Close find" keys="close">
       <Button
         type="button"
         variant="ghost"
@@ -364,6 +370,7 @@ export function FindBar({ agent }: { agent: string }) {
       >
         <X className="size-4" />
       </Button>
+      </Tip>
     </form>
   );
 }

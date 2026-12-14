@@ -18,6 +18,7 @@ import type { Leg, LegState } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
 import { NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
+import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
@@ -73,15 +74,16 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
             </span>
             {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
             {lead ? (
-              <button
-                type="button"
-                aria-label="Fold the brief"
-                title="Fold the brief"
-                onClick={() => fold.run({ input: false })}
-                className="-mr-1.5 hidden size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground @min-[58rem]/mission:grid"
-              >
-                <PanelRightClose className="size-3.5" />
-              </button>
+              <Tip label="Fold the brief" keys="brief" side="left">
+                <button
+                  type="button"
+                  aria-label="Fold the brief"
+                  onClick={() => fold.run({ input: false })}
+                  className="-mr-1.5 hidden size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground @min-[58rem]/mission:grid"
+                >
+                  <PanelRightClose className="size-3.5" />
+                </button>
+              </Tip>
             ) : null}
           </span>
         </span>
@@ -345,11 +347,11 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   const done = mission.legs.filter((leg) => leg.state === "done").length;
   const asks = mission.legs.filter((leg) => leg.state === "ask").length;
   return (
+    <Tip label="Open the brief" keys="brief" side="left">
     <button
       type="button"
       data-brief-strip
       aria-label="Open the brief"
-      title="Open the brief"
       onClick={() => unfold.run({ input: true })}
       className="hidden min-h-0 flex-1 flex-col items-center gap-3 bg-primary/8 py-3 text-muted-foreground hover:bg-primary/12 hover:text-foreground @min-[58rem]/mission:flex"
     >
@@ -369,6 +371,7 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
         </span>
       ) : null}
     </button>
+    </Tip>
   );
 }
 
@@ -627,27 +630,29 @@ export function MissionChat({ project, slug }: Key) {
             <>
               {/* with a lead, below xl the brief lies under the chat: this shows it, and the chat again */}
               {lead ? (
+                <Tip label="The brief" keys="brief">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="The brief"
+                    aria-pressed={!shown}
+                    className="@min-[58rem]/mission:hidden"
+                    onClick={() => brief.run({ input: !shown })}
+                  >
+                    <ScrollText />
+                  </Button>
+                </Tip>
+              ) : null}
+              <Tip label="All legs" keys="legs">
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label="The brief"
-                  aria-pressed={!shown}
-                  title="The brief"
-                  className="@min-[58rem]/mission:hidden"
-                  onClick={() => brief.run({ input: !shown })}
+                  aria-label="Progress"
+                  onClick={() => show.run({ input: true })}
                 >
-                  <ScrollText />
+                  <PanelRight />
                 </Button>
-              ) : null}
-              <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Progress"
-              title="All legs"
-              onClick={() => show.run({ input: true })}
-            >
-                <PanelRight />
-              </Button>
+              </Tip>
             </>
           }
         >

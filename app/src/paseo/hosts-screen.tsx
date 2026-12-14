@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
@@ -56,11 +57,13 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
             onCheckedChange={(on) => turn.run({ input: { registration: host.registrationId, on } })}
           />
           <AlertDialog>
-            <AlertDialogTrigger
-              render={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} disabled={busy} />}
-            >
-              <Trash2 />
-            </AlertDialogTrigger>
+            <Tip label={`Remove ${name}`}>
+              <AlertDialogTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} disabled={busy} />}
+              >
+                <Trash2 />
+              </AlertDialogTrigger>
+            </Tip>
             <AlertDialogContent size="sm">
               <AlertDialogHeader>
                 <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
@@ -137,15 +140,17 @@ export function HostsSection() {
       title="Hosts"
       info="The machines this Paseo reaches, as in Paseo's app. Add one by the link `paseo pair` prints on it, its host:port, or ssh://host."
       trailing={
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Read the hosts again"
-          disabled={list.state === "loading"}
-          onClick={() => read.run({ input: {} })}
-        >
-          {list.state === "loading" ? <Spinner /> : <RotateCw />}
-        </Button>
+        <Tip label="Read the hosts again">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Read the hosts again"
+            disabled={list.state === "loading"}
+            onClick={() => read.run({ input: {} })}
+          >
+            {list.state === "loading" ? <Spinner /> : <RotateCw />}
+          </Button>
+        </Tip>
       }
     >
       {list.state === "failed" ? (

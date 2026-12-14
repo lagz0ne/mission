@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
@@ -241,13 +242,11 @@ export function NewMission() {
 
   return (
     <Dialog onOpenChange={(open) => open && read.run({ input: {} })}>
-      <DialogTrigger
-        render={
-          <Button size="icon-sm" variant="ghost" aria-label="New mission" title="New mission" />
-        }
-      >
-        <Plus />
-      </DialogTrigger>
+      <Tip label="New mission" keys="create">
+        <DialogTrigger render={<Button size="icon-sm" variant="ghost" aria-label="New mission" />}>
+          <Plus />
+        </DialogTrigger>
+      </Tip>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New mission</DialogTitle>

@@ -93,6 +93,7 @@ shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}
 shell.setBrief value writes{shell.briefOpen}
 shell.setCodeFace value writes{shell.codeFace}
+shell.setKeySheet value writes{shell.keySheet}
 shell.setMenu value writes{shell.menu}
 shell.setOlder value writes{shell.older}
 shell.setPalette value writes{shell.palette}

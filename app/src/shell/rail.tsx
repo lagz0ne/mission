@@ -3,28 +3,22 @@ import { useRun } from "@tinkered/react";
 import { PanelLeft, SlidersHorizontal } from "lucide-react";
 
 import { Logo } from "@/brand/logo";
+import { Tip } from "@/components/tip";
 
 import { setMenu } from "./state";
 
-/**
- * The settings: an icon, its name beside it on hover or focus (plain CSS: no tooltip code at start). On a phone it is
- * a tab of the bottom bar, its line on top when active.
- */
+/** The settings: an icon, its name and key in a tooltip beside it. */
 function SettingsLink() {
   return (
-    <Link
-      to="/settings"
-      aria-label="Settings"
-      className="group relative grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground max-sm:h-10 max-sm:w-full max-sm:rounded-none max-sm:data-[status=active]:bg-transparent max-sm:data-[status=active]:shadow-[inset_0_1px_0_var(--foreground)]"
-    >
-      <SlidersHorizontal className="size-4" />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute left-full z-50 ml-2 hidden rounded-md bg-foreground px-3 py-1.5 text-xs whitespace-nowrap text-background group-hover:block group-focus-visible:block max-sm:group-hover:hidden max-sm:group-focus-visible:hidden"
+    <Tip label="Settings" keys="settings" side="right">
+      <Link
+        to="/settings"
+        aria-label="Settings"
+        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
       >
-        Settings
-      </span>
-    </Link>
+        <SlidersHorizontal className="size-4" />
+      </Link>
+    </Tip>
   );
 }
 
@@ -37,10 +31,10 @@ function MissionsToggle() {
   const navigate = useNavigate();
   const fold = useRun(setMenu);
   return (
+    <Tip label="Show or fold the missions" keys="menu" side="right">
     <button
       type="button"
       aria-label="Missions"
-      title="Show or fold the missions"
       className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
       onClick={() => {
         const list = document.querySelector("[aria-label='Missions menu']");
@@ -52,6 +46,7 @@ function MissionsToggle() {
     >
       <PanelLeft className="size-4" />
     </button>
+    </Tip>
   );
 }
 
@@ -71,16 +66,17 @@ function RailMission() {
       className="hidden min-h-0 flex-col items-center gap-2 pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex"
     >
       <span aria-hidden="true" className="h-px w-6 bg-border" />
+      <Tip label={`${project}/${slug}`} side="right">
       <button
         type="button"
         aria-label={`${project}/${slug}: show the missions`}
-        title={`${project}/${slug}`}
         onClick={() => fold.run({ input: "open" })}
         className="max-h-72 overflow-hidden rounded-md px-1.5 py-2 text-xs font-medium text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] hover:bg-accent"
       >
         <span className="font-normal text-muted-foreground">{project}/</span>
         {slug}
       </button>
+      </Tip>
     </div>
   );
 }

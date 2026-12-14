@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { lazy, Suspense } from "react";
 
+import { Tip } from "@/components/tip";
+
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
@@ -242,32 +244,38 @@ function Act({ agent, pending }: { agent: string; pending: boolean }) {
       <ContextRing agent={agent} />
       {busy ? (
         <>
-          <button
-            type="submit"
-            name="queue"
-            aria-label="Send after this turn"
-            className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
-          >
-            <ListEnd className="size-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Stop"
-            className={`${round} bg-destructive text-white group-has-[textarea:not(:placeholder-shown)]/box:hidden`}
-            onClick={() => halt.run({ input: { agent } })}
-          >
-            <Square className="size-3.5 fill-current" />
-          </button>
+          <Tip label="Send after this turn" side="top">
+            <button
+              type="submit"
+              name="queue"
+              aria-label="Send after this turn"
+              className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
+            >
+              <ListEnd className="size-4" />
+            </button>
+          </Tip>
+          <Tip label="Stop" side="top">
+            <button
+              type="button"
+              aria-label="Stop"
+              className={`${round} bg-destructive text-white group-has-[textarea:not(:placeholder-shown)]/box:hidden`}
+              onClick={() => halt.run({ input: { agent } })}
+            >
+              <Square className="size-3.5 fill-current" />
+            </button>
+          </Tip>
         </>
       ) : null}
-      <button
-        type="submit"
-        aria-label="Send"
-        disabled={pending}
-        className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
-      >
-        <ArrowUp className="size-4" />
-      </button>
+      <Tip label="Send" side="top">
+        <button
+          type="submit"
+          aria-label="Send"
+          disabled={pending}
+          className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
+        >
+          <ArrowUp className="size-4" />
+        </button>
+      </Tip>
     </>
   );
 }
@@ -315,6 +323,7 @@ function AddPicture({ agent }: { agent: string }) {
           event.currentTarget.value = "";
         }}
       />
+      <Tip label="Add an image" side="top">
       <button
         type="button"
         aria-label="Add an image"
@@ -326,6 +335,7 @@ function AddPicture({ agent }: { agent: string }) {
       >
         <Plus className="size-5" />
       </button>
+      </Tip>
     </>
   );
 }

@@ -165,6 +165,20 @@ export const keptBrief = operation({
   },
 });
 
+/** The sheet of every key (?): open or shut. */
+export const keySheet = data({ label: "shell.keySheet", initial: false });
+
+/** Opens or shuts the sheet of every key. */
+export const setKeySheet = operation({
+  label: "shell.setKeySheet",
+  input: z.boolean(),
+  depends: { sheet: keySheet.controller },
+  run: ({ sheet }, { input }) => {
+    sheet.set(input);
+    return input;
+  },
+});
+
 /** The ⌘K palette: open or shut. */
 export const palette = data({ label: "shell.palette", initial: false });
 

@@ -13,7 +13,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
@@ -21,6 +21,7 @@ import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
+import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
 import { briefKey, keepChat, lastChatKey, menuKey, setActiveDays, setMenu } from "@/shell/state";
 
@@ -192,12 +193,14 @@ const open = async (path: string, framed = false) => {
   const root = createRootRoute({
     component: framed
       ? () => (
-          <div className="group/frame flex h-dvh">
-            <Rail />
-            <main className="flex min-w-0 flex-1 flex-col">
-              <Outlet />
-            </main>
-          </div>
+          <Desk>
+            <div className="group/frame flex h-dvh">
+              <Rail />
+              <main className="flex min-w-0 flex-1 flex-col">
+                <Outlet />
+              </main>
+            </div>
+          </Desk>
         )
       : undefined,
   });
@@ -849,6 +852,69 @@ test("wide, a lead's brief folds to the right: a strip at the edge, its progress
   expect(width(pane())).toBe(448);
   expect(strip()).toBeNull();
 
+  localStorage.removeItem(briefKey);
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the next mission, ? every key; none while typing; a tooltip names an icon and its key", async () => {
+  localStorage.removeItem(menuKey);
+  localStorage.removeItem(briefKey);
+  await browser.viewport(1440, 900);
+  const { element, router, close } = await open("/m/mission/app", true);
+  const press = async (key: string, more: KeyboardEventInit = {}, on: Element = document.body) =>
+    act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })));
+  const shows = (selector: string) => {
+    const node = element.querySelector(selector);
+    return node ? getComputedStyle(node).display !== "none" : false;
+  };
+  await expect.poll(() => shows("[data-chat-pane]")).toBe(true);
+
+  // Ctrl+B: the missions open, and fold again
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => shows("[aria-label='Missions menu']")).toBe(true);
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => shows("[aria-label='Missions menu']")).toBe(false);
+
+  // Ctrl+.: the brief folds to its strip, and opens again
+  await press(".", { ctrlKey: true });
+  await expect.poll(() => shows("[data-brief-strip]")).toBe(true);
+  await press(".", { ctrlKey: true });
+  await expect.poll(() => element.querySelector("[data-brief-strip]")).toBeNull();
+
+  // typing, a key is the text's: nothing folds
+  const box = element.querySelector("textarea");
+  if (!box) throw new Error("no box");
+  await press("b", { ctrlKey: true }, box);
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+
+  // Alt+Down and Alt+Up: the next mission in the menu's order (what asks, what moves, the rest), and back
+  await press("ArrowDown", { altKey: true });
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  await press("ArrowUp", { altKey: true });
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
+  await press("ArrowUp", { altKey: true });
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/asks");
+
+  // ?: every key, each with its name; Escape shuts it
+  await press("?", { shiftKey: true });
+  const sheet = () => document.querySelector("[role='dialog'][aria-label='Keys']");
+  await expect.poll(() => sheet()?.textContent ?? "", { timeout: 5000 }).toContain("Show or fold the missionsCtrlB");
+  expect(sheet()?.textContent).toContain("Fold or open the briefCtrl.");
+  await act(async () => void sheet()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await expect.poll(sheet).toBeNull();
+
+  // a tooltip on an icon: its name and its key
+  const toggle = element.querySelector("nav[aria-label='Places'] [aria-label='Missions']");
+  if (!toggle) throw new Error("no toggle");
+  await userEvent.hover(toggle);
+  await expect
+    .poll(() => document.querySelector("[data-slot='tooltip-content']")?.textContent, { timeout: 3000 })
+    .toBe("Show or fold the missionsCtrlB");
+  await userEvent.unhover(toggle);
+
+  localStorage.removeItem(menuKey);
   localStorage.removeItem(briefKey);
   await close();
   await browser.viewport(414, 896);

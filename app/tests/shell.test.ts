@@ -187,3 +187,16 @@ test("a lead's brief, wide, is open at first; folded is kept for the next start"
   expect(await next.run(again.keptBrief)).toBe(true);
   await next.close();
 });
+
+test("the sheet of all keys opens and shuts", async () => {
+  const frame = shell();
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
+    .ready;
+
+  expect(live.resolve(frame.keySheet).get()).toBe(false);
+
+  expect(await live.run(frame.setKeySheet, { input: true })).toBe(true);
+  expect(live.resolve(frame.keySheet).get()).toBe(true);
+
+  await live.close();
+});
