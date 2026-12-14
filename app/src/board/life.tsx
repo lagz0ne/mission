@@ -1,9 +1,9 @@
-import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
 import { lazy, Suspense } from "react";
 
+import { Tip } from "@/components/tip";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -24,7 +24,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
@@ -32,7 +31,7 @@ import { agents } from "@/paseo/chat";
 import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
-import { newMission } from "./new-mission";
+import { newMission, newOpen, setNewOpen } from "./new-mission";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -211,7 +210,9 @@ function ProjectField() {
   const lines = useData(order({ project: "all" }));
   const list = useData(projectList);
   const withMissions = (lines.split("\n")[1] ?? "").split(" ");
-  const projects = [...new Set([...withMissions, ...list.names])].filter((one) => one !== "").sort();
+  const projects = [...new Set([...withMissions, ...list.names])]
+    .filter((one) => one !== "")
+    .sort();
 
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -232,16 +233,25 @@ function ProjectField() {
 }
 
 /**
- * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it, and its chat
- * is a tap away.
+ * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; made, the
+ * dialog shuts and its chat opens (newMission). It opens again blank.
  */
 export function NewMission() {
   const life = useRun(newMission);
   const read = useRun(readProjects);
-  const made = life.data?.kind === "ran" && life.data.code === 0 ? life.data : null;
+  const open = useData(newOpen);
+  const set = useRun(setNewOpen);
 
   return (
-    <Dialog onOpenChange={(open) => open && read.run({ input: {} })}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        set.run({ input: next });
+        if (!next) return;
+        life.reset();
+        read.run({ input: {} });
+      }}
+    >
       <Tip label="New mission" keys="create">
         <DialogTrigger render={<Button size="icon-sm" variant="ghost" aria-label="New mission" />}>
           <Plus />
@@ -291,21 +301,10 @@ export function NewMission() {
             />
           </label>
           {life.data ? <Said ran={life.data} /> : null}
-          {made ? (
-            <Button
-              variant="primary"
-              render={
-                <Link to="/m/$project/$slug" params={{ project: made.project, slug: made.slug }} />
-              }
-            >
-              Open {made.project}/{made.slug}
-            </Button>
-          ) : (
-            <Button type="submit" variant="primary" disabled={life.status === "pending"}>
-              {life.status === "pending" ? <Spinner /> : null}
-              Start
-            </Button>
-          )}
+          <Button type="submit" variant="primary" disabled={life.status === "pending"}>
+            {life.status === "pending" ? <Spinner /> : null}
+            Start
+          </Button>
         </form>
       </DialogContent>
     </Dialog>

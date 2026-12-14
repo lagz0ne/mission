@@ -351,9 +351,9 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   await fill("taken");
   await expect.poll(() => form()?.textContent).toContain("mission/taken has a lead");
   await fill("fresh");
-  await expect
-    .poll(() => form()?.querySelector("a")?.getAttribute("href"))
-    .toBe("/m/mission/fresh");
+  // made: the dialog shuts and the app goes to its chat (bug b-create)
+  await expect.poll(() => went.at(-1)).toBe("/m/mission/fresh");
+  await expect.poll(() => form()).toBeNull();
   expect(asked.slice(4)).toEqual(['new mission/taken "a goal"', 'new mission/fresh "a goal"']);
 
   await act(async () => page.unmount());
