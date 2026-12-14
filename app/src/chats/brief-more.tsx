@@ -16,8 +16,18 @@ import { linkRounds } from "@/shell/connection";
 
 type Key = { project: string; slug: string; last: string; round: number };
 
-/** A read that failed, where its answer goes: why, and Read again. */
-function Unread({ link }: { link: boolean }) {
+/**
+ * The read for a key, as React shows it: the last answer while the next one is on its way (`reading`), so a read
+ * again shows that it reads, not a spinner in place of the answer.
+ */
+function usePage(key: Key) {
+  const now = useData(missionPageOf(key));
+  const shown = useDeferredValue(now);
+  return { got: use(shown), reading: shown !== now };
+}
+
+/** A read that failed, where its answer goes: why, and Read again (off, saying it reads, while it does). */
+function Unread({ link, reading }: { link: boolean; reading: boolean }) {
   const again = useRun(readPageAgain);
   return (
     <p data-unread className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -26,8 +36,8 @@ function Unread({ link }: { link: boolean }) {
           ? "Not read: Mission is out of reach. It reads again when the link is back."
           : "Not read: Mission's server could not read it."}
       </span>
-      <Button size="sm" variant="ghost" onClick={() => again.run()}>
-        Read again
+      <Button size="sm" variant="ghost" disabled={reading} onClick={() => again.run()}>
+        {reading ? "Reading…" : "Read again"}
       </Button>
     </p>
   );
@@ -35,10 +45,10 @@ function Unread({ link }: { link: boolean }) {
 
 /** The worktree row, for a project with worktrees in the config; nothing for the others. */
 function WorktreeRow(key: Key) {
-  const got = use(useDeferredValue(useData(missionPageOf(key))));
+  const { got, reading } = usePage(key);
   switch (got.kind) {
     case "unread":
-      return <Unread link={got.link} />;
+      return <Unread link={got.link} reading={reading} />;
     case "read":
       return got.worktree === "off" ? null : (
         <Worktree project={key.project} slug={key.slug} state={got.worktree} branch={got.branch} />
@@ -48,12 +58,12 @@ function WorktreeRow(key: Key) {
 
 /** The mission page as the lead wrote it, where the mission works. */
 function PageText(key: Key) {
-  const got = use(useDeferredValue(useData(missionPageOf(key))));
+  const { got, reading } = usePage(key);
   switch (got.kind) {
     case "unread":
       return (
         <div className="mt-2">
-          <Unread link={got.link} />
+          <Unread link={got.link} reading={reading} />
         </div>
       );
     case "read":

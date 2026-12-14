@@ -2,6 +2,8 @@ import { act } from "react";
 import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
+import { linkRounds } from "@/shell/connection";
+
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // The brief (b-detail, the human 12-14: "the mission detail page is being over functions"): no sheet of all legs; the
@@ -193,6 +195,57 @@ test("a read of the worktree and the page that fails says so in its own place, n
   expect(unread()).toBeNull();
   await click(named(brief(), "Mission page"));
   await expect.poll(() => brief().querySelector("[data-page] h1")?.textContent).toBe("alone");
+
+  await close();
+});
+
+test("Read again says it reads while the read is on its way, and is off till it ends", async () => {
+  const gate = { held: Promise.resolve(), open: () => {} };
+  const { element, close } = await openMission("/m/mission/alone", {
+    missions: [mission("alone", [leg("plan", "done")])],
+    pageFails: 1,
+    pageGate: gate,
+  });
+  const brief = () => element.querySelector("[data-brief]") ?? document.body;
+  const again = () =>
+    brief().querySelector<HTMLButtonElement>("[data-unread] button") ??
+    document.createElement("button");
+  await expect.poll(() => again().textContent, { timeout: 10_000 }).toBe("Read again");
+
+  gate.held = new Promise<void>((open) => {
+    gate.open = open;
+  });
+  await click(again());
+  await expect.poll(() => again().textContent).toBe("Reading…");
+  expect(again().disabled).toBe(true);
+
+  gate.open();
+  await expect.poll(() => named(brief(), "Make a worktree")).toBeDefined();
+  expect(brief().querySelector("[data-unread]")).toBeNull();
+
+  await close();
+});
+
+test("the link back: a failed read reads again by itself; a read with the link down says Mission is out of reach", async () => {
+  const { element, tab, server, close } = await openMission("/m/mission/alone", {
+    missions: [mission("alone", [leg("plan", "done")])],
+    pageFails: 1,
+  });
+  const brief = () => element.querySelector("[data-brief]") ?? document.body;
+  const unread = () => brief().querySelector("[data-unread]")?.textContent ?? "";
+  await expect.poll(unread, { timeout: 10_000 }).toContain("could not read it");
+
+  // the link comes back (the connection counts it): the read goes again, with no tap
+  await act(async () => tab.controller(linkRounds).set(1));
+  await expect.poll(() => named(brief(), "Make a worktree")).toBeDefined();
+
+  // the server gone: the next round's read finds the link down, and says so where the worktree goes
+  await server.close();
+  await act(async () => tab.controller(linkRounds).set(2));
+  await expect
+    .poll(unread)
+    .toContain("Not read: Mission is out of reach. It reads again when the link is back.");
+  expect(brief().textContent).toContain("plan");
 
   await close();
 });
