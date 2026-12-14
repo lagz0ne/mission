@@ -64,6 +64,13 @@ function selfCmd(): string[] {
   selfWhy = "set the config word self to the installed bin";
   return [];
 }
+// mission daemon: the Paseo daemon Mission owns, in its own home (cmds/daemon.ts). The config words daemonHome,
+// daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
+const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
+const daemonHome = (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "home"))).replace(tilde, home);
+// "daemon": "own" points the command line at that daemon; without it, paseoHome names the daemon (Paseo's own, as before)
+const daemonWord = env.MISSION_DAEMON || words.daemon || "";
+if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
 const cfg: Config = {
   projects,
   ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
@@ -75,7 +82,7 @@ const cfg: Config = {
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),
   checkTimeoutRun: String(env.MISSION_CHECK_TIMEOUT_RUN || raw.checkTimeoutRun || 90),
   home,
-  paseoHome: (env.PASEO_HOME || (words.paseoHome ?? "~/.paseo")).replace(tilde, home),
+  paseoHome: env.PASEO_HOME || (daemonWord === "own" ? daemonHome : (words.paseoHome ?? "~/.paseo").replace(tilde, home)),
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,
@@ -93,12 +100,9 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
   service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
   projects: Object.keys(projects),
 };
-// mission daemon: the Paseo daemon Mission owns, in its own home (cmds/daemon.ts). The config words daemonHome,
-// daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
-const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
 if (bad === "" && process.argv[2] === "daemon") {
   const w = {
-    home: (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "home"))).replace(tilde, home),
+    home: daemonHome,
     server: (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home),
     node: (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).replace(tilde, home),
     // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes

@@ -30,7 +30,8 @@ if (old) rmSync(dhome, { recursive: true, force: true });
 // the config of this build, each run: start keeps one that is there
 rmSync(join(dhome, "config.json"), { force: true });
 for (const d of [fakeHome, ledgers]) mkdirSync(d, { recursive: true });
-writeFileSync(cfg, JSON.stringify({ projects: {}, ledgerDir: ledgers, paseoHome: dhome }));
+// "daemon": "own": the command line talks to Mission's daemon (its home from MISSION_DAEMON_HOME), not to a paseoHome
+writeFileSync(cfg, JSON.stringify({ projects: {}, ledgerDir: ledgers, daemon: "own" }));
 const runEnv = { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: dhome, MISSION_DAEMON_SERVER: server };
 let bad = 0;
 const step = (args: string[], code: number, has: string): string => {

@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
+import { spawnSync } from "node:child_process";
+
 import { childEnv, daemonCmd, homeConfig, MARK, nodeOk, PIN, type Ran, RUNNER, type Runner, runNode, USAGE_DAEMON } from "../cmds/daemon.ts";
 
 const world = (version = PIN) => {
@@ -154,6 +156,23 @@ describe("mission daemon", () => {
     const keep = { HOME: "/h", PATH: "/bin", PASEOX: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1",
       CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_CLIENT_CERT: "/c", CLAUDE_CODE_CLIENT_KEY: "/k", ANTHROPIC_API_KEY: "k" };
     expect(childEnv({ ...keep, ...Object.fromEntries(marks.map((m) => [m, "x"])) })).toEqual(keep);
+  });
+  test("the config word daemon: own points the command line at Mission's daemon; left out, at paseoHome as before", () => {
+    const d = mkdtempSync(join(tmpdir(), "mission-switch-")), main = join(import.meta.dir, "..", "cmds", "mission.ts");
+    const go = (conf: object, extra: Record<string, string> = {}) => {
+      writeFileSync(join(d, "config.json"), JSON.stringify({ projects: {}, ledgerDir: join(d, "led"), ...conf }));
+      const r = spawnSync(process.execPath, [main, "doctor"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_DAEMON_HOME: join(d, "dh"), ...extra } });
+      return { code: r.status, err: r.stderr };
+    };
+    // no daemon runs in either: the error names the home it read
+    expect(go({ daemon: "own" }).err).toContain(join(d, "dh", "paseo.pid"));
+    expect(go({}).err).toContain(join(d, ".paseo", "paseo.pid"));
+    expect(go({ paseoHome: join(d, "ph") }).err).toContain(join(d, "ph", "paseo.pid"));
+    // PASEO_HOME still wins, as for the paseo CLI
+    expect(go({ daemon: "own" }, { PASEO_HOME: join(d, "env") }).err).toContain(join(d, "env", "paseo.pid"));
+    const bad = go({ daemon: "mine" });
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain('"daemon" is "own" or left out, not "mine"');
   });
   test("the runner, in a real Node, against a made-up daemon-control", async () => {
     const w = world(), root = join(w.server, "node_modules", "@getpaseo", "server");
