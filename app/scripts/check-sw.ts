@@ -186,7 +186,28 @@ if (!shellText) fails.push("an open of another page with no shell kept no shell"
 if (shellText.includes("data-offline-what")) fails.push("the offline page was kept as the shell");
 
 // With no shell kept, an open whose answer is an error (a 404 here) while "/" is fine keeps the shell all the same.
+// The offline page's timer fetches "/" and reloads, which keeps the shell too: the shell is dropped from the app
+// itself (no timer), once its own open has kept it, and is seen gone right before the open.
+await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
+
+let keptBefore = false;
+
+for (const end = Date.now() + 10000; !keptBefore && Date.now() < end; await Bun.sleep(250)) {
+  keptBefore = await page
+    .evaluate("caches.match('/').then(Boolean)")
+    .then(Boolean)
+    .catch(() => false);
+}
+
 await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
+await Bun.sleep(500);
+
+const goneBefore = await page
+  .evaluate("caches.match('/').then((kept) => !kept)")
+  .then(Boolean)
+  .catch(() => false);
+
+if (!goneBefore) fails.push("the shell was kept again before the open of a missing file");
 
 const missing = await page
   .goto(url + "assets/no-such-file.js", { waitUntil: "load" })
