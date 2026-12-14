@@ -13,11 +13,15 @@ import { UpdateBanner } from "./update-banner";
 // The palette (cmdk and its dialog) is not start code: its file loads on the first ⌘K (skill core/performance).
 const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette })));
 
+/** The strip under a phone's status bar, and installed, a hairline under it (see Frame). */
+export const topStrip = "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
+
 /**
  * The app frame: the Rail (none on a phone), the screen, and the ⌘K palette while it is open. On a phone each screen
  * takes the whole screen, as chat apps do: the missions menu is a swipe or a tap away, and every other screen's bar has
  * the way back to it. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
- * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). A newer build on the server: a line over the
+ * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). Installed, a hairline under that strip: the
+ * window's title over the app has no line of its own, so the bars below looked cut off (the human, 12-14). A newer build on the server: a line over the
  * screen offers it.
  */
 export function Frame({ children }: { children: ReactNode }) {
@@ -25,7 +29,7 @@ export function Frame({ children }: { children: ReactNode }) {
   return (
     <Desk>
       <div className="group/frame flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
-        <div aria-hidden className="h-[env(safe-area-inset-top)] shrink-0 bg-card" />
+        <div aria-hidden data-top-strip className={topStrip} />
         <div className="flex min-h-0 flex-1">
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
