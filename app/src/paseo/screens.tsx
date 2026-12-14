@@ -13,6 +13,7 @@ import { codeFace, codeFaces, faceNames, setCodeFace, setTextFace, textFace, tex
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
+import { BackSwipe } from "@/shell/back-swipe";
 import { ownBuild } from "@/shell/build";
 
 import { approve, revoke } from "./plugins";
@@ -74,7 +75,7 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
   );
   if (!one || !item) return <NotRunning title="Settings" />;
   return (
-    <>
+    <BackSwipe>
       <TopBar>
         <Heading>
           <Link to="/settings" className="font-normal text-muted-foreground hover:text-foreground">
@@ -93,7 +94,7 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
           </Suspense>
         </div>
       </div>
-    </>
+    </BackSwipe>
   );
 }
 
@@ -270,7 +271,7 @@ export function SettingsScreen() {
   const pickCode = useRun(setCodeFace);
 
   return (
-    <>
+    <BackSwipe>
       <TopBar>
         <Heading>Settings</Heading>
       </TopBar>
@@ -352,6 +353,6 @@ export function SettingsScreen() {
           </SettingsSection>
         </div>
       </div>
-    </>
+    </BackSwipe>
   );
 }
