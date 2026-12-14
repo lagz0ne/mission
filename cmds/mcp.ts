@@ -17,10 +17,10 @@ export const CALL_MS = 600_000;
 /** What the server says it is for; a client may put it in the agent's prompt. */
 export const INSTRUCTIONS = "The mission tools: the road, the ledger and the claims of a mission (<project>/<slug>). Start with road. "
   + "Claim a file before you change it. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
-  + "A fact you learn goes on its leg with note. The lead rules of a mission come with the session Mission opens for its lead.";
+  + "A fact you learn goes on its leg with note. Talk to another lead with send. The lead rules of a mission: rules.";
 
 type Prop = { type: "string" | "boolean" | "array"; description: string; enum?: string[]; items?: { type: "string" } };
-interface Tool { name: string; description: string; props: Record<string, Prop>; required: string[]; writes: boolean; argv: (a: Record<string, unknown>) => string[] }
+interface Tool { name: string; description: string; props: Record<string, Prop>; required: string[]; writes: boolean; argv: (a: Record<string, unknown>) => string[]; check?: (a: Record<string, unknown>) => string }
 
 const mission: Prop = { type: "string", description: "the mission, <project>/<slug>" };
 const s = (description: string): Prop => ({ type: "string", description });
@@ -59,9 +59,24 @@ export const TOOLS: Tool[] = [
   { name: "claim", description: "Claim files or folders for a mission before you change them. In a shared checkout a live lead of another mission that claims one refuses it, with whom to ask; in a worktree a claim is a notice, with whom to agree.",
     props: { mission, paths: strs("files or folders") }, required: ["mission", "paths"], writes: true,
     argv: (a) => ["claim", str(a.mission), ...list(a.paths)] },
+  { name: "free", description: "Free the claims of a mission when its work there is shipped: these files or folders, or all of them.",
+    props: { mission, paths: strs("files or folders"), all: { type: "boolean", description: "every claim of the mission" } }, required: ["mission"], writes: true,
+    // a word the command reads as its flag would free them all
+    check: (a) => (a.all === true && list(a.paths).length > 0 ? "give paths or all, not both" : list(a.paths).some((p) => p.startsWith("--")) ? "a path does not start with --" : ""),
+    argv: (a) => ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths))] },
   { name: "who", description: "Who claims a file or folder, and if that lead is live; with no paths, all claims.",
     props: { paths: strs("files or folders, or @paseo-<id>") }, required: [], writes: false,
     argv: (a) => ["who", ...list(a.paths)] },
+  { name: "rules", description: "The lead rules of a mission: how a lead plans, claims, keeps the ledger, asks the human and reports. Read them when you take a mission.",
+    props: { mission }, required: ["mission"], writes: false,
+    argv: (a) => ["rules", str(a.mission)] },
+  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once: the message is queued until that lead's turn ends, and its answer comes later as a message. "
+      + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
+    props: { mission: s("the mission whose lead gets it, <project>/<slug>"), text: s("the message"), ask: { type: "boolean", description: "a reporter's own question, not the human's word" } },
+    required: ["mission", "text"], writes: true,
+    // the command reads this word as its flag
+    check: (a) => (str(a.text) === "--ask" ? "the text cannot be --ask" : ""),
+    argv: (a) => ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : [])] },
 ];
 
 export const toolList = () => TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } }));
@@ -76,7 +91,7 @@ const wrong = (t: Tool, a: Record<string, unknown>): string => {
     if (p.enum && !p.enum.includes(v as string)) return `${k}: one of ${p.enum.join(", ")}`;
   }
   const miss = t.required.filter((k) => a[k] === undefined || a[k] === "" || (Array.isArray(a[k]) && (a[k] as unknown[]).length === 0));
-  return miss.length > 0 ? `missing: ${miss.join(", ")}` : "";
+  return miss.length > 0 ? `missing: ${miss.join(", ")}` : t.check?.(a) ?? "";
 };
 
 export interface Ran { code: number | null; out: string; err: string }

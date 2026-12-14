@@ -26,7 +26,7 @@ await client.connect(new StdioClientTransport({ command: BIN, args: ["mcp"], env
 ok(client.getServerVersion()?.name === "mission", `server: ${JSON.stringify(client.getServerVersion())}`);
 ok((client.getInstructions() ?? "").startsWith("The mission tools"), "instructions");
 const tools = (await client.listTools()).tools.map((t: { name: string }) => t.name);
-ok(tools.join(",") === "road,leg,open,log,close,note,claim,who", `tools: ${tools.join(", ")}`);
+ok(tools.join(",") === "road,leg,open,log,close,note,claim,free,who,rules,send", `tools: ${tools.join(", ")}`);
 const text = (r: any) => r.content.map((c: any) => c.text).join("\n");
 const callT = async (name: string, args: object) => { const r = await client.callTool({ name, arguments: args }); console.log(`     ${name} -> ${r.isError ? "error" : "ok"}: ${text(r).split("\n")[0]}`); return r; };
 ok(!(await callT("open", { mission: "demo/one", stream: "s1", text: "first", check: "false" })).isError, "open");
@@ -39,6 +39,14 @@ ok(text(road) === cliRoad && cliRoad.includes("the build"), "road through the to
 ok(!(await callT("claim", { mission: "demo/one", paths: ["a.ts"] })).isError, "claim");
 ok(text(await callT("who", { paths: ["a.ts"] })).includes("demo/one"), "who");
 ok(!(await callT("close", { mission: "demo/one", stream: "s1", text: "done" })).isError, "close");
+ok(!(await callT("free", { mission: "demo/one", paths: ["a.ts"] })).isError && text(await callT("who", { paths: ["a.ts"] })).includes("free"), "free");
+const rulesT = await callT("rules", { mission: "demo/one" });
+const cliRules = spawnSync(BIN, ["rules", "demo/one"], { env, cwd: proj, encoding: "utf8" }).stdout.replace(/\n+$/, "");
+ok(text(rulesT) === cliRules && cliRules.startsWith("These are your lead rules"), "rules through the tool are the rules of the command");
+// send needs the lead of the other mission, through Paseo: this world has neither, so the command's own error comes back
+const sendT = await callT("send", { mission: "demo/two", text: "hi" });
+const cliSend = spawnSync(BIN, ["send", "demo/two", "hi"], { env, cwd: proj, encoding: "utf8" });
+ok(sendT.isError === true && text(sendT) === (cliSend.stdout + cliSend.stderr).replace(/\n+$/, ""), `send gives what the command gives: ${text(sendT).split("\n")[0]}`);
 ok((await callT("leg", { mission: "demo/one", leg: "build", state: "sideways", what: "x" })).isError === true, "a wrong state is an error");
 ok(text(await callT("note", { mission: "demo/two", leg: "build", text: "found: not mine" })).includes("Your mission is demo/one"), "another mission's ledger is refused");
 const left = (tag: string) => spawnSync("pgrep", ["-f", tag], { encoding: "utf8" }).stdout.trim();
