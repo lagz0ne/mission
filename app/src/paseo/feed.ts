@@ -560,8 +560,11 @@ export const helpersOf = resource({
   factory: ({ part, helpers }) => {
     const listed = [...helpers.get()];
     const known = new Set(listed.map((one) => one.callId).filter(Boolean));
-    // one the daemon ties to no call may be any running call's: it stands for one of those calls
-    const untied = listed.filter((one) => one.status === "running" && !one.callId).length;
+    // one the daemon ties to no call may be any running call's: it stands for one of those calls; a sub-agent's own
+    // sub-agent was launched by no call of the lead's
+    const untied = listed.filter(
+      (one) => one.status === "running" && !one.callId && one.parent === "",
+    ).length;
 
     const all = [...part.get()];
     const said = all.filter(

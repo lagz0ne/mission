@@ -462,3 +462,20 @@ test("an old word on a sub-agent leaves the list in flight free to set it", asyn
   held();
   await live.close();
 });
+
+test("a sub-agent's own sub-agent, tied to no call, does not stand for the lead's running calls", async () => {
+  const fake = fakeDaemon([
+    described("s5", "running", { toolCallId: null, parentSubagentId: "s0" }),
+  ]);
+  const live = await start(fake);
+  live.controller(lines).set(launch(1, "s4", "running"));
+
+  const count = live.resolve(helpersOf({ agent: "a1" }));
+  const held = count.watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+  // s5 runs, and so does the lead's own call for s4, which the daemon does not list
+  await expect.poll(() => count.get()).toBe(2);
+
+  held();
+  await live.close();
+});
