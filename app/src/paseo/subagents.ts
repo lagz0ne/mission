@@ -24,6 +24,8 @@ export type Subagent = {
   status: "running" | "completed" | "failed" | "canceled";
   /** Where it works: its worktree, "" if the daemon does not say. */
   cwd: string;
+  /** When it began, "" if the daemon does not say. */
+  createdAt: string;
   updatedAt: string;
 };
 
@@ -34,7 +36,7 @@ export const subagents = data({
   key: (one: Subagent) => ({ agent: one.agent, id: one.id }),
 });
 
-/** A sub-agent's own timeline, read when its card opens; a member is an open card. */
+/** A sub-agent's own timeline, read when its panel opens, then grown by what the watch tells while it shows. */
 export type SubagentView = {
   agent: string;
   id: string;
@@ -49,6 +51,12 @@ export const subagentViews = data({
   key: (view: SubagentView) => ({ agent: view.agent, id: view.id }),
 });
 
+/** The sub-agent the side panel shows, or showed last while it closes; null before one opens. */
+export const subagentPanel = data<{ agent: string; id: string; open: boolean } | null>({
+  label: "paseo.subagents.panel",
+  initial: null,
+});
+
 /** A sub-agent as the daemon describes it (ProviderSubagentDescriptorPayload). */
 const described = z.object({
   id: z.string(),
@@ -58,6 +66,7 @@ const described = z.object({
   title: z.nullable(z.string()),
   description: z.nullable(z.string()),
   status: z.enum(["running", "completed", "failed", "canceled"]),
+  createdAt: z.optional(z.string()),
   updatedAt: z.string(),
   toolCallId: z.nullable(z.string()),
   cwd: z.optional(z.nullable(z.string())),
@@ -68,13 +77,21 @@ const described = z.object({
 const listed = z.object({ subagents: z.array(described) });
 
 /**
- * A change the daemon tells: a sub-agent that came or changed, or one it forgot (a rewind past its Agent call). Its
- * timeline items (kind "timeline") are read when a card opens.
+ * A change the daemon tells: a sub-agent that came or changed, an item of its timeline (kept while its panel shows), or
+ * one it forgot (a rewind past its Agent call).
  */
 const told = z.object({
   type: z.literal("agent.provider_subagents.update"),
   payload: z.union([
     z.object({ kind: z.literal("upsert"), subagent: described }),
+    z.object({
+      kind: z.literal("timeline"),
+      parentAgentId: z.string(),
+      subagentId: z.string(),
+      item: z.custom<TimelineItem>(),
+      timestamp: z.string(),
+      seq: z.number(),
+    }),
     z.object({ kind: z.literal("remove"), parentAgentId: z.string(), subagentId: z.string() }),
   ]),
 });
@@ -89,8 +106,15 @@ const page = z.object({
 /** A list the daemon has not answered in this long is given up, so the next one can go. */
 const deadline = 15_000;
 
-/** A card reads at most this many of the sub-agent's newest items. */
+/** A panel reads at most this many of the sub-agent's newest items. */
 const newest = 80;
+
+/** A panel keeps at most this many of them, as more come. */
+const most = 200;
+
+/** A row of a sub-agent's timeline, as the chat draws a line. */
+type Row = { seq: number; timestamp: string; item: TimelineItem };
+
 
 /** What the chat keeps of a sub-agent the daemon describes. */
 export const subagentEntry = operation({
@@ -106,6 +130,7 @@ export const subagentEntry = operation({
     subtitle: one.subtitle ?? "",
     status: one.status,
     cwd: one.cwd ?? "",
+    createdAt: one.createdAt ?? "",
     updatedAt: one.updatedAt,
   }),
 });
@@ -156,19 +181,72 @@ export const loadSubagents = operation({
   },
 });
 
-/** A sub-agent the daemon forgot: it leaves the store, and its card's timeline goes. */
+/** A sub-agent the daemon forgot: it leaves the store, its timeline goes, and its panel closes. */
 export const dropSubagent = operation({
   label: "paseo.subagents.drop",
-  depends: { all: subagents.controller, views: subagentViews.controller },
-  run: ({ all, views }, { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>) => {
+  depends: {
+    all: subagents.controller,
+    views: subagentViews.controller,
+    panel: subagentPanel.controller,
+  },
+  run: (
+    { all, views, panel },
+    { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
+  ) => {
     all.delete({ agent, id });
     views.delete({ agent, id });
+    const shown = panel.get();
+    if (shown?.open && shown.agent === agent && shown.id === id) {
+      panel.set({ ...shown, open: false });
+    }
+  },
+});
+
+/** A sub-agent's lines with those that came: one it has changes in place, the rest in order; the newest are kept. */
+const mergeLines = operation({
+  label: "paseo.subagents.merge",
+  run: (
+    _,
+    { input: { kept, came } }: Operation.Ctx<{ kept: readonly Line[]; came: readonly Line[] }>,
+  ) => {
+    const all = new Map(kept.map((one) => [one.id, one]));
+    for (const one of came) all.set(one.id, one);
+    return [...all.values()].sort((a, b) => a.at - b.at).slice(-most);
+  },
+});
+
+/** A row of a sub-agent's timeline, as a line of its own (`agent` is the sub-agent). */
+const lineOf = operation({
+  label: "paseo.subagents.lineOf",
+  run: (_, { input: { id, row } }: Operation.Ctx<{ id: string; row: Row }>): Line => ({
+    agent: id,
+    id: String(row.seq),
+    at: row.seq,
+    item: row.item,
+    phase: "complete",
+    time: row.timestamp,
+  }),
+});
+
+/** A line the watch told of a sub-agent: its timeline takes it while its panel shows (or is read); else it is unseen. */
+export const showSubagentLine = operation({
+  label: "paseo.subagents.line",
+  depends: { views: subagentViews.controller, merge: mergeLines },
+  run: (
+    { views, merge },
+    { input: { agent, line } }: Operation.Ctx<{ agent: string; line: Line }>,
+  ) => {
+    const view = views.of({ agent, id: line.agent }).get();
+    if (!view) return { kind: "unseen" } as const;
+
+    views.set({ ...view, lines: merge.run({ input: { kept: view.lines, came: [line] } }) });
+    return { kind: "shown" } as const;
   },
 });
 
 /**
  * A change the daemon told: a sub-agent of this lead is kept, or leaves; a word older than the one kept stays out
- * (stale); anything else is not this lead's.
+ * (stale); an item of its timeline goes to its panel; anything else is not this lead's.
  */
 export const takeSubagent = operation({
   label: "paseo.subagents.take",
@@ -177,21 +255,30 @@ export const takeSubagent = operation({
     entry: subagentEntry,
     newer: keptNewer,
     drop: dropSubagent,
+    line: showSubagentLine,
+    toLine: lineOf,
     all: subagents.controller,
   },
-  run: ({ entry, newer, drop, all }, { input: { agent, message } }) => {
+  run: ({ entry, newer, drop, line, toLine, all }, { input: { agent, message } }) => {
     const read = told.safeParse(message);
     if (!read.success) return { kind: "other" } as const;
 
     const said = read.data.payload;
+    const lead = said.kind === "upsert" ? said.subagent.parentAgentId : said.parentAgentId;
+    if (lead !== agent) return { kind: "other" } as const;
+
     switch (said.kind) {
       case "remove":
-        if (said.parentAgentId !== agent) return { kind: "other" } as const;
         drop.run({ input: { agent, id: said.subagentId } });
         return { kind: "removed", id: said.subagentId } as const;
+      case "timeline": {
+        const shown = line.run({
+          input: { agent, line: toLine.run({ input: { id: said.subagentId, row: said } }) },
+        });
+        return { kind: "timeline", id: said.subagentId, shown: shown.kind === "shown" } as const;
+      }
       case "upsert": {
         const one = said.subagent;
-        if (one.parentAgentId !== agent) return { kind: "other" } as const;
         if (newer.run({ input: { kept: all.of({ agent, id: one.id }).get(), one } })) {
           return { kind: "stale", id: one.id } as const;
         }
@@ -203,47 +290,114 @@ export const takeSubagent = operation({
   },
 });
 
-/** Opens a sub-agent's card to its timeline, read from the daemon now; open, it closes. */
-export const openSubagent = operation({
-  label: "paseo.subagents.open",
+/** A sub-agent's newest timeline items, read from the daemon now, as its lines. */
+const readSubagent = operation({
+  label: "paseo.subagents.read",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { call: bridge.api["daemon.call"], views: subagentViews.controller },
-  run: async ({ call, views }, { input: { agent, id } }) => {
-    if (views.of({ agent, id }).get()) {
-      views.delete({ agent, id });
-      return { kind: "closed" } as const;
-    }
-
-    views.set({ agent, id, state: "reading", error: "", lines: [] });
+  depends: { call: bridge.api["daemon.call"], toLine: lineOf },
+  run: async ({ call, toLine }, { input: { agent, id } }) => {
     const answer = await call.run({
       input: {
         method: "fetchProviderSubagentTimeline",
         args: [agent, id, { direction: "tail", limit: newest }],
       },
     });
-    // closed while it read: it stays closed
-    if (!views.of({ agent, id }).get()) return { kind: "closed" } as const;
+    if (answer.kind === "failed") return { kind: "failed", error: answer.error } as const;
 
-    const read = answer.kind === "done" ? page.safeParse(answer.value) : undefined;
-    if (!read?.success) {
-      const error =
-        answer.kind === "failed"
-          ? answer.error
-          : "Paseo gave the timeline in a shape Mission does not read";
-      views.set({ agent, id, state: "failed", error, lines: [] });
-      return { kind: "failed", error } as const;
+    const read = page.safeParse(answer.value);
+    if (!read.success) {
+      return {
+        kind: "failed",
+        error: "Paseo gave the timeline in a shape Mission does not read",
+      } as const;
     }
 
-    const lines = read.data.rows.map((row) => ({
-      agent: id,
-      id: String(row.seq),
-      at: row.seq,
-      item: row.item,
-      phase: "complete" as const,
-      time: row.timestamp,
-    }));
+    const lines = read.data.rows.map((row) => toLine.run({ input: { id, row } }));
+    return { kind: "read", lines } as const;
+  },
+});
+
+/**
+ * The side panel on this sub-agent, open: what it showed before (none, another one, this one open or closed). Another
+ * one's timeline goes.
+ */
+const showPanel = operation({
+  label: "paseo.subagents.show",
+  depends: { panel: subagentPanel.controller, views: subagentViews.controller },
+  run: (
+    { panel, views },
+    { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
+  ) => {
+    const before = panel.get();
+    panel.set({ agent, id, open: true });
+    if (!before) return "none" as const;
+    if (before.agent === agent && before.id === id) return before.open ? "open" : "closed";
+
+    views.delete({ agent: before.agent, id: before.id });
+    return "other" as const;
+  },
+});
+
+/** Whether the side panel shows this sub-agent now. */
+const panelOn = operation({
+  label: "paseo.subagents.on",
+  depends: { panel: subagentPanel.controller },
+  run: ({ panel }, { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>) => {
+    const shown = panel.get();
+    return shown?.open === true && shown.agent === agent && shown.id === id;
+  },
+});
+
+/**
+ * Opens the side panel on a sub-agent, its timeline read from the daemon now; the one it showed before goes. Shown
+ * already, it stays as it is; closed while it read, it stays closed.
+ */
+export const openSubagent = operation({
+  label: "paseo.subagents.open",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: {
+    views: subagentViews.controller,
+    show: showPanel,
+    on: panelOn,
+    read: readSubagent,
+    merge: mergeLines,
+  },
+  run: async ({ views, show, on, read, merge }, { input: { agent, id } }) => {
+    const view = views.of({ agent, id }).get();
+    const was = show.run({ input: { agent, id } });
+    if (was === "open" && view && view.state !== "failed") return { kind: "shown" } as const;
+
+    views.set({ agent, id, state: "reading", error: "", lines: [] });
+    const answer = await read.run({ input: { agent, id } });
+    // closed, or moved to another, while it read: its timeline goes
+    const kept = views.of({ agent, id }).get();
+    if (!kept || !on.run({ input: { agent, id } })) {
+      views.delete({ agent, id });
+      return { kind: "closed" } as const;
+    }
+
+    if (answer.kind === "failed") {
+      views.set({ agent, id, state: "failed", error: answer.error, lines: [] });
+      return { kind: "failed", error: answer.error } as const;
+    }
+
+    // what the watch told while it read is newer than the read
+    const lines = merge.run({ input: { kept: answer.lines, came: kept.lines } });
     views.set({ agent, id, state: "read", error: "", lines });
     return { kind: "opened", count: lines.length } as const;
+  },
+});
+
+/** Closes the side panel; the timeline it showed stays while the panel goes, and leaves when another opens. */
+export const closeSubagent = operation({
+  label: "paseo.subagents.close",
+  depends: { panel: subagentPanel.controller },
+  run: ({ panel }) => {
+    const shown = panel.get();
+    if (!shown?.open) return { kind: "none" } as const;
+
+    panel.set({ ...shown, open: false });
+    return { kind: "closed" } as const;
   },
 });
 
@@ -317,6 +471,7 @@ export const watchSubagents = resource({
         switch (answer.kind) {
           case "other":
           case "stale":
+          case "timeline":
             return;
           case "taken":
           case "removed":

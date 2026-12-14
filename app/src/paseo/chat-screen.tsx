@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { lazyRouteComponent, Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
   Archive,
@@ -33,9 +33,24 @@ import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
 import { approve } from "./plugins";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
+import { subagentPanel } from "./subagents";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
-// The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
+// The chat loads with its route. A plugin's blocks load the plugin runtime, and only then. A sub-agent's side panel
+// loads when one first opens.
+
+/** One sub-agent's timeline beside the chat; TanStack's lazy draws at once once loaded (React.lazy waits 300 ms). */
+const SubagentPanel = lazyRouteComponent(() => import("./subagent-panel"), "SubagentPanel");
+
+/** The sub-agent panel of this chat, once one opened here: it stays, so it can close in its own motion. */
+function SubagentSheet({ agent }: { agent: string }) {
+  const here = useData(subagentPanel, (shown) => shown?.agent === agent);
+  return here ? (
+    <Suspense fallback={null}>
+      <SubagentPanel agent={agent} />
+    </Suspense>
+  ) : null;
+}
 
 const dots: Record<string, string> = {
   running: "bg-leg-now",
@@ -225,6 +240,7 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
       </div>
       {dock}
       <Composer agent={agent} />
+      <SubagentSheet agent={agent} />
     </>
   );
 }

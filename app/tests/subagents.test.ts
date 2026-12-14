@@ -4,10 +4,12 @@ import { expect, test, vi } from "vite-plus/test";
 import type { Link } from "@/paseo/bridge.server";
 import { helpersOf, lines, order, type Line } from "@/paseo/feed";
 import {
+  closeSubagent,
   loadSubagents,
   openSubagent,
   takeSubagent,
   subagentOf,
+  subagentPanel,
   subagents,
   subagentViews,
   watchSubagents,
@@ -47,6 +49,7 @@ const kept = (id: string, status: string) => ({
   subtitle: "Explore",
   status,
   cwd: `/wt/${id}`,
+  createdAt: "2026-12-14T10:00:00Z",
   updatedAt: "2026-12-14T10:01:00Z",
 });
 
@@ -233,29 +236,41 @@ test("the sub-agents that run count, also those sent to the background", async (
   await live.close();
 });
 
-test("Open reads the sub-agent's timeline on demand; again, it closes; a refusal says why", async () => {
+test("Open shows the sub-agent's timeline in the panel, read now; Close hides it; a refusal says why", async () => {
   const live = await start(fakeDaemon([described("s1", "running")]));
   const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
+  const panel = () => live.resolve(subagentPanel);
 
+  expect(await live.run(closeSubagent)).toEqual({ kind: "none" });
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
     kind: "opened",
     count: 2,
   });
+  expect(panel()).toEqual({ agent: "a1", id: "s1", open: true });
   expect(view.get()?.state).toBe("read");
   expect(view.get()?.lines.map((one) => `${one.agent} ${one.id} ${one.item.type}`)).toEqual([
     "s1 1 user_message",
     "s1 2 assistant_message",
   ]);
-
+  // shown already: it stays as it is
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
-    kind: "closed",
+    kind: "shown",
   });
-  expect(view.get()).toBeUndefined();
+
+  expect(await live.run(closeSubagent)).toEqual({ kind: "closed" });
+  expect(panel()).toEqual({ agent: "a1", id: "s1", open: false });
+  // open again: read again
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
 
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s2" } })).toEqual({
     kind: "failed",
     error: "no fetchProviderSubagentTimeline here",
   });
+  expect(panel()).toEqual({ agent: "a1", id: "s2", open: true });
+  expect(view.get()).toBeUndefined();
   expect(live.resolve(subagentViews.of({ agent: "a1", id: "s2" })).get()).toMatchObject({
     state: "failed",
     error: "no fetchProviderSubagentTimeline here",
@@ -281,6 +296,7 @@ test("a sub-agent the daemon removes leaves the store, and its open card closes"
   fake.emit({ kind: "remove", parentAgentId: "a1", subagentId: "s1" });
   await expect.poll(() => [...mine.get()].map((one) => one.id)).toEqual(["s2"]);
   expect(live.resolve(subagentViews.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
+  expect(live.resolve(subagentPanel)).toEqual({ agent: "a1", id: "s1", open: false });
 
   held();
   await live.close();
@@ -311,6 +327,30 @@ test("each word of the daemon on a sub-agent: kept, removed, older than what is 
   expect(await said({ kind: "remove", parentAgentId: "a2", subagentId: "s9" })).toEqual({
     kind: "other",
   });
+  expect(
+    await said({
+      kind: "timeline",
+      parentAgentId: "a1",
+      subagentId: "s9",
+      provider: "claude",
+      item: { type: "assistant_message", text: "hi" },
+      timestamp: "t1",
+      seq: 1,
+      epoch: "e",
+    }),
+  ).toEqual({ kind: "timeline", id: "s9", shown: false });
+  expect(
+    await said({
+      kind: "timeline",
+      parentAgentId: "a2",
+      subagentId: "s9",
+      provider: "claude",
+      item: { type: "assistant_message", text: "hi" },
+      timestamp: "t1",
+      seq: 1,
+      epoch: "e",
+    }),
+  ).toEqual({ kind: "other" });
   await live.close();
 });
 
@@ -393,9 +433,7 @@ test("a card closed while its timeline is read stays closed", async () => {
 
   const reading = live.run(openSubagent, { input: { agent: "a1", id: "s3" } });
   await expect.poll(() => view.get()?.state).toBe("reading");
-  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s3" } })).toEqual({
-    kind: "closed",
-  });
+  expect(await live.run(closeSubagent)).toEqual({ kind: "closed" });
   fake.release();
   expect(await reading).toEqual({ kind: "closed" });
   expect(view.get()).toBeUndefined();
@@ -505,6 +543,59 @@ test("a list the daemon does not answer by its deadline is given up, and asked a
   } finally {
     vi.useRealTimers();
   }
+
+  held();
+  await live.close();
+});
+
+test("while a sub-agent's panel shows, its timeline grows by what the watch tells", async () => {
+  const fake = fakeDaemon([described("s1", "running"), described("s3", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(2);
+  const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
+  const told = (seq: number, text: string, more: object = {}) =>
+    fake.emit({
+      kind: "timeline",
+      parentAgentId: "a1",
+      subagentId: "s1",
+      provider: "claude",
+      item: { type: "assistant_message", text },
+      timestamp: `t${seq}`,
+      seq,
+      epoch: "e",
+      ...more,
+    });
+
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+  told(3, "Still looking");
+  await expect.poll(() => view.get()?.lines.map((one) => one.id)).toEqual(["1", "2", "3"]);
+  // the same row again, grown: it changes in place; another lead's word is not this one's
+  told(3, "Still looking, in app/");
+  told(4, "not mine", { parentAgentId: "a2" });
+  await expect
+    .poll(() => view.get()?.lines.at(-1)?.item)
+    .toMatchObject({ text: "Still looking, in app/" });
+  expect(view.get()?.lines.map((one) => `${one.agent} ${one.id} ${one.time}`)).toEqual([
+    "s1 1 t1",
+    "s1 2 t2",
+    "s1 3 t3",
+  ]);
+
+  // words that come while the timeline is read are kept with what the read gives
+  const s3 = live.resolve(subagentViews.of({ agent: "a1", id: "s3" }));
+  const reading = live.run(openSubagent, { input: { agent: "a1", id: "s3" } });
+  await expect.poll(() => s3.get()?.state).toBe("reading");
+  told(5, "Begun", { subagentId: "s3" });
+  await expect.poll(() => s3.get()?.lines.length).toBe(1);
+  fake.release();
+  expect(await reading).toEqual({ kind: "opened", count: 1 });
+  expect(s3.get()?.lines.map((one) => one.id)).toEqual(["5"]);
+  // the panel shows one sub-agent: s1's timeline went when s3's opened
+  expect(view.get()).toBeUndefined();
 
   held();
   await live.close();
