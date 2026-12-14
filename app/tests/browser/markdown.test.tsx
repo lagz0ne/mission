@@ -125,6 +125,34 @@ test("a reply streams past a closed fence, and into a fence still open, as it dr
   }
 });
 
+test("a tilde fence, an indented one, a longer close and a CRLF reply stream as they draw whole", async () => {
+  const texts = [
+    "a\n\n  ~~~\nx\n  ~~~~\n\nb\n\nc",
+    "a\n\n~~~~~\nx\n~~~\n\nstill inside\n\nmore",
+    "a\r\n\r\n```ts\r\nx\r\n```\r\n\r\nb\r\n\r\n- c\r\n\r\nd",
+  ];
+  const pres: number[] = [];
+  for (const text of texts) {
+    const once = await drawn(text);
+    const whole = once.host.innerHTML;
+    pres.push(once.host.querySelectorAll("pre").length);
+    await once.close();
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    for (let at = 1; at <= text.length; at++) {
+      await act(async () => root.render(<Markdown>{text.slice(0, at)}</Markdown>));
+    }
+
+    expect(host.innerHTML).toBe(whole);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+
+  expect(pres).toEqual([1, 1, 1]);
+});
+
 test("two replies drawn in turn, and a text changed in its middle, draw as they do whole", async () => {
   const first = "One.\n\n- a\n\n- b\n\nTwo.\n\n```ts\nconst a = 1;\n```\n\nThree.";
   const second = "> quote\n\n1. one\n\n1. two\n\n    code\n\nEnd.";
