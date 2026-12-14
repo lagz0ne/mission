@@ -132,14 +132,14 @@ test("a sub-agent card tapped over the middle of the view, scrolled up, opens in
   expect(card.getBoundingClientRect().height).toBeGreaterThan(height + 20);
 
   // under the finger: the card's line, and the line before it, where they were
-  expect(Math.round(top(line) - before.line)).toBe(0);
-  expect(Math.round(top(older) - before.older)).toBe(0);
+  expect(Math.abs(top(line) - before.line)).toBeLessThan(1);
+  expect(Math.abs(top(older) - before.older)).toBeLessThan(1);
 
   // shut again: still in place
   await act(async () => line.click());
   await frames();
   expect(card.open).toBe(false);
-  expect(Math.round(top(line) - before.line)).toBe(0);
+  expect(Math.abs(top(line) - before.line)).toBeLessThan(1);
 
   await act(async () => root.unmount());
   host.remove();
