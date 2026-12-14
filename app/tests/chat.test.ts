@@ -541,8 +541,8 @@ test("a compaction that ended shows once; a call Paseo still marks running says 
   expect(compaction?.item).toMatchObject({ type: "compaction", status: "completed" });
 
   // the call before the compaction ended with its run; the one at the end still runs
-  expect(live.resolve(stepsOf({ agent: "a1", ids: "30" })).get()).toBe("1 steps · Bash");
-  expect(live.resolve(stepsOf({ agent: "a1", ids: "35" })).get()).toBe("1 steps · Bash · running");
+  expect(live.resolve(stepsOf({ agent: "a1", ids: "30" })).get()).toBe("1 step · Bash");
+  expect(live.resolve(stepsOf({ agent: "a1", ids: "35" })).get()).toBe("1 step · Bash · running");
 
   chat.release();
   await live.close();

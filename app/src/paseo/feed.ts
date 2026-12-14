@@ -469,78 +469,132 @@ export const follow = resource({
   },
 });
 
-/** The agent's steps between its words: two or more in a row fold into one line of the chat. */
-const steps = new Set<TimelineItem["type"]>(["tool_call", "reasoning"]);
+/** The agent's steps between its words: a run of them is one line of the chat, from its first step on. */
+const steps = new Set<string>(["tool_call", "reasoning"]);
 
 /**
- * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
- * lines; the ids of a run of steps are joined by commas, and the chat draws the run as one line.
+ * A chat's lines as their order, the steps' runs and the sub-agents need them, one line each: its id, sequence number,
+ * type, and for a tool call its name, state, whether it launched a sub-agent, and its call id. A chunk of a reply or a
+ * call's output leaves this text the same, so what reads it does not run again (Tinker stops at an equal value).
  */
-export const order = resource({
-  label: "paseo.chat.order",
+export const outline = resource({
+  label: "paseo.chat.outline",
+  config: { agent: agentId.required },
+  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
+  factory: ({ part }) =>
+    [...part.get()]
+      .sort((a, b) => a.at - b.at)
+      .map((line) => {
+        const item = line.item;
+        const call =
+          item.type === "tool_call"
+            ? [item.name, item.status, item.detail.type === "sub_agent" ? "1" : "", item.callId]
+            : [];
+        return [line.id, String(line.at), item.type, ...call].join("\x1f");
+      })
+      .join("\x1e"),
+});
+
+/** One line of the outline. */
+export type Mark = {
+  id: string;
+  at: number;
+  type: string;
+  name: string;
+  status: string;
+  sub: boolean;
+  call: string;
+};
+
+/** The outline read back into its lines; it builds again only when the outline changes. */
+export const marksOf = resource({
+  label: "paseo.chat.marks",
+  config: { agent: agentId.required },
+  depends: (c) => ({ text: outline({ agent: c.agent }) }),
+  factory: ({ text }): readonly Mark[] =>
+    text
+      .get()
+      .split("\x1e")
+      .filter(Boolean)
+      .map((row) => {
+        const [id = "", at = "", type = "", name = "", status = "", sub = "", call = ""] =
+          row.split("\x1f");
+        return { id, at: Number(at), type, name, status, sub: sub === "1", call };
+      }),
+});
+
+/**
+ * A chat's runs in order, as one text: spaces part them; a run of steps starts with "~" and its ids are joined by
+ * commas. The chat draws a run of steps as one line from its first step on, keyed by that step: a second step joins the
+ * same line, which stays where it is, open or shut.
+ */
+export const runs = resource({
+  label: "paseo.chat.runs",
   config: { agent: agentId.required },
   depends: (c) => ({
-    part: lines.where({ agent: c.agent }),
+    marks: marksOf({ agent: c.agent }),
     helpers: subagents.where({ agent: c.agent }),
   }),
-  factory: ({ part, helpers }) => {
+  factory: ({ marks, helpers }) => {
     // A call that launched a sub-agent does not fold: its card shows under it (the human, 12-14: "Subagents dont seem
     // to show up on chat view"). Paseo marks it a sub_agent call, or the daemon names it in the lead's sub-agents.
     const launched = new Set([...helpers.get()].map((one) => one.callId).filter(Boolean));
-    const launches = new Set(
-      [...part.get()].flatMap((line) =>
-        line.item.type === "tool_call" &&
-        (line.item.detail.type === "sub_agent" || launched.has(line.item.callId))
-          ? [line.id]
-          : [],
-      ),
-    );
-
-    return [...part.get()]
-      .sort((a, b) => a.at - b.at)
-      .reduce<{ step: boolean; ids: string[] }[]>((runs, line) => {
-        const step = steps.has(line.item.type) && !launches.has(line.id);
-        const last = runs.at(-1);
+    return marks
+      .get()
+      .reduce<{ step: boolean; ids: string[] }[]>((all, mark) => {
+        const step = steps.has(mark.type) && !mark.sub && !launched.has(mark.call);
+        const last = all.at(-1);
         if (step && last?.step) {
-          last.ids.push(line.id);
+          last.ids.push(mark.id);
         } else {
-          runs.push({ step, ids: [line.id] });
+          all.push({ step, ids: [mark.id] });
         }
 
-        return runs;
+        return all;
       }, [])
-      .map((run) => run.ids.join(","))
+      .map((run) => (run.step ? "~" : "") + run.ids.join(","))
       .join(" ");
   },
 });
 
+/**
+ * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
+ * lines; the ids of a run of steps are joined by commas.
+ */
+export const order = resource({
+  label: "paseo.chat.order",
+  config: { agent: agentId.required },
+  depends: (c) => ({ all: runs({ agent: c.agent }) }),
+  factory: ({ all }) => all.get().replaceAll("~", ""),
+});
+
 const runIds = tag<string>({ label: "paseo.chat.run" });
 
-/** A run of steps in a few words: how many, its tools by how often, and whether one still runs. */
+/**
+ * A run of steps in a few words: how many, its tools in the order they first came (a new step never reorders them),
+ * and whether one still runs. A run of thinking alone says so.
+ */
 export const stepsOf = resource({
   label: "paseo.chat.steps",
   config: { agent: agentId.required, ids: runIds.required },
-  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
-  factory: ({ part }, { config }) => {
+  depends: (c) => ({ marks: marksOf({ agent: c.agent }) }),
+  factory: ({ marks }, { config }) => {
     const ids = new Set(config.ids.split(","));
-    const all = [...part.get()];
-    const mine = all.filter((line) => ids.has(line.id));
-    const calls = mine.flatMap((line) => (line.item.type === "tool_call" ? [line.item] : []));
+    const all = marks.get();
+    const mine = all.filter((mark) => ids.has(mark.id));
+    const calls = mine.filter((mark) => mark.type === "tool_call");
+
     // Something came after the run: it has ended, though Paseo may still mark a call running (one sent to the
     // background, one cut by a compaction), so it says "running" no more.
-    const end = Math.max(...mine.map((line) => line.at));
-    const ended = all.some((line) => line.at > end);
-    const counts = new Map<string, number>();
-    for (const call of calls) {
-      counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
-    }
+    const end = Math.max(...mine.map((mark) => mark.at));
+    const ended = all.some((mark) => mark.at > end);
 
-    const names = [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+    const names = [...new Set(calls.map((call) => call.name))];
     const more = names.length > 3 ? ` +${names.length - 3}` : "";
     const busy = !ended && calls.some((call) => call.status === "running") ? "running" : "";
-    return [`${ids.size} steps`, names.slice(0, 3).join(", ") + more, busy]
-      .filter(Boolean)
-      .join(" · ");
+    const tools = names.length ? names.slice(0, 3).join(", ") + more : "Thinking";
+    const count = `${ids.size} step${ids.size === 1 ? "" : "s"}`;
+    return [count, tools, busy].filter(Boolean).join(" · ");
   },
 });
 
@@ -553,11 +607,11 @@ export const helpersOf = resource({
   label: "paseo.chat.helpers",
   config: { agent: agentId.required },
   depends: (c) => ({
-    part: lines.where({ agent: c.agent }),
+    marks: marksOf({ agent: c.agent }),
     helpers: subagents.where({ agent: c.agent }),
     watch: watchSubagents({ agent: c.agent }),
   }),
-  factory: ({ part, helpers }) => {
+  factory: ({ marks, helpers }) => {
     const listed = [...helpers.get()];
     const known = new Set(listed.map((one) => one.callId).filter(Boolean));
     // one the daemon ties to no call may be any running call's: it stands for one of those calls; a sub-agent's own
@@ -566,18 +620,18 @@ export const helpersOf = resource({
       (one) => one.status === "running" && !one.callId && one.parent === "",
     ).length;
 
-    const all = [...part.get()];
+    const all = marks.get();
     const said = all.filter(
-      (line) => line.item.type === "assistant_message" || line.item.type === "user_message",
+      (mark) => mark.type === "assistant_message" || mark.type === "user_message",
     );
-    const since = Math.max(-1, ...said.map((line) => line.at));
+    const since = Math.max(-1, ...said.map((mark) => mark.at));
     const unlisted = all.filter(
-      (line) =>
-        line.at > since &&
-        line.item.type === "tool_call" &&
-        line.item.status === "running" &&
-        line.item.detail.type === "sub_agent" &&
-        !known.has(line.item.callId),
+      (mark) =>
+        mark.at > since &&
+        mark.type === "tool_call" &&
+        mark.status === "running" &&
+        mark.sub &&
+        !known.has(mark.call),
     );
 
     const running = listed.filter((one) => one.status === "running").length;
