@@ -16,7 +16,7 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { making } from "@/board/new-mission";
+import { making, newMission, waitStep } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -124,7 +124,7 @@ const api = board.api({
 });
 
 /** The stand-in server with one mission, and a tab with the New mission button at "/"; its clock is the test's. */
-async function mount() {
+async function mount(more: ReturnType<typeof preset>[] = []) {
   const fake = fakeLink([], false);
   const paseoSide = serverSide(fake.link);
   const server = await createScope({
@@ -159,7 +159,7 @@ async function mount() {
       shell(),
       backend,
     ],
-    presets: [preset(backend.daemon, async () => daemon)],
+    presets: [preset(backend.daemon, async () => daemon), ...more],
   }).ready;
 
   const root = createRootRoute({ component: NewMission });
@@ -412,6 +412,42 @@ test("an old lead of the same mission in Paseo's list does not pass the lead ste
   // the new lead: both steps pass, and the mission opens
   fake.tell({ kind: "upsert", entry: lead("again") });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/again");
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a create that throws after it starts fails its step with what happened, and Start comes back", async () => {
+  // the wait for a step breaks
+  const { server, tab, element, page } = await mount([
+    preset(waitStep, () => Promise.reject(new Error("the wait broke"))),
+  ]);
+  const why = () => {
+    const said = tab.controller(making).get()?.said;
+    return said?.kind === "failed" ? said.why : "";
+  };
+
+  // a slug the contract refuses: the call fails before it goes out
+  const refused = await tab.run(newMission, {
+    input: { project: "mission", slug: "Bad Slug", goal: "a goal" },
+  });
+  expect(refused.kind).toBe("failed");
+  expect(why()).toContain("mission new did not run");
+
+  // mission new ran, and the wait for its lead throws: that step fails, with what happened
+  const out = await tab.run(newMission, {
+    input: { project: "mission", slug: "broke", goal: "a goal" },
+  });
+  expect(out.kind).toBe("failed");
+  expect(tab.controller(making).get()?.failed).toBe(true);
+  expect(why()).toContain("The create stopped: the wait broke");
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(steps).toEqual(["new done", "lead failed", "board later"]);
+  expect(button("Start")?.disabled).toBe(false);
 
   await act(async () => page.unmount());
   element.remove();

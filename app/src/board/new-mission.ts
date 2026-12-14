@@ -104,7 +104,7 @@ const stepTo = operation({
  * so an old lead of the same mission does not pass it), or its ledger on the board. After slowMs it says the step
  * is slow, and waits on. Let go when another mission is being made, or none (Open anyway).
  */
-const waitStep = operation({
+export const waitStep = operation({
   label: "board.makeWait",
   input: z.object({
     project: z.string(),
@@ -119,32 +119,34 @@ const waitStep = operation({
   },
   run: ({ agents, rows, making }, { input, clock }) => {
     const { project, slug } = input;
-    const seen = () =>
-      input.step === "lead"
-        ? agents
-            .get()
-            .some(
-              (one) =>
-                one.labels.role === "lead" &&
-                one.labels.project === project &&
-                one.labels.mission === slug &&
-                !input.known.includes(one.id),
-            )
-        : rows.get().some((one) => one.project === project && one.slug === slug && !one.retired);
-    const mine = () => {
-      const now = making.get();
-      return now !== null && now.project === project && now.slug === slug;
-    };
     const late = new AbortController();
     return new Promise<{ kind: "seen" } | { kind: "let go" }>((done) => {
       const stops: (() => void)[] = [];
       const look = () => {
-        const out = !mine()
+        const now = making.get();
+        // still the mission being made, and the step seen
+        const mine = now !== null && now.project === project && now.slug === slug;
+        const seen =
+          input.step === "lead"
+            ? agents
+                .get()
+                .some(
+                  (one) =>
+                    one.labels.role === "lead" &&
+                    one.labels.project === project &&
+                    one.labels.mission === slug &&
+                    !input.known.includes(one.id),
+                )
+            : rows
+                .get()
+                .some((one) => one.project === project && one.slug === slug && !one.retired);
+        const out = !mine
           ? ({ kind: "let go" } as const)
-          : seen()
+          : seen
             ? ({ kind: "seen" } as const)
             : null;
         if (!out || late.signal.aborted) return;
+
         late.abort();
         stops.forEach((stop) => stop());
         done(out);
@@ -161,7 +163,9 @@ const waitStep = operation({
       clock.sleep(slowMs, late.signal).then(
         () => {
           const now = making.get();
-          if (now && mine()) making.set({ ...now, slow: true });
+          if (now && now.project === project && now.slug === slug) {
+            making.set({ ...now, slow: true });
+          }
         },
         () => undefined,
       );
@@ -171,38 +175,16 @@ const waitStep = operation({
 });
 
 /**
- * Runs `mission new`, and says what it said with the mission it made. Then it waits for its lead in Paseo and its
- * ledger on the board; ready, the dialog shuts and its chat opens, if the dialog is still open.
+ * Runs `mission new` and says what it said; a call that breaks, or no answer in newMs, is a failed run too, so Start
+ * comes back.
  */
-export const newMission = operation({
-  label: "board.newMission",
+const runNew = operation({
+  label: "board.runNew",
   input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
-  depends: {
-    life: board.api["mission.run"],
-    open: newOpen.controller,
-    making: making.controller,
-    agents: agents.controller,
-    stepTo,
-    waitStep,
-    go,
-  },
-  run: async ({ life, open, making, agents, stepTo, waitStep, go }, { input, clock }) => {
-    const { project, slug } = input;
-    // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them
-    const known = agents.get().map((one) => one.id);
-    making.set({
-      project,
-      slug,
-      step: "new",
-      since: clock.currentTimeMillis(),
-      took: [],
-      failed: false,
-      said: null,
-      slow: false,
-    });
-    // a call that breaks, or no answer in newMs, fails the step too, so Start comes back
+  depends: { life: board.api["mission.run"] },
+  run: async ({ life }, { input, clock }): Promise<Ran> => {
     const late = new AbortController();
-    const told: Ran = await Promise.race([
+    const told = await Promise.race([
       life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
         kind: "failed" as const,
         why: `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
@@ -216,28 +198,82 @@ export const newMission = operation({
       ),
     ]);
     late.abort();
-    const answer = { ...told, project, slug };
-    if (told.kind !== "ran" || told.code !== 0) {
-      stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
-      return answer;
-    }
+    return told;
+  },
+});
 
+/**
+ * After `mission new` ran: waits for its lead in Paseo, then its ledger on the board. Ready, the dialog shuts and its
+ * chat opens, if the dialog is still open; let go (Open anyway, or another create) it stops there.
+ */
+const waitReady = operation({
+  label: "board.waitReady",
+  input: z.object({ project: z.string(), slug: z.string(), known: z.array(z.string()) }),
+  depends: { open: newOpen.controller, stepTo, waitStep, go },
+  run: async ({ open, stepTo, waitStep, go }, { input }) => {
+    const { project, slug, known } = input;
     for (const step of ["lead", "board"] as const) {
       stepTo.run({ input: { project, slug, step, failed: false } });
       const out = await waitStep.run({ input: { project, slug, step, known } });
       switch (out.kind) {
         case "let go":
-          return answer;
+          return out;
         case "seen":
           break;
       }
     }
+
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {
       open.set(false);
       go(`/m/${project}/${slug}`);
     }
-    return answer;
+    return { kind: "ready" } as const;
+  },
+});
+
+/**
+ * Runs `mission new`, and says what it said with the mission it made; then waits until it is ready (waitReady).
+ * Anything that throws on the way fails the step it was on, with what happened, so Start comes back.
+ */
+export const newMission = operation({
+  label: "board.newMission",
+  input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
+  depends: { making: making.controller, agents: agents.controller, runNew, stepTo, waitReady },
+  run: async ({ making, agents, runNew, stepTo, waitReady }, { input, clock }) => {
+    const { project, slug } = input;
+    // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them
+    const known = agents.get().map((one) => one.id);
+    making.set({
+      project,
+      slug,
+      step: "new",
+      since: clock.currentTimeMillis(),
+      took: [],
+      failed: false,
+      said: null,
+      slow: false,
+    });
+
+    try {
+      const told = await runNew.run({ input });
+      if (told.kind !== "ran" || told.code !== 0) {
+        stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
+        return { ...told, project, slug };
+      }
+
+      await waitReady.run({ input: { project, slug, known } });
+      return { ...told, project, slug };
+    } catch (error) {
+      const said = {
+        kind: "failed",
+        why: `The create stopped: ${error instanceof Error ? error.message : String(error)}`,
+      } as const;
+      stepTo.run({
+        input: { project, slug, step: making.get()?.step ?? "new", failed: true, said },
+      });
+      return { ...said, project, slug };
+    }
   },
 });
 
