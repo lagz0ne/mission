@@ -9,15 +9,17 @@ import type { Agent } from "./contract";
  */
 export const agents = data<readonly Agent[]>({ label: "paseo.agents", initial: [] });
 
-/** Keeps `agents` as the server's live list, while the tab runs. */
+/**
+ * Keeps `agents` as the server's live list, while the tab runs: first the list the page started with (its HTML, or
+ * the last one told), so a cold start or a tab out of reach draws a mission's lead at once; then each change.
+ */
 export const copyAgents = resource({
   label: "paseo.agents.copy",
   depends: { live: bridge.live.agents.where({}), agents: agents.controller },
   factory: ({ live, agents }, { defer }) => {
-    defer(
-      live.watch(() =>
-        agents.set([...live.get()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))),
-      ),
-    );
+    const copy = () =>
+      agents.set([...live.get()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)));
+    copy();
+    defer(live.watch(copy));
   },
 });
