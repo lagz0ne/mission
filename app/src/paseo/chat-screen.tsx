@@ -168,17 +168,23 @@ const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
 /**
  * Scrolled up at all, what the human reads stays where it is while lines grow or come: CSS scroll anchoring, by hand, in
  * every browser. The browser's own is turned off where it has one (Chrome): both at once moved the view when an older
- * page came in (a layout shift of 1.3 to 3.5 on a scroll up, the sweep of 12-14). The chat's line in the middle of the view is held, with its place from the scroller's
- * top; when the list grows, a change of that place is scrolled back; when the scroller itself resizes (the box, the
- * keyboard, the window), the place is taken again. A scroll marks it once a frame. One callback for the page's life, so
- * a draw of the chat never lets go of the line.
+ * page came in (a layout shift of 1.3 to 3.5 on a scroll up, the sweep of 12-14). The chat's line in the middle of the
+ * view is held, and the lines on either side of it in case it goes, each with its place from the scroller's top; when
+ * the list grows, a change of that place is scrolled back, and the places stay as the human left them, so a part of a
+ * pixel a correction leaves never adds up; when the scroller itself resizes (the box, the keyboard, the window), the
+ * places are taken again. A scroll of the human's marks them once a frame. One callback for the page's life, so a draw
+ * of the chat never lets go of the line.
  */
 const reading = resource({
   label: "paseo.chat.reading",
   config: { agent: readingOf.required },
   factory: () => {
-    const held: { scroller: HTMLElement | null; line: Element | null; top: number; frame: number } =
-      { scroller: null, line: null, top: 0, frame: 0 };
+    const held: {
+      scroller: HTMLElement | null;
+      lines: { line: Element; top: number }[];
+      own: number;
+      frame: number;
+    } = { scroller: null, lines: [], own: Number.NaN, frame: 0 };
     const self = {
       // a line's place from the top of the held scroller
       place: (line: Element) =>
@@ -221,23 +227,37 @@ const reading = resource({
           "data-away",
           scroller.scrollTop < -scroller.clientHeight / 2,
         );
-        held.line = self.pick();
-        held.top = held.line ? self.place(held.line) : 0;
+        // the hold's own scroll since the last mark: the places stay as the human left them
+        const kept = held.lines.some((one) => one.line.isConnected);
+        if (kept && scroller.scrollTop === held.own) return;
+
+        const line = self.pick();
+        const near = line ? [line, line.previousElementSibling, line.nextElementSibling] : [];
+        held.lines = near.flatMap((one) => (one ? [{ line: one, top: self.place(one) }] : []));
       },
 
       soon: () => {
         held.frame ||= requestAnimationFrame(self.mark);
       },
 
-      // the list grew: the held line goes back to its place; the scroller resized: its place is taken again
+      // the list grew: the first held line still in the page goes back to its place; the scroller resized, or no held
+      // line is left: the places are taken again
       keep: (changed: ResizeObserverEntry[]) => {
-        const { scroller, line } = held;
+        const scroller = held.scroller;
         const grew = changed.some((one) => one.target !== scroller);
-        const moved = scroller && grew && line?.isConnected ? self.place(line) - held.top : 0;
-        if (scroller && Math.abs(moved) >= 1) scroller.scrollTop += moved;
+        const kept = held.lines.find((one) => one.line.isConnected);
+        if (!scroller || !grew || !kept) {
+          cancelAnimationFrame(held.frame);
+          held.own = Number.NaN;
+          self.mark();
+          return;
+        }
 
-        cancelAnimationFrame(held.frame);
-        self.mark();
+        const moved = self.place(kept.line) - kept.top;
+        if (Math.abs(moved) < 1) return;
+
+        scroller.scrollTop += moved;
+        held.own = scroller.scrollTop;
       },
 
       hold: (scroller: HTMLDivElement | null) => {
@@ -257,7 +277,7 @@ const reading = resource({
 
           watch.disconnect();
           held.scroller = null;
-          held.line = null;
+          held.lines = [];
         };
       },
     };
