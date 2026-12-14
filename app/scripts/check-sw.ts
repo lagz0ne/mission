@@ -189,8 +189,9 @@ if (shellText.includes("data-offline-what")) fails.push("the offline page was ke
 // The offline page's timer fetches "/" and reloads, which keeps the shell too. So a marker page (no script, no timer)
 // stands as the shell; its open shows it, and the worker's revalidate puts the real shell over it. Once the marker is
 // gone (that put is done, so it cannot race the delete), the shell is dropped and seen gone right before the open.
-// The marker goes in from a page with no timer: about:blank ends the offline page, then a sign-in path (the worker
-// lets it go to the network as it is, so its open keeps nothing) gives the origin's caches back.
+// The marker goes in with no offline page's timer running: about:blank ends the offline page, then a sign-in path
+// gives the origin's caches back. The server answers it with the app page (index.html for /*), which loads, but the
+// worker neither answers that open nor keeps it (it lets a sign-in path go to the network as it is).
 const marker = "<!doctype html><title>check-sw marker</title>";
 
 await page.goto("about:blank").catch(() => undefined);
