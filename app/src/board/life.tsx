@@ -503,9 +503,10 @@ const stepWords: Readonly<Record<MakeStep, { name: string; slow: string }>> = {
     name: "Its lead is in Paseo",
     slow: `Paseo has not listed its lead after ${slowMs / 1000} s. It may still be starting.`,
   },
+  // in a project with no worktrees, `mission new` writes no ledger line: the lead's first one puts it on the board
   board: {
-    name: "Its ledger is on the board, so the menu lists it",
-    slow: `The board has no ledger line for it after ${slowMs / 1000} s. The lead writes one soon; the mission may look empty until then.`,
+    name: "The lead writes its first line (the menu lists a mission from its ledger)",
+    slow: `No line in its ledger after ${slowMs / 1000} s. The lead writes its first one as it starts its work; until then the menu does not list the mission. Open it anyway, or wait here.`,
   },
 };
 

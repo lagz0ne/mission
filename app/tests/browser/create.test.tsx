@@ -239,9 +239,12 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
   expect(dialog()?.querySelector('[data-step="lead"] [data-elapsed]')).not.toBeNull();
   expect(button("Start")?.disabled).toBe(true);
 
-  // its lead is in Paseo: the board is next
+  // its lead is in Paseo: the board is next, and it says what that waits for
   fake.tell({ kind: "upsert", entry: lead("fresh") });
   await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  expect(dialog()?.querySelector('[data-step="board"]')?.textContent).toContain(
+    "The lead writes its first line (the menu lists a mission from its ledger)",
+  );
   expect(router.state.location.pathname).toBe("/");
 
   // its ledger is on the board: the dialog goes and the app is on the new mission's chat
