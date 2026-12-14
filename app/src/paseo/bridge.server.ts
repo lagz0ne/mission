@@ -16,6 +16,7 @@ import {
   workspaces,
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
+import { daemonEnv, ownDaemon, textOf } from "./own.server";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
@@ -171,19 +172,32 @@ const daemonClientModule = resource({
   },
 });
 
+/** Paseo's host client, loaded when the link opens: it reaches a daemon's Unix socket, with its token. */
+const hostClientModule = resource({
+  label: "module:@getpaseo/client/node",
+  factory: async () => {
+    const { createHostTransportFactory } = await import("@getpaseo/client/node");
+    return { createHostTransportFactory };
+  },
+});
+
 /**
  * The daemon, through `@getpaseo/client` on the server. It connects, and again after a loss, by itself; at each connect
  * the agents are read whole again, so a tab never keeps an agent the daemon forgot.
  */
 export const link = resource({
   label: "paseo.server.link",
-  depends: { url: daemonUrl, lib: daemonClientModule },
-  factory: async ({ url, lib }, { defer, closing }): Promise<Link> => {
+  depends: { url: daemonUrl, own: ownDaemon, textOf, lib: daemonClientModule, host: hostClientModule },
+  factory: async ({ url, own, textOf, lib, host }, { defer, closing }): Promise<Link> => {
+    // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect
     const client = new lib.DaemonClient({
-      url,
+      url: own === null ? url : "ws://host-connector/ws",
       clientId: "mission-server",
       clientType: "browser",
       appVersion: "0.21.0",
+      transportFactory: own === null ? undefined : host.createHostTransportFactory(own.listen),
+      localCredential: async () =>
+        own === null ? undefined : (await textOf.run({ input: own.credential })).trim() || undefined,
     });
     defer(() => client.close());
     // in the background: the server starts and serves while the daemon is slow or away
@@ -587,7 +601,7 @@ export const observeOf = operation({
 /** Paseo on the server: the link to its daemon, the mirror of its agents, and the calls. */
 export const paseoServer = capsule({
   label: "paseo.server",
-  config: { url: daemonUrl.required },
+  config: { url: daemonUrl.required, env: daemonEnv },
   exports: {
     send: sendOf,
     timeline: timelineOf,

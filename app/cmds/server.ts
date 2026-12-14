@@ -123,8 +123,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
   // (APP_MISSION_BIN, else `mission` where the user has it).
   const life = missionLife({ cli: { argv: [], seconds: 120, env } });
-  // Paseo: the server holds the one link to the daemon (`PASEO_URL`); tabs get what they need.
-  const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL });
+  // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
+  // "daemon": "own"); tabs get what they need.
+  const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL, env });
   const pushed = pushServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });

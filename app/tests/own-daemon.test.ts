@@ -1,0 +1,126 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { afterAll, expect, test } from "vite-plus/test";
+
+import { bridge } from "@/paseo/bridge";
+import { paseoServer } from "@/paseo/bridge.server";
+import { daemonAt, daemonEnv } from "@/paseo/own.server";
+
+// Which daemon the server links to: Mission's own when the config file says "daemon": "own", else PASEO_URL's.
+
+const root = mkdtempSync(`${tmpdir()}/own-daemon-`);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A config file of the test, with these words. */
+function config(name: string, words: object | string) {
+  const file = `${root}/${name}.json`;
+  writeFileSync(file, typeof words === "string" ? words : JSON.stringify(words));
+  return file;
+}
+
+/** Where the server would link with this env: null for PASEO_URL's daemon. */
+async function linkedWith(env: Record<string, string>) {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const at = await scope.run(daemonAt, { tags: [daemonEnv(env)] });
+  await scope.close();
+  return at;
+}
+
+/** A fake daemon: a WebSocket server on a Unix socket or a port, and the first hello each connect sends it. */
+function fakeDaemon(at: { unix: string } | { port: 0 }) {
+  const hellos: { path: string; hello: unknown }[] = [];
+  const said = Promise.withResolvers<void>();
+  const server = Bun.serve({
+    ...at,
+    fetch: (request, server) =>
+      server.upgrade(request, { data: new URL(request.url).pathname })
+        ? undefined
+        : new Response(null, { status: 400 }),
+    websocket: {
+      data: "",
+      message: (socket, message) => {
+        hellos.push({ path: socket.data, hello: JSON.parse(String(message)) });
+        said.resolve();
+      },
+    },
+  });
+  return { server, hellos, said: said.promise };
+}
+
+/** The server's Paseo side with this env, until the fake daemon gets its hello. */
+async function helloOf(url: string, env: Record<string, string>, daemon: ReturnType<typeof fakeDaemon>) {
+  const live = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url, env }), bridge.live({ serve: true })],
+  }).ready;
+  await Promise.race([daemon.said, Bun.sleep(5000)]);
+  await live.close();
+  await daemon.server.stop(true);
+  return daemon.hellos[0];
+}
+
+test("without the word daemon: own the server keeps PASEO_URL's daemon", async () => {
+  expect(await linkedWith({ HOME: `${root}/nobody` })).toBeNull();
+  expect(await linkedWith({ MISSION_CONFIG: config("plain", { projects: {} }) })).toBeNull();
+  expect(await linkedWith({ MISSION_CONFIG: config("broken", "{") })).toBeNull();
+  expect(await linkedWith({ MISSION_CONFIG: config("other", { daemon: "paseo" }) })).toBeNull();
+});
+
+test("with daemon: own the server takes the socket of Mission's daemon from its home", async () => {
+  const home = `${root}/dhome`;
+  mkdirSync(home, { recursive: true });
+  writeFileSync(`${home}/paseo.pid`, JSON.stringify({ pid: 1, listen: `unix://${root}/moved.sock` }));
+  const own = config("own", { daemon: "own", daemonHome: home });
+  expect(await linkedWith({ MISSION_CONFIG: own })).toEqual({
+    listen: `unix://${root}/moved.sock`,
+    credential: `${home}/local-credential`,
+  });
+
+  // MISSION_DAEMON=own says it with no config; before its first start the home has no pid file: the socket mission daemon makes
+  const data = `${root}/data/mission-daemon/home`;
+  expect(await linkedWith({ HOME: `${root}/nobody`, MISSION_DAEMON: "own", XDG_DATA_HOME: `${root}/data` })).toEqual({
+    listen: `unix://${data}/paseo.sock`,
+    credential: `${data}/local-credential`,
+  });
+
+  // daemonHome with ~ is under HOME; MISSION_DAEMON_HOME wins over the config
+  const tilde = config("tilde", { daemon: "own", daemonHome: "~/d" });
+  expect(await linkedWith({ HOME: root, MISSION_CONFIG: tilde })).toMatchObject({ credential: `${root}/d/local-credential` });
+  expect(await linkedWith({ MISSION_CONFIG: tilde, MISSION_DAEMON_HOME: `${root}/e` })).toMatchObject({
+    credential: `${root}/e/local-credential`,
+  });
+});
+
+test("the link says hello to Mission's daemon on its socket with the home's token", async () => {
+  const home = `${root}/linked`;
+  mkdirSync(home, { recursive: true });
+  const daemon = fakeDaemon({ unix: `${home}/paseo.sock` });
+  writeFileSync(`${home}/local-credential`, "tok-own\n");
+  const own = config("linked", { daemon: "own", daemonHome: home });
+
+  const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, daemon);
+  expect(said).toMatchObject({
+    path: "/ws",
+    hello: { type: "hello", clientId: "mission-server", auth: { kind: "localCredential", token: "tok-own" } },
+  });
+});
+
+test("the link to Mission's daemon says hello with no token when its home has none", async () => {
+  const home = `${root}/bare`;
+  mkdirSync(home, { recursive: true });
+  const daemon = fakeDaemon({ unix: `${home}/paseo.sock` });
+  const own = config("bare", { daemon: "own", daemonHome: home });
+
+  const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, daemon);
+  expect(said?.hello).toMatchObject({ type: "hello", clientId: "mission-server" });
+  expect(said?.hello).not.toHaveProperty("auth.kind", "localCredential");
+});
+
+test("without the word the link says hello to the daemon at PASEO_URL", async () => {
+  const daemon = fakeDaemon({ port: 0 });
+  const said = await helloOf(`ws://127.0.0.1:${daemon.server.port}/ws`, { HOME: `${root}/nobody` }, daemon);
+  expect(said).toMatchObject({ path: "/ws", hello: { type: "hello", clientId: "mission-server" } });
+  expect(said?.hello).not.toHaveProperty("auth");
+});

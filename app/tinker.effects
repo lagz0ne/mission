@@ -65,6 +65,11 @@ paseo.import failed writes{}
 paseo.import imported writes{}
 paseo.import.find failed writes{paseo.import.sessions}
 paseo.import.find found writes{paseo.import.sessions}
+paseo.own.at value writes{}
+paseo.own.home value writes{}
+paseo.own.json value writes{}
+paseo.own.text value writes{}
+paseo.own.words value writes{}
 paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
 paseo.plugins.approve unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.plugins.launch launched writes{paseo.plugins.failures}
