@@ -1,4 +1,5 @@
 import { lazyRouteComponent, Link } from "@tanstack/react-router";
+import { resource, tag } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
   Archive,
@@ -162,63 +163,109 @@ export function ChatActions({ agent }: { agent: string }) {
   );
 }
 
+/**
+ * Scrolled up at all, what the human reads stays where it is while lines grow or come: CSS scroll anchoring, by hand for
+ * a browser with none (Safari). The chat's line in the middle of the view is held, with its place from the scroller's
+ * top; when the list grows, a change of that place is scrolled back; when the scroller itself resizes (the box, the
+ * keyboard, the window), the place is taken again. A scroll marks it once a frame. One callback for the page's life, so
+ * a draw of the chat never lets go of the line.
+ */
+const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
+
+const reading = resource({
+  label: "paseo.chat.reading",
+  config: { agent: readingOf.required },
+  factory: () => {
+    const held: { scroller: HTMLElement | null; line: Element | null; top: number; frame: number } =
+      { scroller: null, line: null, top: 0, frame: 0 };
+    const self = {
+      // a line's place from the top of the held scroller
+      place: (line: Element) =>
+        line.getBoundingClientRect().top - (held.scroller?.getBoundingClientRect().top ?? 0),
+
+      // the chat's line in the middle of the held scroller, when it is scrolled up at all
+      pick: () => {
+        const scroller = held.scroller;
+        if (!scroller || scroller.scrollTop >= -1) return null;
+
+        const box = scroller.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const line = hit?.closest("[data-at], [data-steps]");
+        return line && scroller.contains(line) ? line : null;
+      },
+
+      mark: () => {
+        const scroller = held.scroller;
+        held.frame = 0;
+        if (!scroller) return;
+
+        scroller.parentElement?.toggleAttribute(
+          "data-away",
+          scroller.scrollTop < -scroller.clientHeight / 2,
+        );
+        held.line = self.pick();
+        held.top = held.line ? self.place(held.line) : 0;
+      },
+
+      soon: () => {
+        held.frame ||= requestAnimationFrame(self.mark);
+      },
+
+      // the list grew: the held line goes back to its place; the scroller resized: its place is taken again
+      keep: (changed: ResizeObserverEntry[]) => {
+        const { scroller, line } = held;
+        const grew = changed.some((one) => one.target !== scroller);
+        const moved = scroller && grew && line?.isConnected ? self.place(line) - held.top : 0;
+        if (scroller && Math.abs(moved) >= 1) scroller.scrollTop += moved;
+        self.mark();
+      },
+
+      hold: (scroller: HTMLDivElement | null) => {
+        if (!scroller) return;
+
+        held.scroller = scroller;
+        const watch = new ResizeObserver(self.keep);
+        watch.observe(scroller);
+        if (scroller.firstElementChild) watch.observe(scroller.firstElementChild);
+        scroller.addEventListener("scroll", self.soon, { passive: true });
+        return () => {
+          scroller.removeEventListener("scroll", self.soon);
+          cancelAnimationFrame(held.frame);
+          watch.disconnect();
+          held.scroller = null;
+          held.line = null;
+        };
+      },
+    };
+    return self;
+  },
+});
+
 /** A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). */
 export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
   const ids = useData(runs({ agent }));
+  const reader = useData(reading({ agent }));
   const feed = useData(feeds.of({ agent }));
   return (
     <>
       <FindBar agent={agent} />
       {/* Reversed: the view keeps to the bottom as lines come, with no script. Scrolled up a screen, a button goes back
           down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. Scrolled up at
-          all, what the human reads stays where it is while lines grow or come (CSS scroll anchoring, by hand for a
-          browser with none: the line in the middle of the view is held, and a change of its place is scrolled back). */}
+          all, what the human reads stays where it is (reading.hold). */}
       <div data-chat-scroll className="group/scroll relative flex min-h-0 flex-1 flex-col">
         <div
           data-scroller
           className="flex min-h-0 flex-1 flex-col-reverse overflow-auto"
-          ref={(scroller) => {
-            if (!scroller) return;
-
-            const held: { line: Element; top: number } = { line: document.body, top: 0 };
-            const mark = () => {
-              scroller.parentElement?.toggleAttribute(
-                "data-away",
-                scroller.scrollTop < -scroller.clientHeight / 2,
-              );
-              const box = scroller.getBoundingClientRect();
-              const line = document.elementFromPoint(
-                box.left + box.width / 2,
-                box.top + box.height / 2,
-              );
-              held.line =
-                scroller.scrollTop < -1 && line && scroller.contains(line) ? line : document.body;
-              held.top = held.line.getBoundingClientRect().top;
-            };
-            const keep = new ResizeObserver(() => {
-              const moved = held.line.isConnected
-                ? held.line.getBoundingClientRect().top - held.top
-                : 0;
-              if (held.line !== document.body && Math.abs(moved) >= 1) {
-                scroller.scrollTop += moved;
-              }
-            });
-
-            if (scroller.firstElementChild) keep.observe(scroller.firstElementChild);
-            scroller.addEventListener("scroll", mark, { passive: true });
-            return () => {
-              scroller.removeEventListener("scroll", mark);
-              keep.disconnect();
-            };
-          }}
+          ref={reader.hold}
         >
           {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
+          {/* Its foot (pb-5) is room for the Working strip that floats over it from the composer (working.tsx). */}
           {/* 30rem on a phone, about 10 words a line; wide, 48rem (the human, 12-14: "squeezed a little bit too much to the middle") */}
           <div
             data-chat-column
-            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3 md:max-w-3xl"
+            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-5 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
           >
             {feed?.state === "out" ? (
               <Alert>

@@ -242,6 +242,8 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   const side = streaming();
   const chat = await mount(side);
   const shift = shifts();
+  // the browser's own scroll anchoring off, as in a browser with none (Safari): the chat's own hold must keep the view
+  chat.scroller.style.overflowAnchor = "none";
 
   // at the bottom: the turn starts, a step comes, the human opens its line; two more steps join it
   await side.turn("running");
@@ -267,7 +269,8 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   await side.emit({ type: "assistant_message", text: long });
   const before = { ...chat.drawn };
   const chunks = 24;
-  for (let at = 0; at < chunks; at++) await side.emit({ type: "assistant_message", text: chunk(at) });
+  for (let at = 0; at < chunks; at++)
+    await side.emit({ type: "assistant_message", text: chunk(at) });
   const perChunk = (chat.drawn.commits - before.commits) / chunks;
   const msPerChunk = (chat.drawn.ms - before.ms) / chunks;
 
@@ -296,7 +299,10 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   const moved = Math.abs(topOf(read) - top);
   shift.stop();
 
-  console.info("stream-shift", JSON.stringify({ atBottom, scrolledUp, moved, perChunk, msPerChunk }));
+  console.info(
+    "stream-shift",
+    JSON.stringify({ atBottom, scrolledUp, moved, perChunk, msPerChunk }),
+  );
   expect({
     same,
     open,
