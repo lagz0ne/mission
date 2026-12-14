@@ -41,11 +41,13 @@ own; the human picks; then plan the build.
   No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
 ## In flight
+- b-hosts-app (mission/app took it, after its auth-502): the app opens a host's agents through Mission's daemon
+  (hosts.client) and adds hosts only by ssh:// or a pairing link. It sends the sha; then b-hosts is done.
 
 ## Next steps
-1. b-switch: the command line's side is in (14343a4, config word daemon: own). The app's side (b-switch-app): asked
-   mission/app (it claims app/); wait for its answer.
-2. b-hosts (after b-switch) (app part: ask mission/app, it claims app/src/paseo), b-docs, b-parity.
+1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
+   with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
+2. b-docs, then b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
@@ -58,6 +60,8 @@ own; the human picks; then plan the build.
 - The daemon smoke: `bun run build`, then `bun scripts/daemon-smoke.ts` (a real daemon in the cache folder, HOME a
   folder of the run; the server from the `paseo` install, or MISSION_DAEMON_SERVER). About 20s; a first start on a new
   home makes Paseo's database (92s once on this disk).
+- The hosts smoke: `bun run build`, then `bun scripts/hosts-smoke.ts` (two daemons A and B in the cache folder; A
+  adds B as a host, B's workspace read through A; about 30s).
 - Facts about Paseo: its packages are under the global `@getpaseo/cli` install (`readlink -f "$(command -v paseo)"`);
   cite them as `<package> <path>`, never a home path.
 
