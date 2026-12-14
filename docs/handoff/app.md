@@ -368,7 +368,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - Hosts (12-14, leg b-hosts-app, mission/embed's pick B): addHost takes ssh://, pairing links and unix:// only
   (host-rule.ts, ef1df3a). An online host's row in Settings opens /hosts/<serverId> (host-screen.tsx): the server reads
   its workspaces and agents through its link, createPaseoApi(client).hosts.client(serverId), one route per read
-  (host.read, 47e5558), mapped by workspaceOf and agentOf. Read only; a host's chats: leg host-chats.
+  (host.read, 47e5558), mapped by workspaceOf and agentOf.
+- Host chats (12-14, leg host-chats, e558715 + 489aa9b): a row on a host's page opens /hosts/<server>/a/<agent>
+  (host-chat.tsx: ChatBody under the host's name). The route's loader sets paseo.chat.homes (homes.ts) agent -> server;
+  feed.ts follow and deliver, and permits.tsx, add `server` to agent.timeline / follow / send / permit. The server's
+  link `via(server)` opens one route per host and keeps it: a DaemonClient over createHostChannelTransport
+  (@getpaseo/client/internal/hosts), as hosts.client opens one; a failed one is opened again at the next call. While a
+  host's page or chat shows, host.agents streams its agents (watchHost: observeAgents on the route) into hostViews, so
+  rows, status and permits stay live. A host agent's images and steering are not routed (plain text only).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
