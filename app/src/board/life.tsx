@@ -653,7 +653,8 @@ function MakingSteps() {
 /**
  * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; the dialog
  * shows each step (MakingSteps), and when the board has it, shuts and opens its chat (newMission). It opens again
- * blank, unless a new mission is still on its way.
+ * blank, unless a new mission is still on its way, or failed: then it shows the failed step and what was said, until
+ * the next Start or Put it away.
  */
 export function NewMission() {
   const life = useRun(newMission);

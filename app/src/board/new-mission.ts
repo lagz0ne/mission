@@ -242,7 +242,8 @@ export const newMission = operation({
   depends: { making: making.controller, agents: agents.controller, runNew, stepTo, waitReady },
   run: async ({ making, agents, runNew, stepTo, waitReady }, { input, clock }) => {
     const { project, slug } = input;
-    // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them
+    // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
+    // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = agents.get().map((one) => one.id);
     making.set({
       project,
