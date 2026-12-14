@@ -558,7 +558,7 @@ test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes
   await close();
 });
 
-test("a mission's line, held, opens its own menu: the chat, the brief, its key", async () => {
+test("a mission's line, held, opens its own menu: the chat, the brief, its key, its lead's admin", async () => {
   const { element, close } = await open("/m/mission/app");
   const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old']");
   await expect.poll(line, { timeout: 10_000 }).not.toBeNull();
@@ -569,7 +569,7 @@ test("a mission's line, held, opens its own menu: the chat, the brief, its key",
     [...document.querySelectorAll("[role='menu'][aria-label='mission/old'] [role='menuitem']")].map(
       (one) => one.textContent,
     );
-  await expect.poll(items).toEqual(["The chat", "The brief", "Copy mission/old"]);
+  await expect.poll(items).toEqual(["The chat", "The brief", "Copy mission/old", "Start a lead", "Retire"]);
 
   await close();
 });

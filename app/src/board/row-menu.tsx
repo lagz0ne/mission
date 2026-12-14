@@ -9,17 +9,19 @@ import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
 import { setChat } from "@/shell/state";
 
+import { LeadControls } from "./life";
+
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
 // (the human, 12-13: "holding should pop the menu to quickly access"). Base UI's ContextMenu opens on both and keeps
 // the focus inside it; a move of the finger before 500 ms is a scroll, not a hold.
 
-/** The class of each item: a line of 40 px a finger can take, its icon before its words. */
+/** The class of each item: a line of 40 px a finger can take, its icon before its words; off, faded. */
 const item =
-  "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
+  "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
 /**
  * The line, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
- * find-in-chat back somewhere less visible"), the brief, the key copied.
+ * find-in-chat back somewhere less visible"), the brief, the key copied; then its lead's admin, as the brief's foot.
  */
 export function RowMenu({
   project,
@@ -99,6 +101,13 @@ export function RowMenu({
               <ClipboardCopy />
               Copy {project}/{slug}
             </ContextMenu.Item>
+            {/* what to do with its lead, as the brief's foot: start one, or stop its turn; retire */}
+            <ContextMenu.Separator className="-mx-1 my-1 h-px bg-border" />
+            <LeadControls
+              project={project}
+              slug={slug}
+              look={{ kind: "menu", Item: ContextMenu.Item, className: item }}
+            />
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
