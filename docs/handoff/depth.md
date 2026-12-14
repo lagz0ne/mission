@@ -17,18 +17,17 @@ reads like a git tree (fork, rail, merge).
   `test/loop-cases.ts`; live compare on 43 ledgers: 0 differences except tinkered/ui-v1 (a non-ask wait, as meant).
 
 ## In flight
-In the ledger: `mission ledger mission/depth --verify`. Nothing open. Legs left: `install` (ask), `brief-branch`.
+In the ledger: `mission ledger mission/depth --verify`. Nothing open. Leg left: `brief-branch` (mission/app's work).
 
 ## Next steps
-1. With the human's yes on `install`: `bun run build`, `cp ~/.local/bin/mission ~/.local/bin/mission.prev`,
-   `bun scripts/switch.ts to`, then `mission road mission/depth` with the live bin; way back:
-   `bun scripts/switch.ts to ~/.local/bin/mission.prev`.
+1. Installed 12-14 05:03 (the human's yes): the live bin is `dist/mission` from c0a23a9; the old one is
+   `~/.local/bin/mission.prev` (way back: `bun scripts/switch.ts to ~/.local/bin/mission.prev`).
 2. `brief-branch`: mission/app draws it in `app/src/chats/mission-chat.tsx` (agreed 12-14, after its keys and
    resize legs). Check it live when it says so; it also deploys 9c3b008 and c7b23fb.
 3. Then `mission leg mission/depth end now` and the Done-when review.
 
 ## Waiting on the human
-- `install`: put the new binary live. Pick: yes.
+- none
 
 ## How
 - One golden case: `bun scripts/golden-record-loop.ts "<name>"`, read the diff; test: `bun test test/tinker/loop.test.ts -t depth`.
