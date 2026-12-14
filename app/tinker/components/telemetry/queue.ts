@@ -6,9 +6,14 @@ import { consoleOutput } from "./console";
 import { delivery } from "./delivery";
 import { exportHealth } from "./health";
 import type { Telemetry } from "./records";
-import { telemetrySide } from "./settings";
+import { pageHide, telemetrySide } from "./settings";
 
-/** Retains failed records within count and byte bounds; this resource owns every promise. */
+/**
+ * Retains failed records within count and byte bounds; this resource owns every promise.
+ * A tab batches as OpenTelemetry's BatchSpanProcessor does: a full batch (64 records, the route's
+ * cap, or its bytes) goes at once, the rest waits for a 5 s window, and the page going hidden
+ * sends all of it. So a busy tab sends a request per full batch, not one per second and a tail.
+ */
 export const queue = resource({
   label: "telemetry.queue",
   target: "scope",
@@ -17,8 +22,9 @@ export const queue = resource({
     health: exportHealth.controller,
     delivery,
     console: consoleOutput,
+    hide: pageHide,
   },
-  factory: ({ side, health, delivery, console }, ctx) => {
+  factory: ({ side, health, delivery, console, hide }, ctx) => {
     const encoder = new TextEncoder();
     let records: Telemetry.Record[] = [];
     const browser = side === "browser";
@@ -28,11 +34,16 @@ export const queue = resource({
     const frameBytes = browser ? 23 : 0;
     const commaBytes = browser ? 1 : 0;
     const scratch = new Uint8Array(recordLimit + 4);
+    /** OpenTelemetry's `scheduledDelayMillis` is 5 s; the server sides keep their 1 s. */
+    const every = browser ? 5000 : 1000;
+    /** A full batch: a tab sends full batches only, a server side all it holds. */
+    const early = browser ? "full" : "all";
 
     const stdout = browser ? null : console;
     let consoleLines: string[] = [];
     let consoleBytes = 0;
-    let draining = false;
+    /** `full`: send while a full batch is queued; `all`: send everything queued. */
+    let draining: "full" | "all" | false = false;
     let queueBytes = 0;
     let dropped = 0;
 
@@ -119,17 +130,31 @@ export const queue = resource({
               : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
           );
         }
-        if (state === "open" && (records.length >= 64 || queueBytes >= batchLimit)) {
-          draining = true;
+        if (state === "open" && owned.full()) {
+          draining ||= early;
           pending ??= owned.flush();
         }
       },
+      full() {
+        return records.length >= 64 || queueBytes >= batchLimit;
+      },
+      /** Whether the send loop goes on after a batch. */
+      more() {
+        if (!records.length || failed) return false;
+        return draining === "all" || (draining === "full" && owned.full());
+      },
       start(flush: () => Promise<void>) {
+        if (browser) {
+          hide(() => {
+            draining = "all";
+            void flush();
+          }, stopTimer.signal);
+        }
         if (side !== "ssr") {
           timer = Promise.resolve().then(async () => {
             while (!stopTimer.signal.aborted) {
               try {
-                await ctx.clock.sleep(1000, stopTimer.signal);
+                await ctx.clock.sleep(every, stopTimer.signal);
               } catch (error) {
                 if (!stopTimer.signal.aborted) throw error;
                 return;
@@ -161,7 +186,7 @@ export const queue = resource({
               owned.flushConsole();
               if (!records.length || stopRequests.signal.aborted) return;
               await owned.sendBatch();
-            } while (draining && records.length && !failed);
+            } while (owned.more());
           } finally {
             pending = undefined;
             draining = false;
