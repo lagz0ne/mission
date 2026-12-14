@@ -356,6 +356,15 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   (menuOf, pagesOf); held, a line has Move up/down (c381bf6). Rows glide (FormKit auto-animate, 180 ms).
 - Changes in the brief (12-14, P2 git slice 1, bd2ec63): src/paseo/changes.ts reads Paseo's getCheckoutDiff when the
   workspace's Changes opens (never watched); src/paseo/changes-list.tsx draws the files and a tapped file's diff.
+- Terminals (12-14, leg sudo-term; the human: "Just be terminal like paseo provided, sudo is just a case"): a
+  workspace's row and its mission space link to /workspaces/<id>/terminals; /terminals/<id>?space=<ws> opens one live
+  in xterm (src/paseo/terminals.ts, terminal-screen.tsx) through the server's link: terminal.follow streams the
+  daemon's bytes as base64, terminal.input sends keys and the size; a key bar has Esc, Tab, ^C, ^D, arrows (1af0da5).
+  `mission term [--name] [--wait <min>] -- <cmd>` (src/mission/term.ts, 86e8400) opens one in the lead's workspace,
+  puts {id, workspace, name} in the lead's metadata "terminal" while it waits, reads the exit code from a mark line
+  and prints the screen's text. The server reads that metadata into the agent; the push sends one note per new
+  terminal, and the lead's chat and /asks show a link (1d6ff65). mission term is live only when ~/.local/bin/mission
+  is rebuilt (Duke's yes; with mission/embed's switch).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
@@ -373,6 +382,9 @@ In the ledger: `mission ledger mission/app --verify`.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- Paseo 0.21 refuses a terminal tied to an agent ("Agent-backed terminals are no longer supported"): createTerminal
+  by workspaceId only. A terminal whose process has exited is gone at once (subscribe says "Terminal not found"), so
+  mission term's shell sleeps after its mark until the command kills it.
 - The server is dist/host.js, run by the installed Bun through the launcher dist/server (scripts/build-server.ts);
   the client is read from dist/client beside it. A deploy writes about 42 MB. Keep two old dists, no more (the
   host's slow disks, 12-12).
