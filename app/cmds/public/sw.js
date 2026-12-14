@@ -23,10 +23,11 @@ const prune = async (cache, files) => {
   }
 };
 
-/** Keeps a page as the shell, with the files it names; a new shell drops the files only the old one named. */
+/** Keeps a page as the shell, with the files it names; a new shell drops the files only the old one named. Says
+ * whether it kept it. */
 const keep = async (response) => {
   // Only a whole page counts. A redirect (to a sign-in) or an error is not the shell.
-  if (!response.ok || response.redirected || response.type !== "basic") return;
+  if (!response.ok || response.redirected || response.type !== "basic") return false;
 
   // The page carries its first data, so it changes each time; only the files it names that are new are fetched.
   const cache = await caches.open(CACHE);
@@ -38,6 +39,7 @@ const keep = async (response) => {
   await cache.addAll(fresh);
   await cache.put(SHELL, response);
   if (old && fresh.length) await prune(cache, files);
+  return true;
 };
 
 /** The shell as the network has it now. A redirect stays a redirect, so a sign-in shows as one. */
@@ -65,18 +67,22 @@ const signedOut = async (event) => {
   }
 };
 
-/** Keeps the offline page; a sign-in sent in its place is not it. */
+/** Keeps the offline page: only the page itself (its marker), never a sign-in or the app sent in its place. */
 const keepOffline = async () => {
   const response = await fetch(OFFLINE, { cache: "no-cache", redirect: "manual" });
   if (!response.ok || response.type !== "basic") return;
+  if (!(await response.clone().text()).includes("data-offline-what")) return;
   const cache = await caches.open(CACHE);
   await cache.put(OFFLINE, response);
 };
 
+/** The shell kept, or the install fails: the older worker and its cache stay, so a rename never drops a working shell. */
+const keepShell = async () => {
+  if (!(await keep(await ask()))) throw new Error("the shell was not kept");
+};
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    Promise.all([ask().then(keep), keepOffline()]).then(() => self.skipWaiting()),
-  );
+  event.waitUntil(Promise.all([keepShell(), keepOffline()]).then(() => self.skipWaiting()));
 });
 
 /** The caches of older workers go (Workbox's cleanupOutdatedCaches): a new name holds all this one needs. */
@@ -116,10 +122,21 @@ self.addEventListener("message", (event) => {
 /** The offline page, for a page that cannot open; none kept (an older worker's install): the network's own error. */
 const offline = async () => (await caches.match(OFFLINE)) ?? Response.error();
 
+/** A proxy in front of a server that is down or restarting (a deploy) answers one of these. */
+const gateway = (response) => [502, 503, 504].includes(response.status);
+
+/** No shell kept: the network's page, kept as the shell when it is one; no answer, or a proxy's: the offline page. */
+const network = async (event) => {
+  const response = await fetch(event.request).catch(() => null);
+  if (!response || gateway(response)) return offline();
+  if (!out(response)) event.waitUntil(keep(response.clone()).catch(() => false));
+  return response;
+};
+
 /** A page opens from the cached shell at once; the network updates the shell for the next open. */
 const shell = async (event) => {
   const cached = await caches.match(SHELL);
-  if (!cached) return fetch(event.request).catch(offline);
+  if (!cached) return network(event);
 
   const fresh = ask().then((response) => (out(response) ? signedOut(event) : keep(response)));
   event.waitUntil(fresh.catch(() => undefined));

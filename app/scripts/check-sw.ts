@@ -2,8 +2,10 @@
 // (dist/server) on a free port, opens the page and waits for the worker to hold it. Then it opens the page again:
 // the page and its start code must come from the worker. Then it stops the server and opens the page a third time:
 // the app must still draw. Then, the server still down, it drops the kept shell and opens the page a fourth time: the
-// worker's offline page must show, say the server does not answer and count down to its next try. Then it starts the
-// server again on the same port: the offline page must open the app by itself.
+// worker's offline page must show, say the server does not answer and count down to its next try. Then a proxy's
+// 502 stands on the port (a deploy restart behind it): an open must still give the offline page, not the 502. Then it
+// starts the server again on the same port: the offline page must open the app by itself, and the worker must keep
+// that page as the shell again.
 //   bun scripts/check-sw.ts
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -115,6 +117,31 @@ if (!offlineText.includes("Mission's server does not answer")) {
 
 if (!offlineText.includes("Retry now")) fails.push("the offline page has no Retry now");
 
+// A proxy in front of a server that restarts answers 502: the offline page, not the proxy's error page.
+const proxy = Bun.serve({
+  hostname: "127.0.0.1",
+  port: Number(new URL(url).port),
+  fetch: () => new Response("Bad Gateway", { status: 502 }),
+});
+
+await page
+  .reload({ waitUntil: "load" })
+  .catch((error: unknown) => fails.push("open behind a 502: " + String(error)));
+
+const gatewayText = await page
+  .waitForFunction("document.querySelector('[data-offline-next]')?.textContent.includes('Next try in')", undefined, {
+    timeout: 10000,
+  })
+  .then(() => page.evaluate("document.body.innerText"))
+  .then(String)
+  .catch(() => page.evaluate("document.body.innerText").then(String));
+
+if (!gatewayText.includes("Mission's server does not answer")) {
+  fails.push("a proxy's 502: no offline page: " + JSON.stringify(gatewayText.slice(0, 200)));
+}
+
+await proxy.stop(true);
+
 // The server back on the same port: the offline page opens the app by itself, at its next try (10 s).
 const again = await serve(new URL(url).port);
 
@@ -130,6 +157,18 @@ for (const end = Date.now() + 25000; !back && Date.now() < end; await Bun.sleep(
 
 if (!back) fails.push("the server back: the offline page did not open the app");
 
+// The page that opened with no shell is the shell again: the next open needs no network.
+let kept = false;
+
+for (const end = Date.now() + 10000; !kept && Date.now() < end; await Bun.sleep(250)) {
+  kept = await page
+    .evaluate("caches.match('/').then(Boolean)")
+    .then(Boolean)
+    .catch(() => false);
+}
+
+if (!kept) fails.push("an open with no shell kept no shell");
+
 again.server.kill();
 await again.server.exited;
 await browser.close();
@@ -137,7 +176,7 @@ await browser.close();
 console.log(
   fails.length
     ? "check-sw: FAILED\n" + fails.join("\n")
-    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows, and opens the app when the server is back",
+    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows (a 502 too), and opens the app when the server is back, which is kept",
 );
 
 process.exit(fails.length ? 1 : 0);
