@@ -33,8 +33,8 @@ In the ledger: `mission ledger mission/depth --verify`. Nothing open. Leg left: 
 - One golden case: `bun scripts/golden-record-loop.ts "<name>"`, read the diff; test: `bun test test/tinker/loop.test.ts -t depth`.
 - Full: `offload --pull tinker.graph --pull tinker.effects -- bunx tinker check --write`; `offload -- bun test`.
 - App, while another lead has uncommitted work: `git archive HEAD` into a work tmp dir, copy your files on top,
-  `offload --host vibea2 --dir <dir> -- sh -c "bun install --frozen-lockfile; cd app && bun install --frozen-lockfile && bun run check:plain"`.
-- One app browser test: `offload --host vibea2 -- sh -c 'cd app && bun install --frozen-lockfile && bun --bun vp test run --project browser tests/browser/<f>'`
+  `offload --dir <dir> -- sh -c "bun install --frozen-lockfile; cd app && bun install --frozen-lockfile && bun run check:plain"`.
+- One app browser test: `offload -- sh -c 'cd app && bun install --frozen-lockfile && bun --bun vp test run --project browser tests/browser/<f>'`
   (without the app install, vite cannot find @tailwindcss/vite). `VITE_SHOT=1` makes road-fence's test save a PNG.
 
 ## Traps
