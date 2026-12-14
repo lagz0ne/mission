@@ -835,7 +835,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     );
   });
 
-  let card = false;
+  // the card the steps below click, pinned by its id: older pages that load as the chat scrolls make another card first
+  let card: string | undefined;
 
   await step("subagent-card", async () => {
     const line = page.locator(scroller + " details[data-subagent] > summary").first();
@@ -859,20 +860,23 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     if (!(await line.count())) return "no sub-agent card in " + looked.join(", ");
 
-    card = true;
-    await line.scrollIntoViewIfNeeded();
-    await line.click();
+    card = (await line.locator("..").getAttribute("data-subagent")) ?? "";
+    const pinned = page.locator(
+      scroller + " details[data-subagent=" + JSON.stringify(card) + "] > summary",
+    );
+    await pinned.scrollIntoViewIfNeeded();
+    await pinned.click();
     await page.waitForTimeout(400);
 
-    await line.click();
+    await pinned.click();
     await page.waitForTimeout(300);
-    return "opened and shut " + (await line.innerText()).slice(0, 80);
+    return "opened and shut " + card + ": " + (await pinned.innerText()).slice(0, 80);
   });
 
   await step("subagent-panel", async () => {
-    if (!card) return "no sub-agent card, so no panel";
+    if (card === undefined) return "no sub-agent card, so no panel";
 
-    const details = page.locator(scroller + " details[data-subagent]").first();
+    const details = page.locator(scroller + " details[data-subagent=" + JSON.stringify(card) + "]");
     await details.locator("summary").click();
     const open = details.getByRole("button", { name: "Open", exact: true });
     if (!(await open.count())) return "the card has no Open (no sub-agent id)";
