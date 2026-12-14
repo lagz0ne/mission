@@ -181,9 +181,28 @@ const leadWords: Readonly<Record<string, string>> = {
   idle: "The lead waits",
   initializing: "The lead starts",
   error: "The lead has an error",
+  closed: "The lead sleeps",
 };
 
-/** How the lead is, in a dot and a word: none, at work, waiting, starting, or in error. */
+/**
+ * A lead Paseo let go after an hour idle (closed, not archived): still the mission's lead, so no second one starts,
+ * and a message wakes it. Said under the foot's line, and as a line of the held menu.
+ */
+function SleepHint({ lead, look }: { lead: { status: string } | undefined; look: Look }) {
+  return lead?.status === "closed" ? (
+    <p
+      data-lead-sleeps
+      className={cn(
+        "text-xs text-muted-foreground",
+        look.kind === "menu" ? "max-w-64 px-2.5 py-1.5" : "basis-full",
+      )}
+    >
+      Its lead sleeps: Paseo let it go after an hour idle. A message wakes it.
+    </p>
+  ) : null;
+}
+
+/** How the lead is, in a dot and a word: none, at work, waiting, starting, asleep, or in error. */
 function LeadWord({ status }: { status: string }) {
   return (
     <>
@@ -295,8 +314,7 @@ export function LeadControls({ project, slug, look }: { project: string; slug: s
       (agent) =>
         agent.labels.role === "lead" &&
         agent.labels.project === project &&
-        agent.labels.mission === slug &&
-        agent.status !== "closed",
+        agent.labels.mission === slug,
     ),
   );
   const key = `${project}/${slug}`;
@@ -342,6 +360,7 @@ export function LeadControls({ project, slug, look }: { project: string; slug: s
           onYes={() => retire.run({ input: { project, slug } })}
         />
       )}
+      <SleepHint lead={lead} look={look} />
       <SaidLine ran={retire.data ?? life.data} look={look} />
     </>
   );
@@ -356,8 +375,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
         (agent) =>
           agent.labels.role === "lead" &&
           agent.labels.project === project &&
-          agent.labels.mission === slug &&
-          agent.status !== "closed",
+          agent.labels.mission === slug,
       )?.status ?? "",
   );
   return (

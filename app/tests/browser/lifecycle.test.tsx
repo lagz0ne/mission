@@ -282,6 +282,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
       <Admin project="mission" slug="app" />
       <Admin project="mission" slug="busy" />
       <Admin project="mission" slug="alone" />
+      <Admin project="mission" slug="sleepy" />
       <NewMission />
     </>
   ));
@@ -289,6 +290,10 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   const lead = (slug: string) =>
     element.querySelector(`[data-admin="mission/${slug}"]`) ?? document.createElement("section");
   await expect.poll(() => button(lead("alone"), "Start a lead")).toBeDefined();
+
+  // A lead that sleeps is still the lead: no second one starts.
+  expect(button(lead("sleepy"), "Start a lead")).toBeUndefined();
+  expect(lead("sleepy").textContent).toContain("Its lead sleeps");
 
   // No lead: a new one starts, and the app says what the command said.
   expect(lead("alone").textContent).toContain("No lead");

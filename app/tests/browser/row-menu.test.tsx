@@ -101,3 +101,23 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
 
   await close();
 });
+
+test("a lead Paseo let go after an hour idle is still the lead: its menu has no Start a lead, and says it sleeps", async () => {
+  const { element, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("sleepy", [leg("build", "now")])],
+    leads: { calm: "idle", sleepy: "closed" },
+  });
+  await expect
+    .poll(
+      () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/sleepy']"),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+
+  const sleepy = await hold(element, "sleepy");
+  await expect.poll(() => items(sleepy()).slice(-2)).toEqual(["Stop", "Retire"]);
+  expect(named(sleepy(), "Start a lead")).toBeUndefined();
+  expect(sleepy().querySelector("[data-lead-sleeps]")?.textContent).toContain("Its lead sleeps");
+
+  await close();
+});
