@@ -262,10 +262,14 @@ export const watchSubagents = resource({
   factory: ({ observe, load, take }, { config: { agent }, defer }) => {
     const left = new AbortController();
     defer(left.abort.bind(left));
-    // a watch that ended or failed: how many tries since one last came in, and the next try
+    // a watch that ended or failed: how many tries since one last came in, and the next try; a list given up, its next
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    defer(() => clearTimeout(retry));
+    let again: ReturnType<typeof setTimeout> | undefined;
+    defer(() => {
+      clearTimeout(retry);
+      clearTimeout(again);
+    });
     // the lists, one after another: an older answer never lands after a newer one; and the ids the watch told of since
     // the list in flight was asked, which it leaves as they are
     let reads = Promise.resolve();
@@ -274,7 +278,9 @@ export const watchSubagents = resource({
     const self = {
       read: () => {
         reads = reads.then(self.list).then(
-          () => undefined,
+          (outcome) => {
+            if (outcome === "given") self.later();
+          },
           () => undefined,
         );
       },
@@ -284,9 +290,25 @@ export const watchSubagents = resource({
         if (left.signal.aborted) return undefined;
 
         touched = new Set();
-        const signal = AbortSignal.any([left.signal, AbortSignal.timeout(deadline)]);
-        const given = new Promise((done) => signal.addEventListener("abort", done, { once: true }));
-        return Promise.race([load.run({ input: { agent, touched }, signal }), given]);
+        const late = new AbortController();
+        const timer = setTimeout(() => late.abort(), deadline);
+        const signal = AbortSignal.any([left.signal, late.signal]);
+        const given = new Promise<"given">((done) =>
+          signal.addEventListener("abort", () => done("given"), { once: true }),
+        );
+        return Promise.race([
+          load.run({ input: { agent, touched }, signal }).then(() => "read" as const),
+          given,
+        ]).finally(() => clearTimeout(timer));
+      },
+
+      // A list given up at its deadline is asked once more, as slowly as a lost watch opens again: the daemon may be
+      // busy, and the list then stays as it was until a watch comes in again.
+      later: () => {
+        if (left.signal.aborted) return;
+
+        clearTimeout(again);
+        again = setTimeout(self.read, self.wait());
       },
 
       // An old word (stale) changed nothing: the list in flight may still set that sub-agent.
@@ -329,15 +351,20 @@ export const watchSubagents = resource({
           .catch(() => undefined)
           .then(self.lost),
 
+      // 1 s, then slower, at most 30 s: each try since a watch last came in waits twice as long.
+      wait: () => {
+        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
+        tries += 1;
+        return wait;
+      },
+
       // A lost watch (offline, a sleep, a server restart) opens again after 1 s, then slower, at most every 30 s.
       lost: () => {
         if (left.signal.aborted) return;
 
-        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
-        tries += 1;
         retry = setTimeout(() => {
           if (!left.signal.aborted) self.open();
-        }, wait);
+        }, self.wait());
       },
     };
 

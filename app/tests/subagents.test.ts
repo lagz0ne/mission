@@ -1,5 +1,5 @@
 import { exits } from "@tinkered/cli/test";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
 import { helpersOf, lines, order, type Line } from "@/paseo/feed";
@@ -475,6 +475,36 @@ test("a sub-agent's own sub-agent, tied to no call, does not stand for the lead'
   await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
   // s5 runs, and so does the lead's own call for s4, which the daemon does not list
   await expect.poll(() => count.get()).toBe(2);
+
+  held();
+  await live.close();
+});
+
+test("a list the daemon does not answer by its deadline is given up, and asked again after the lost watch's wait", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
+  await expect.poll(lists).toBe(2);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    // the watch is lost and in again after 1 s; the list it asks then hangs
+    const hang = fake.hold();
+    fake.fail("socket closed");
+    for (let step = 0; step < 300 && lists() < 3; step += 1) await vi.advanceTimersByTimeAsync(10);
+    expect(lists()).toBe(3);
+
+    // 14 s on: still waiting on it; past the 15 s deadline, then 1 s (the lost watch's first wait), asked again
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(lists()).toBe(3);
+    for (let step = 0; step < 300 && lists() < 4; step += 1) await vi.advanceTimersByTimeAsync(10);
+    expect(lists()).toBe(4);
+    hang();
+  } finally {
+    vi.useRealTimers();
+  }
 
   held();
   await live.close();
