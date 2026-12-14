@@ -27,20 +27,26 @@ own; the human picks; then plan the build.
   daemonServer (the npm prefix of @getpaseo/server), daemonNode; defaults under `$XDG_DATA_HOME/mission-daemon`.
   The home gets a mark file `.mission-daemon`; any unmarked home with files, and `~/.paseo`, is refused. Status exit:
   0 running, 3 not, 150 starting, 4 error. `mission daemon` is not in USAGE (its output stays the bash CLI's).
+- b-mcp (7982ced): `mission mcp` (cmds/mcp.ts), a stdio MCP server, tools road, leg, open, log, close, note, claim, who.
+  Each tool runs the bin once with the command's words. Writes need PASEO_AGENT_ID in the server's env (the
+  command's scope then holds); b-rules must put it in the mcpServers env it gives a lead. A call runs in its own
+  session: cancel, MISSION_MCP_CALL_MS (600s) or a signal to the server kills its checks too.
 
 ## In flight
 
 ## Next steps
-1. b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt): wait for mission/bugee's cmdNew fix there
-   (it claims lead-cmds.ts), then build on it.
-2. b-mcp, b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+1. b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt and the mission mcpServers entry with
+   PASEO_AGENT_ID): mission/bugee freed lead-cmds.ts; its cmdNew change is held for the human and rebases onto ours.
+2. b-mcp-more if the human says yes (ask-mcp-tools), b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- Nothing now. ask-live comes back after b-parity.
+- ask-mcp-tools: add tools rules, free and send to mission mcp (pick: yes). ask-live comes back after b-parity.
 
 ## How
+- The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
+  MCP_SDK_DIR; about 25s).
 - The daemon smoke: `bun run build`, then `bun scripts/daemon-smoke.ts` (a real daemon in the cache folder, HOME a
   folder of the run; the server from the `paseo` install, or MISSION_DAEMON_SERVER). About 20s; a first start on a new
   home makes Paseo's database (92s once on this disk).
