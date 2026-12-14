@@ -32,13 +32,15 @@ own; the human picks; then plan the build.
   command's scope then holds); b-rules must put it in the mcpServers env it gives a lead. A call runs in its own
   session: cancel, MISSION_MCP_CALL_MS (600s) or a signal to the server kills its checks too.
 - **The human, 2026-12-14 (ask-mcp-tools): yes, tools rules, free and send too.** b-mcp-more (e8b016b).
+- b-rules (ef7f4a3): when `<paseoHome>/.mission-daemon` exists, spawnLead chooses the lead's id and passes the rules
+  as systemPrompt and `mission mcp` (env PASEO_AGENT_ID, PASEO_HOME, MISSION_CONFIG). The bin is named by MISSION_SELF,
+  the config word `self` (the installed path: set it, a dist/ path goes stale), or itself. Gaps: adopt gets neither
+  (output change needs the human); the bin path is stored in each lead's config for its life.
 
 ## In flight
 
 ## Next steps
-1. b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt and the mission mcpServers entry with
-   PASEO_AGENT_ID): mission/bugee freed lead-cmds.ts; its cmdNew change is held for the human and rebases onto ours.
-2. b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+1. b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
@@ -55,6 +57,10 @@ own; the human picks; then plan the build.
   cite them as `<package> <path>`, never a home path.
 
 ## Traps
+- server/core is the old plugin's core: scripts/stamp.ts marks it and a test fails on a change. Keep new fields out of
+  it (daemon-port.ts reads the session through a cast).
+- The fake Paseo (test/fake-paseo.ts) does what it is told: check a new client option on a real daemon (a probe on an
+  owned daemon, no login, so no session starts).
 - `bun build` reads node_modules, not bun.lock: after a lock change pulled from offload, run `bun install` here before
   a local build, or the build has the old packages.
 - mission/app has a live lead with uncommitted files in `app/`. Commit only your own paths; never `git add -A`.
