@@ -40,7 +40,9 @@ own; the human picks; then plan the build.
 ## In flight
 
 ## Next steps
-1. b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+1. b-switch: the command line's side is in (14343a4, config word daemon: own). The app's side (b-switch-app): asked
+   mission/app (it claims app/); wait for its answer.
+2. b-skill, then b-hosts (after b-switch) (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
