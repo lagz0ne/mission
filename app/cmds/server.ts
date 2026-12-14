@@ -181,6 +181,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "terminal.input": daemonSide.termInput,
           "host.read": daemonSide.hostRead,
           "host.agents": daemonSide.hostAgents,
+          "file.read": daemonSide.fileRead,
         },
         onStart,
       }),

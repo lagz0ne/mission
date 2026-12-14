@@ -152,6 +152,13 @@ export type HostSeen =
   | { kind: "gone"; id: string }
   | { kind: "out" };
 
+/** A workspace's file to show: its text, or why not (a picture or other bytes, too large, not read). */
+export type FileRead =
+  | { kind: "text"; text: string; size: number }
+  | { kind: "bytes"; mime: string; size: number }
+  | { kind: "large"; size: number }
+  | { kind: "failed"; error: string };
+
 export type HostRead =
   | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
   | { kind: "failed"; error: string };
@@ -225,6 +232,10 @@ export const paseoApi = rpc({
     input: z.object({ server: z.string() }),
     output: z.custom<HostSeen>(),
     mode: "stream" as const,
+  },
+  "file.read": {
+    input: z.object({ dir: z.string(), path: z.string() }),
+    output: z.custom<FileRead>(),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },

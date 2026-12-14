@@ -1,0 +1,111 @@
+import { data, operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { bridge } from "./bridge";
+import type { FileRead } from "./contract";
+
+// A workspace's files, as Paseo's app has them (P2 files): a folder lists its folders and files (listDirectory), a file
+// shows its text (file.read: the server reads it and sends text, or says what it is). Read when a page shows, never
+// watched: a phone pays nothing for a folder it does not look at (Done when 9).
+
+/** One entry of a folder, as Paseo lists it. */
+export type Entry = { name: string; path: string; kind: string; size: number };
+
+/** A folder of a workspace, as last read. `path` is from the workspace's folder; "" is the folder itself. */
+export type Folder = {
+  dir: string;
+  path: string;
+  state: "reading" | "read" | "failed";
+  entries: readonly Entry[];
+  error: string;
+};
+
+export const folders = data({
+  label: "paseo.files.folders",
+  mode: "keyed",
+  key: (one: Folder) => ({ dir: one.dir, path: one.path }),
+});
+
+/** A file of a workspace, as last read; no member yet: it is being read. */
+export type Shown = { dir: string; path: string; read: FileRead };
+
+export const shownFiles = data({
+  label: "paseo.files.shown",
+  mode: "keyed",
+  key: (one: Shown) => ({ dir: one.dir, path: one.path }),
+});
+
+/** What Paseo lists. */
+const listed = z.object({
+  entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.string(), size: z.number() })),
+});
+
+/** Reads a folder: its folders first, then its files, each by name. */
+export const readFolder = operation({
+  label: "paseo.files.folder",
+  input: z.object({ dir: z.string(), path: z.string() }),
+  depends: { call: bridge.api["daemon.call"], folders: folders.controller },
+  run: async ({ call, folders }, { input: { dir, path } }) => {
+    folders.set({ dir, path, state: "reading", entries: [], error: "" });
+
+    const answer = await call.run({ input: { method: "listDirectory", args: [dir, path || "."] } });
+    if (answer.kind === "failed") {
+      folders.set({ dir, path, state: "failed", entries: [], error: answer.error });
+      return answer;
+    }
+
+    const read = listed.safeParse(answer.value);
+    if (!read.success) {
+      const error = "Paseo's answer did not read";
+      folders.set({ dir, path, state: "failed", entries: [], error });
+      return { kind: "refused", error } as const;
+    }
+
+    const entries = [...read.data.entries].sort(
+      (a, b) =>
+        Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name),
+    );
+    folders.set({ dir, path, state: "read", entries, error: "" });
+    return { kind: "read", entries: entries.length } as const;
+  },
+});
+
+/** Reads a file to show it. */
+export const readShown = operation({
+  label: "paseo.files.read",
+  input: z.object({ dir: z.string(), path: z.string() }),
+  depends: { read: bridge.api["file.read"], shown: shownFiles.controller },
+  run: async ({ read, shown }, { input: { dir, path } }) => {
+    shown.delete({ dir, path });
+
+    const answer = await read.run({ input: { dir, path } });
+    shown.set({ dir, path, read: answer });
+    return answer.kind;
+  },
+});
+
+/** The refs of a folder's list and a file's box: each reads what it shows as it shows, and again at each visit. */
+export const filesKit = resource({
+  label: "paseo.files.kit",
+  depends: { readFolder, readShown },
+  factory: ({ readFolder, readShown }) => {
+    // a box's ref is the same call for the same folder or file: a render does not read it again
+    const refs = new Map<string, (box: HTMLElement | null) => undefined>();
+    const self = {
+      folder: (dir: string, path: string) => self.ref(`folder ${dir}\n${path}`, () => readFolder.run({ input: { dir, path } })),
+      file: (dir: string, path: string) => self.ref(`file ${dir}\n${path}`, () => readShown.run({ input: { dir, path } })),
+      ref: (key: string, read: () => Promise<unknown>) => {
+        const known = refs.get(key);
+        if (known) return known;
+
+        const made = (box: HTMLElement | null) => {
+          if (box) void read();
+          return undefined;
+        };
+        refs.set(key, made);
+        return made;
+      },
+    };
+    return self;
+  },
+});

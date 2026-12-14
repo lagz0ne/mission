@@ -6,6 +6,7 @@ import {
   type Agent,
   agents,
   daemonReach,
+  type FileRead,
   type HostRead,
   type HostSeen,
   type Label,
@@ -86,6 +87,12 @@ export type Link = {
   term(terminal: string, listener: (seen: TermSeen) => void): () => void;
   /** Keys or a new size for a terminal. */
   input(terminal: string, message: TermInput): void;
+  /** A file of a workspace, as Paseo reads it: its kind, its type, its size, and its bytes up to `most`. */
+  file(
+    dir: string,
+    path: string,
+    most: number,
+  ): Promise<{ kind: string; mime: string; size: number; bytes: Uint8Array }>;
   /** Follows a host's agents through its route: all of them, then each change. The call it gives stops it. */
   watchHost(server: string, listener: (told: Told) => void): () => void;
   /** A host added to the daemon: its workspaces and agents, read through the daemon (routed), never a client of its own. */
@@ -132,6 +139,7 @@ const calls = new Set([
   "listAgentQueue",
   "listAvailableProviders",
   "listCommands",
+  "listDirectory",
   "listHosts",
   "listPlugins",
   "listProjects",
@@ -301,6 +309,7 @@ export const link = resource({
         },
         error: () => listener({ kind: "reach", reach: "out" }),
       }),
+      file: (dir: string, path: string, most: number) => client.readFile(dir, path, undefined, most),
       watchHost: (server: string, listener: (told: Told) => void) => {
         // the host's route opens first; a stop before then stops the watch as it comes
         const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
@@ -804,6 +813,26 @@ export const hostAgentsOf = operation({
   },
 });
 
+/** The most of a file a tab is shown: a longer one says how long it is. */
+const mostShown = 256 * 1024;
+
+/** A workspace's file for a tab: its text when it is text and not too long; else what it is, or why it was not read. */
+export const fileReadOf = operation({
+  label: "paseo.server.file.read",
+  input: paseoApi["file.read"].input,
+  depends: { link },
+  run: async ({ link }, { input }): Promise<FileRead> => {
+    const read = await link.file(input.dir, input.path, mostShown).catch((failed: unknown) => ({
+      error: failed instanceof Error ? failed.message : String(failed),
+    }));
+    if ("error" in read) return { kind: "failed", error: read.error };
+    if (read.size > mostShown || read.bytes.length < read.size) return { kind: "large", size: read.size };
+    if (read.kind !== "text") return { kind: "bytes", mime: read.mime, size: read.size };
+
+    return { kind: "text", text: new TextDecoder().decode(read.bytes), size: read.size };
+  },
+});
+
 export const hostReadOf = operation({
   label: "paseo.server.host.read",
   input: paseoApi["host.read"].input,
@@ -899,6 +928,7 @@ export const paseoServer = capsule({
     termInput: termInputOf,
     hostRead: hostReadOf,
     hostAgents: hostAgentsOf,
+    fileRead: fileReadOf,
     mirror,
     spaceMirror,
     link,

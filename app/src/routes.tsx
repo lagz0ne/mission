@@ -45,6 +45,14 @@ const HostScreen = lazy(() =>
   import("@/paseo/host-screen").then((m) => ({ default: m.HostScreen })),
 );
 
+const FilesScreen = lazy(() =>
+  import("@/paseo/files-screen").then((m) => ({ default: m.FilesScreen })),
+);
+
+const FileScreen = lazy(() =>
+  import("@/paseo/files-screen").then((m) => ({ default: m.FileScreen })),
+);
+
 const HostChat = lazyRouteComponent(() => import("@/paseo/host-chat"), "HostChat");
 
 const TerminalsScreen = lazy(() =>
@@ -130,6 +138,25 @@ const spaceTerminals = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/terminals",
   component: () => <TerminalsScreen {...spaceTerminals.useParams()} />,
+});
+
+// A workspace's files (src/paseo/files-screen.tsx): a folder, and one file whole; the path in the search.
+const spaceFiles = createRoute({
+  getParentRoute: () => root,
+  path: "/workspaces/$space/files",
+  validateSearch: (search: Record<string, unknown>) => ({
+    path: typeof search.path === "string" ? search.path : "",
+  }),
+  component: () => <FilesScreen {...spaceFiles.useParams()} {...spaceFiles.useSearch()} />,
+});
+
+const spaceFile = createRoute({
+  getParentRoute: () => root,
+  path: "/workspaces/$space/file",
+  validateSearch: (search: Record<string, unknown>) => ({
+    path: typeof search.path === "string" ? search.path : "",
+  }),
+  component: () => <FileScreen {...spaceFile.useParams()} {...spaceFile.useSearch()} />,
 });
 
 const terminal = createRoute({
@@ -256,6 +283,8 @@ export const routeTree = root.addChildren([
   agents,
   spaces,
   spaceTerminals,
+  spaceFiles,
+  spaceFile,
   terminal,
   hostPage,
   hostChat,

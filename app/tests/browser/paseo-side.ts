@@ -38,6 +38,7 @@ export function fakeLink(
       | "input"
       | "host"
       | "watchHost"
+      | "file"
     >
   > = {},
   spaces: Spaces = [],
@@ -95,6 +96,9 @@ export function fakeLink(
       throw new Error(`no host ${server} in this test`);
     },
     watchHost: () => () => undefined,
+    file: async (_dir, path) => {
+      throw new Error(`no file ${path} in this test`);
+    },
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
@@ -133,6 +137,7 @@ export function serverSide(fake: Link) {
           "terminal.input": side.termInput,
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
+          "file.read": side.fileRead,
         },
       }),
       bridge.live({ serve: true }),

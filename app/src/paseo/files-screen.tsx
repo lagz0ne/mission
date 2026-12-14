@@ -1,0 +1,180 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useResource } from "@tinkered/react";
+import { File, Folder as FolderIcon } from "lucide-react";
+import { Fragment } from "react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { TopBar } from "@/shell/top-bar";
+
+import { bridge } from "./bridge";
+import type { FileRead } from "./contract";
+import { filesKit, folders, shownFiles, type Entry, type Folder } from "./files";
+import { Heading } from "./screens";
+
+// A workspace's files (files.ts): a folder's folders and files, one a tap away; a file's text, as Paseo reads it.
+
+/** How long a file is, as a person reads it. */
+function Size({ size }: { size: number }) {
+  return <>{size < 1024 ? `${size} B` : `${Math.ceil(size / 1024)} KB`}</>;
+}
+
+/** The workspace's name, then each folder on the way to `path`, each a link; the last one plain. */
+function Crumbs({ space, name, path }: { space: string; name: string; path: string }) {
+  const parts = path ? path.split("/") : [];
+  return (
+    <Heading>
+      <Link
+        to="/workspaces/$space/files"
+        params={{ space }}
+        search={{ path: "" }}
+        className="truncate font-normal text-muted-foreground hover:text-foreground"
+      >
+        {name || "Files"}
+      </Link>
+      {parts.map((part, at) => (
+        <Fragment key={parts.slice(0, at + 1).join("/")}>
+          <span className="text-muted-foreground">/</span>
+          {at === parts.length - 1 ? (
+            <span className="truncate">{part}</span>
+          ) : (
+            <Link
+              to="/workspaces/$space/files"
+              params={{ space }}
+              search={{ path: parts.slice(0, at + 1).join("/") }}
+              className="truncate font-normal text-muted-foreground hover:text-foreground"
+            >
+              {part}
+            </Link>
+          )}
+        </Fragment>
+      ))}
+    </Heading>
+  );
+}
+
+/** A workspace's folder: its folders first, then its files; a folder opens here, a file opens whole. */
+export function FilesScreen({ space, path }: { space: string; path: string }) {
+  const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
+  return (
+    <>
+      <TopBar>
+        <Crumbs space={space} name={workspace?.name ?? ""} path={path} />
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto pb-6" data-files={path}>
+        {workspace ? <FolderRows space={space} dir={workspace.dir} path={path} /> : null}
+      </div>
+    </>
+  );
+}
+
+/** The folder's entries, read as it shows. */
+function FolderRows({ space, dir, path }: { space: string; dir: string; path: string }) {
+  const kit = useResource(filesKit);
+  const folder = useData(folders.of({ dir, path }));
+  return <div ref={kit.folder(dir, path)}>{folder ? <Listed space={space} folder={folder} /> : null}</div>;
+}
+
+/** The folder as read: a spinner while it reads, why it was not read, or its entries. */
+function Listed({ space, folder }: { space: string; folder: Folder }) {
+  if (folder.state === "reading") return <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />;
+
+  return folder.state === "failed" ? (
+    <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+      <AlertDescription>{folder.error}</AlertDescription>
+    </Alert>
+  ) : (
+    <ul className="divide-y border-y bg-card">
+      {folder.entries.map((one) => (
+        <li key={one.path} data-entry={one.path}>
+          <EntryLink space={space} entry={one} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One entry: a folder opens in the list, a file whole. */
+function EntryLink({ space, entry }: { space: string; entry: Entry }) {
+  const folder = entry.kind === "directory";
+  return (
+    <Link
+      to={folder ? "/workspaces/$space/files" : "/workspaces/$space/file"}
+      params={{ space }}
+      search={{ path: entry.path }}
+      className="flex items-center gap-3 px-6 py-2 hover:bg-muted max-sm:px-4"
+    >
+      {folder ? (
+        <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+      ) : (
+        <File className="size-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate font-mono text-sm">{entry.name}</span>
+      {folder ? null : (
+        <span className="font-mono text-xs text-muted-foreground">
+          <Size size={entry.size} />
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/** One file whole: its text, or what it is when it is not shown. */
+export function FileScreen({ space, path }: { space: string; path: string }) {
+  const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
+  return (
+    <>
+      <TopBar>
+        <Crumbs space={space} name={workspace?.name ?? ""} path={path} />
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto" data-file={path}>
+        {workspace ? <FileBody dir={workspace.dir} path={path} /> : null}
+      </div>
+    </>
+  );
+}
+
+/** The file as read: its text, or why it does not show. */
+function FileBody({ dir, path }: { dir: string; path: string }) {
+  const kit = useResource(filesKit);
+  const read = useData(shownFiles.of({ dir, path }))?.read;
+  return (
+    <div ref={kit.file(dir, path)}>
+      {read ? <Content read={read} /> : <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />}
+    </div>
+  );
+}
+
+/** A file's text, or why it does not show. */
+function Content({ read }: { read: FileRead }) {
+  return read.kind === "text" ? (
+    <pre className="min-w-max px-6 py-4 font-mono text-xs leading-5 max-sm:px-4">{read.text}</pre>
+  ) : (
+    <p
+      role={read.kind === "failed" ? "alert" : undefined}
+      className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4"
+    >
+      <Said read={read} />
+    </p>
+  );
+}
+
+/** Why a file does not show: what it is, how long, or what went wrong. */
+function Said({ read }: { read: Exclude<FileRead, { kind: "text" }> }) {
+  switch (read.kind) {
+    case "bytes":
+      return (
+        <>
+          A {read.mime} file of <Size size={read.size} />: not shown here.
+        </>
+      );
+    case "large":
+      return (
+        <>
+          <Size size={read.size} />: too long to show here.
+        </>
+      );
+    case "failed":
+      return read.error;
+  }
+}
