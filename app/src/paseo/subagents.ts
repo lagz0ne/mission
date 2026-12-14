@@ -120,8 +120,13 @@ export const keptNewer = operation({
 export const loadSubagents = operation({
   label: "paseo.subagents.load",
   input: z.object({ agent: z.string() }),
-  depends: { call: bridge.api["daemon.call"], entry: subagentEntry, all: subagents.controller },
-  run: async ({ call, entry, all }, { input: { agent } }) => {
+  depends: {
+    call: bridge.api["daemon.call"],
+    entry: subagentEntry,
+    newer: keptNewer,
+    all: subagents.controller,
+  },
+  run: async ({ call, entry, newer, all }, { input: { agent } }) => {
     const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
     if (answer.kind === "failed") return answer;
 
@@ -137,7 +142,12 @@ export const loadSubagents = operation({
     for (const gone of all.where({ agent }).get()) {
       if (!kept.has(gone.id)) all.delete({ agent, id: gone.id });
     }
-    for (const one of read.data.subagents) all.set(entry.run({ input: one }));
+    // a change told since the list was made is newer than the list: it stays
+    for (const one of read.data.subagents) {
+      if (!newer.run({ input: { kept: all.of({ agent, id: one.id }).get(), one } })) {
+        all.set(entry.run({ input: one }));
+      }
+    }
     return { kind: "read", count: read.data.subagents.length } as const;
   },
 });

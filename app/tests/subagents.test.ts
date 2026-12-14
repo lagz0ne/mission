@@ -311,3 +311,27 @@ test("a watch that fails opens again by itself, and reads the list again", async
   held();
   await live.close();
 });
+
+test("an older list does not undo a newer change", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
+  await expect.poll(() => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length).toBe(2);
+  await expect.poll(() => one.get()?.status).toBe("running");
+
+  fake.emit({
+    kind: "upsert",
+    subagent: described("s1", "completed", { updatedAt: "2026-12-14T10:05:00Z" }),
+  });
+  await expect.poll(() => one.get()?.status).toBe("completed");
+  // the list still says running, as of 10:01
+  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
+    kind: "read",
+    count: 1,
+  });
+  expect(one.get()).toMatchObject({ status: "completed", updatedAt: "2026-12-14T10:05:00Z" });
+
+  held();
+  await live.close();
+});
