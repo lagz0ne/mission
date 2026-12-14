@@ -44,15 +44,21 @@ own; the human picks; then plan the build.
 - b-hosts-app (mission/app took it, after its auth-502): the app opens a host's agents through Mission's daemon
   (hosts.client) and adds hosts only by ssh:// or a pairing link. It sends the sha; then b-hosts is done.
 
+- b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
+- b-parity: `scripts/parity.ts` (7c66082) reads the live daemon's config keys and providers beside Mission's daemon;
+  20 differ (plugins, Paseo's tools, a custom provider, claude env, relay for the Paseo app). Waits on ask-parity.
+
 ## Next steps
 1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
    with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
-2. b-docs, then b-parity.
+2. After ask-parity: build what the human picks (start merges the live config's parts), `bun scripts/parity.ts`
+   to ON PAR, Fable, then ask-live again (the human: not till on par).
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- Nothing now. ask-live comes back after b-parity.
+- ask-parity: how Mission's daemon gets the machine's Paseo setup. Pick: carry over all but the socket at each start.
+  ask-live comes back after b-parity.
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
