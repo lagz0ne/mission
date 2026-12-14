@@ -187,6 +187,7 @@ if (shellText.includes("data-offline-what")) fails.push("the offline page was ke
 
 // With no shell kept, an open whose answer is an error (a 404 here) while "/" is fine keeps the shell all the same.
 await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
+
 const missing = await page
   .goto(url + "assets/no-such-file.js", { waitUntil: "load" })
   .then((response) => response?.status() ?? 0)
@@ -202,6 +203,7 @@ for (const end = Date.now() + 10000; !keptAfterError && Date.now() < end; await 
 }
 
 if (missing < 400) fails.push("an open of a missing file did not answer an error: " + missing);
+
 if (!keptAfterError) {
   fails.push("an open that answered " + missing + " with no shell kept no shell");
 }
