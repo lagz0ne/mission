@@ -57,6 +57,26 @@ const described = (id: string, status: string, more: object = {}) => ({
 /** A daemon whose lead a1 has these sub-agents; `emit` tells the watch a change. */
 function daemon(listed: object[]) {
   const watchers = new Set<Parameters<Link["observe"]>[2]>();
+  // s1's tail, as Paseo projects it; a test adds what comes
+  const tail: object[] = [
+    {
+      seq: 1,
+      timestamp: "t1",
+      item: { type: "assistant_message", text: "Found it in app/." },
+    },
+    {
+      seq: 2,
+      timestamp: "t2",
+      item: {
+        type: "tool_call",
+        callId: "toolu_inner",
+        name: "Agent",
+        status: "running",
+        detail: { type: "sub_agent", description: "Look deeper" },
+        error: null,
+      },
+    },
+  ];
   const fake = fakeLink([], false, {
     call: async (method, args) => {
       if (method === "listProviderSubagents") {
@@ -71,25 +91,7 @@ function daemon(listed: object[]) {
       return JSON.parse(
         JSON.stringify({
           subagentId: "s1",
-          rows: [
-            {
-              seq: 1,
-              timestamp: "t1",
-              item: { type: "assistant_message", text: "Found it in app/." },
-            },
-            {
-              seq: 2,
-              timestamp: "t2",
-              item: {
-                type: "tool_call",
-                callId: "toolu_inner",
-                name: "Agent",
-                status: "running",
-                detail: { type: "sub_agent", description: "Look deeper" },
-                error: null,
-              },
-            },
-          ],
+          rows: tail,
           error: null,
         }),
       );
@@ -107,7 +109,7 @@ function daemon(listed: object[]) {
         message: JSON.parse(JSON.stringify({ type: "agent.provider_subagents.update", payload })),
       }),
     );
-  return { link: fake.link, emit };
+  return { link: fake.link, emit, tail };
 }
 
 async function mount(listed: object[], count: number) {
@@ -169,7 +171,12 @@ test("an Agent call shows its sub-agent's card; Open shows its timeline in a sid
   // not in place: the card stays as it was
   expect(text()).not.toContain("Found it in app/.");
 
-  // while it runs, what it does comes in as the watch tells it
+  // while it runs, what it does comes in as the watch tells it: the tail is read again
+  fake.tail.push({
+    seq: 3,
+    timestamp: "t3",
+    item: { type: "assistant_message", text: "Now in tests/." },
+  });
   fake.emit({
     kind: "timeline",
     parentAgentId: "a1",

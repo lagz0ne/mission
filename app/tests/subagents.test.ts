@@ -85,19 +85,19 @@ function fakeDaemon(listed: object[]) {
   // a list is made when it is asked; with `hold`, its answer waits until the test lets it go
   const lists = { held: Promise.resolve() };
 
-  // what the daemon answers, by sub-agent; none: it refuses
+  // what the daemon answers, by sub-agent (its tail, projected as Paseo does); none: it refuses
+  const tails: Record<string, object[]> = {
+    s1: [
+      { seq: 1, timestamp: "t1", item: { type: "user_message", text: "Find the config" } },
+      { seq: 2, timestamp: "t2", item: { type: "assistant_message", text: "Found it." } },
+    ],
+    s3: [],
+  };
   const timelines: Record<string, () => Promise<object>> = {
-    s1: async () => ({
-      subagentId: "s1",
-      rows: [
-        { seq: 1, timestamp: "t1", item: { type: "user_message", text: "Find the config" } },
-        { seq: 2, timestamp: "t2", item: { type: "assistant_message", text: "Found it." } },
-      ],
-      error: null,
-    }),
+    s1: async () => ({ subagentId: "s1", rows: tails.s1, error: null }),
     s3: async () => {
       await gate.promise;
-      return { subagentId: "s3", rows: [], error: null };
+      return { subagentId: "s3", rows: tails.s3, error: null };
     },
   };
   const answers: Record<string, (args: readonly unknown[]) => Promise<object | undefined>> = {
@@ -140,7 +140,7 @@ function fakeDaemon(listed: object[]) {
     lists.held = held.promise;
     return () => held.resolve();
   };
-  return { link: side.link, asked, emit, fail, hold, release: () => gate.resolve() };
+  return { link: side.link, asked, tails, emit, fail, hold, release: () => gate.resolve() };
 }
 
 const start = (fake: ReturnType<typeof fakeDaemon>) =>
@@ -549,52 +549,107 @@ test("a list the daemon does not answer by its deadline is given up, and asked a
   await live.close();
 });
 
-test("while a sub-agent's panel shows, its timeline grows by what the watch tells", async () => {
+test("while a sub-agent's panel shows, each word of its timeline reads the tail again, as Paseo projects it", async () => {
   const fake = fakeDaemon([described("s1", "running"), described("s3", "running")]);
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(2);
   const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
-  const told = (seq: number, text: string, more: object = {}) =>
+  const reads = (id: string) =>
+    fake.asked.filter((ask) => ask.startsWith(`fetchProviderSubagentTimeline ["a1","${id}"`))
+      .length;
+  const raw = (id: string, seq: number, item: object) =>
     fake.emit({
       kind: "timeline",
       parentAgentId: "a1",
-      subagentId: "s1",
+      subagentId: id,
       provider: "claude",
-      item: { type: "assistant_message", text },
+      item,
       timestamp: `t${seq}`,
       seq,
       epoch: "e",
-      ...more,
     });
+  const grep = {
+    type: "tool_call",
+    callId: "c2",
+    name: "Grep",
+    detail: { type: "unknown" },
+    error: null,
+  };
+  const shown = () =>
+    view.get()?.lines.map((one) => `${one.id} ${one.item.type} ${JSON.stringify(one.item).length}`);
 
+  fake.tails.s1 = [
+    {
+      seq: 1,
+      seqStart: 1,
+      seqEnd: 1,
+      timestamp: "t1",
+      item: { type: "user_message", text: "Find it" },
+    },
+    { seq: 2, seqStart: 2, seqEnd: 2, timestamp: "t2", item: { ...grep, status: "running" } },
+  ];
   expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
     kind: "opened",
     count: 2,
   });
-  told(3, "Still looking");
-  await expect.poll(() => view.get()?.lines.map((one) => one.id)).toEqual(["1", "2", "3"]);
-  // the same row again, grown: it changes in place; another lead's word is not this one's
-  told(3, "Still looking, in app/");
-  told(4, "not mine", { parentAgentId: "a2" });
-  await expect
-    .poll(() => view.get()?.lines.at(-1)?.item)
-    .toMatchObject({ text: "Still looking, in app/" });
-  expect(view.get()?.lines.map((one) => `${one.agent} ${one.id} ${one.time}`)).toEqual([
-    "s1 1 t1",
-    "s1 2 t2",
-    "s1 3 t3",
-  ]);
+  expect(view.get()?.lines.map((one) => one.id)).toEqual(["1", "2"]);
 
-  // words that come while the timeline is read are kept with what the read gives
+  // raw rows, each a new seq: the call ends, then its words come in two chunks; the tail joins them
+  fake.tails.s1 = [
+    {
+      seq: 1,
+      seqStart: 1,
+      seqEnd: 1,
+      timestamp: "t1",
+      item: { type: "user_message", text: "Find it" },
+    },
+    { seq: 3, seqStart: 2, seqEnd: 3, timestamp: "t3", item: { ...grep, status: "completed" } },
+    {
+      seq: 5,
+      seqStart: 4,
+      seqEnd: 5,
+      timestamp: "t5",
+      item: { type: "assistant_message", text: "Found it." },
+    },
+  ];
+  raw("s1", 3, { ...grep, status: "completed" });
+  raw("s1", 4, { type: "assistant_message", text: "Found" });
+  raw("s1", 5, { type: "assistant_message", text: " it." });
+  await expect.poll(() => view.get()?.lines.map((one) => one.id)).toEqual(["1", "2", "4"]);
+  expect(view.get()?.lines[1]?.item).toMatchObject({ type: "tool_call", status: "completed" });
+  expect(view.get()?.lines[2]?.item).toMatchObject({ text: "Found it." });
+  expect(view.get()?.lines.map((one) => one.time)).toEqual(["t1", "t3", "t5"]);
+  // one read in flight, the rest coalesced: no read for each word
+  await expect.poll(() => view.get()?.busy).toBe(false);
+  expect(reads("s1")).toBeLessThanOrEqual(3);
+  expect(shown()).toHaveLength(3);
+
+  // a watch in again (its snapshot) reads the shown tail again
+  const before = reads("s1");
+  fake.fail("socket closed");
+  await expect.poll(() => reads("s1"), { timeout: 4000 }).toBe(before + 1);
+
+  // a raw row while the first read is out: the read comes back, then the tail is read again, its projection whole
   const s3 = live.resolve(subagentViews.of({ agent: "a1", id: "s3" }));
   const reading = live.run(openSubagent, { input: { agent: "a1", id: "s3" } });
   await expect.poll(() => s3.get()?.state).toBe("reading");
-  told(5, "Begun", { subagentId: "s3" });
-  await expect.poll(() => s3.get()?.lines.length).toBe(1);
+  raw("s3", 1, { type: "assistant_message", text: "Begun" });
+  fake.tails.s3 = [
+    {
+      seq: 2,
+      seqStart: 1,
+      seqEnd: 2,
+      timestamp: "t2",
+      item: { type: "assistant_message", text: "Begun, and more" },
+    },
+  ];
   fake.release();
   expect(await reading).toEqual({ kind: "opened", count: 1 });
-  expect(s3.get()?.lines.map((one) => one.id)).toEqual(["5"]);
+  expect(reads("s3")).toBe(2);
+  expect(s3.get()?.lines.map((one) => `${one.id} ${JSON.stringify(one.item)}`)).toEqual([
+    '1 {"type":"assistant_message","text":"Begun, and more"}',
+  ]);
   // the panel shows one sub-agent: s1's timeline went when s3's opened
   expect(view.get()).toBeUndefined();
 
