@@ -30,6 +30,7 @@ import {
   menu,
   older,
   panel,
+  panes,
   setBrief,
   setChat,
   setMenu,
@@ -43,6 +44,7 @@ import { Admin } from "./admin";
 import { Bar } from "./bar";
 import { olderOf, pagesOf } from "./pages";
 import { ProgressPanel } from "./progress";
+import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
@@ -433,6 +435,13 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   );
 }
 
+/** The brief's left edge, a handle, while it lies beside a lead's chat (none on its own, or under the chat). */
+function BriefEdge({ lead }: { lead: string }) {
+  return lead ? (
+    <Splitter pane="brief" label="Resize the brief" className="-left-1 hidden @min-[58rem]/mission:block" />
+  ) : null;
+}
+
 /**
  * The brief to skim; with a lead, beside its chat (a column of its own when wide). Docked, so it is no long page (the
  * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): how far at
@@ -450,13 +459,15 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       data-folded={Boolean(lead) && !open ? "" : undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        lead && "@min-[58rem]/mission:w-md @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card @min-[58rem]/mission:data-folded:w-10",
+        lead &&
+          "@min-[58rem]/mission:relative @min-[58rem]/mission:w-(--brief-w,28rem) @min-[58rem]/mission:max-w-[calc(100cqi-30rem)] @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card @min-[58rem]/mission:data-folded:w-10",
         // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
         lead && "@max-[58rem]/mission:absolute @max-[58rem]/mission:inset-y-0 @max-[58rem]/mission:right-0 @max-[58rem]/mission:left-14 @max-[58rem]/mission:transition-[visibility] @max-[58rem]/mission:duration-200",
         lead && shown && "@max-[58rem]/mission:invisible",
       )}
     >
       <BriefStrip project={project} slug={slug} lead={lead} />
+      <BriefEdge lead={lead} />
       <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
@@ -562,7 +573,7 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
       // wide, folded when shut, or by itself while a lead's chat and its brief share the width (xl); the Rail reads it
       data-fold={shape}
       className={cn(
-        "invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card",
+        "invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:relative md:w-(--menu-w,20rem) md:shrink-0 md:bg-card",
         folds[shape],
       )}
       // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
@@ -615,6 +626,7 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
           Settings
         </Link>
       </footer>
+      <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />
     </nav>
   );
 }
@@ -652,8 +664,18 @@ function OlderRow({ hidden }: { hidden: number }) {
 /** A mission's screen, the missions menu beside it (under it on a phone). */
 function Paged({ lead, children }: { lead: string; children: ReactNode }) {
   const pages = useData(pagesOf({}));
+  const widths = useData(panes);
+
   return (
-    <div className="flex min-h-0 flex-1">
+    <div
+      data-panes
+      // the panes' widths as the tab kept them (Splitter): the menu's here, the brief's in its pane
+      ref={(node) => {
+        node?.style.setProperty("--menu-w", `${widths.menu}px`);
+        node?.style.setProperty("--brief-w", `${widths.brief}px`);
+      }}
+      className="flex min-h-0 flex-1"
+    >
       <Menu pages={pages} lead={lead} />
       <Strip lead={lead}>{children}</Strip>
     </div>

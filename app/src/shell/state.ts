@@ -165,6 +165,59 @@ export const keptBrief = operation({
   },
 });
 
+/**
+ * The panes' widths in px, wide (the human, 12-14: "a draggable handle to resize panes, keeping each pane's min
+ * width"): the missions menu (16 to 24rem) and a lead's brief (28rem and up; the page keeps the chat's 30rem beside it).
+ */
+export const paneLimits = {
+  menu: { min: 256, max: 384, base: 320 },
+  brief: { min: 448, max: 1200, base: 448 },
+} as const;
+
+/** The missions menu's width and a lead's brief's, wide; the tab keeps them. */
+export const panes = data({ label: "shell.panes", initial: { menu: 320, brief: 448 } });
+
+/** Where the tab keeps the panes' widths: "<menu> <brief>". */
+export const panesKey = "mission.panes";
+
+/** One pane to a width, kept between its least and its most; the tab keeps both. */
+export const setPane = operation({
+  label: "shell.setPane",
+  input: z.object({ pane: z.enum(["menu", "brief"]), width: z.number() }),
+  depends: { widths: panes.controller, store: store.optional },
+  run: ({ widths, store }, { input }) => {
+    const { min, max } = paneLimits[input.pane];
+    const next = { ...widths.get(), [input.pane]: Math.round(Math.min(max, Math.max(min, input.width))) };
+    widths.set(next);
+
+    if (store.present) store.value.setItem(panesKey, `${next.menu} ${next.brief}`);
+    return next;
+  },
+});
+
+const keptWidths = z.object({ menu: z.number(), brief: z.number() });
+
+/** The widths the tab kept, read at the start, each kept between its least and its most; none or unreadable: the base. */
+export const keptPanes = operation({
+  label: "shell.keptPanes",
+  depends: { widths: panes.controller, store: store.optional },
+  run: ({ widths, store }) => {
+    const raw = store.present ? store.value.getItem(panesKey) : null;
+    const [menu, brief] = (raw ?? "").split(" ").map(Number);
+    const kept = keptWidths.safeParse({ menu, brief });
+
+    const { menu: one, brief: two } = paneLimits;
+    const value = kept.success
+      ? {
+          menu: Math.min(one.max, Math.max(one.min, kept.data.menu)),
+          brief: Math.min(two.max, Math.max(two.min, kept.data.brief)),
+        }
+      : { menu: one.base, brief: two.base };
+    widths.set(value);
+    return value;
+  },
+});
+
 /** The sheet of every key (?): open or shut. */
 export const keySheet = data({ label: "shell.keySheet", initial: false });
 

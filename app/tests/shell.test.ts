@@ -206,6 +206,29 @@ test("a tip shows by its control, and goes", async () => {
   await live.close();
 });
 
+test("a pane's width stays between its least and its most; the tab keeps both, and they come back", async () => {
+  const kept = new Map<string, string>();
+  const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const frame = shell({ store });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
+    .ready;
+
+  expect(live.resolve(frame.panes).get()).toEqual({ menu: 320, brief: 448 });
+  expect(await live.run(frame.keptPanes)).toEqual({ menu: 320, brief: 448 });
+
+  expect(await live.run(frame.setPane, { input: { pane: "brief", width: 600.4 } })).toEqual({ menu: 320, brief: 600 });
+  expect(await live.run(frame.setPane, { input: { pane: "menu", width: 100 } })).toEqual({ menu: 256, brief: 600 });
+  expect(await live.run(frame.setPane, { input: { pane: "menu", width: 999 } })).toEqual({ menu: 384, brief: 600 });
+  expect(kept.get("mission.panes")).toBe("384 600");
+
+  kept.set("mission.panes", "300 9000");
+  expect(await live.run(frame.keptPanes)).toEqual({ menu: 300, brief: 1200 });
+  kept.set("mission.panes", "wide");
+  expect(await live.run(frame.keptPanes)).toEqual({ menu: 320, brief: 448 });
+
+  await live.close();
+});
+
 test("the sheet of all keys opens and shuts", async () => {
   const frame = shell();
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })

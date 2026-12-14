@@ -11,12 +11,14 @@ import {
   keptActiveDays,
   keptBrief,
   keptMenu,
+  keptPanes,
   keptTheme,
   keySheet,
   menu,
   older,
   palette,
   panel,
+  panes,
   pick,
   project,
   setActiveDays,
@@ -27,6 +29,7 @@ import {
   setKeySheet,
   setMenu,
   setTip,
+  setPane,
   setPanel,
   store,
   tip,
@@ -65,6 +68,9 @@ export const shell = capsule({
     briefOpen,
     setBrief,
     keptBrief,
+    panes,
+    setPane,
+    keptPanes,
     keySheet,
     setKeySheet,
     tip,
@@ -84,6 +90,7 @@ export const shell = capsule({
       await run(keptActiveDays, {}, { role: "handler", explain: "The kept active days" });
       await run(keptMenu, {}, { role: "handler", explain: "The kept missions menu" });
       await run(keptBrief, {}, { role: "handler", explain: "The kept brief" });
+      await run(keptPanes, {}, { role: "handler", explain: "The kept widths of the panes" });
 
       // the faces the tab kept: the page names them already (cmds/index.html), the cells follow
       await run(keptFaces, {}, { role: "handler", explain: "The kept faces" });

@@ -23,7 +23,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
-import { briefKey, keepChat, lastChatKey, menuKey, setActiveDays, setMenu } from "@/shell/state";
+import { briefKey, keepChat, lastChatKey, menuKey, panesKey, setActiveDays, setMenu } from "@/shell/state";
 
 import "@/style.css";
 
@@ -897,6 +897,57 @@ test("wide, a lead's brief folds to the right: a strip at the edge, its progress
   localStorage.removeItem(briefKey);
   await close();
   await browser.viewport(414, 896);
+});
+
+test("wide, a handle on a pane's edge resizes it: arrows step it, a double click sets it back, each pane keeps its least width and the chat its 30rem; a phone has none", async () => {
+  localStorage.removeItem(briefKey);
+  localStorage.removeItem(panesKey);
+  await browser.viewport(1440, 900);
+  const { element, close } = await open("/m/mission/app", true);
+  const width = (selector: string) => element.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+  const handle = (pane: string) => element.querySelector(`[data-splitter='${pane}']`) ?? document.body;
+  const key = (pane: string, name: string, shiftKey = false) =>
+    act(async () => void handle(pane).dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true })));
+  const twice = (pane: string) => act(async () => void handle(pane).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  await expect.poll(() => width("[data-brief-pane]")).toBe(448);
+
+  // the brief grows to the left: an arrow steps 16px, with Shift 64px; the tab keeps it
+  expect(handle("brief").getAttribute("role")).toBe("separator");
+  await key("brief", "ArrowLeft");
+  expect(width("[data-brief-pane]")).toBe(464);
+  await key("brief", "ArrowLeft", true);
+  expect(width("[data-brief-pane]")).toBe(528);
+  expect(localStorage.getItem(panesKey)).toBe("320 528");
+
+  // never below its least, and never so wide that the chat has less than its 30rem
+  await twice("brief");
+  expect(width("[data-brief-pane]")).toBe(448);
+  await key("brief", "ArrowRight");
+  expect(width("[data-brief-pane]")).toBe(448);
+  for (let at = 0; at < 20; at += 1) await key("brief", "ArrowLeft", true);
+  expect(width("[data-chat-pane]")).toBe(480);
+  await close();
+
+  // a mission with no lead: the menu shows wide, and its edge moves it to the right, 16 to 24rem
+  const menu = await open("/m/mission/wide", true);
+  const side = () => menu.element.querySelector("[aria-label='Missions menu']")?.getBoundingClientRect().width ?? 0;
+  const step = (name: string) =>
+    act(async () => void menu.element.querySelector("[data-splitter='menu']")?.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey: true, bubbles: true })));
+  await expect.poll(side).toBe(320);
+  await step("ArrowRight");
+  expect(side()).toBe(384);
+  await step("ArrowRight");
+  expect(side()).toBe(384);
+  for (let at = 0; at < 3; at += 1) await step("ArrowLeft");
+  expect(side()).toBe(256);
+
+  // a phone: no handles
+  await browser.viewport(414, 896);
+  const shows = getComputedStyle(menu.element.querySelector("[data-splitter='menu']") ?? document.body).display;
+  expect(shows).toBe("none");
+
+  localStorage.removeItem(panesKey);
+  await menu.close();
 });
 
 test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the next mission, ? every key; none while typing; a tooltip names an icon and its key", async () => {

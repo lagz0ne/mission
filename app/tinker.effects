@@ -88,6 +88,7 @@ shell.keptFaces value writes{shell.codeFace,shell.textFace}
 shell.keptFaces value writes{shell.codeFace}
 shell.keptFaces value writes{}
 shell.keptMenu value writes{shell.menu}
+shell.keptPanes value writes{shell.panes}
 shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}
@@ -97,6 +98,7 @@ shell.setKeySheet value writes{shell.keySheet}
 shell.setMenu value writes{shell.menu}
 shell.setOlder value writes{shell.older}
 shell.setPalette value writes{shell.palette}
+shell.setPane value writes{shell.panes}
 shell.setTextFace value writes{shell.textFace}
 shell.setTip value writes{shell.tip}
 shell.toggleTheme value writes{shell.dark}
