@@ -186,3 +186,25 @@ test("The brief on a mission still loading, then another mission's chat: the oth
 
   await close();
 });
+
+test("The brief on the mission open at a path with a trailing slash shows its brief", async () => {
+  const { element, router, close } = await openMission("/m/mission/other/", {
+    missions: [mission("calm", [leg("build", "now")]), mission("other", [leg("build", "now")])],
+    leads: { calm: "idle", other: "idle" },
+  });
+  await expect
+    .poll(
+      () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/other']"),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+
+  const other = await hold(element, "other");
+  await click(named(other(), "The brief"));
+  await expect.poll(() => router.state.location.pathname).toMatch(/^\/m\/mission\/other\/?$/);
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside"))
+    .toBe(true);
+
+  await close();
+});
