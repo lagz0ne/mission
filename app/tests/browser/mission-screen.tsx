@@ -86,12 +86,19 @@ const daemon: Daemon = {
 /**
  * A tab on `path`, with these missions and leads (`<slug>: <status>`, the lead's id `lead-<slug>`). The page of a
  * mission is "# <slug>" in a project with worktrees, none made yet. A mission in `hold` loads when its promise does,
- * so a test can keep a navigation to it pending.
+ * so a test can keep a navigation to it pending. The first `pageFails` reads of a page fail, as a server that could not
+ * read it.
  */
 export async function openMission(
   path: string,
-  given: { missions: Mission[]; leads?: Record<string, string>; hold?: Record<string, Promise<void>> },
+  given: {
+    missions: Mission[];
+    leads?: Record<string, string>;
+    hold?: Record<string, Promise<void>>;
+    pageFails?: number;
+  },
 ) {
+  const pageFails = { left: given.pageFails ?? 0 };
   const asked: string[] = [];
   const stopped: string[] = [];
   const answers: string[] = [];
@@ -157,13 +164,19 @@ export async function openMission(
       "mission.page": operation({
         label: "test.screen.page",
         input: boardApi["mission.page"].input,
-        run: (_, { input }) =>
-          ({
+        run: (_, { input }) => {
+          if (pageFails.left > 0) {
+            pageFails.left -= 1;
+            throw new Error("the page could not be read");
+          }
+
+          return {
             page: `# ${input.slug}`,
             path: `docs/missions/${input.slug}.md`,
             worktree: "none",
             branch: "",
-          }) as const,
+          } as const;
+        },
       }),
     },
   });

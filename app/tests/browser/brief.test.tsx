@@ -167,3 +167,32 @@ test("the foot says how the lead is: it works, waits, starts, or has an error", 
 
   await close();
 });
+
+test("a read of the worktree and the page that fails says so in its own place, not over the screen; Read again reads it", async () => {
+  const { element, close } = await openMission("/m/mission/alone", {
+    missions: [
+      mission("alone", [
+        leg("plan", "done"),
+        leg("logo", "ask", "Which logo? I pick the round one."),
+      ]),
+    ],
+    pageFails: 1,
+  });
+  const brief = () => element.querySelector("[data-brief]") ?? document.body;
+  const unread = () => brief().querySelector<HTMLElement>("[data-unread]");
+
+  // the brief stays whole: the failed read says so where the worktree goes, and nothing else changes
+  await expect.poll(() => unread()?.textContent, { timeout: 10_000 }).toContain("Not read");
+  expect(brief().textContent).toContain("Which logo?");
+  expect(element.textContent).not.toContain("Something went wrong");
+  expect(words(foot(element))).toEqual(["Start a lead", "Retire"]);
+
+  // Read again: the worktree and the page read now
+  await click(named(unread() ?? brief(), "Read again"));
+  await expect.poll(() => named(brief(), "Make a worktree")).toBeDefined();
+  expect(unread()).toBeNull();
+  await click(named(brief(), "Mission page"));
+  await expect.poll(() => brief().querySelector("[data-page] h1")?.textContent).toBe("alone");
+
+  await close();
+});
