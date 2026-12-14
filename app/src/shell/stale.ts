@@ -13,6 +13,11 @@ import { ownBuild } from "./build";
 // paseo/paseo-api.ts, paseo/terminals.ts, shell/fonts.ts, whose shape tinker/module fixes) all come here. The event is
 // not prevented: the import fails on, and the error page (stale-error.tsx) says the new version loads while the tab
 // reloads, and shows the error once it does not.
+//
+// TanStack's lazyRouteComponent (routes.tsx MissionChat, ChatScreen, HostChat; paseo/state.ts ChatPanels;
+// paseo/chat-screen.tsx SubagentPanel) also reloads by itself when its import fails: once per error message, which
+// names the file, kept in sessionStorage. Accepted: it is bounded (one reload per missing file, then the error shows),
+// and those screens keep it for `.preload()`, which their loaders call so the chat draws at once; React.lazy has none.
 
 /** The page that fires Vite's `vite:preloadError`: `window`, or a test's target. */
 const page = tag<EventTarget>({ label: "shell.stale.page" });
@@ -89,7 +94,14 @@ export const check = operation({
       return { kind: "not-kept" } as const;
     }
 
-    store.setItem(key, stamp);
+    // a store that refuses the write (full, or blocked): no reload, as none could be counted
+    try {
+      store.setItem(key, stamp);
+    } catch {
+      reloading.set(false);
+      return { kind: "unstored" } as const;
+    }
+
     tab.reload();
     return { kind: "reload" } as const;
   },

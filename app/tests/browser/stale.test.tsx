@@ -122,6 +122,21 @@ test("the worker did not keep the page, or did not answer: no reload, the build 
   await next.scope.close();
 });
 
+test("a store that refuses the write: no reload, and the error page shows the error", async () => {
+  const store = {
+    ...session(),
+    setItem: () => {
+      throw new DOMException("full", "QuotaExceededError");
+    },
+  };
+  const tab = await page("2026.12.14-1700", { store });
+
+  expect(await tab.scope.run(check, {})).toEqual({ kind: "unstored" });
+  expect(tab.seen.reloads).toBe(0);
+  expect(tab.scope.controller(reloading).get()).toBe(false);
+  await tab.scope.close();
+});
+
 test("Vite's preloadError reloads the tab, and is left to throw on into the import", async () => {
   const tab = await page("2026.12.14-1700");
   const event = new Event("vite:preloadError", { cancelable: true });

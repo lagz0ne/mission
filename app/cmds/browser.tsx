@@ -151,7 +151,10 @@ createRoot(document.getElementById("app")!).render(<RouterProvider router={route
 // no file. Once; it runs nothing. Then the tab starts to answer the server's inspections.
 window.addEventListener("load", () => {
   setTimeout(
-    () => void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]),
+    () =>
+      void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]).catch(
+        () => undefined,
+      ),
     1000,
   );
   setTimeout(
