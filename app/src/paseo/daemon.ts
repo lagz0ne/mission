@@ -3,6 +3,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { PluginSubscribe } from "@getpaseo/plugin/client/host";
 import { resource } from "@tinkered/core";
 
+import { paseoApiModule } from "./paseo-api";
 import { relay } from "./relay";
 
 /** A plugin as the daemon's catalog gives it: its client bundle, when it has one. */
@@ -31,15 +32,6 @@ export type Daemon = {
   subscribe(plugin: string, lifetime: AbortSignal): PluginSubscribe;
   api(signal: AbortSignal): PaseoApi;
 };
-
-/** Paseo's API on a client, loaded on first use. The page build has no DaemonClient in it (vite.config.ts). */
-const paseoApiModule = resource({
-  label: "module:@getpaseo/client",
-  factory: async () => {
-    const { createPaseoApi } = await import("@getpaseo/client");
-    return { createPaseoApi };
-  },
-});
 
 /**
  * The daemon, through Mission's server (`relay`), opened on first use: Paseo's API code loads then, not at start. While

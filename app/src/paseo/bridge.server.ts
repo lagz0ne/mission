@@ -6,6 +6,7 @@ import {
   type Agent,
   agents,
   daemonReach,
+  type HostRead,
   type Label,
   labels,
   type Observed,
@@ -20,6 +21,7 @@ import {
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
 import { daemonEnv, ownDaemon, textOf } from "./own.server";
+import { paseoApiModule } from "./paseo-api";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
@@ -81,6 +83,8 @@ export type Link = {
   term(terminal: string, listener: (seen: TermSeen) => void): () => void;
   /** Keys or a new size for a terminal. */
   input(terminal: string, message: TermInput): void;
+  /** A host added to the daemon: its workspaces and agents, read through the daemon (routed), never a client of its own. */
+  host(server: string): Promise<{ spaces: readonly Space[]; entries: readonly Entry[] }>;
 };
 
 /**
@@ -206,8 +210,9 @@ export const link = resource({
     textOf,
     lib: daemonClientModule,
     host: hostClientModule,
+    paseo: paseoApiModule,
   },
-  factory: async ({ url, own, textOf, lib, host }, { defer, closing }): Promise<Link> => {
+  factory: async ({ url, own, textOf, lib, host, paseo }, { defer, closing }): Promise<Link> => {
     // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect
     const client = new lib.DaemonClient({
       url: own === null ? url : "ws://host-connector/ws",
@@ -221,6 +226,9 @@ export const link = resource({
           : (await textOf.run({ input: own.credential })).trim() || undefined,
     });
     defer(() => client.close());
+    // the hosts, as Paseo's app reaches them: a route through this daemon (docs/research/embed.md, Daemon to daemon)
+    const api = paseo.createPaseoApi(client);
+    defer(() => api.dispose());
     // in the background: the server starts and serves while the daemon is slow or away
     void client.connect().catch(() => undefined);
 
@@ -395,6 +403,19 @@ export const link = resource({
         return () => void owned.release().catch(() => undefined);
       },
       input: (terminal: string, message: TermInput) => client.sendTerminalInput(terminal, message),
+      host: async (server: string) => {
+        // one route for one read: it opens, reads the host's first pages, and closes
+        const remote = await api.hosts.client(server);
+        try {
+          const [spaces, agents] = await Promise.all([
+            remote.workspaces.list(),
+            remote.agents.list(),
+          ]);
+          return { spaces: spaces.entries, entries: agents.entries };
+        } finally {
+          await remote.dispose();
+        }
+      },
     };
     return self;
   },
@@ -641,6 +662,25 @@ export const termFollowOf = operation({
   },
 });
 
+/** A host's workspaces and agents, as the rows show them; a host that is off, gone or not reached says why. */
+export const hostReadOf = operation({
+  label: "paseo.server.host.read",
+  input: paseoApi["host.read"].input,
+  depends: { link, agentOf, workspaceOf },
+  run: async ({ link, agentOf, workspaceOf }, { input }): Promise<HostRead> => {
+    try {
+      const read = await link.host(input.server);
+      return {
+        kind: "read",
+        workspaces: read.spaces.map((space) => workspaceOf.run({ input: space })),
+        agents: read.entries.map((entry) => agentOf.run({ input: entry })),
+      };
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    }
+  },
+});
+
 /** A tab's keys or new size, to a terminal. The daemon takes input with no answer: a gone link fails here. */
 export const termInputOf = operation({
   label: "paseo.server.terminal.input",
@@ -716,6 +756,7 @@ export const paseoServer = capsule({
     observe: observeOf,
     termFollow: termFollowOf,
     termInput: termInputOf,
+    hostRead: hostReadOf,
     mirror,
     spaceMirror,
     link,

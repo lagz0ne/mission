@@ -26,7 +26,7 @@ export function fakeLink(
   entries: Entries,
   down = false,
   more: Partial<
-    Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input">
+    Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input" | "host">
   > = {},
   spaces: Spaces = [],
 ) {
@@ -79,6 +79,9 @@ export function fakeLink(
     input: () => {
       throw new Error("no terminals in this test");
     },
+    host: async (server) => {
+      throw new Error(`no host ${server} in this test`);
+    },
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
@@ -115,6 +118,7 @@ export function serverSide(fake: Link) {
           "daemon.observe": side.observe,
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,
+          "host.read": side.hostRead,
         },
       }),
       bridge.live({ serve: true }),

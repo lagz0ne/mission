@@ -1,6 +1,7 @@
+import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { RotateCw, Trash2 } from "lucide-react";
+import { ChevronRight, RotateCw, Trash2 } from "lucide-react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
@@ -14,7 +15,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -57,6 +58,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
             <span aria-hidden="true" className={cn("size-2 rounded-full", dots[host.status])} />
             {host.status}
           </span>
+          <OpenHost host={host} name={name} />
           <Switch
             aria-label={`Connect to ${name}`}
             checked={host.enabled}
@@ -101,6 +103,22 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
       </SettingsRow>
     </div>
   );
+}
+
+/** An online host opens whole: its workspaces and agents, read through the daemon. */
+function OpenHost({ host, name }: { host: Host; name: string }) {
+  return host.serverId && host.status === "online" ? (
+    <Tip label={`Open ${name}`}>
+      <Link
+        to="/hosts/$server"
+        params={{ server: host.serverId }}
+        aria-label={`Open ${name}`}
+        className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+      >
+        <ChevronRight />
+      </Link>
+    </Tip>
+  ) : null;
 }
 
 /** A host by its connection, and a name for it if you like; the daemon connects to it. */

@@ -41,6 +41,10 @@ const WorkspacesScreen = lazy(() =>
   import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
 );
 
+const HostScreen = lazy(() =>
+  import("@/paseo/host-screen").then((m) => ({ default: m.HostScreen })),
+);
+
 const TerminalsScreen = lazy(() =>
   import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalsScreen })),
 );
@@ -167,6 +171,23 @@ const chat = createRoute({
 });
 
 // Settings: each visit reads the daemon's plugins again. The page shows at once; the list fills in.
+// A host added to the daemon, whole (src/paseo/host-screen.tsx): pointed at, it reads its workspaces and agents.
+const hostPage = createRoute({
+  getParentRoute: () => root,
+  path: "/hosts/$server",
+  loader: ({ context, params }) => {
+    void import("@/paseo/hosts")
+      .then((m) =>
+        Promise.all([
+          context.scope.run(m.loadHosts, { input: {} }),
+          context.scope.run(m.readHost, { input: params }),
+        ]),
+      )
+      .catch(() => undefined);
+  },
+  component: () => <HostScreen {...hostPage.useParams()} />,
+});
+
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -215,6 +236,7 @@ export const routeTree = root.addChildren([
   spaces,
   spaceTerminals,
   terminal,
+  hostPage,
   archived,
   chat,
   settings,

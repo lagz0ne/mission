@@ -179,6 +179,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "daemon.observe": daemonSide.observe,
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,
+          "host.read": daemonSide.hostRead,
         },
         onStart,
       }),

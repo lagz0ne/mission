@@ -144,6 +144,11 @@ export type Observed =
   | { kind: "binary"; data: string }
   | { kind: "error"; error: string };
 
+/** What a host added to the daemon has, read through the daemon (routed, `hosts.client`): its workspaces and agents. */
+export type HostRead =
+  | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
+  | { kind: "failed"; error: string };
+
 /**
  * What a terminal's stream says, in order: the replay of its screen (its size first, then its bytes, then `ready`), each
  * output after, and its end (`error`: the watch failed, as when the terminal is gone; null: the terminal exited). The
@@ -199,5 +204,6 @@ export const paseoApi = rpc({
     mode: "stream" as const,
   },
   "terminal.input": { input: z.object({ terminal: z.string(), message: termInput }), output: sent },
+  "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

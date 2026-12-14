@@ -3,6 +3,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import type { Agent, Workspace } from "./contract";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
 // provided by paseo already"). The daemon keeps the hosts it reaches: its own, and each one added to it by a
@@ -110,5 +111,39 @@ export const dropHost = operation({
     const now = list.get();
     list.set({ ...now, hosts: now.hosts.filter((one) => one.registrationId !== registration) });
     return { kind: "removed" } as const;
+  },
+});
+
+/** A host's workspaces and agents, as last read through the daemon; `state` says if a read runs or failed. */
+export type HostView = {
+  state: "loading" | "done" | "failed";
+  workspaces: readonly Workspace[];
+  agents: readonly Agent[];
+  error: string;
+};
+
+/** Each host's view, by its server id. */
+export const hostViews = data<Readonly<Record<string, HostView>>>({
+  label: "paseo.hosts.views",
+  initial: {},
+});
+
+/** Reads a host's workspaces and agents through the daemon (routed): what it read before stays while it reads. */
+export const readHost = operation({
+  label: "paseo.hosts.read",
+  input: z.object({ server: z.string() }),
+  depends: { read: bridge.api["host.read"], views: hostViews.controller },
+  run: async ({ read, views }, { input: { server } }) => {
+    const before = { workspaces: [], agents: [], ...views.get()[server] };
+    views.set({ ...views.get(), [server]: { ...before, state: "loading", error: "" } });
+    const answer = await read.run({ input: { server } });
+    if (answer.kind === "failed") {
+      views.set({ ...views.get(), [server]: { ...before, state: "failed", error: answer.error } });
+      return answer;
+    }
+
+    const { workspaces, agents } = answer;
+    views.set({ ...views.get(), [server]: { state: "done", workspaces, agents, error: "" } });
+    return { kind: "read", workspaces: workspaces.length, agents: agents.length } as const;
   },
 });

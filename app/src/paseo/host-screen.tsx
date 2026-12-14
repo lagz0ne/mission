@@ -1,0 +1,96 @@
+import { Link } from "@tanstack/react-router";
+import { useData } from "@tinkered/react";
+import { Bot, FolderGit2 } from "lucide-react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { TopBar } from "@/shell/top-bar";
+
+import type { Agent, Workspace } from "./contract";
+import { hostList, hostViews } from "./hosts";
+import { Heading } from "./screens";
+
+// One host added to the daemon, whole: its workspaces and agents, read through Mission's daemon (routed, as Paseo's
+// app reaches a host), never by a client of its own (docs/research/embed.md, Daemon to daemon). The route reads it.
+
+/** A host's page: its name, then what it has. */
+export function HostScreen({ server }: { server: string }) {
+  const host = useData(hostList).hosts.find((one) => one.serverId === server);
+  // not read yet: the route's read is on its way
+  const view = useData(hostViews)[server] ?? {
+    state: "loading",
+    workspaces: [],
+    agents: [],
+    error: "",
+  };
+  return (
+    <>
+      <TopBar>
+        <Heading>
+          <Link to="/settings" className="text-muted-foreground hover:text-foreground">
+            Hosts
+          </Link>
+          <span className="text-muted-foreground">/</span>
+          {host ? (host.label ?? host.targetDescription) : server}
+          {view.state === "loading" ? <Spinner className="size-3" /> : null}
+        </Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto pb-6" data-host-page={server}>
+        {view.state === "failed" ? (
+          <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+            <AlertDescription>{view.error}</AlertDescription>
+          </Alert>
+        ) : null}
+        <SpaceRows spaces={view.workspaces} />
+        <AgentRows agents={view.agents} />
+      </div>
+    </>
+  );
+}
+
+/** A list's head: what it holds, and how many. */
+function Head({ title, count }: { title: string; count: number }) {
+  return (
+    <h2 className="px-6 pt-6 pb-2 font-mono text-xs text-muted-foreground uppercase max-sm:px-4">
+      {title} · {count}
+    </h2>
+  );
+}
+
+/** The host's workspaces: each one's name, its folder and its branch. */
+function SpaceRows({ spaces }: { spaces: readonly Workspace[] }) {
+  return (
+    <section data-host-workspaces>
+      <Head title="Workspaces" count={spaces.length} />
+      <ul className="divide-y border-y bg-card">
+        {spaces.map((one) => (
+          <li key={one.id} className="flex items-center gap-3 px-6 py-2.5 max-sm:px-4">
+            <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-sm">{one.name}</span>
+            <span className="max-w-1/2 truncate font-mono text-xs text-muted-foreground">
+              {one.branch ?? one.dir}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The host's agents: each one's name and what it does now. */
+function AgentRows({ agents }: { agents: readonly Agent[] }) {
+  return (
+    <section data-host-agents>
+      <Head title="Agents" count={agents.length} />
+      <ul className="divide-y border-y bg-card">
+        {agents.map((one) => (
+          <li key={one.id} className="flex items-center gap-3 px-6 py-2.5 max-sm:px-4">
+            <Bot className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.id}</span>
+            <span className="font-mono text-xs text-muted-foreground">{one.status}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -1,3 +1,10 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
@@ -9,7 +16,8 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { plainRefused } from "@/paseo/host-rule";
-import { loadHosts } from "@/paseo/hosts";
+import { HostScreen } from "@/paseo/host-screen";
+import { loadHosts, readHost } from "@/paseo/hosts";
 import { HostsSection } from "@/paseo/hosts-screen";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -51,6 +59,47 @@ const host = (
   version: "0.21.0",
 });
 
+/** What host "srv-h1" has: one workspace and one agent, as its daemon lists them. */
+const onHost = JSON.parse(
+  JSON.stringify({
+    spaces: [
+      {
+        id: "rw1",
+        projectDisplayName: "site",
+        name: "site",
+        title: null,
+        workspaceKind: "directory",
+        workspaceDirectory: "/srv/site",
+        projectRootPath: "/srv/site",
+        status: "idle",
+        branch: "main",
+        labels: [],
+        metadata: {},
+        createdAt: "2026-12-14T08:00:00Z",
+        updatedAt: "2026-12-14T08:00:00Z",
+      },
+    ],
+    entries: [
+      {
+        agent: {
+          id: "ra1",
+          title: "deploy check",
+          status: "running",
+          provider: "claude",
+          workspaceId: "rw1",
+          cwd: "/srv/site",
+          createdAt: "2026-12-14T08:00:00Z",
+          updatedAt: "2026-12-14T08:00:00Z",
+          requiresAttention: false,
+          labels: {},
+          pendingPermissions: [],
+        },
+        project: { projectName: "site" },
+      },
+    ],
+  }),
+);
+
 const setUp = async () => {
   const calls: string[] = [];
   const down = new Set<string>();
@@ -71,6 +120,12 @@ const setUp = async () => {
       };
       return answers[method];
     },
+    host: async (server) => {
+      calls.push(`host ${server}`);
+      if (down.has("host")) throw new Error("Host srv-h1 is offline");
+
+      return onHost;
+    },
   });
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fake.link, {
@@ -81,11 +136,22 @@ const setUp = async () => {
 
   const element = document.createElement("div");
   document.body.append(element);
+  const root = createRootRoute();
+  const settings = createRoute({ getParentRoute: () => root, path: "/", component: HostsSection });
+  const hostPage = createRoute({
+    getParentRoute: () => root,
+    path: "/hosts/$server",
+    component: () => <HostScreen {...hostPage.useParams()} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([settings, hostPage]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
   const page = createRoot(element);
   await act(async () =>
     page.render(
       <ScopeProvider scope={live}>
-        <HostsSection />
+        <RouterProvider router={router} />
       </ScopeProvider>,
     ),
   );
@@ -95,6 +161,7 @@ const setUp = async () => {
     down,
     live,
     element,
+    router,
     close: async () => {
       await act(async () => page.unmount());
       element.remove();
@@ -203,6 +270,41 @@ test("a hosts call that fails says why where it was asked", async () => {
   await expect
     .poll(() => element.querySelector(":scope > section > [role='alert']")?.textContent)
     .toBe("Could not read the hosts: Paseo is down");
+
+  await close();
+});
+
+test("an online host opens whole: its workspaces and agents, read through the daemon; a host not reached says why", async () => {
+  const { calls, down, live, element, router, close } = await setUp();
+
+  await live.run(loadHosts, { input: {} });
+  await expect.poll(() => element.querySelector("[aria-label='Open studio']")).not.toBeNull();
+  await userEvent.click(element.querySelector("[aria-label='Open studio']") ?? element);
+  await expect.poll(() => router.state.location.pathname).toBe("/hosts/srv-h1");
+
+  // the route reads it (its loader, src/routes.tsx); here the test does
+  expect(await live.run(readHost, { input: { server: "srv-h1" } })).toEqual({
+    kind: "read",
+    workspaces: 1,
+    agents: 1,
+  });
+  expect(calls).toContain("host srv-h1");
+  await expect
+    .poll(() => element.querySelector("[data-host-workspaces] li")?.textContent)
+    .toBe("sitemain");
+  expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
+  expect(element.textContent).toContain("Hosts/studio");
+
+  // not reached: it says why, and what it read before stays
+  down.add("host");
+  expect(await live.run(readHost, { input: { server: "srv-h1" } })).toEqual({
+    kind: "failed",
+    error: "Host srv-h1 is offline",
+  });
+  await expect
+    .poll(() => element.querySelector("[role=alert]")?.textContent)
+    .toBe("Host srv-h1 is offline");
+  expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
 
   await close();
 });
