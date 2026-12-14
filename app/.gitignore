@@ -10,3 +10,4 @@ cmds/client-files.gen.ts
 .vitest/
 .tinker/
 .shots/
+.sweep/

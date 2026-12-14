@@ -3,14 +3,18 @@
 // steps fold and a sub-agent card (and its side panel), the brief, the New mission dialog (shut, never started), a
 // row's held menu (shut with Escape, no command), offline and back, and tooltips hovered and left fast.
 // It never writes: no mission made, no message sent, no lead started or stopped, no ask or permit answered, no command.
+// The click script alone does not hold that: the relay below lets through only reads (see "Read only").
 // Per step it records console errors and warnings, page errors, failed and 4xx/5xx requests, the layout shift (summed),
-// long tasks over 100 ms, and a screenshot; it prints one JSON report.
+// long tasks over 100 ms, and a screenshot; it writes one JSON report, and exits 1 when a step failed or a frame was
+// dropped.
 // The app's address is a machine fact: SWEEP_URL, else the "mission" target's origin in the bench's config file.
 // Reached at the server's own address (behind the sign-in proxy), the page goes through a relay on 127.0.0.1 that gives
 // the public origin the server expects (SWEEP_ORIGIN, else the config's public-origin file) as each request's Origin.
-//   SWEEP_URL=<origin> SWEEP_OUT=<dir> bun scripts/sweep.ts [--config <file>] [--only phone|desktop]
+// --direct opens the address as it is, with no relay (and so no read-only guard: the click script alone).
+//   SWEEP_URL=<origin> SWEEP_OUT=<dir> bun scripts/sweep.ts [--config <file>] [--only phone|desktop] [--direct]
+// SWEEP_OUT defaults to a new dir under the system's temp dir; inside the repo use .sweep/ (ignored by git).
 import { mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 import { chromium, devices, type BrowserContext, type Page } from "playwright";
 import { z } from "zod";
@@ -22,14 +26,23 @@ const flag = (name: string, fallback: string) => {
 
 const configHome = process.env.XDG_CONFIG_HOME ?? homedir() + "/.config";
 const config = flag("config", configHome + "/mission/bench.json");
+const originFile = configHome + "/mission/public-origin";
+const direct = process.argv.includes("--direct");
 
 /** The live app's origin: the env, else the bench's "mission" target. */
 const origin = async () => {
   if (process.env.SWEEP_URL) return new URL(process.env.SWEEP_URL).origin;
 
+  const file = Bun.file(config);
+  if (!(await file.exists())) {
+    throw new Error(
+      "no SWEEP_URL, and no bench config at " + config + " (or give --config <file>)",
+    );
+  }
+
   const targets = z
     .object({ targets: z.array(z.object({ name: z.string(), url: z.string() })) })
-    .parse(await Bun.file(config).json()).targets;
+    .parse(await file.json()).targets;
   const mission = targets.find((one) => one.name === "mission");
   if (!mission) throw new Error("no SWEEP_URL, and no mission target in " + config);
   return new URL(mission.url).origin;
@@ -37,20 +50,120 @@ const origin = async () => {
 
 const base = await origin();
 
-// The origin the server checks (it refuses a live link from any other); none when the config has none or the app is
-// reached at it.
-const publicOrigin = (
-  process.env.SWEEP_ORIGIN ??
-  (await Bun.file(configHome + "/mission/public-origin")
-    .text()
-    .catch(() => ""))
-).trim();
+/** The origin the server checks (it refuses a live link from any other): the env, else the config file; none is an error. */
+const publicOf = async () => {
+  if (process.env.SWEEP_ORIGIN) return new URL(process.env.SWEEP_ORIGIN).origin;
 
-type Relay = {
-  path: string;
-  upstream: WebSocket | null;
-  held: (string | Uint8Array<ArrayBuffer>)[];
+  const file = Bun.file(originFile);
+  const text = (await file.exists()) ? (await file.text()).trim() : "";
+  if (!text) {
+    throw new Error(
+      "no public origin: set SWEEP_ORIGIN or write it in " + originFile + ", or run with --direct",
+    );
+  }
+
+  return new URL(text).origin;
 };
+
+const publicOrigin = direct ? "" : await publicOf();
+
+// Read only. The relay answers 405 to any method but GET and HEAD. The page's own telemetry (POST /api/telemetry) is
+// answered 202 by the relay and never sent on, so the live server gets no write from it. On the live link, each call the
+// page sends is checked against the reads below; any other is dropped, said in the report, and the run exits 1.
+
+/** The live cells the page follows; each also has its ".ask". */
+const cells = new Set([
+  "build",
+  "order",
+  "reach",
+  "agents",
+  "missions",
+  "labels",
+  "inspectAsks",
+  "workspaces",
+  "faults",
+]);
+
+/** The calls that only read. */
+const reads = new Set([
+  "board.read",
+  "mission.read",
+  "mission.page",
+  "projects.read",
+  "agent.timeline",
+  "agent.follow",
+  "host.read",
+  "terminal.follow",
+  "daemon.observe",
+]);
+
+/** The daemon's methods that only read, for "daemon.call". */
+const daemonReads = new Set([
+  "listAgents",
+  "listHosts",
+  "listCommands",
+  "listAvailableProviders",
+  "listProviderSubagents",
+  "listProviderModels",
+  "listTerminals",
+  "fetchAgent",
+  "fetchAgents",
+  "fetchAgentHistory",
+  "fetchAgentTimeline",
+  "fetchProviderSubagentTimeline",
+  "fetchRecentProviderSessions",
+  "searchAgentTimeline",
+  "getDirectorySuggestions",
+  "getCheckoutDiff",
+  "observeEvents",
+]);
+
+/** One message of a live-link frame: a call (its name, its input as JSON) or the end of one (x). */
+const Message = z.looseObject({
+  i: z.number(),
+  a: z.optional(z.string()),
+  t: z.optional(z.string()),
+  x: z.optional(z.number()),
+});
+
+const DaemonInput = z.looseObject({ method: z.string() });
+
+/** Why a call may not go to the server, or "" when it reads only. */
+const callRefused = (name: string, input: string) => {
+  if (cells.has(name) || cells.has(name.replace(/\.ask$/, "")) || reads.has(name)) return "";
+  if (name !== "daemon.call") return "call " + name;
+
+  const daemon = DaemonInput.safeParse(JSON.parse(input));
+  if (!daemon.success) return "daemon.call with no method";
+  return daemonReads.has(daemon.data.method) ? "" : "daemon.call " + daemon.data.method;
+};
+
+/** Why a message may not go to the server, or "" when it reads only: a call that reads, or the end of one. */
+const refused = (one: z.infer<typeof Message>) => {
+  if (one.a !== undefined) return callRefused(one.a, one.t ?? "null");
+  return one.x === undefined ? "neither a call nor an end" : "";
+};
+
+/** What the relay dropped on the live link; any makes the run fail. */
+const dropped: string[] = [];
+
+/** A frame from the page, as it may go on: its messages that read only, or null for none. */
+const allowed = (frame: string) => {
+  const parsed = z.array(Message).safeParse(JSON.parse(frame));
+  if (!parsed.success) {
+    dropped.push("a frame that is not a list of calls: " + frame.slice(0, 80));
+    return null;
+  }
+
+  const kept = parsed.data.filter((one) => {
+    const why = refused(one);
+    if (why) dropped.push(why);
+    return !why;
+  });
+  return kept.length ? JSON.stringify(kept) : null;
+};
+
+type Relay = { path: string; upstream: WebSocket | null; held: string[] };
 
 /** What the relay saw: each answer's status by path, and the live links (opened, refused, closed and their codes). */
 const relayed = new Map<string, number>();
@@ -67,9 +180,80 @@ const upstreamOf = (path: string) => {
   return made;
 };
 
+/** A close code a socket may send on: 1000, or 3000 to 4999; any other is said as 1000. */
+const closeCode = (code: number) => (code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000);
+
+/** This run's key: only the sweep's browser has it (a cookie), so no other local client can use the relay. */
+const token = crypto.randomUUID();
+
+const tokenName = "sweep-token";
+
+/** The cookies a request carries, without the run's key. */
+const cookiesOf = (header: string) => {
+  const all = header.split(";").map((one) => one.trim());
+  return {
+    key: all.includes(tokenName + "=" + token),
+    rest: all.filter((one) => one && !one.startsWith(tokenName + "=")).join("; "),
+  };
+};
+
+/** The relay's no: 403 to a client without this run's key or an upgrade from another page, 405 to a write. */
+const refuse = (request: Request, url: URL, key: boolean) => {
+  if (!key) {
+    count("refused: no key");
+    return new Response("not this run's browser", { status: 403 });
+  }
+
+  const upgrade = request.headers.get("upgrade") === "websocket";
+  // only the app's own page opens the live link
+  if (upgrade && request.headers.get("origin") !== url.origin) {
+    count("refused: upgrade from " + request.headers.get("origin"));
+    return new Response("not the app's page", { status: 403 });
+  }
+
+  const asked = request.method + " " + url.pathname;
+  if (upgrade || /^(GET|HEAD) /.test(asked) || asked === "POST /api/telemetry") return null;
+
+  count("refused: " + request.method + " " + url.pathname);
+  return new Response("the sweep only reads", { status: 405 });
+};
+
+/** A read sent on to the server, with the public origin; its answer as the page may take it. */
+const forward = async (request: Request, url: URL, cookies: string) => {
+  const headers = new Headers(request.headers);
+  headers.delete("host");
+  headers.delete("cookie");
+  if (cookies) headers.set("cookie", cookies);
+  if (headers.has("origin")) headers.set("origin", publicOrigin);
+
+  const answer = await fetch(base + url.pathname + url.search, {
+    method: request.method,
+    headers,
+    redirect: "manual",
+  });
+  const where = url.pathname.replace(/\/assets\/.+/, "/assets/*");
+  count("http " + request.method + " " + where + " " + answer.status);
+
+  // fetch unpacked the body: its packed length and encoding no longer hold
+  const back = new Headers(answer.headers);
+  back.delete("content-encoding");
+  back.delete("content-length");
+
+  // a redirect to the server or its public origin stays on the relay; a cookie the server sets is said, not kept
+  const location = back.get("location");
+  if (location) {
+    count("redirect to " + location.slice(0, 60));
+    back.set("location", location.replace(base, url.origin).replace(publicOrigin, url.origin));
+  }
+
+  for (const one of answer.headers.getSetCookie()) count("set-cookie " + one.split("=")[0]);
+  back.delete("set-cookie");
+  return new Response(answer.body, { status: answer.status, headers: back });
+};
+
 /**
  * The page opens the app through a relay on 127.0.0.1 (a secure context, so the service worker runs, as it does behind
- * the public https origin): each request and the live link go on to the server with the public origin as their Origin.
+ * the public https origin): each read and the live link go on to the server with the public origin as their Origin.
  */
 const relay = () =>
   Bun.serve<Relay>({
@@ -77,41 +261,23 @@ const relay = () =>
     port: 0,
     fetch: async (request, server) => {
       const url = new URL(request.url);
-      const path = url.pathname + url.search;
+      const cookies = cookiesOf(request.headers.get("cookie") ?? "");
+      const said = refuse(request, url, cookies.key);
+      if (said) return said;
 
       if (request.headers.get("upgrade") === "websocket") {
+        const path = url.pathname + url.search;
         return server.upgrade(request, { data: { path, upstream: null, held: [] } })
           ? undefined
           : new Response("no upgrade", { status: 400 });
       }
 
-      const headers = new Headers(request.headers);
-      headers.delete("host");
-      if (headers.has("origin")) headers.set("origin", publicOrigin);
+      if (request.method === "POST" && url.pathname === "/api/telemetry") {
+        count("telemetry kept here");
+        return new Response(null, { status: 202 });
+      }
 
-      const answer = await fetch(base + path, {
-        method: request.method,
-        headers,
-        body:
-          request.method === "GET" || request.method === "HEAD"
-            ? undefined
-            : await request.arrayBuffer(),
-        redirect: "manual",
-      });
-      count(
-        "http " +
-          request.method +
-          " " +
-          url.pathname.replace(/\/assets\/.+/, "/assets/*") +
-          " " +
-          answer.status,
-      );
-
-      // fetch unpacked the body: its packed length and encoding no longer hold
-      const back = new Headers(answer.headers);
-      back.delete("content-encoding");
-      back.delete("content-length");
-      return new Response(answer.body, { status: answer.status, headers: back });
+      return forward(request, url, cookies.rest);
     },
     websocket: {
       open: (socket) => {
@@ -136,23 +302,33 @@ const relay = () =>
 
         upstream.addEventListener("close", (event) => {
           count("ws closed " + event.code);
-          socket.close(event.code === 1005 || event.code === 1006 ? 1000 : event.code);
+          socket.close(closeCode(event.code));
         });
       },
       message: (socket, message) => {
+        // the page's calls go on only when they read (allowed); a binary frame is no call the sweep knows
+        if (typeof message !== "string") {
+          dropped.push("a binary frame");
+          return;
+        }
+
+        const frame = allowed(message);
+        if (frame === null) return;
+
         const upstream = socket.data.upstream;
-        if (upstream && upstream.readyState === WebSocket.OPEN) upstream.send(message);
-        else socket.data.held.push(typeof message === "string" ? message : new Uint8Array(message));
+        if (upstream && upstream.readyState === WebSocket.OPEN) upstream.send(frame);
+        else socket.data.held.push(frame);
       },
       close: (socket) => socket.data.upstream?.close(),
     },
   });
 
-const proxy = publicOrigin && publicOrigin !== base ? relay() : null;
+const proxy = direct ? null : relay();
 // what the page opens
 const app = proxy ? "http://127.0.0.1:" + proxy.port : base;
 
-const out = process.env.SWEEP_OUT ?? "sweep-out";
+// outside the repo unless asked, so no run's output is ever committed
+const out = process.env.SWEEP_OUT ?? tmpdir() + "/mission-sweep-" + Date.now();
 const only = flag("only", "");
 await mkdir(out, { recursive: true });
 
@@ -621,15 +797,21 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const trigger = await shown(page, "nav[aria-label='Missions menu'] [aria-label='New mission']");
     if (!trigger) throw new Error("no New mission button in sight");
 
-    await trigger.click();
     const dialog = page.locator("[data-slot='dialog-content']");
-    await dialog.waitFor({ state: "visible", timeout: 5000 });
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: out + "/" + view + "-new-mission-open.png" });
 
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden", timeout: 5000 });
-    return "opened and shut with Escape, never started";
+    // shut however the step ends: never left open, nothing in it pressed
+    try {
+      await trigger.click();
+      await dialog.waitFor({ state: "visible", timeout: 5000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: out + "/" + view + "-new-mission-open.png" });
+
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden", timeout: 5000 });
+      return "opened and shut with Escape, never started";
+    } finally {
+      if (await dialog.isVisible()) await page.keyboard.press("Escape");
+    }
   });
 
   await step("row-held-menu", async () => {
@@ -652,19 +834,27 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     const menu = page.locator("[role='menu']").filter({ visible: true }).first();
-    const opened = await menu.waitFor({ state: "visible", timeout: 3000 }).then(
-      () => true,
-      () => false,
-    );
-    if (!opened) throw new Error("the held menu did not open");
-    const items = await menu.locator("[role='menuitem']").allInnerTexts();
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: out + "/" + view + "-row-menu-open.png" });
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-    const still = await page.locator("[role='menu']").filter({ visible: true }).count();
-    if (still) throw new Error("Escape left the held menu open");
-    return "items: " + items.map((one) => one.trim()).join(" | ");
+
+    // shut however the step ends: no item is ever pressed
+    try {
+      const opened = await menu.waitFor({ state: "visible", timeout: 3000 }).then(
+        () => true,
+        () => false,
+      );
+      if (!opened) throw new Error("the held menu did not open");
+
+      const items = await menu.locator("[role='menuitem']").allInnerTexts();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: out + "/" + view + "-row-menu-open.png" });
+
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+      const still = await page.locator("[role='menu']").filter({ visible: true }).count();
+      if (still) throw new Error("Escape left the held menu open");
+      return "items: " + items.map((one) => one.trim()).join(" | ");
+    } finally {
+      if (await menu.isVisible()) await page.keyboard.press("Escape");
+    }
   });
 
   await step("offline-bar", async () => {
@@ -765,29 +955,57 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   return { steps, sent: Object.fromEntries(sent) };
 };
 
-const browser = await chromium.launch();
-
 const report: {
   at: string;
   base: string;
   relay: Record<string, number>;
+  dropped: string[];
+  failed: string[];
   views: Record<string, Awaited<ReturnType<typeof sweep>>>;
 } = {
   at: new Date().toISOString(),
-  base: "(from SWEEP_URL or the bench config)",
+  base: direct ? "(direct, no relay)" : "(through the relay, from SWEEP_URL or the bench config)",
   relay: {},
+  dropped: [],
+  failed: [],
   views: {},
 };
 
-for (const view of ["phone", "desktop"] as const) {
-  if (only && only !== view) continue;
-  const context = await browser.newContext(viewports[view]);
-  report.views[view] = await sweep(context, view);
-  await context.close();
+const browser = await chromium.launch();
+
+// whatever throws: the browser shuts, the relay stops and the report is written
+try {
+  for (const view of ["phone", "desktop"] as const) {
+    if (only && only !== view) continue;
+
+    const context = await browser.newContext(viewports[view]);
+    if (proxy) await context.addCookies([{ name: tokenName, value: token, url: app }]);
+
+    // whatever throws: the network is given back and the context shuts
+    try {
+      report.views[view] = await sweep(context, view);
+    } finally {
+      await context.setOffline(false).catch(() => undefined);
+      await context.close().catch(() => undefined);
+    }
+  }
+} finally {
+  await browser.close().catch(() => undefined);
+  await proxy?.stop(true);
+
+  report.relay = Object.fromEntries(relayed);
+  report.dropped = dropped;
+  report.failed = Object.values(report.views).flatMap((one) =>
+    one.steps
+      .filter((each) => !each.ok)
+      .map((each) => each.view + " " + each.step + ": " + each.note),
+  );
+
+  await Bun.write(out + "/report.json", JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+  console.error("report: " + out + "/report.json");
 }
 
-await browser.close();
-await proxy?.stop(true);
-report.relay = Object.fromEntries(relayed);
-await Bun.write(out + "/report.json", JSON.stringify(report, null, 2));
-console.log(JSON.stringify(report, null, 2));
+if (report.dropped.length) console.error("dropped on the live link: " + report.dropped.join("; "));
+
+process.exit(report.failed.length || report.dropped.length ? 1 : 0);
