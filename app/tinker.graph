@@ -12,6 +12,7 @@ board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
 board.order.moveProject exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map .filter .map ?} own{0} depth{1} reach{0} weight{0}
 board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.file} tree{if} own{1} depth{1} reach{0} weight{1}
+board.page.again exits{value} faults{} reads{board.page.tries.get} writes{board.page.tries.update} calls{} uses{} tree{.update} own{0} depth{1} reach{0} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/project.add,board.project.place} uses{} tree{board.project.place if board.api/project.add if .filter} own{2} depth{1} reach{3} weight{5}
 board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if if} own{3} depth{1} reach{1} weight{3}
@@ -24,9 +25,10 @@ board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} c
 board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{board.newOpen.set} calls{board.makeStep,board.makeWait} uses{} tree{for(board.makeStep board.makeWait switch(case case)) board.makeStep if} own{4} depth{5} reach{2} weight{42}
 connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
 connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: ?:} own{4} depth{1} reach{0} weight{4}
+connection.countBack exits{value} faults{} reads{connection.linkRounds.get} writes{connection.linkRounds.update} calls{} uses{} tree{&& if(.update)} own{2} depth{2} reach{0} weight{2}
 connection.due exits{value} faults{} reads{connection.status.get} writes{} calls{connection.nextCheck} uses{} tree{if connection.nextCheck} own{1} depth{1} reach{1} weight{2}
-connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick} uses{} tree{connection.mark .filter if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{5} weight{23}
-connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??) ?:(??) ?: ?: ?:} own{5} depth{1} reach{0} weight{5}
+connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick} uses{} tree{connection.mark .filter if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{6} weight{25}
+connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{connection.countBack} uses{} tree{connection.countBack ?:(??) ?:(??) ?: ?: ?:} own{5} depth{2} reach{1} weight{7}
 connection.nextCheck exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{?? ?? ?:} own{1} depth{1} reach{0} weight{1}
 connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
 connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?? if if if ?? connection.nextCheck} own{3} depth{1} reach{1} weight{4}
@@ -218,9 +220,10 @@ view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat}
-view src/chats/brief-more.tsx#BriefMore reads{board.missions.of} runs{}
+view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
+view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
 view src/chats/menu-groups.tsx#ProjectGroup reads{} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
@@ -310,7 +313,8 @@ view src/paseo/timeline.tsx#SubagentTimeline reads{paseo.subagents.views.of} run
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Strip reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
-view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{connection.retry}
+view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{}
+view src/shell/connection-bar.tsx#Pill reads{} runs{connection.retry}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
 view src/shell/frame.tsx#SignedOut reads{?,connection.status.get} runs{}
 view src/shell/key-sheet.tsx#KeySheet reads{shell.keySheet.get} runs{shell.setKeySheet}
@@ -371,4 +375,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{13} lines{963}
-outside tests files{100} lines{15827}
+outside tests files{101} lines{16254}

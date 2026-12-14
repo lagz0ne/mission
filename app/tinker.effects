@@ -3,9 +3,13 @@ board.order.kept value writes{board.order}
 board.order.kept value writes{}
 board.order.set value writes{board.order}
 connection.back value writes{connection.facts,connection.status}
+connection.countBack value writes{connection.linkRounds}
+connection.countBack value writes{}
 connection.due value writes{}
+connection.look value writes{connection.facts,connection.linkRounds,connection.status}
 connection.look value writes{connection.facts,connection.status}
 connection.look value writes{connection.facts}
+connection.mark value writes{connection.facts,connection.linkRounds}
 connection.mark value writes{connection.facts}
 connection.nextCheck value writes{}
 connection.online value writes{connection.facts}
