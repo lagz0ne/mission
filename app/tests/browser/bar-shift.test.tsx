@@ -19,7 +19,7 @@ import { board } from "@/board";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
-import { builds } from "@/shell/build";
+import { build, builds, ownBuild } from "@/shell/build";
 import { connection } from "@/shell/connection";
 import { Frame } from "@/shell/frame";
 
@@ -63,8 +63,14 @@ function shifts() {
 }
 
 /** The frame on a page of this size, a screen in it (its bar, and panes under it), on a tab with the connection bar. */
-async function mount(width: number, height: number) {
+async function mount(width: number, height: number, update: boolean) {
   await browser.viewport(width, height);
+  // a newer build on the server than this page's: the update line shows over the screen too
+  for (const left of document.head.querySelectorAll('meta[name="mission-build"]')) left.remove();
+  const own = document.createElement("meta");
+  own.name = "mission-build";
+  own.content = update ? "2026.12.13-0900" : "";
+  document.head.append(own);
   const clock = makeTestClock({ now: new Date(2026, 11, 14, 10, 42).getTime() });
   const paseoSide = serverSide(fakeLink([], false).link);
   const server = await createScope({
@@ -76,6 +82,7 @@ async function mount(width: number, height: number) {
     ],
     presets: paseoSide.presets,
   }).ready;
+  if (update) server.controller(build).set("2026.12.14-1000");
   const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
     clock,
@@ -93,6 +100,9 @@ async function mount(width: number, height: number) {
     ],
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
+
+  // the page's own build, read first, as version.test.tsx does
+  await tab.resolve(ownBuild);
 
   const root = createRootRoute({
     component: () => (
@@ -143,6 +153,7 @@ async function mount(width: number, height: number) {
   const close = async () => {
     await act(async () => page.unmount());
     element.remove();
+    own.remove();
     await tab.close();
   };
   return { element, server, pass, close };
@@ -151,16 +162,52 @@ async function mount(width: number, height: number) {
 /** Where an element's box is; none: an empty box far off. */
 const boxOf = (one: Element | null) => one?.getBoundingClientRect() ?? new DOMRect(-1, -1, 0, 0);
 
+/** Whether a point on the page reaches what is under the bar: the bar takes clicks only on itself. */
+function through(x: number, y: number) {
+  const hit = document.elementFromPoint(x, y);
+  return hit !== null && hit.closest("[data-connection]") === null;
+}
+
+/** Where the bar sits: under the screen's bar, and the screen beside it still takes clicks. */
+function sits(element: HTMLElement) {
+  const bar = boxOf(element.querySelector("[data-connection]"));
+  const panes = boxOf(element.querySelector("[data-panes]"));
+  const under = bar.top >= boxOf(element.querySelector("header")).bottom;
+  return { under, side: through(panes.left + 12, bar.top + bar.height / 2) };
+}
+
+/** Opens the bar's long words, looks while they are open, and shuts them: whether they opened, and what they said. */
+async function longWords(bar: HTMLElement, look: () => void) {
+  const summary = bar.querySelector("summary");
+  const details = bar.querySelector("details");
+  if (!summary || !details) throw new Error("no long words");
+
+  summary.click();
+  await frames();
+  const open = details.open;
+  const said = bar.querySelector("[data-connection-text]")?.textContent ?? "";
+  look();
+
+  summary.click();
+  await frames();
+  return { open, said };
+}
+
 test.each([
-  ["phone", 390, 844],
-  ["desktop", 1280, 800],
+  ["phone", 390, 844, false],
+  ["desktop", 1280, 800, false],
+  ["phone, with the update line", 390, 844, true],
+  ["desktop, with the update line", 1280, 800, true],
 ])(
-  "on a %s the bar shows and changes its words with no layout shift; it keeps one height and sits under the screen's bar",
-  async (_view, width, height) => {
-    const { element, server, pass, close } = await mount(width, height);
+  "on a %s the bar shows and changes its words with no layout shift; one line, one height, under the screen's bar, its long words a tap away",
+  async (_view, width, height, update) => {
+    const { element, server, pass, close } = await mount(width, height, update);
     const panes = () => element.querySelector("[data-panes]");
     const bar = () => element.querySelector<HTMLElement>("[data-connection]");
     await expect.poll(panes).not.toBeNull();
+    await expect
+      .poll(() => element.querySelector("[data-update]") !== null, { timeout: 10_000 })
+      .toBe(update);
     await frames();
     const top = boxOf(panes()).top;
     const shift = shifts();
@@ -171,11 +218,12 @@ test.each([
       tops.push(boxOf(panes()).top);
     };
 
-    // offline: the bar shows, over the screen, under its bar
+    // offline: the bar shows, over the screen, under its bar (and under the update line); beside it, the screen
+    // takes its clicks
     window.dispatchEvent(new Event("offline"));
     await pass(2_000);
     await expect.poll(() => bar()?.dataset.connection).toBe("offline");
-    const under = boxOf(bar()).top >= boxOf(element.querySelector("header")).bottom;
+    const { under, side } = sits(element);
     look();
 
     // the server goes too: its words change to reconnecting, longer
@@ -185,6 +233,11 @@ test.each([
     await pass(2_000);
     await expect.poll(() => bar()?.dataset.connection).toBe("reconnecting");
     look();
+
+    // its long words open under its line, over the screen: the screen does not move
+    const { open, said } = await longWords(bar() ?? document.body, () =>
+      tops.push(boxOf(panes()).top),
+    );
 
     // off line again: shorter words
     window.dispatchEvent(new Event("offline"));
@@ -198,8 +251,21 @@ test.each([
       shift: shift.seen.total < 0.001,
       still: tops.every((at) => at === top),
       height: new Set(heights).size === 1,
+      line: heights.every((one) => one <= 40),
       under,
-    }).toEqual({ shift: true, still: true, height: true, under: true });
+      side,
+      open,
+      said: said.includes("Next server check at"),
+    }).toEqual({
+      shift: true,
+      still: true,
+      height: true,
+      line: true,
+      under: true,
+      side: true,
+      open: true,
+      said: true,
+    });
 
     window.dispatchEvent(new Event("online"));
     await close();

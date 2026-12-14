@@ -36,9 +36,12 @@ export function Frame({ children }: { children: ReactNode }) {
         <div aria-hidden data-top-strip className={topStrip} />
         <div className="flex min-h-0 flex-1">
           <Rail />
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-x-clip">
-            <ConnectionBar />
+          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
             <UpdateBanner />
+            {/* the connection bar lies over the screen from here: under the update line, over the screen's bar */}
+            <div className="relative h-0 shrink-0">
+              <ConnectionBar />
+            </div>
             {children}
           </main>
         </div>

@@ -1,5 +1,5 @@
 import { useData, useRun } from "@tinkered/react";
-import { RefreshCw } from "lucide-react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -13,13 +13,21 @@ const server = {
   trouble: "The app loads, but the live link fails: Mission's server has trouble. ",
 } as const;
 
+/** The bar's title for each kind. */
+const titles = {
+  back: "Back",
+  offline: "Offline",
+  reconnecting: "Reconnecting",
+  paseo: "Paseo out of reach",
+} as const;
+
 /**
- * A thin line over the screen while the link to Mission is not well (src/shell/connection.ts): what is wrong, what
- * Mission does about it, and how old the data on screen is (the human, for a wait: "expose the underneath logic ... so
- * user knows what to expect"). "Back" for a moment after. Nothing while all is well, and nothing for a blip. Signed
- * out has its own bar (frame.tsx). It does not move the page: it lies over the screen, under the screen's own bar (so
- * no control of that bar is under it) and over the top of what scrolls, as a snackbar or Google Docs' "Trying to
- * connect" does; it has one height whatever it says (long words scroll inside it), and its icon and button stay put.
+ * A small pill over the screen while the link to Mission is not well (src/shell/connection.ts): what is wrong in a
+ * word, and Retry now; a tap on it opens what Mission does about it and how old the data on screen is (the human, for
+ * a wait: "expose the underneath logic ... so user knows what to expect"). "Back" for a moment after. Nothing while
+ * all is well, and nothing for a blip. Signed out has its own bar (frame.tsx). It does not move the page: it lies over
+ * the screen, under the screen's own bar (and under the update line, frame.tsx), as a snackbar or Google Docs' "Trying
+ * to connect" does; one line, one height whatever it says, and it takes clicks only on itself.
  */
 export function ConnectionBar() {
   const now = useData(connection.status);
@@ -60,28 +68,46 @@ export function ConnectionBar() {
 }
 
 /**
- * The line itself: over the screen, from under the tallest screen bar (the missions menu's, 3 rem on a phone), one
- * height for every kind: three whole lines of text, four of a phone's smaller text; more scroll inside it. The icon
- * and the button sit at its top, so new words move neither.
+ * The pill itself: centred over the screen, under its bar (the tallest, the missions menu's, is 3 rem on a phone),
+ * clear of the notch's sides; one line, of one width and one height, so a new title moves nothing. Its long words
+ * open under it (a native details: no state), over the screen. Only the pill takes clicks: the row around it lets
+ * them through.
  */
 function Line({
   kind,
   children,
   action,
 }: {
-  kind: string;
+  kind: keyof typeof titles;
   children: ReactNode;
   action?: ReactNode;
 }) {
   return (
     <div
-      role="status"
-      data-connection={kind}
-      className="absolute inset-x-2 top-[3.25rem] z-30 mx-auto flex h-[4.75rem] max-w-2xl items-start gap-3 rounded-md border bg-card px-3 py-2 text-sm shadow-md max-sm:h-20 max-sm:text-xs"
+      data-connection-wrap
+      className="pointer-events-none absolute top-[3.25rem] right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-30 flex justify-center"
     >
-      <RefreshCw className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="h-full min-w-0 flex-1 overflow-y-auto">{children}</span>
-      {action}
+      <div
+        role="status"
+        data-connection={kind}
+        className="pointer-events-auto flex w-72 max-w-full items-start rounded-md border bg-card text-sm shadow-md"
+      >
+        <details className="group min-w-0 flex-1">
+          <summary className="flex h-8 cursor-pointer list-none items-center gap-2 pr-2 pl-3 [&::-webkit-details-marker]:hidden">
+            <RefreshCw className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 flex-1 truncate font-medium">{titles[kind]}</span>
+            <ChevronDown
+              className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <p data-connection-text className="px-3 pb-2 text-xs text-muted-foreground">
+            {children}
+          </p>
+        </details>
+        {/* the slot for Retry now, there for every kind: a button that comes moves nothing */}
+        <div className="flex h-8 w-24 shrink-0 items-center justify-end pr-1">{action}</div>
+      </div>
     </div>
   );
 }

@@ -78,6 +78,11 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     ),
   );
   const bar = () => host.querySelector("[data-connection]");
+  /** What the bar says: its title, then the words that open under it. */
+  const says = () =>
+    bar()
+      ? `${bar()?.querySelector("summary")?.textContent} | ${bar()?.querySelector("[data-connection-text]")?.textContent}`
+      : undefined;
   const pass = async (ms: number) => {
     await act(async () => {
       await new Promise((done) => setTimeout(done, 30));
@@ -91,16 +96,14 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   // offline, the socket still up: what is wrong and what Mission does; the data is not stale yet
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
-  await expect
-    .poll(() => bar()?.textContent)
-    .toBe("Offline. Mission reconnects when the network is back.");
+  await expect.poll(says).toBe("Offline | Offline. Mission reconnects when the network is back.");
   expect(bar()?.getAttribute("role")).toBe("status");
   expect(bar()?.getAttribute("data-connection")).toBe("offline");
 
   // back on line: Back, briefly
   window.dispatchEvent(new Event("online"));
   await pass(0);
-  await expect.poll(() => bar()?.textContent).toBe("Back. The data is live again.");
+  await expect.poll(says).toBe("Back | Back. The data is live again.");
   await pass(2_000);
   await expect.poll(bar).toBeNull();
 
@@ -109,8 +112,8 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await pass(0);
   await pass(2_000);
   await expect
-    .poll(() => bar()?.textContent)
-    .toBe("Mission is up, but Paseo is out of reach; it keeps trying.");
+    .poll(says)
+    .toBe("Paseo out of reach | Mission is up, but Paseo is out of reach; it keeps trying.");
   await act(async () => server.controller(daemonReach).set("on"));
   await pass(2_000);
   await pass(2_000);
@@ -123,8 +126,8 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await pass(0);
   await pass(2_000);
   const said = (next: number) =>
-    `Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.Retry now`;
-  await expect.poll(() => bar()?.textContent).toBe(said(closed + 2_000 + 30_000));
+    `Reconnecting | Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.`;
+  await expect.poll(says).toBe(said(closed + 2_000 + 30_000));
   expect(tab.controller(asked).get()).toBe(1);
 
   // Retry now just after a check: the next one comes 15 s after it, and the bar says when
@@ -132,7 +135,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     (one) => one.textContent === "Retry now",
   );
   await act(async () => retry?.click());
-  await expect.poll(() => bar()?.textContent).toBe(said(closed + 2_000 + 15_000));
+  await expect.poll(says).toBe(said(closed + 2_000 + 15_000));
   expect(tab.controller(asked).get()).toBe(1);
 
   await act(async () => root.unmount());
