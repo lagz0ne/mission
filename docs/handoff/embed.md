@@ -18,19 +18,32 @@ own; the human picks; then plan the build.
 - The human, 2026-12-14: "Pick: all three as written in docs/research/embed.md." Research Fable-reviewed (23a89fb).
 - Build legs on the road: b-version, b-daemon, b-rules, b-mcp, b-switch, b-hosts, b-skill, b-docs; asks ask-cmds,
   ask-live. (The road lists them in reverse: `--after` does not move a leg that exists.)
+- b-version (8198044): the command line on client 0.21.0.
+- **Duke's yes, 2026-12-14 (ask-cmds): new commands `mission daemon` (start|stop|status) and `mission mcp`; the
+  existing command names and output stay as they are.**
+- **The human, 2026-12-14 (ask-live): "not now, not till we know those are on par".** A leg b-parity (after b-docs)
+  proves Mission's daemon is on par with the live one; ask-live is asked again only after it.
+- b-daemon (ce173c4): `mission daemon start | stop [--force] | status` (cmds/daemon.ts). Config words daemonHome,
+  daemonServer (the npm prefix of @getpaseo/server), daemonNode; defaults under `$XDG_DATA_HOME/mission-daemon`.
+  The home gets a mark file `.mission-daemon`; any unmarked home with files, and `~/.paseo`, is refused. Status exit:
+  0 running, 3 not, 150 starting, 4 error. `mission daemon` is not in USAGE (its output stays the bash CLI's).
 
 ## In flight
 
 ## Next steps
-1. b-version done (8198044): the command line on client 0.21.0.
-2. ask-cmds: new commands `mission daemon` and `mission mcp` need the human's yes, written here (CLAUDE.md).
-3. b-daemon, then b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt), b-mcp, b-switch (app part:
-   ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs.
+1. b-rules (spawnLead, src/mission/lead-cmds.ts:166, passes systemPrompt): wait for mission/bugee's cmdNew fix there
+   (it claims lead-cmds.ts), then build on it.
+2. b-mcp, b-switch (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
+   @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- ask-cmds (pick: yes). ask-live, later (pick: new missions only on Mission's daemon).
+- Nothing now. ask-live comes back after b-parity.
 
 ## How
+- The daemon smoke: `bun run build`, then `bun scripts/daemon-smoke.ts` (a real daemon in the cache folder, HOME a
+  folder of the run; the server from the `paseo` install, or MISSION_DAEMON_SERVER). About 20s; a first start on a new
+  home makes Paseo's database (92s once on this disk).
 - Facts about Paseo: its packages are under the global `@getpaseo/cli` install (`readlink -f "$(command -v paseo)"`);
   cite them as `<package> <path>`, never a home path.
 
