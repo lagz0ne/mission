@@ -12,25 +12,37 @@ import { helpersOf } from "./feed";
 // how long the turn has run, its jobs in the background and its sub-agents. In the box: how full its context is, a
 // ring; a tap shows the provider's own figures.
 
-/** Over the message box while the agent works: the turning ring, the turn's time, its jobs and its sub-agents. */
+/**
+ * Over the message box while the agent works: the turning ring, the turn's time, its jobs and its sub-agents. It floats
+ * over the foot of the chat from a place of no height (its gap in the column taken back), so a turn that starts or ends
+ * moves neither the chat nor the box, and its counts change no one's width.
+ */
 export function Working({ agent }: { agent: string }) {
   const since = useData(agents, (list) => {
     const one = list.find((each) => each.id === agent);
     return one?.status === "running" ? (one.turnSince ?? "") : null;
   });
+  // read while the chat shows, as before: reading the count follows the lead's sub-agents
+  const helpers = useData(helpersOf({ agent }));
+  return (
+    <div className="relative -mb-1.5 h-0">
+      {since === null ? null : <Strip agent={agent} since={since} helpers={helpers} />}
+    </div>
+  );
+}
+
+/** The strip itself, while a turn runs. */
+function Strip({ agent, since, helpers }: { agent: string; since: string; helpers: number }) {
   const background = useData(
     agents,
     (list) => list.find((one) => one.id === agent)?.background ?? 0,
   );
-  const helpers = useData(helpersOf({ agent }));
-  if (since === null) return null;
-
   const start = Date.parse(since);
   return (
     <div
       data-working
       role="status"
-      className="flex items-center gap-2 px-3 text-xs text-muted-foreground"
+      className="absolute bottom-0 left-0 flex items-center gap-2 rounded-full bg-background/90 px-3 pb-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
     >
       <WorkingRing />
       <span className="text-foreground">Working</span>
