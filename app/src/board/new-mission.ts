@@ -257,6 +257,8 @@ export const newMission = operation({
       slow: false,
     });
 
+    // mission new made the mission: a throw after that says it is there, and where to find it
+    let made = false;
     try {
       const told = await runNew.run({ input });
       if (told.kind !== "ran" || told.code !== 0) {
@@ -264,12 +266,16 @@ export const newMission = operation({
         return { ...told, project, slug };
       }
 
+      made = true;
       await waitReady.run({ input: { project, slug, known } });
       return { ...told, project, slug };
     } catch (error) {
+      const what = error instanceof Error ? error.message : String(error);
       const said = {
         kind: "failed",
-        why: `The create stopped: ${error instanceof Error ? error.message : String(error)}`,
+        why: made
+          ? `${project}/${slug} is made, but the app stopped waiting for it: ${what}. The mission is there: find it in the menu once its lead writes its first line.`
+          : `The create stopped: ${what}`,
       } as const;
       stepTo.run({
         input: { project, slug, step: making.get()?.step ?? "new", failed: true, said },

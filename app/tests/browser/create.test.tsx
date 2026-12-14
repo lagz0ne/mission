@@ -452,7 +452,10 @@ test("a create that throws after it starts fails its step with what happened, an
   });
   expect(out.kind).toBe("failed");
   expect(tab.controller(making).get()?.failed).toBe(true);
-  expect(why()).toContain("The create stopped: the wait broke");
+  // mission new made it: the words say it is there and where to find it, not that nothing happened
+  expect(why()).toContain("mission/broke is made");
+  expect(why()).toContain("the wait broke");
+  expect(why()).toContain("the menu");
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
   await open(element);
