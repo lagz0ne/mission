@@ -23,12 +23,14 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 - cb61d41 b-subagents-ui (one-line card and composer list, side panel with the live timeline), build 2026.12.14-1241.
 - 7273a63 b-offline (offline page from the service worker, 502-504 too; reconnect bar, Retry now; a server check every
   30 s), build 2026.12.14-1316.
+- 91fbd97 b-polish (a throw after ready kept; stop message; The brief by route match), build 2026.12.14-1358.
+- c011c69 b-tool-shift (CLS 0.369 to 0; render per chunk about 28.6 to 4.1 ms; runs of steps never remount; markdown
+  by blocks; scroll hold for Safari; gfm deps declared; row-menu admin test 45 s), build 2026.12.14-1448.
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
-- b-tool-shift (worktree-agent-a9349d6e45f649e71): CLS 0.369 to 0, render per chunk about 28.6 to 2.5 ms; review
-  round 2 sent back (the scroll ref reattaches each render; markdown blocks must split on lexer tokens, not lines;
-  the Working strip covers the Not sent line).
-- b-polish: a worktree subagent on the low review nits.
+- b-md-split (worktree-agent-a9349d6e45f649e71): the incremental markdown split differs from a whole split for
+  indented code or tab lines; keep the tail only after a blank line.
+- b-polish2 (worktree-agent-ad7459c4d59baa80d): four low nits from the b-polish review.
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
