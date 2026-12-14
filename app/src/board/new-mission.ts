@@ -149,7 +149,15 @@ const waitStep = operation({
         stops.forEach((stop) => stop());
         done(out);
       };
-      stops.push(agents.watch(look), rows.watch(look), making.watch(look));
+      // one at a time: a watch that calls its listener at once may end the wait there, and then nothing more is watched
+      for (const source of [agents, rows, making]) {
+        const stop = source.watch(look);
+        if (late.signal.aborted) {
+          stop();
+          return;
+        }
+        stops.push(stop);
+      }
       clock.sleep(slowMs, late.signal).then(
         () => {
           const now = making.get();
