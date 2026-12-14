@@ -32,6 +32,9 @@
   --leg-next: #bdbdbd;
   --leg-ask: #e4261c;
   --leg-cut: #d4d4d4;
+  /* a lead at work, in the menu (the human, 12-14: "color working state icon on the sidebar, faded"): amber, as
+     GitHub's and Linear's in-progress marks, so it does not read as the red that needs the human */
+  --working: #9a6700;
   --diff-add: #e8f3ea;
   --diff-remove: #f7e9e8;
   --terminal: #0b0b0b;
@@ -70,6 +73,7 @@
   --leg-next: #555555;
   --leg-ask: #e5484d;
   --leg-cut: #3a3a3a;
+  --working: #d29922;
   --diff-add: #15281c;
   --diff-remove: #2d1817;
   --terminal: #0a0a0a;
@@ -155,6 +159,7 @@ html[data-mono="system-mono"] {
   --color-leg-next: var(--leg-next);
   --color-leg-ask: var(--leg-ask);
   --color-leg-cut: var(--leg-cut);
+  --color-working: var(--working);
   --color-diff-add: var(--diff-add);
   --color-diff-remove: var(--diff-remove);
   --color-terminal: var(--terminal);

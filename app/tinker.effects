@@ -92,7 +92,6 @@ shell.keptFaces value writes{shell.codeFace}
 shell.keptFaces value writes{}
 shell.keptMenu value writes{shell.menu}
 shell.keptPanes value writes{shell.panes}
-shell.keptRecents value writes{shell.recents}
 shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}

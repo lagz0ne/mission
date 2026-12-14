@@ -105,13 +105,13 @@ const leadTone: Record<string, string> = {
   error: "bg-destructive",
 };
 
-/** The lead's dot; with no lead, the room it takes, so the keys line up. */
-function LeadDot({ status }: { status: string }) {
+/** The lead's dot; with no lead, the room it takes, so the keys line up. At work, its ring in the working amber, faded. */
+export function LeadDot({ status }: { status: string }) {
   if (status === "") return <span className="size-1.5 shrink-0" />;
   if (status === "running") {
     return (
       <span aria-label="Lead running" className="-mx-0.5 grid shrink-0 place-items-center">
-        <WorkingRing className="size-2.5" />
+        <WorkingRing className="size-2.5 text-working/70" />
       </span>
     );
   }
