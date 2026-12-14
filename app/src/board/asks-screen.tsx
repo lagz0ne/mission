@@ -186,7 +186,7 @@ const MissionAsks = memo(function MissionAsks({
   slug: string;
 }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  // its lead in Paseo: the agent labelled as this mission's lead, the newest open one
+  // its lead in Paseo: the agent labelled as this mission's lead, the newest one, awake or asleep
   const lead = useData(
     agents,
     (list) =>
@@ -194,8 +194,7 @@ const MissionAsks = memo(function MissionAsks({
         (agent) =>
           agent.labels.role === "lead" &&
           agent.labels.project === project &&
-          agent.labels.mission === slug &&
-          agent.status !== "closed",
+          agent.labels.mission === slug,
       )?.id ?? "",
   );
 

@@ -57,7 +57,8 @@ const agent = (id: string, slug: string, status: string) => ({
 // Where the app went (paseo's go): a retire that went goes to "/", the next mission.
 const went: string[] = [];
 
-// mission/app has a lead that waits; mission/busy one that works; mission/alone none. A lead stopped ends its turn.
+// mission/app has a lead that waits; mission/busy one that works; mission/sleepy one Paseo let go after an hour idle
+// (closed, not archived: still its lead); mission/alone none. A lead stopped ends its turn.
 const stopped: string[] = [];
 
 /**
@@ -85,7 +86,9 @@ const places: Record<string, (given: unknown) => unknown> = {
 const placedAsks: string[] = [];
 
 const leads = fakeLink(
-  JSON.parse(JSON.stringify([agent("lead-1", "app", "idle"), agent("lead-2", "busy", "running")])),
+  JSON.parse(
+    JSON.stringify([agent("lead-1", "app", "idle"), agent("lead-2", "busy", "running"), agent("lead-3", "sleepy", "closed")]),
+  ),
   false,
   {
     call: async (method, args) => {
@@ -278,6 +281,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
       <LeadActions project="mission" slug="app" />
       <LeadActions project="mission" slug="busy" />
       <LeadActions project="mission" slug="alone" />
+      <LeadActions project="mission" slug="sleepy" />
       <NewMission />
     </>
   ));
@@ -285,6 +289,10 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   const lead = (slug: string) =>
     element.querySelector(`[data-lead="mission/${slug}"]`) ?? document.createElement("section");
   await expect.poll(() => button(lead("alone"), "Start a lead")).toBeDefined();
+
+  // A lead that sleeps is still the lead: no second one starts.
+  expect(button(lead("sleepy"), "Start a lead")).toBeUndefined();
+  expect(lead("sleepy").textContent).toContain("Its lead sleeps");
 
   // No lead: a new one starts, and the app says what the command said.
   expect(lead("alone").textContent).toContain("No lead runs.");

@@ -140,8 +140,7 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
       (agent) =>
         agent.labels.role === "lead" &&
         agent.labels.project === project &&
-        agent.labels.mission === slug &&
-        agent.status !== "closed",
+        agent.labels.mission === slug,
     );
     return one ? `${one.id} ${one.status}` : "";
   });

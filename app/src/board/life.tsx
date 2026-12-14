@@ -59,6 +59,8 @@ export function Said({ ran }: { ran: Ran }) {
 const leadHints: Record<string, string> = {
   "": "No lead runs. A new one reads the handoff.",
   running: "Its lead works now: it stops its turn first.",
+  // Paseo frees a lead's runtime after an hour idle (closed, not archived): it is still the lead, and a message wakes it
+  closed: "Its lead sleeps: Paseo let it go after an hour idle. A message wakes it.",
 };
 
 /**
@@ -109,8 +111,7 @@ export function LeadActions({ project, slug }: { project: string; slug: string }
         (agent) =>
           agent.labels.role === "lead" &&
           agent.labels.project === project &&
-          agent.labels.mission === slug &&
-          agent.status !== "closed",
+          agent.labels.mission === slug,
       )?.status ?? "",
   );
   const life = useRun(board.api["mission.run"]);

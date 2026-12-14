@@ -28,8 +28,7 @@ export const warmChat = operation({
         one.id === agent ||
         (one.labels.role === "lead" &&
           one.labels.project === project &&
-          one.labels.mission === slug &&
-          one.status !== "closed"),
+          one.labels.mission === slug),
     );
     if (!row) return { kind: "none" } as const;
 

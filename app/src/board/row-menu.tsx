@@ -43,8 +43,7 @@ export function RowMenu({
         (agent) =>
           agent.labels.role === "lead" &&
           agent.labels.project === project &&
-          agent.labels.mission === slug &&
-          agent.status !== "closed",
+          agent.labels.mission === slug,
       )?.id ?? "",
   );
   const finding = useData(finds.of({ agent: lead }));
