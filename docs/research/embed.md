@@ -34,7 +34,10 @@ Key claims were checked again against the installed packages: `createPaseoDaemon
   stay; the child needs the full `PATH`.
 - Versions: the wire protocol is version 1 (`websocket-server.js`), but Paseo releases all packages at one version
   and pins them exactly. Pin `@getpaseo/server` to the version of `@getpaseo/client`. Today the command line pins
-  client 0.17.6 and the app 0.21.0: one version first.
+  client 0.17.6 (`package.json`) and the app 0.21.0: one version is the first step of the build, before the embed.
+- Packaging: `startDaemonInstance` takes a `command` and `args` (the CLI points them at
+  `dist/scripts/supervisor-entrypoint.js`). `dist/mission` is one compiled Bun file and cannot carry the server and
+  its native modules, so Mission installs `@getpaseo/server` from npm beside it: "one compiled file" ends there.
 - Runtime: Node >= 22.16 (`engines`), native modules (`node-pty`, `sherpa-onnx-node` for voice,
   `photon-node`), about 52 MB unpacked. Nothing shows Paseo runs on Bun; Mission's app server runs on Bun.
 - License: Apache-2.0 fits Mission's MIT; ship Paseo's LICENSE with it (0.21.0 has no NOTICE file).
@@ -87,7 +90,7 @@ under its supervisor, and a crash should not take Mission's server down.
   `ws://` the `serverId` is only B's claim; relay (a pinned key) and ssh (a host key) prove it.
 - Routing: a client of A asks `hosts.route.open.request {serverId}`; A opens a routed scope on B whose rights are the
   caller's grants cut to the link's rights (`applySessionPermissionCeiling`, `websocket-server.js`). One hop only:
-  a second hop is `unsupported_capability` (`session.js`).
+  a second hop is `unsupported_capability` (`connected-hosts/session.js:43`, `link.js:89`).
 
 ### What a client of A sees
 - `listHosts()`: `{ self, hosts }` with status, version, rights, `lastOnlineAt` (`@getpaseo/protocol dist/hosts.js`).
@@ -141,7 +144,7 @@ Sources: `@getpaseo/server@0.21.0`, paths under `dist/server/server/` (written `
    `.gemini/config/skills` (Codex reads `.agents/skills`; an old `.codex/skills` copy is cleaned up). They are written
    when a client asks (`agent.skills.reconcile`, the app's Settings → Paseo skills, https://paseo.sh/docs/skills) or by
    `npx skills add getpaseo/paseo`; at each daemon start `autoUpdate()` (`S/bootstrap.js:379`) repairs drift in
-   skills already there, never adds new ones (`autoUpdateInstalledSkills`, `operations.js:171`). Never per session.
+   skills already there, never adds new ones (`autoUpdateInstalledSkills`, `operations.js:170`). Never per session.
    No config key adds a skill of your own, and `createOrchestrationSkills` is not exported. The folders are the
    user's home, so every session on the machine sees them, whoever opened it.
 2. **Per session, through the daemon.** At each open the daemon composes the system prompt from the agent's own
@@ -173,8 +176,15 @@ The system prompt is sent with every request and is not part of the history, so 
 (Claude: a preset plus `append`, rebuilt on resume; Codex: thread instructions, kept by the thread, not checked under
 its own compaction). Then `mission-hook session-start` needs to bring back only the road and the open streams, not the
 rules, and it stays an extra for Claude Code.
-Gaps: ACP harnesses take no system prompt. For them the rules go in the first prompt (as `mission start` does
-today) and the `mission` MCP server carries the how-to.
+Gaps:
+- ACP harnesses take no system prompt (`acp-agent.js:149`, `copilot-acp-agent.js:15`) and drop HTTP MCP servers
+  when the agent declines HTTP (`acp-agent.js:2569`). So the `mission` MCP server is stdio (it reaches every adapter),
+  and for ACP the MCP server plus the first prompt is the whole way in.
+- `systemPrompt` is set only at create (`@getpaseo/protocol dist/agent-profile.js:7`). `mission adopt` takes a chat
+  that exists, so an adopted lead gets neither: the hook and `mission rules` stay its way.
+- A remote host B (Daemon to daemon) has none of our daemon's config. Per-agent `systemPrompt` and `mcpServers` at
+  create do travel through a routed client (`@getpaseo/client dist/index.d.ts:195`), so a remote lead gets the rules;
+  a stdio `mission` server needs the `mission` binary on B. Pick: no remote leads at first.
 
 ### Skill sync of an owned daemon
 Its targets come from `os.homedir()`, not `PASEO_HOME`, so a second daemon at another version would "repair" the same
@@ -195,9 +205,10 @@ which also moves the providers' logins: no.
 
 ### Pick
 **Way 2 on Mission's own daemon is the base**: the lead rules in the system prompt (leads only, per agent at create),
-a `mission` MCP server in each session Mission opens, Paseo's skill sync off in its config. Way 1 stays as an
-option: a small `mission` pointer skill in the user's skill folders, for sessions Mission did not open, written by
-`mission setup` with a manifest as Paseo does (that writes to the home: the human's yes first). Claude Code hooks
+a `mission` MCP server in each session Mission opens, Paseo's skill sync off in its config. Way 1 goes with it, as
+Paseo does: a small `mission` pointer skill in the user's skill folders, the way into harnesses that take no system
+prompt and into sessions Mission did not open, written by `mission setup` with a manifest (that writes to the home:
+the human's yes first). Claude Code hooks
 (`mission-hook`) are extras. Why: it is Paseo's own per-session path, so every adapter Paseo has carries it; it is
 always on and at Mission's version; and nothing global changes on the machine.
 
@@ -206,3 +217,4 @@ always on and at Mission's version; and nothing global changes on the machine.
   leads only; a reporter or a helper agent needs other text.
 - ACP harnesses: rules in the first prompt only, lost at a compaction. Fine for now, or no leads on ACP?
 - Codex: do thread `developerInstructions` stay through Codex's own compaction? One run would show it.
+- Remote leads on another host: later, once the `mission` binary can be on that host.
