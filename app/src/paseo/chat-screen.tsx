@@ -13,10 +13,10 @@ import {
 import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { Markdown } from "@/components/markdown";
+import { Tip } from "@/components/tip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
@@ -29,9 +29,9 @@ import { feeds, follow, order, shown, stepsOf, type Block, type Line } from "./f
 import { find, finds, marks, step, toggleFind } from "./find";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
+import { approve } from "./plugins";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
-import { approve } from "./plugins";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { SubagentList } from "./subagent-list";
 import { subagentPanel } from "./subagents";
@@ -225,18 +225,18 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
           </div>
         </div>
         <Tip label="Go to the newest" side="top">
-        <button
-          type="button"
-          aria-label="Go to the newest"
-          className="absolute bottom-3 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
-          onClick={(event) =>
-            event.currentTarget.parentElement
-              ?.querySelector("[data-scroller]")
-              ?.scrollTo({ top: 0, behavior: "smooth" })
-          }
-        >
-          <ArrowDown className="size-4" />
-        </button>
+          <button
+            type="button"
+            aria-label="Go to the newest"
+            className="absolute bottom-3 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
+            onClick={(event) =>
+              event.currentTarget.parentElement
+                ?.querySelector("[data-scroller]")
+                ?.scrollTo({ top: 0, behavior: "smooth" })
+            }
+          >
+            <ArrowDown className="size-4" />
+          </button>
         </Tip>
       </div>
       {dock}
@@ -377,18 +377,18 @@ export function FindBar({ agent }: { agent: string }) {
         <ChevronDown className="size-4" />
       </Button>
       <Tip label="Close find" keys="close">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Close find"
-        onClick={() => {
-          mark.clear();
-          toggle.run({ input: { agent } });
-        }}
-      >
-        <X className="size-4" />
-      </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close find"
+          onClick={() => {
+            mark.clear();
+            toggle.run({ input: { agent } });
+          }}
+        >
+          <X className="size-4" />
+        </Button>
       </Tip>
     </form>
   );
@@ -532,9 +532,13 @@ function GenuiOff() {
   const failed = useData(failures, (all) => all.genui);
   const allow = useRun(approve);
   return offered ? (
-    <div data-genui-off className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <div
+      data-genui-off
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+    >
       <span>
-        The Generative UI plugin draws the <code>ui</code> blocks here, once this browser lets it run.
+        The Generative UI plugin draws the <code>ui</code> blocks here, once this browser lets it
+        run.
       </span>
       <Button
         size="sm"
@@ -544,7 +548,11 @@ function GenuiOff() {
       >
         Turn on
       </Button>
-      {failed ? <span role="alert" className="text-destructive">{failed}</span> : null}
+      {failed ? (
+        <span role="alert" className="text-destructive">
+          {failed}
+        </span>
+      ) : null}
     </div>
   ) : (
     <p data-genui-off className="text-xs text-muted-foreground">
