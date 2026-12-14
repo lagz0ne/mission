@@ -220,9 +220,9 @@ test("a mission with no lead: what to do with it first, line by line; what waits
   const brief = () => element.querySelector("[data-brief]");
 
   // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
-  await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("1 of 2");
+  await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("Which logo?");
   // no lead: what to do with it sits in the brief's dock, under what scrolls: no lead, start one; its page; retire
-  const admin = element.querySelector("[data-brief-pane] > [data-admin='mission/asks']");
+  const admin = element.querySelector("[data-brief-pane] > footer > [data-admin='mission/asks']");
   if (!admin) throw new Error("no admin dock");
   expect(element.querySelector("[data-brief] [data-admin]")).toBeNull();
   expect(admin.querySelector("[data-admin-lead]")?.textContent).toContain("No lead");
@@ -263,6 +263,34 @@ test("a mission with no lead: what to do with it first, line by line; what waits
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   await expect.poll(() => document.querySelector("[role='dialog']")).toBeNull();
+
+  await close();
+});
+
+test("the brief docks its head and its foot: only the middle scrolls, how far over it, the road's line and the admin under it", async () => {
+  const { element, close } = await open("/m/mission/asks");
+  const pane = () => element.querySelector("[data-brief-pane]");
+
+  await expect.poll(() => pane()?.querySelector("[data-head]")?.textContent, { timeout: 10_000 }).toContain("1 of 2");
+
+  // three parts, in order: the head, what scrolls, the foot; the head and the line are not in what scrolls
+  const parts = [...(pane()?.children ?? [])];
+  const named = (one: Element) =>
+    one.hasAttribute("data-head") ? "head" : one.hasAttribute("data-brief") ? "brief" : one.tagName.toLowerCase();
+  expect(parts.map(named)).toEqual(["head", "brief", "footer"]);
+  const [head, middle, foot] = parts;
+  if (!head || !middle || !foot) throw new Error("no brief parts");
+  expect(head.hasAttribute("data-head")).toBe(true);
+  expect(middle.hasAttribute("data-brief")).toBe(true);
+  expect(middle.querySelector("[data-head], [aria-label='All legs'], [data-admin]")).toBeNull();
+  expect(foot.querySelector("[aria-label='All legs']")).not.toBeNull();
+  expect(foot.querySelector("[data-admin='mission/asks']")).not.toBeNull();
+
+  // docked: only the middle scrolls, the head over it and the foot under it, held at their size
+  expect(getComputedStyle(middle).overflowY).toBe("auto");
+  expect([getComputedStyle(head).flexShrink, getComputedStyle(foot).flexShrink]).toEqual(["0", "0"]);
+  expect(head.getBoundingClientRect().bottom).toBeLessThanOrEqual(middle.getBoundingClientRect().top);
+  expect(foot.getBoundingClientRect().top).toBeGreaterThanOrEqual(middle.getBoundingClientRect().bottom);
 
   await close();
 });

@@ -39,23 +39,25 @@ import { swipe } from "./swipe";
 
 type Key = { project: string; slug: string };
 
-/** How far the road is: the legs done of all, the bar under it. */
+/** How far the road is: the legs done of all, the bar under it. Docked over what scrolls (BriefPane). */
 function Head({ project, slug }: Key) {
   const mission = useData(board.live.missions.of({ project, slug }));
   // its rows are there before the mission is read, so nothing under it moves
-  if (!mission) return <div className="h-9" />;
+  if (!mission) return <div data-head className="h-13 shrink-0 border-b bg-card" />;
 
   const total = mission.legs.filter((leg) => leg.state !== "cut").length;
   const done = mission.legs.filter((leg) => leg.state === "done").length;
   return (
-    <div data-head className="flex flex-col gap-2 px-6 pt-4 max-sm:px-4">
-      <span className="flex items-center justify-between font-mono text-xs text-muted-foreground">
-        <span>Progress</span>
-        <span className="text-foreground tabular-nums">
-          {done} of {total}
+    <div data-head className="h-13 shrink-0 border-b bg-card">
+      <div className="mx-auto flex h-full w-full max-w-2xl flex-col justify-center gap-2 px-6 max-sm:px-4">
+        <span className="flex items-center justify-between font-mono text-xs text-muted-foreground">
+          <span>Progress</span>
+          <span className="text-foreground tabular-nums">
+            {done} of {total}
+          </span>
         </span>
-      </span>
-      <Bar legs={mission.legs} />
+        <Bar legs={mission.legs} />
+      </div>
     </div>
   );
 }
@@ -205,7 +207,7 @@ function RoadLine({ project, slug }: Key) {
       type="button"
       aria-label="All legs"
       onClick={() => open.run({ input: true })}
-      className="mt-6 flex w-full items-center gap-3 border-y px-6 py-3 text-left font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4"
+      className="flex w-full items-center gap-3 px-6 py-3 text-left font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4"
     >
       <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
         <span className="shrink-0">Road</span>
@@ -274,8 +276,10 @@ function ChatPane({ lead }: { lead: string }) {
 }
 
 /**
- * The brief to skim; with a lead, beside its chat (a column of its own when wide). With no lead, what to do with the
- * mission is docked at its foot (src/chats/admin.tsx).
+ * The brief to skim; with a lead, beside its chat (a column of its own when wide). Docked, so it is no long page (the
+ * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): how far at
+ * its head; at its foot the road in a line, and with no lead what to do with the mission (src/chats/admin.tsx). Only
+ * the middle scrolls: what waits on you, the workspace, the road.
  */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
@@ -291,17 +295,21 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
         lead && shown && "max-xl:invisible",
       )}
     >
+      <Head project={project} slug={slug} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          <Head project={project} slug={slug} />
+        <div className="mx-auto w-full max-w-2xl pb-6">
           <MissionSpace project={project} slug={slug} />
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
-          <RoadLine project={project} slug={slug} />
         </div>
       </div>
-      {/* with no lead, what to do with the mission, docked under what scrolls */}
-      {lead ? null : <Admin project={project} slug={slug} />}
+      <footer data-brief-foot className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto w-full max-w-2xl">
+          <RoadLine project={project} slug={slug} />
+        </div>
+        {/* with no lead, what to do with the mission, under the road's line */}
+        {lead ? null : <Admin project={project} slug={slug} />}
+      </footer>
     </section>
   );
 }

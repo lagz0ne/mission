@@ -65,7 +65,7 @@ export function Admin({ project, slug }: Key) {
     <section
       aria-label="No lead"
       data-admin={`${project}/${slug}`}
-      className="border-t bg-card pb-[env(safe-area-inset-bottom)]"
+      className="border-t"
     >
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-2.5 px-6 py-3 max-sm:px-4">
         <div data-admin-lead className="flex items-center gap-3">
