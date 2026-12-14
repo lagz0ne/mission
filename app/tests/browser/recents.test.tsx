@@ -12,7 +12,7 @@ import { memory } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -172,6 +172,10 @@ test("a mission opened after its link was pointed at counts: the app's routes ke
   const tab = await starting.ready;
   const history = createMemoryHistory({ initialEntries: ["/m/demo/a"] });
   const router = createRouter({ routeTree, history, context: { scope: starting } });
+  // the scope closes even when an expect fails, so a failure cannot hold the file open
+  onTestFinished(async () => {
+    await tab.close();
+  });
   await router.load();
   await expect
     .poll(() => tab.resolve(frame.recents).get())
@@ -200,7 +204,62 @@ test("a mission opened after its link was pointed at counts: the app's routes ke
     { project: "demo", slug: "a" },
   ]);
 
-  await tab.close();
   localStorage.removeItem(recentKey);
   localStorage.removeItem(lastChatKey);
+});
+
+test("a mission shown again (a click on it, a hash) keeps its brief open; another mission opens on its chat", async () => {
+  localStorage.removeItem(recentKey);
+  const frame = shell({ store: localStorage });
+  const starting = createScope({ capsules: [exits({ store: localStorage }), frame] });
+  const tab = await starting.ready;
+  const history = createMemoryHistory({ initialEntries: ["/m/demo/a"] });
+  const router = createRouter({ routeTree, history, context: { scope: starting } });
+  onTestFinished(async () => {
+    await tab.close();
+  });
+  await router.load();
+  await expect
+    .poll(() => tab.resolve(frame.recents).get())
+    .toEqual([{ project: "demo", slug: "a" }]);
+
+  // on its brief (a swipe, or the row menu's "The brief" on the mission shown), then the same mission again
+  tab.run(frame.setChat, { input: false });
+  history.push("/m/demo/a#legs");
+  await router.load();
+  expect(tab.resolve(frame.chat).get()).toBe(false);
+
+  // another mission: its chat first, and it goes to the front
+  history.push("/m/demo/b");
+  await router.load();
+  await expect.poll(() => tab.resolve(frame.chat).get()).toBe(true);
+  expect(tab.resolve(frame.recents).get()).toEqual([
+    { project: "demo", slug: "b" },
+    { project: "demo", slug: "a" },
+  ]);
+
+  localStorage.removeItem(recentKey);
+});
+
+test("showMission answers the recents: a new mission to the front and its chat first; the one shown, unchanged", async () => {
+  localStorage.removeItem(recentKey);
+  const { tab, frame, close } = await open("/m/demo/a");
+  const show = (slug: string) =>
+    tab.run(frame.showMission, { input: { project: "demo", slug, path: `/m/demo/${slug}` } });
+
+  expect(await show("a")).toEqual([{ project: "demo", slug: "a" }]);
+  tab.run(frame.setChat, { input: false });
+  // the same one again: the brief stays, the recents are as they were
+  expect(await show("a")).toEqual([{ project: "demo", slug: "a" }]);
+  expect(tab.resolve(frame.chat).get()).toBe(false);
+  expect(localStorage.getItem(lastChatKey)).toBe("/m/demo/a");
+
+  expect(await show("c")).toEqual([
+    { project: "demo", slug: "c" },
+    { project: "demo", slug: "a" },
+  ]);
+  expect(tab.resolve(frame.chat).get()).toBe(true);
+
+  await close();
+  localStorage.removeItem(recentKey);
 });

@@ -414,9 +414,10 @@ export const setChat = operation({
 });
 
 /**
- * A mission's screen shown (src/routes.tsx, as its route is entered or moves to another mission): the chat the tab
- * opens on next, this mission to the front of the recents, and its chat before its brief (with no lead, the brief
- * alone). Answers the recents.
+ * A mission's screen shown (src/routes.tsx, as its route is entered or stays): the chat the tab opens on next; a
+ * mission other than the one shown last also goes to the front of the recents and opens on its chat before its brief
+ * (with no lead, the brief alone). The one shown again (a click on it, a hash) keeps its brief, if that is open.
+ * Answers the recents.
  */
 export const showMission = operation({
   label: "shell.showMission",
@@ -425,9 +426,12 @@ export const showMission = operation({
     slug: z.string().check(z.minLength(1)),
     path: z.string(),
   }),
-  depends: { keepChat, keepRecent, setChat },
-  run: async ({ keepChat, keepRecent, setChat }, { input }) => {
+  depends: { keepChat, keepRecent, setChat, recents },
+  run: async ({ keepChat, keepRecent, setChat, recents }, { input }) => {
     await keepChat.run({ input: input.path });
+    const [last] = recents;
+    if (last?.project === input.project && last.slug === input.slug) return recents;
+
     await setChat.run({ input: true });
     return keepRecent.run({ input: { project: input.project, slug: input.slug } });
   },
