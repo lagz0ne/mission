@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1a1a1a" />
     <title>mission</title>
+    <link rel="icon" href="data:," />
     <!--
       The offline page (cmds/public/sw.js): a page could not open, with no copy of the app kept and no answer from the
       network. It says which it can tell, tries again on its own on a timer it shows, and opens the app once "/" answers
@@ -68,10 +69,10 @@
       var signIn = document.getElementById("sign-in");
 
       function say() {
+        signIn.hidden = last !== "out";
         if (last === "out") {
           what.textContent = "Signed out";
           why.textContent = "Mission answers, but asks you to sign in again.";
-          signIn.hidden = false;
         } else if (!navigator.onLine) {
           what.textContent = "You are offline";
           why.textContent = "This device has no network. Mission opens once it is back.";
@@ -89,7 +90,9 @@
         if (trying) return;
         trying = true;
         say();
-        fetch("/", { cache: "no-store", redirect: "manual" })
+        // a fetch that hangs ends after 8 s, as no answer
+        var limit = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+        fetch("/", { cache: "no-store", redirect: "manual", signal: limit })
           .then(function (response) {
             if (response.ok && response.type !== "opaqueredirect") {
               location.reload();
