@@ -10,11 +10,9 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
   briefOpen,
   keySheet,
-  panel,
   setBrief,
   setKeySheet,
   setMenu,
-  setPanel,
   setTip,
   tip,
   tipSides,
@@ -31,7 +29,6 @@ export const keymap = {
   find: { keys: ["mod", "f"], label: "Find in the chat" },
   menu: { keys: ["mod", "b"], label: "Show or fold the missions" },
   brief: { keys: ["mod", "."], label: "Fold or open the brief" },
-  legs: { keys: ["mod", "i"], label: "All legs" },
   previous: { keys: ["alt", "ArrowUp"], label: "The mission above" },
   next: { keys: ["alt", "ArrowDown"], label: "The mission below" },
   create: { keys: ["c"], label: "New mission" },
@@ -96,11 +93,9 @@ function Keys() {
   const here = useParams({ strict: false });
   const pages = useData(pagesOf({}));
   const open = useData(briefOpen);
-  const legs = useData(panel);
   const sheet = useData(keySheet);
   const fold = useRun(setMenu);
   const brief = useRun(setBrief);
-  const show = useRun(setPanel);
   const help = useRun(setKeySheet);
 
   const at = pages.findIndex((one) => one.project === here.project && one.slug === here.slug);
@@ -119,7 +114,6 @@ function Keys() {
       if (stacked?.checkVisibility()) return stacked.click();
       brief.run({ input: !open });
     },
-    legs: () => show.run({ input: !legs }),
     previous: () => above && void navigate({ to: "/m/$project/$slug", params: above }),
     next: () => below && void navigate({ to: "/m/$project/$slug", params: below }),
     create: () => document.querySelector<HTMLElement>("button[aria-label='New mission']")?.click(),

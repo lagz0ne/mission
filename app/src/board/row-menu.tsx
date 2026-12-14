@@ -1,13 +1,13 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { ClipboardCopy, MessageSquare, PanelRight, ScrollText, Search } from "lucide-react";
+import { ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
 import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
-import { setChat, setPanel } from "@/shell/state";
+import { setChat } from "@/shell/state";
 
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
 // (the human, 12-13: "holding should pop the menu to quickly access"). Base UI's ContextMenu opens on both and keeps
@@ -19,7 +19,7 @@ const item =
 
 /**
  * The line, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
- * find-in-chat back somewhere less visible"), the brief, every leg, the key copied.
+ * find-in-chat back somewhere less visible"), the brief, the key copied.
  */
 export function RowMenu({
   project,
@@ -35,7 +35,6 @@ export function RowMenu({
   const navigate = useNavigate();
   const swiper = useResource(swipe);
   const chat = useRun(setChat);
-  const panel = useRun(setPanel);
   const lead = useData(
     agents,
     (list) =>
@@ -92,16 +91,6 @@ export function RowMenu({
             >
               <ScrollText />
               The brief
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              className={item}
-              onClick={() => {
-                panel.run({ input: true });
-                void navigate({ to: "/m/$project/$slug", params });
-              }}
-            >
-              <PanelRight />
-              All legs
             </ContextMenu.Item>
             <ContextMenu.Item
               className={item}

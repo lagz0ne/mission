@@ -19,7 +19,6 @@ import {
   menu,
   older,
   palette,
-  panel,
   panes,
   pick,
   project,
@@ -34,7 +33,6 @@ import {
   setTip,
   setPane,
   showMission,
-  setPanel,
   store,
   switchTypes,
   tip,
@@ -42,7 +40,7 @@ import {
 } from "./state";
 
 /**
- * The app's frame in the tab: the project shown, the theme, the ⌘K palette, the progress panel and the last chat.
+ * The app's frame in the tab: the project shown, the theme, the ⌘K palette and the last chat.
  * Pages read the cells and run the ops.
  */
 export const shell = capsule({
@@ -57,8 +55,6 @@ export const shell = capsule({
     keptTheme,
     setPalette,
     flipPalette,
-    panel,
-    setPanel,
     chat,
     setChat,
     keepChat,

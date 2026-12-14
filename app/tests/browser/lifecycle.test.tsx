@@ -16,9 +16,10 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
-import { LeadActions, NewMission } from "@/board/life";
+import { NewMission } from "@/board/life";
 import { readProjects } from "@/board/project-list";
-import { Progress } from "@/chats/progress";
+import { Admin } from "@/chats/admin";
+import { BriefMore } from "@/chats/brief-more";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -278,24 +279,19 @@ const click = async (one: HTMLElement | null | undefined) => {
 test("a lead starts where none runs, a mission retires after a yes, and a new mission opens its chat", async () => {
   const { server, tab, element, page } = await mount(() => (
     <>
-      <LeadActions project="mission" slug="app" />
-      <LeadActions project="mission" slug="busy" />
-      <LeadActions project="mission" slug="alone" />
-      <LeadActions project="mission" slug="sleepy" />
+      <Admin project="mission" slug="app" />
+      <Admin project="mission" slug="busy" />
+      <Admin project="mission" slug="alone" />
       <NewMission />
     </>
   ));
 
   const lead = (slug: string) =>
-    element.querySelector(`[data-lead="mission/${slug}"]`) ?? document.createElement("section");
+    element.querySelector(`[data-admin="mission/${slug}"]`) ?? document.createElement("section");
   await expect.poll(() => button(lead("alone"), "Start a lead")).toBeDefined();
 
-  // A lead that sleeps is still the lead: no second one starts.
-  expect(button(lead("sleepy"), "Start a lead")).toBeUndefined();
-  expect(lead("sleepy").textContent).toContain("Its lead sleeps");
-
   // No lead: a new one starts, and the app says what the command said.
-  expect(lead("alone").textContent).toContain("No lead runs.");
+  expect(lead("alone").textContent).toContain("No lead");
   await click(button(lead("alone"), "Start a lead"));
   await expect
     .poll(() => lead("alone").querySelector("[data-said]")?.textContent)
@@ -318,7 +314,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   expect(went).toEqual([]);
 
   // A lead at work: stop and retire, after a yes; its turn stops first, then the mission retires.
-  expect(lead("busy").textContent).toContain("Its lead works now: it stops its turn first.");
+  expect(lead("busy").textContent).toContain("The lead works");
   await click(button(lead("busy"), "Stop and retire"));
   await expect.poll(() => sure().textContent).toContain("Stop and retire mission/busy?");
   await click(button(sure(), "Stop and retire"));
@@ -370,17 +366,17 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   await server.close();
 });
 
-test("the panel shows a mission's page when it opens, and makes a worktree where its project has them", async () => {
+test("the brief's end shows a mission's page when it opens, and makes a worktree where its project has them", async () => {
   const { server, tab, element, page } = await mount(() => (
     <>
       <div data-at="app">
-        <Progress project="mission" slug="app" lead="lead-1" />
+        <BriefMore project="mission" slug="app" />
       </div>
       <div data-at="busy">
-        <Progress project="mission" slug="busy" lead="lead-2" />
+        <BriefMore project="mission" slug="busy" />
       </div>
       <div data-at="alone">
-        <Progress project="mission" slug="alone" lead="" />
+        <BriefMore project="mission" slug="alone" />
       </div>
     </>
   ));
@@ -406,7 +402,7 @@ test("the panel shows a mission's page when it opens, and makes a worktree where
   await click(button(at("app"), "Mission page"));
   await expect.poll(() => at("app").querySelector("[data-page] h1")?.textContent).toBe("The app");
   expect(at("app").querySelector("[data-page]")?.textContent).toContain("What it is for.");
-  // open stays open, for every mission's panel
+  // open stays open, for every mission's brief
   await expect.poll(() => at("alone").textContent).toContain("No docs/missions/alone.md yet.");
 
   await act(async () => page.unmount());

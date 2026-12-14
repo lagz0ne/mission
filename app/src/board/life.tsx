@@ -1,9 +1,9 @@
+import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Plus } from "lucide-react";
+import { Plus, Square } from "lucide-react";
 import { lazy, Suspense } from "react";
 
-import { Tip } from "@/components/tip";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -24,14 +24,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
+import { stop } from "@/paseo/feed";
 
 import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
-import { newMission, newOpen, setNewOpen } from "./new-mission";
+import { newMission } from "./new-mission";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -54,14 +56,6 @@ export function Said({ ran }: { ran: Ran }) {
     </pre>
   );
 }
-
-/** A word on the lead, by its state in Paseo ("" for none). */
-const leadHints: Record<string, string> = {
-  "": "No lead runs. A new one reads the handoff.",
-  running: "Its lead works now: it stops its turn first.",
-  // Paseo frees a lead's runtime after an hour idle (closed, not archived): it is still the lead, and a message wakes it
-  closed: "Its lead sleeps: Paseo let it go after an hour idle. A message wakes it.",
-};
 
 /**
  * Retire, after a yes: its leads archived, its streams parked, its claims freed. With a lead at work it says so, and
@@ -102,49 +96,97 @@ export function Retire(props: {
   );
 }
 
-/** The mission's lead: start one when none runs; retire the mission any time, its lead stopped first if it works. */
-export function LeadActions({ project, slug }: { project: string; slug: string }) {
-  const lead = useData(
-    agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.status ?? "",
+/** How the lead is, in a dot and a word: none, at work, or waiting. */
+function LeadWord({ status }: { status: string }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-2 shrink-0 rounded-full border",
+          status ? "border-leg-now" : "border-leg-next",
+          status === "running" && "bg-leg-now",
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate text-sm">
+        {status === "" ? "No lead" : status === "running" ? "The lead works" : "The lead waits"}
+        {status === "" ? (
+          <span className="text-muted-foreground"> · a new one reads the handoff</span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
+/** Stops the lead's running turn, as the composer's stop does; off while it is idle. */
+function StopLead({ agent, working }: { agent: string; working: boolean }) {
+  const halt = useRun(stop);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="plain"
+        disabled={!working || halt.status === "pending"}
+        onClick={() => halt.run({ input: { agent } })}
+      >
+        <Square className="fill-current" />
+        Stop
+      </Button>
+      {halt.data?.kind === "failed" ? (
+        <span className="text-xs text-destructive">Not stopped: {halt.data.error}</span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The mission's lead, in one line (the human, 12-14: "only the stop and retire or creating lead stuff"): no lead, say
+ * so and start one; a lead, stop its running turn. Retire either way, after a yes; a lead at work stops its turn
+ * first (retire.ts). What a command said shows under it.
+ */
+export function LeadAdmin({ project, slug }: { project: string; slug: string }) {
+  const lead = useData(agents, (list) =>
+    list.find(
+      (agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug &&
+        agent.status !== "closed",
+    ),
   );
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);
 
+  const status = lead?.status ?? "";
   const busy = life.status === "pending" || retire.status === "pending";
   const said = retire.data ?? life.data;
   return (
-    <section aria-label="Lead" data-lead={`${project}/${slug}`} className="flex flex-col gap-2">
-      <h3 className="text-xs text-muted-foreground">Lead</h3>
-      <div className="flex items-center gap-3">
-        {lead === "" ? (
+    <>
+      <div data-admin-lead className="flex flex-wrap items-center gap-3">
+        <LeadWord status={status} />
+        {lead ? (
+          <StopLead agent={lead.id} working={status === "running"} />
+        ) : (
           <Button
             size="sm"
             variant="primary"
             disabled={busy}
             onClick={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
           >
+            {life.status === "pending" ? <Spinner /> : null}
             Start a lead
           </Button>
-        ) : null}
+        )}
         <Retire
           project={project}
           slug={slug}
-          working={lead === "running"}
+          working={status === "running"}
           disabled={busy}
           onYes={() => retire.run({ input: { project, slug } })}
         />
-        {busy ? <Spinner /> : null}
-        <span className="text-xs text-muted-foreground">{leadHints[lead]}</span>
       </div>
       {said ? <Said ran={said} /> : null}
-    </section>
+    </>
   );
 }
 
@@ -211,9 +253,7 @@ function ProjectField() {
   const lines = useData(order({ project: "all" }));
   const list = useData(projectList);
   const withMissions = (lines.split("\n")[1] ?? "").split(" ");
-  const projects = [...new Set([...withMissions, ...list.names])]
-    .filter((one) => one !== "")
-    .sort();
+  const projects = [...new Set([...withMissions, ...list.names])].filter((one) => one !== "").sort();
 
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -234,25 +274,16 @@ function ProjectField() {
 }
 
 /**
- * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; made, the
- * dialog shuts and its chat opens (newMission). It opens again blank.
+ * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it, and its chat
+ * is a tap away.
  */
 export function NewMission() {
   const life = useRun(newMission);
   const read = useRun(readProjects);
-  const open = useData(newOpen);
-  const set = useRun(setNewOpen);
+  const made = life.data?.kind === "ran" && life.data.code === 0 ? life.data : null;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        set.run({ input: next });
-        if (!next) return;
-        life.reset();
-        read.run({ input: {} });
-      }}
-    >
+    <Dialog onOpenChange={(open) => open && read.run({ input: {} })}>
       <Tip label="New mission" keys="create">
         <DialogTrigger render={<Button size="icon-sm" variant="ghost" aria-label="New mission" />}>
           <Plus />
@@ -302,10 +333,21 @@ export function NewMission() {
             />
           </label>
           {life.data ? <Said ran={life.data} /> : null}
-          <Button type="submit" variant="primary" disabled={life.status === "pending"}>
-            {life.status === "pending" ? <Spinner /> : null}
-            Start
-          </Button>
+          {made ? (
+            <Button
+              variant="primary"
+              render={
+                <Link to="/m/$project/$slug" params={{ project: made.project, slug: made.slug }} />
+              }
+            >
+              Open {made.project}/{made.slug}
+            </Button>
+          ) : (
+            <Button type="submit" variant="primary" disabled={life.status === "pending"}>
+              {life.status === "pending" ? <Spinner /> : null}
+              Start
+            </Button>
+          )}
         </form>
       </DialogContent>
     </Dialog>

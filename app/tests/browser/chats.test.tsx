@@ -249,14 +249,13 @@ test("a mission with no lead: what to do with it first, line by line; what waits
 
   // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
   await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("Which logo?");
-  // no lead: what to do with it sits in the brief's dock, under what scrolls: no lead, start one; its page; retire
+  // no lead: what to do with it sits in the brief's dock, under what scrolls: no lead, start one; retire
   const admin = element.querySelector("[data-brief-pane] > footer > [data-admin='mission/asks']");
   if (!admin) throw new Error("no admin dock");
   expect(element.querySelector("[data-brief] [data-admin]")).toBeNull();
   expect(admin.querySelector("[data-admin-lead]")?.textContent).toContain("No lead");
   expect([...admin.querySelectorAll("button")].map((one) => one.textContent)).toEqual([
     "Start a lead",
-    "Page",
     "Retire",
   ]);
 
@@ -273,24 +272,6 @@ test("a mission with no lead: what to do with it first, line by line; what waits
   // no chat, and nothing of one in the brief: no box to the lead
   expect(element.querySelector("[data-chat-pane]")).toBeNull();
   expect(element.querySelector("[data-brief] textarea[aria-label='Tell the lead']")).toBeNull();
-
-  // The road in a line; a tap shows every leg in the panel at once (two frames); Escape shuts it.
-  const road = () => element.querySelector<HTMLButtonElement>("[aria-label='All legs']");
-  // each part of the line is its state's icon and a word: 1 done, the ask logo
-  const icons = [...(road()?.querySelectorAll("[data-leg-icon]") ?? [])];
-  expect(
-    icons.map((icon) => `${icon.getAttribute("data-leg-icon")} ${icon.parentElement?.textContent}`),
-  ).toEqual(["done 1", "ask logo"]);
-  await act(async () => road()?.click());
-  await new Promise((done) => requestAnimationFrame(done));
-  await new Promise((done) => requestAnimationFrame(done));
-  expect(document.querySelector("[role='dialog'] [aria-label='Road']")?.textContent).toContain(
-    "logo",
-  );
-  await act(async () => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-  await expect.poll(() => document.querySelector("[role='dialog']")).toBeNull();
 
   await close();
 });
@@ -310,8 +291,7 @@ test("the brief docks its head and its foot: only the middle scrolls, how far ov
   if (!head || !middle || !foot) throw new Error("no brief parts");
   expect(head.hasAttribute("data-head")).toBe(true);
   expect(middle.hasAttribute("data-brief")).toBe(true);
-  expect(middle.querySelector("[data-head], [aria-label='All legs'], [data-admin]")).toBeNull();
-  expect(foot.querySelector("[aria-label='All legs']")).not.toBeNull();
+  expect(middle.querySelector("[data-head], [data-admin]")).toBeNull();
   expect(foot.querySelector("[data-admin='mission/asks']")).not.toBeNull();
 
   // docked: only the middle scrolls, the head over it and the foot under it, held at their size
@@ -328,12 +308,12 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   const head = () => element.querySelector("[data-head]")?.textContent;
 
   await expect.poll(head, { timeout: 10_000 }).toContain("1 of 2");
-  // the chat has its own pane, with no line over it; the brief has nothing of it (no lead's line, no box), and no admin
+  // the chat has its own pane, with no line over it; the brief has nothing of it (no lead's line, no box); its foot stops the lead
   expect(element.querySelector("[data-chat-pane]")?.textContent).not.toContain("Chat with the lead");
   expect(element.querySelector("[data-swipe] [aria-label='Back to the missions']")).toBeNull();
   expect(head()).not.toContain("lead-1");
   expect(element.querySelector("[data-brief] textarea")).toBeNull();
-  expect(element.querySelector("[data-admin]")).toBeNull();
+  expect(element.querySelector("[data-brief-pane] > footer > [data-admin='mission/app'] [data-admin-lead]")).not.toBeNull();
 
   // nothing blocks: no Blockers; the road in its groups, In progress (the leg that moves now, marked), then Finished
   expect(element.querySelector("[aria-label='Blockers']")).toBeNull();
@@ -578,8 +558,8 @@ test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes
   await close();
 });
 
-test("a mission's line, held, opens its own menu: the chat, the brief, all legs, its key", async () => {
-  const { element, router, close } = await open("/m/mission/app");
+test("a mission's line, held, opens its own menu: the chat, the brief, its key", async () => {
+  const { element, close } = await open("/m/mission/app");
   const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old']");
   await expect.poll(line, { timeout: 10_000 }).not.toBeNull();
 
@@ -589,13 +569,7 @@ test("a mission's line, held, opens its own menu: the chat, the brief, all legs,
     [...document.querySelectorAll("[role='menu'][aria-label='mission/old'] [role='menuitem']")].map(
       (one) => one.textContent,
     );
-  await expect.poll(items).toEqual(["The chat", "The brief", "All legs", "Copy mission/old"]);
-
-  const legs = [...document.querySelectorAll("[role='menuitem']")].find((one) => one.textContent === "All legs");
-  if (!(legs instanceof HTMLElement)) throw new Error("no All legs");
-  legs.click();
-  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
-  await expect.poll(() => document.querySelector("[data-slot='sheet-content']")).not.toBeNull();
+  await expect.poll(items).toEqual(["The chat", "The brief", "Copy mission/old"]);
 
   await close();
 });

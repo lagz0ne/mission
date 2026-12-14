@@ -4,7 +4,6 @@ import { cn } from "cn";
 import {
   ChevronRight,
   Menu as MenuIcon,
-  PanelRight,
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
@@ -14,7 +13,7 @@ import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Answer, AskText } from "@/board/asks-screen";
-import type { Leg, LegState } from "@/board/contract";
+import type { Leg } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
 import { NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
@@ -29,26 +28,24 @@ import {
   chat,
   menu,
   older,
-  panel,
   panes,
   setBrief,
   setChat,
   setMenu,
   setOlder,
-  setPanel,
 } from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { TopBar } from "@/shell/top-bar";
 
 import { Admin } from "./admin";
 import { Bar } from "./bar";
+import { BriefMore } from "./brief-more";
 import { olderOf, pagesOf } from "./pages";
-import { ProgressPanel } from "./progress";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
-// first): its brief, built to skim. How far; what waits on you, each ask with its box; the road, one line a leg as `mission road` prints it; with no lead, what to do with it docked at the foot (Admin). The chat has its own pane, so the brief holds none of
+// first): its brief, built to skim. How far; what waits on you, each ask with its box; the road, one line a leg as `mission road` prints it; what to do with it (start or stop its lead, retire) docked at the foot (Admin). The chat has its own pane, so the brief holds none of
 // it (the human, 12-13: "Given the chat had it space, remove everything of that from the mission details screen").
 // With a lead it opens on the lead's chat, the brief beside it (the human, 12-13: "open the session with the lead ...
 // swipe ... still go to detail, that gives side by side details to work on"): a swipe on a phone, two columns when
@@ -95,21 +92,25 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
   );
 }
 
-/** The blockers: what waits on you, each ask as a card with its box; none, no group. The rest is on the road. */
+/**
+ * The blockers: what waits on you, each ask with its box, in a flat stack as the road's groups (the human, 12-14: "the
+ * ask-area right now is a little bit too big and bordered, rather use a horizontal border to split the area"); none,
+ * no group. The rest is on the road.
+ */
 function Waits({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  const legs = mission?.legs ?? [];
-  const asks = legs.filter((leg) => leg.state === "ask");
+  const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
+  if (asks.length === 0) return null;
 
-  if (asks.length > 0) {
-    return (
-      <section aria-label="Blockers" className="flex flex-col gap-3 px-6 pt-6 max-sm:px-4">
-        <h2 className="text-xs text-muted-foreground">Blockers</h2>
+  return (
+    <section aria-label="Blockers" className="pt-5">
+      <h2 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Blockers</h2>
+      <ol className="divide-y border-y bg-card">
         {asks.map((leg) => (
-          <div
+          <li
             key={leg.leg}
             data-ask={leg.leg}
-            className="flex flex-col gap-3 rounded-lg border border-foreground/20 p-4 max-sm:p-3"
+            className="flex flex-col gap-2.5 px-6 py-3 max-sm:px-4"
           >
             <span className="flex items-center gap-3 text-xs">
               <span className="flex min-w-0 items-center gap-2 font-mono text-signal">
@@ -120,15 +121,13 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
                 asked <Age at={leg.since} />
               </span>
             </span>
-            <AskText text={leg.text} />
+            <AskText text={leg.text} small />
             <Answer ask={{ project, slug, leg: leg.leg }} agent={lead} />
-          </div>
+          </li>
         ))}
-      </section>
-    );
-  }
-
-  return null;
+      </ol>
+    </section>
+  );
 }
 
 /**
@@ -297,50 +296,6 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
   );
 }
 
-/** The road in one line: how many done, what asks, what moves, how many wait; a tap shows every leg. */
-function RoadLine({ project, slug }: Key) {
-  const mission = useData(board.live.missions.of({ project, slug }));
-  const open = useRun(setPanel);
-
-  // no line before the mission is read (or when there is none): "0 done" would say a road is empty
-  if (!mission) return null;
-
-  const legs = mission.legs;
-  const next = legs.filter((leg) => leg.state === "next").length;
-  const parts: { state: LegState; text: string }[] = [
-    { state: "done", text: String(legs.filter((leg) => leg.state === "done").length) },
-    ...legs
-      .filter((leg) => leg.state === "ask")
-      .map((leg) => ({ state: leg.state, text: leg.leg })),
-    ...legs
-      .filter((leg) => leg.state === "now")
-      .map((leg) => ({ state: leg.state, text: leg.leg })),
-    ...(next > 0 ? [{ state: "next" as const, text: `${next} next` }] : []),
-  ];
-  return (
-    <button
-      type="button"
-      aria-label="All legs"
-      onClick={() => open.run({ input: true })}
-      className="flex w-full items-center gap-3 px-6 py-3 text-left font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4"
-    >
-      <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-        <span className="shrink-0">Road</span>
-        {parts.map((part) => (
-          <span key={`${part.state} ${part.text}`} className="flex shrink-0 items-center gap-1.5">
-            <LegIcon state={part.state} className="size-3.5" />
-            {part.text}
-          </span>
-        ))}
-      </span>
-      <span className="flex shrink-0 items-center gap-0.5">
-        All legs
-        <ChevronRight className="size-3.5" />
-      </span>
-    </button>
-  );
-}
-
 /** The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. */
 function ChatPane({ lead }: { lead: string }) {
   const shown = useData(chat);
@@ -445,8 +400,8 @@ function BriefEdge({ lead }: { lead: string }) {
 /**
  * The brief to skim; with a lead, beside its chat (a column of its own when wide). Docked, so it is no long page (the
  * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): how far at
- * its head; at its foot the road in a line, and with no lead what to do with the mission (src/chats/admin.tsx). Only
- * the middle scrolls: what waits on you, the workspace, the road.
+ * its head; at its foot what to do with the mission, one line (src/chats/admin.tsx). Only the middle scrolls: the
+ * workspace, what waits on you, the road, then where it works (its worktree and its page).
  */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
   const shown = useData(chat);
@@ -474,14 +429,12 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
           <MissionSpace project={project} slug={slug} />
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
+          <BriefMore project={project} slug={slug} />
         </div>
       </div>
       <footer data-brief-foot className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto w-full max-w-2xl">
-          <RoadLine project={project} slug={slug} />
-        </div>
-        {/* with no lead, what to do with the mission, under the road's line */}
-        {lead ? null : <Admin project={project} slug={slug} />}
+        {/* what to do with the mission: start or stop its lead, retire it */}
+        <Admin project={project} slug={slug} />
       </footer>
     </section>
   );
@@ -682,7 +635,7 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
   );
 }
 
-/** A mission: with a lead, its chat first and its brief beside it; with none, its brief; the panel when open. */
+/** A mission: with a lead, its chat first and its brief beside it; with none, its brief. */
 export function MissionChat({ project, slug }: Key) {
   const lead = useData(
     agents,
@@ -694,8 +647,6 @@ export function MissionChat({ project, slug }: Key) {
           agent.labels.mission === slug,
       )?.id ?? "",
   );
-  const open = useData(panel);
-  const show = useRun(setPanel);
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const brief = useRun(setChat);
@@ -722,16 +673,6 @@ export function MissionChat({ project, slug }: Key) {
                   </Button>
                 </Tip>
               ) : null}
-              <Tip label="All legs" keys="legs">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Progress"
-                  onClick={() => show.run({ input: true })}
-                >
-                  <PanelRight />
-                </Button>
-              </Tip>
             </>
           }
         >
@@ -756,8 +697,6 @@ export function MissionChat({ project, slug }: Key) {
           <BriefPane project={project} slug={slug} lead={lead} />
         </div>
       </Paged>
-      {/* Outside the brief's swipe: a finger on the panel moves the panel only. */}
-      {open ? <ProgressPanel project={project} slug={slug} lead={lead} /> : null}
     </>
   );
 }

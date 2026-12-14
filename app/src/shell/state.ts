@@ -385,20 +385,6 @@ export const switchTypes = operation({
   },
 });
 
-/** A mission's progress panel: open or shut. */
-export const panel = data({ label: "shell.panel", initial: false });
-
-/** Opens or shuts the progress panel. */
-export const setPanel = operation({
-  label: "shell.setPanel",
-  input: z.boolean(),
-  depends: { panel: panel.controller },
-  run: ({ panel }, { input }) => {
-    panel.set(input);
-    return input;
-  },
-});
-
 /** A mission's chat shows (true) or its brief (false), on a phone; a mission with a lead opens on its chat. */
 export const chat = data({ label: "shell.chat", initial: true });
 

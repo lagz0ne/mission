@@ -1,0 +1,93 @@
+import { act } from "react";
+import { expect, test } from "vite-plus/test";
+
+import { click, leg, mission, named, openMission } from "./mission-screen";
+
+// The brief (b-detail, the human 12-14: "the mission detail page is being over functions"): no sheet of all legs; the
+// foot is one admin line (no lead: start one, retire; a lead: stop its turn, retire); the worktree and the page at
+// the end of the brief; the asks a flat stack, as the road's groups.
+
+const foot = (element: HTMLElement) =>
+  element.querySelector("[data-brief-pane] > footer") ?? document.createElement("footer");
+
+const words = (within: Element) =>
+  [...within.querySelectorAll("button")].map((one) => one.textContent?.trim());
+
+const sure = () =>
+  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
+
+test("no lead: the foot is one line, start a lead or retire; no sheet of all legs; the worktree and the page in the brief; asks a flat stack", async () => {
+  const { element, asked, close } = await openMission("/m/mission/alone", {
+    missions: [
+      mission("alone", [
+        leg("plan", "done"),
+        leg("logo", "ask", "Which logo? I pick the round one."),
+      ]),
+    ],
+  });
+  const brief = () => element.querySelector("[data-brief]");
+  await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("Which logo?");
+
+  // the foot: no lead, Start a lead, Retire; nothing else (no road line, no page, no worktree)
+  await expect.poll(() => words(foot(element))).toEqual(["Start a lead", "Retire"]);
+  expect(foot(element).textContent).toContain("No lead");
+  // no way to the sheet of all legs: not the foot's line, not the bar's button
+  expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
+
+  // the worktree and the page: a small block at the end of the brief
+  await expect
+    .poll(() => named(brief() ?? document.body, "Make a worktree"), { timeout: 10_000 })
+    .toBeDefined();
+  await click(named(brief() ?? document.body, "Mission page"));
+  await expect.poll(() => brief()?.querySelector("[data-page] h1")?.textContent).toBe("alone");
+
+  // the asks: a heading over a flat stack, ruled top and bottom; no card, a smaller text
+  const ask = brief()?.querySelector<HTMLElement>(
+    "section[aria-label='Blockers'] [data-ask='logo']",
+  );
+  if (!ask) throw new Error("no ask");
+  expect(getComputedStyle(ask).borderTopLeftRadius).toBe("0px");
+  expect(getComputedStyle(ask).borderLeftWidth).toBe("0px");
+  const stack = ask.parentElement ?? document.body;
+  expect([
+    getComputedStyle(stack).borderTopWidth,
+    getComputedStyle(stack).borderBottomWidth,
+  ]).toEqual(["1px", "1px"]);
+  expect(getComputedStyle(ask.querySelector("[data-ask-text] p") ?? document.body).fontSize).toBe(
+    "14px",
+  );
+
+  // the foot's actions run: a lead starts; retire after a yes
+  await click(named(foot(element), "Start a lead"));
+  await expect.poll(() => asked).toContain("start mission/alone");
+  await click(named(foot(element), "Retire"));
+  await expect.poll(() => named(sure(), "Retire")).toBeDefined();
+  await click(named(sure(), "Retire"));
+  await expect.poll(() => asked).toContain("retire mission/alone");
+
+  await close();
+});
+
+test("a lead: the foot is Stop and Retire; Stop stops a running turn, and is off while the lead is idle", async () => {
+  const { element, router, stopped, close } = await openMission("/m/mission/busy", {
+    missions: [mission("busy", [leg("build", "now")]), mission("calm", [leg("build", "now")])],
+    leads: { busy: "running", calm: "idle" },
+  });
+  await expect
+    .poll(() => words(foot(element)), { timeout: 10_000 })
+    .toEqual(["Stop", "Stop and retire"]);
+  expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
+  await click(named(foot(element), "Stop"));
+  await expect.poll(() => stopped).toEqual(["lead-busy"]);
+
+  await act(() =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "calm" } }),
+  );
+  await expect.poll(() => words(foot(element))).toEqual(["Stop", "Retire"]);
+  const stop = named(foot(element), "Stop");
+  expect(stop?.hasAttribute("disabled") || stop?.getAttribute("aria-disabled") === "true").toBe(
+    true,
+  );
+
+  await close();
+});

@@ -1,0 +1,242 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import { board } from "@/board";
+import { boardApi, missions, type Leg, type Mission } from "@/board/contract";
+import { MissionChat } from "@/chats/mission-chat";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+
+import "@/style.css";
+
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
+
+// A mission's screen on a stand-in server, for the tests of the brief, its foot, the ask bar and a row's menu: the
+// missions and the leads given, the board's calls kept as they were asked (`<command> <project>/<slug>`), a stop
+// kept as the lead it stopped. Only the daemon and the command line are fake.
+
+/** A leg, at a made-up time. */
+export const leg = (
+  name: string,
+  state: Leg["state"],
+  text = `${name} text`,
+  more: Partial<Leg> = {},
+): Leg => ({
+  leg: name,
+  state,
+  text,
+  since: "2026-12-11T10:00:00Z",
+  ...more,
+});
+
+/** A mission of the project "mission". */
+export const mission = (slug: string, legs: Leg[]): Mission => ({
+  project: "mission",
+  slug,
+  legs,
+  state: legs.some((one) => one.state === "ask")
+    ? "ask"
+    : legs.some((one) => one.state === "now")
+      ? "now"
+      : "done",
+  last: "2026-12-11T12:00:00Z",
+  focus: { leg: legs.at(-1)?.leg ?? "", text: "", more: 0 },
+});
+
+/** A mission's lead as the daemon lists it, by its status ("running" or "idle"). */
+const lead = (id: string, slug: string, status: string) => ({
+  agent: {
+    id,
+    title: `m: mission/${slug}`,
+    status,
+    provider: "claude",
+    workspaceId: "w1",
+    cwd: "/repo",
+    createdAt: "2026-12-11T10:00:00Z",
+    updatedAt: "2026-12-11T12:00:00Z",
+    labels: { role: "lead", project: "mission", mission: slug },
+    pendingPermissions: [],
+  },
+  project: { projectName: "mission" },
+});
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/**
+ * A tab on `path`, with these missions and leads (`<slug>: <status>`, the lead's id `lead-<slug>`). The page of a
+ * mission is "# <slug>" in a project with worktrees, none made yet.
+ */
+export async function openMission(
+  path: string,
+  given: { missions: Mission[]; leads?: Record<string, string> },
+) {
+  const asked: string[] = [];
+  const stopped: string[] = [];
+  const answers: string[] = [];
+  const fake = fakeLink(
+    JSON.parse(
+      JSON.stringify(
+        Object.entries(given.leads ?? {}).map(([slug, status]) =>
+          lead(`lead-${slug}`, slug, status),
+        ),
+      ),
+    ),
+    false,
+    {
+      call: async (method, args) => {
+        if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
+        stopped.push(String(args[0]));
+        return true;
+      },
+    },
+  );
+  const api = board.api({
+    implement: {
+      "board.read": operation({
+        label: "test.screen.read",
+        input: boardApi["board.read"].input,
+        run: () => ({ projects: [], asks: [] }),
+      }),
+      "mission.read": operation({
+        label: "test.screen.detail",
+        input: boardApi["mission.read"].input,
+        run: () => ({ kind: "missing" }) as const,
+      }),
+      "ask.answer": operation({
+        label: "test.screen.answer",
+        input: boardApi["ask.answer"].input,
+        run: (_, { input }) => {
+          answers.push(`${input.leg}: ${input.text}`);
+          return { kind: "noted" } as const;
+        },
+      }),
+      "mission.run": operation({
+        label: "test.screen.run",
+        input: boardApi["mission.run"].input,
+        run: (_, { input }) => {
+          asked.push(`${input.command} ${input.project}/${input.slug}`);
+          return { kind: "ran", code: 0, out: `${input.command} done\n`, err: "" } as const;
+        },
+      }),
+      "projects.read": operation({
+        label: "test.screen.projects",
+        input: boardApi["projects.read"].input,
+        run: () => ({ projects: [], parent: "" }),
+      }),
+      "project.add": operation({
+        label: "test.screen.addProject",
+        input: boardApi["project.add"].input,
+        run: () => ({ kind: "failed", why: "not here" }) as const,
+      }),
+      "mission.page": operation({
+        label: "test.screen.page",
+        input: boardApi["mission.page"].input,
+        run: (_, { input }) =>
+          ({
+            page: `# ${input.slug}`,
+            path: `docs/missions/${input.slug}.md`,
+            worktree: "none",
+            branch: "",
+          }) as const,
+      }),
+    },
+  });
+
+  const paseoSide = serverSide(fake.link);
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      api,
+      ...paseoSide.capsules,
+      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
+    ],
+    presets: paseoSide.presets,
+  }).ready;
+  const write = server.controller(missions);
+  for (const one of given.missions) write.set(one);
+
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      board.api({ remote: memory.client }),
+      ...tabSide(),
+      shell({ store: localStorage }),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+
+  const root = createRootRoute();
+  const screen = createRoute({
+    getParentRoute: () => root,
+    path: "/m/$project/$slug",
+    component: () => <MissionChat {...screen.useParams()} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      screen,
+    ]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  await act(async () => {
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    );
+  });
+
+  return {
+    element,
+    router,
+    write,
+    asked,
+    stopped,
+    answers,
+    close: async () => {
+      page.unmount();
+      element.remove();
+      await tab.close();
+      await server.close();
+    },
+  };
+}
+
+/** A button, a link or a menu item by its words, in `within`. */
+export const named = (within: ParentNode, name: string) =>
+  [...within.querySelectorAll<HTMLElement>("button, a, summary, [role='menuitem']")].find(
+    (one) => one.textContent?.trim() === name,
+  );
+
+export const click = async (one: HTMLElement | null | undefined) => {
+  if (!one) throw new Error("nothing to click");
+  await act(async () => one.click());
+};

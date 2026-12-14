@@ -29,13 +29,13 @@ type Done =
 
 /**
  * An ask, to skim: the question in full weight, its context muted, then each labelled part (the pick, the options,
- * the reason, the cost) a row of its own, the pick marked (src/board/ask-text.ts).
+ * the reason, the cost) a row of its own, the pick marked (src/board/ask-text.ts). `small`: a size down, as in a brief.
  */
-export function AskText({ text }: { text: string }) {
+export function AskText({ text, small = false }: { text: string; small?: boolean }) {
   const read = useResource(askText).parts(text);
   return (
     <div data-ask-text className="flex flex-col gap-2.5">
-      <p className="text-[15px] leading-6 break-words">
+      <p className={cn("break-words", small ? "text-sm leading-5" : "text-[15px] leading-6")}>
         {read.said.map((one, i) => (
           <Fragment key={i}>
             {i > 0 ? " " : null}
