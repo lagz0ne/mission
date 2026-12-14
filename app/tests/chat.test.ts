@@ -1,4 +1,5 @@
 import { exits } from "@tinkered/cli/test";
+import { data } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
@@ -473,6 +474,7 @@ test("a frame that reads the chat again, then streams, keeps the lines that came
   await tab.draw();
   expect(chat.order()).toBe("10 11");
   const ids = () => [...live.resolve(lines.where({ agent: "a1" })).get()].map((line) => line.id);
+  await expect.poll(() => fake.listeners.size).toBe(1);
 
   // a second follower of the agent, after the chat's: once it heard both events, the chat's stream brought them too
   const heard: unknown[] = [];
@@ -492,7 +494,7 @@ test("a frame that reads the chat again, then streams, keeps the lines that came
   );
   fake.emit(streamed(60, timeline({ type: "user_message", text: "After.", messageId: "u9" })));
   await expect.poll(() => heard.length).toBe(2);
-  expect(tab.pending()).toBe(1);
+  await expect.poll(() => tab.pending()).toBe(1);
   tab.step();
 
   // the seed's lines go first, as the read does, then the line that came after it
@@ -504,6 +506,58 @@ test("a frame that reads the chat again, then streams, keeps the lines that came
   chat.release();
   await live.close();
 });
+
+test("a chat that closed reads and writes nothing: Show older and a find's match say no", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = pageOf([[20, { type: "assistant_message", text: "Now." }]], true);
+  fake.before[20] = pageOf([[19, { type: "user_message", text: "Go", messageId: "u1" }]], false);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("20");
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  const row = live.resolve(feeds.of({ agent: "a1" }));
+
+  // the chat closes: its feed asks the daemon nothing more, and leaves the agent's row as it was
+  chat.release();
+  await tab.draw();
+  const reads = fake.reads.timeline;
+  const told = row.get();
+  expect(await feed.back()).toBe(false);
+  expect(await feed.jump(5)).toBe(false);
+  expect(fake.reads.timeline).toBe(reads);
+  expect(row.get()).toBe(told);
+
+  await live.close();
+});
+
+test("a write that throws in a batch leaves the later writes to land, and its error goes to the writer", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11");
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+
+  // two batches asked while another write is told: both wait for the tick, then go in order
+  const ran: string[] = [];
+  const poke = live.controller(poked);
+  const stop = poke.watch(() => {
+    feed.together(() => {
+      throw new Error("boom");
+    });
+    feed.together(() => void ran.push("later"));
+  });
+  expect(() => poke.set(1)).toThrow("boom");
+  expect(ran).toEqual(["later"]);
+
+  stop();
+  chat.release();
+  await live.close();
+});
+
+/** A cell only a test writes: its watcher asks the feed's batches while Core tells of the write. */
+const poked = data({ label: "chat.test.poked", initial: 0 });
 
 /** A page of the agent's timeline as the daemon gives it: these items, and whether it has older ones. */
 function pageOf(entries: [number, object][], hasOlder: boolean) {
