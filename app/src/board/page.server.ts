@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 
 import { boardApi } from "./contract";
 
-// A mission's page and its worktree, for its progress panel. The page is `docs/missions/<slug>.md` where the mission
+// A mission's page and its worktree, for the end of its brief. The page is `docs/missions/<slug>.md` where the mission
 // works: in its worktree while it has one (as `mission start` reads it), else in its project's folder. The projects
 // and the ones whose missions get worktrees come from the mission config file, read on each call as `mission` reads
 // it, so a change to the config needs no restart.
@@ -15,7 +15,7 @@ const env = tag<Record<string, string | undefined>>({ label: "page.env" });
 /** The folder of the ledgers the board reads: one folder per project, one `<slug>.jsonl` per mission. */
 const ledgers = tag<string>({ label: "page.ledgers" });
 
-/** A page longer than this is cut: the panel shows its start, the file keeps the rest. */
+/** A page longer than this is cut: the brief shows its start, the file keeps the rest. */
 const pageMax = 60_000;
 
 /** The parts of the config file the page reads; any other shape counts as none. */

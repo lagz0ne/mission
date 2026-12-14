@@ -183,7 +183,7 @@ export const ran = z.union([
 export type Ran = z.infer<typeof ran>;
 
 /**
- * Where a mission works, for the worktree row of its panel: its project has no worktrees in the config ("off"), it
+ * Where a mission works, for the worktree row of its brief: its project has no worktrees in the config ("off"), it
  * has none ("none"), one waits for its next lead ("made"), or it works in one ("in").
  */
 export const worktreeStates = ["off", "none", "made", "in"] as const;

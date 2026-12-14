@@ -50,7 +50,7 @@ function Surface() {
   );
 }
 
-/** A panel that is a dialog itself, as the progress panel: a swipe to the right takes it off. */
+/** A panel that is a dialog itself, as a sheet from the right: a swipe to the right takes it off. */
 function Panel() {
   const swiper = useResource(swipe);
   return (

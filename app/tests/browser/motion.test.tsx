@@ -36,7 +36,7 @@ test("a sheet slides in from its side on the drawer curve: a transition of trans
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  // closed, then opened: as the progress panel opens from a tap
+  // closed, then opened: as a sheet opens from a tap
   const draw = (open: boolean) =>
     act(async () =>
       root.render(
