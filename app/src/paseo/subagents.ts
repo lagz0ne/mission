@@ -741,7 +741,8 @@ export const subagentOf = resource({
 
 /**
  * The list over the composer: this lead's sub-agents that run, by when they began, then the latest done ones; at most a
- * few, and how many more. Reading it follows the lead's sub-agents.
+ * few, and how many more; and how many run and how many are done, for its one line. Reading it follows the lead's
+ * sub-agents.
  */
 export const subagentList = resource({
   label: "paseo.subagents.list",
@@ -760,6 +761,6 @@ export const subagentList = resource({
       .filter((one) => one.status !== "running")
       .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
     const shown = [...running, ...done.slice(0, doneShown)].slice(0, listShown);
-    return { shown, more: all.length - shown.length };
+    return { shown, more: all.length - shown.length, running: running.length, done: done.length };
   },
 });

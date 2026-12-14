@@ -724,7 +724,12 @@ test("the list over the composer: running first, by when they began, then the la
     .toEqual(["r1", "r2", "d2", "d3", "d4"]);
   expect(list.get().more).toBe(1);
   expect(list.get().shown[0]).toMatchObject({ createdAt: at(1), status: "running" });
-  expect(live.resolve(subagentList({ agent: "a2" })).get()).toEqual({ shown: [], more: 0 });
+  expect(live.resolve(subagentList({ agent: "a2" })).get()).toEqual({
+    shown: [],
+    more: 0,
+    running: 0,
+    done: 0,
+  });
 
   held();
   await live.close();

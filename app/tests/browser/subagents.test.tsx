@@ -250,9 +250,19 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   // a lead with none: no list
   expect(lists).toHaveLength(1);
   const list = lists.item(0);
+  if (!(list instanceof HTMLDetailsElement)) throw new Error("no list to open");
   const entries = [...list.querySelectorAll("button")];
   const [first, second] = entries;
   if (!first || !second) throw new Error("no entries");
+  // one line at first, the rows only when it opens
+  const summary = list.querySelector("summary");
+  if (!summary) throw new Error("no summary line");
+  expect(list.open).toBe(false);
+  expect(summary.textContent).toBe("1 sub-agent running · 4 done");
+  expect(first.checkVisibility()).toBe(false);
+  await act(async () => summary.click());
+  expect(list.open).toBe(true);
+  expect(first.checkVisibility()).toBe(true);
   // running first, then the latest done ones; the rest counted
   expect(entries.map((one) => one.dataset.entry)).toEqual(["s1", "s2", "d3", "d2"]);
   expect(list.textContent).toContain("+1 more");
@@ -282,9 +292,10 @@ test("a tap on a row scrolls to its card, lights it a moment and hands it the ke
       <ScopeProvider scope={live}>
         <div>
           <div data-scroller>
-            <div data-subagent="toolu_s1">
-              the card <button type="button">Open</button>
-            </div>
+            <details data-subagent="toolu_s1">
+              <summary>the card</summary>
+              <button type="button">Open</button>
+            </details>
           </div>
           <SubagentList agent="a1" />
         </div>
@@ -294,19 +305,22 @@ test("a tap on a row scrolls to its card, lights it a moment and hands it the ke
 
   const first = host.querySelector("[data-entry=s1]");
   if (!(first instanceof HTMLElement)) throw new Error("no row");
-  // its card is in the chat: it scrolls there and lights up a moment
+  // its card is in the chat: it opens, scrolls there and lights up a moment
   const card = host.querySelector("[data-subagent=toolu_s1]");
+  if (!(card instanceof HTMLDetailsElement)) throw new Error("no card");
+  expect(card.open).toBe(false);
   await act(async () => first.click());
-  expect(card?.hasAttribute("data-flash")).toBe(true);
+  expect(card.open).toBe(true);
+  expect(card.hasAttribute("data-flash")).toBe(true);
   // the keys go on from the card: its Open has the focus
   expect(document.activeElement?.textContent).toBe("Open");
-  expect(card?.contains(document.activeElement)).toBe(true);
+  expect(card.contains(document.activeElement)).toBe(true);
   // a second tap lights it again: the first one's end does not cut it short
   await new Promise((done) => setTimeout(done, 1000));
   await act(async () => first.click());
   await new Promise((done) => setTimeout(done, 800));
-  expect(card?.hasAttribute("data-flash")).toBe(true);
-  await expect.poll(() => card?.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
+  expect(card.hasAttribute("data-flash")).toBe(true);
+  await expect.poll(() => card.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
   expect(live.resolve(subagentPanel)).toBeNull();
 
   await end();
