@@ -101,7 +101,8 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   await expect.poll(failed).toBeNull();
 
   await close();
-});
+  // five held menus in turn, each a long press and a menu: well past the 15 s default on a loaded box
+}, 45_000);
 
 test("a lead Paseo let go after an hour idle is still the lead: its menu has no Start a lead, and says it sleeps", async () => {
   const { element, close } = await openMission("/m/mission/calm", {
