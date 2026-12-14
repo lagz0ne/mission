@@ -94,7 +94,15 @@ const reads = new Set([
   "agent.follow",
   "host.read",
   "terminal.follow",
-  "daemon.observe",
+]);
+
+/** What "daemon.observe" may watch: the daemon's lists and events, never a plugin's own calls (observePluginRpc). */
+const daemonWatches = new Set([
+  "observeAgents",
+  "observeWorkspaces",
+  "observeEvents",
+  "observeAgentBackgroundWork",
+  "observeTerminals",
 ]);
 
 /** The daemon's methods that only read, for "daemon.call". */
@@ -115,27 +123,40 @@ const daemonReads = new Set([
   "searchAgentTimeline",
   "getDirectorySuggestions",
   "getCheckoutDiff",
-  "observeEvents",
 ]);
 
-/** One message of a live-link frame: a call (its name, its input as JSON) or the end of one (x). */
+/** One message of a live-link frame: a call (its name, its input as JSON, its meta, w) or the end of one (x). */
 const Message = z.looseObject({
   i: z.number(),
   a: z.optional(z.string()),
   t: z.optional(z.string()),
+  m: z.optional(z.unknown()),
+  w: z.optional(z.unknown()),
   x: z.optional(z.number()),
 });
 
+/** JSON read, or undefined when it is not JSON. */
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 const DaemonInput = z.looseObject({ method: z.string() });
+
+/** The daemon's methods each daemon call may use. */
+const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatches } as const;
 
 /** Why a call may not go to the server, or "" when it reads only. */
 const callRefused = (name: string, input: string) => {
   if (cells.has(name) || cells.has(name.replace(/\.ask$/, "")) || reads.has(name)) return "";
-  if (name !== "daemon.call") return "call " + name;
+  if (name !== "daemon.call" && name !== "daemon.observe") return "call " + name;
 
-  const daemon = DaemonInput.safeParse(JSON.parse(input));
-  if (!daemon.success) return "daemon.call with no method";
-  return daemonReads.has(daemon.data.method) ? "" : "daemon.call " + daemon.data.method;
+  const daemon = DaemonInput.safeParse(parsed(input));
+  if (!daemon.success) return name + " with no method";
+  return daemonAllowed[name].has(daemon.data.method) ? "" : name + " " + daemon.data.method;
 };
 
 /** Why a message may not go to the server, or "" when it reads only: a call that reads, or the end of one. */
@@ -149,17 +170,20 @@ const dropped: string[] = [];
 
 /** A frame from the page, as it may go on: its messages that read only, or null for none. */
 const allowed = (frame: string) => {
-  const parsed = z.array(Message).safeParse(JSON.parse(frame));
-  if (!parsed.success) {
+  const calls = z.array(Message).safeParse(parsed(frame));
+  if (!calls.success) {
     dropped.push("a frame that is not a list of calls: " + frame.slice(0, 80));
     return null;
   }
 
-  const kept = parsed.data.filter((one) => {
-    const why = refused(one);
-    if (why) dropped.push(why);
-    return !why;
-  });
+  // each kept message is made again from its known fields only: nothing else rides along to the server
+  const kept = calls.data
+    .filter((one) => {
+      const why = refused(one);
+      if (why) dropped.push(why);
+      return !why;
+    })
+    .map(({ i, a, t, m, w, x }) => ({ i, a, t, m, w, x }));
   return kept.length ? JSON.stringify(kept) : null;
 };
 
@@ -197,16 +221,20 @@ const cookiesOf = (header: string) => {
   };
 };
 
+/** A WebSocket upgrade, whatever the case of its header. */
+const upgrading = (request: Request) =>
+  request.headers.get("upgrade")?.toLowerCase() === "websocket";
+
 /** The relay's no: 403 to a client without this run's key or an upgrade from another page, 405 to a write. */
-const refuse = (request: Request, url: URL, key: boolean) => {
+const refuse = (request: Request, url: URL, key: boolean, own: string) => {
   if (!key) {
     count("refused: no key");
     return new Response("not this run's browser", { status: 403 });
   }
 
-  const upgrade = request.headers.get("upgrade") === "websocket";
-  // only the app's own page opens the live link
-  if (upgrade && request.headers.get("origin") !== url.origin) {
+  const upgrade = upgrading(request);
+  // only the app's own page (the relay's own origin, not the Host the request names) opens the live link
+  if (upgrade && request.headers.get("origin") !== own) {
     count("refused: upgrade from " + request.headers.get("origin"));
     return new Response("not the app's page", { status: 403 });
   }
@@ -242,7 +270,7 @@ const forward = async (request: Request, url: URL, cookies: string) => {
   // a redirect to the server or its public origin stays on the relay; a cookie the server sets is said, not kept
   const location = back.get("location");
   if (location) {
-    count("redirect to " + location.slice(0, 60));
+    count("redirect to " + new URL(location, url).pathname);
     back.set("location", location.replace(base, url.origin).replace(publicOrigin, url.origin));
   }
 
@@ -262,10 +290,10 @@ const relay = () =>
     fetch: async (request, server) => {
       const url = new URL(request.url);
       const cookies = cookiesOf(request.headers.get("cookie") ?? "");
-      const said = refuse(request, url, cookies.key);
+      const said = refuse(request, url, cookies.key, "http://127.0.0.1:" + server.port);
       if (said) return said;
 
-      if (request.headers.get("upgrade") === "websocket") {
+      if (upgrading(request)) {
         const path = url.pathname + url.search;
         return server.upgrade(request, { data: { path, upstream: null, held: [] } })
           ? undefined
@@ -979,7 +1007,11 @@ try {
     if (only && only !== view) continue;
 
     const context = await browser.newContext(viewports[view]);
-    if (proxy) await context.addCookies([{ name: tokenName, value: token, url: app }]);
+    if (proxy) {
+      await context.addCookies([
+        { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
+      ]);
+    }
 
     // whatever throws: the network is given back and the context shuts
     try {
@@ -991,7 +1023,6 @@ try {
   }
 } finally {
   await browser.close().catch(() => undefined);
-  await proxy?.stop(true);
 
   report.relay = Object.fromEntries(relayed);
   report.dropped = dropped;
@@ -1004,6 +1035,10 @@ try {
   await Bun.write(out + "/report.json", JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   console.error("report: " + out + "/report.json");
+  // after the report: a relay that fails to stop loses nothing
+  await proxy
+    ?.stop(true)
+    .catch((error: unknown) => console.error("the relay did not stop: " + String(error)));
 }
 
 if (report.dropped.length) console.error("dropped on the live link: " + report.dropped.join("; "));
