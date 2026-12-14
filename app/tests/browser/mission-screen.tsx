@@ -198,8 +198,12 @@ export async function openMission(
   const screen = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
-    // as the app's route (src/routes.tsx): a mission opens on its chat
-    loader: () => void tab.run(shell.setChat, { input: true }),
+    // as the app's route (src/routes.tsx): shown (entered, or another mission on the same route), the mission is kept
+    // as the last one and opens on its chat (shell.showMission)
+    onEnter: ({ params, pathname }) =>
+      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
+    onStay: ({ params, pathname }) =>
+      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
     component: () => <MissionChat {...screen.useParams()} />,
   });
   const router = createRouter({
