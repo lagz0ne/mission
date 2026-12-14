@@ -67,10 +67,18 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
-/** The daemon's file search: a path for the words; "slow" answers late, "bad" fails. */
+/** Lets the search for "slow" answer: the test calls it after a later key, so that answer is old. */
+let answerSlow: () => void = () => undefined;
+
+const slowGate = new Promise<void>((done) => {
+  answerSlow = done;
+});
+
+/** The daemon's file search: a path for the words; "slow" answers when the test says, "bad" fails. */
 const search = async (query: string) => {
   if (query === "bad") throw new Error("Paseo is down");
-  if (query === "slow") await new Promise((done) => setTimeout(done, 400));
+
+  if (query === "slow") await slowGate;
   return {
     entries: [
       { path: `src/${query}.ts`, kind: "file" },
@@ -148,7 +156,8 @@ test("/ lists the agent's commands as you type, read once; @ lists files; the ke
   await userEvent.type(text, "see @slow");
   await userEvent.type(text, "x");
   await expect.poll(hints).toEqual(["src/slowx.ts", "src/"]);
-  await new Promise((done) => setTimeout(done, 500));
+  answerSlow();
+  await new Promise((done) => setTimeout(done, 200));
   expect(hints()).toEqual(["src/slowx.ts", "src/"]);
   the(chat, "[data-hint]", HTMLButtonElement).click();
   expect(text.value).toBe("see @src/slowx.ts ");
