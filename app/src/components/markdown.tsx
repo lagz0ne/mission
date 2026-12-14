@@ -96,10 +96,18 @@ const Block = memo(function Block({ text }: { text: string }) {
 const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
 /**
- * The text the last draw split, and where its blocks start: a text that grows from it parses again only from its
- * second-to-last block on, since a block before that is shut by the blocks after it.
+ * The text the last draw split, where its blocks start, and after which blocks a parse may start again. A text that
+ * grows from it parses again only from its second-to-last block on, and only when the block before that ended at a
+ * blank line and is no code: a block that runs on to the next line, or code, can change what the lines after it are
+ * (a fuzz of the split found "    c\n-\n  - y\n" and ">\n\tt\n    c\n"); else the text parses whole. The draw
+ * writes it, which is safe: what it holds is keyed by the text itself, so two replies drawn in turn, or a text that
+ * changes other than at its end, only parse whole, and a draw that runs twice writes the same.
  */
-const last: { text: string; starts: number[] } = { text: "", starts: [] };
+const last: { text: string; starts: number[]; safe: boolean[] } = {
+  text: "",
+  starts: [],
+  safe: [],
+};
 
 /**
  * Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. It draws block by
@@ -109,8 +117,9 @@ const last: { text: string; starts: number[] } = { text: "", starts: [] };
  * again. A text that defines links or footnotes by name, at any depth, draws whole, since a block alone would lose them.
  */
 export function Markdown({ children }: { children: string }) {
-  const kept = last.text && children.startsWith(last.text) ? last.starts.slice(0, -2) : [];
-  const from = last.starts[kept.length] ?? 0;
+  const count = last.starts.length;
+  const keep = children.startsWith(last.text) && last.safe[count - 3] ? count - 2 : 0;
+  const from = last.starts[keep] ?? 0;
   const tree = fromMarkdown(children.slice(from), parse);
   let level: RootContent[] = tree.children;
   let named = false;
@@ -121,19 +130,17 @@ export function Markdown({ children }: { children: string }) {
     level = level.flatMap((node): RootContent[] => ("children" in node ? node.children : []));
   }
 
-  const starts = named
-    ? [0]
-    : [
-        ...kept,
-        ...tree.children.map(
-          (node) =>
-            from + (node.position?.start.offset ?? 0) - (node.position?.start.column ?? 1) + 1,
-        ),
-      ];
+  const fresh = tree.children.map((node) => ({
+    start: from + (node.position?.start.offset ?? 0) - (node.position?.start.column ?? 1) + 1,
+    code: node.type === "code",
+  }));
+  const starts = named ? [0] : [...last.starts.slice(0, keep), ...fresh.map((one) => one.start)];
   starts[0] = 0;
+  const blocks = starts.map((start, at) => children.slice(start, starts[at + 1]));
+  const safe = fresh.map((one, at) => !one.code && /\n[ \t]*\n$/.test(blocks[keep + at] ?? ""));
   last.text = children;
   last.starts = starts;
-  const blocks = starts.map((start, at) => children.slice(start, starts[at + 1]));
+  last.safe = named ? [false] : [...last.safe.slice(0, keep), ...safe];
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
       {blocks.map((text, at) => (

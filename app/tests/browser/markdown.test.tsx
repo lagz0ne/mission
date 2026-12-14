@@ -82,6 +82,50 @@ test("a reply drawn chunk by chunk ends as the whole reply drawn at once", async
   host.remove();
 });
 
+test("a text that grows after indented code or a tab-indented line splits as it does whole", async () => {
+  for (const text of ["    c\n-\n  - y\n", ">\n\tt\n    c\n"]) {
+    const once = await drawn(text);
+    const whole = once.host.innerHTML;
+    await once.close();
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    for (let at = 1; at <= text.length; at++) {
+      await act(async () => root.render(<Markdown>{text.slice(0, at)}</Markdown>));
+    }
+
+    expect(host.innerHTML).toBe(whole);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("two replies drawn in turn, and a text changed in its middle, draw as they do whole", async () => {
+  const first = "One.\n\n- a\n\n- b\n\nTwo.\n\n```ts\nconst a = 1;\n```\n\nThree.";
+  const second = "> quote\n\n1. one\n\n1. two\n\n    code\n\nEnd.";
+  const wholes: string[] = [];
+  for (const text of [first, second, first.replace("- b", "- changed")]) {
+    const page = await drawn(text);
+    wholes.push(page.host.innerHTML);
+    await page.close();
+  }
+
+  const hosts = [document.createElement("div"), document.createElement("div")];
+  hosts.forEach((one) => document.body.append(one));
+  const roots = hosts.map((one) => createRoot(one));
+  for (let at = 3; at < first.length + 3; at += 3) {
+    await act(async () => roots[0]?.render(<Markdown>{first.slice(0, at)}</Markdown>));
+    await act(async () => roots[1]?.render(<Markdown>{second.slice(0, at)}</Markdown>));
+  }
+
+  expect(hosts.map((one) => one.innerHTML)).toEqual([wholes[0], wholes[1]]);
+  await act(async () => roots[0]?.render(<Markdown>{first.replace("- b", "- changed")}</Markdown>));
+  expect(hosts[0]?.innerHTML).toBe(wholes[2]);
+  await act(async () => roots.forEach((one) => one.unmount()));
+  hosts.forEach((one) => one.remove());
+});
+
 test("paragraphs and a code block draw as written", async () => {
   const page = await drawn("One **bold**.\n\n```ts\nconst b = 2;\n```\n\nTwo.");
   expect([...page.host.querySelectorAll("p")].map((one) => one.textContent)).toEqual([
