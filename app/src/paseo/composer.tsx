@@ -103,10 +103,11 @@ export function Composer({ agent }: { agent: string }) {
       }}
     >
       <div data-composer-column className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl">
+        {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
+        <Working agent={agent} />
         {send.data?.kind === "failed" ? (
           <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}
-        <Working agent={agent} />
         <Pictures agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
