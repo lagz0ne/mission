@@ -188,7 +188,7 @@ export const missionPage = operation({
   },
 });
 
-/** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>] [--under <leg>] */
+/** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>[,<leg>]] [--under <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
   depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, append, actor, missionPage },
@@ -204,7 +204,7 @@ export const cmdLeg = operation({
     for (let i = 0; i < rest.length; i += 2) {
       if (rest[i] !== "--after" && rest[i] !== "--waits" && rest[i] !== "--under") throw new Die(`unknown: ${rest[i]}`);
       const v = rest[i + 1];
-      if (rest[i] === "--waits") { if (v === undefined) throw new Die("give the ask leg it waits on (\"\" to clear)"); waits = v; continue; }
+      if (rest[i] === "--waits") { if (v === undefined) throw new Die("give the legs it waits on (a,b; \"\" to clear)"); waits = v; continue; }
       if (rest[i] === "--under") { if (v === undefined) throw new Die("give the leg it is under (\"\" to take it out)"); under = v; continue; }
       if (!v) throw new Die("give the leg");
       after = v;
@@ -213,7 +213,32 @@ export const cmdLeg = operation({
     if (txt === "") txt = all.filter((l) => l.leg === id).map((l) => t.S(l.text)).join("\n").replace(/\n+$/, "");
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
-    if (waits !== undefined && waits !== "" && (waits === id || !all.some((l) => l.leg === waits))) throw new Die(waits === id ? "a leg cannot wait on itself" : `no leg ${waits} on the road`);
+    // waits (depth, 12-14, as beads' blocks): any legs on the road, never the leg itself, and no cycle
+    const wn = waits === undefined ? [] : t.unique(waits.split(",").map((x) => x.trim()).filter((x) => x !== ""));
+    if (waits !== undefined) waits = wn.join(",");
+    if (wn.includes(id)) throw new Die("a leg cannot wait on itself");
+    const nw0 = wn.find((x) => !all.some((l) => l.leg === x && l.state !== "cut"));
+    if (nw0 !== undefined) throw new Die(`no leg ${nw0} on the road`);
+    if (wn.length > 0) {
+      const on = new Map(all.filter((l) => l.state !== "cut").map((l) => [l.leg, l.waits]));
+      on.set(id, wn);
+      // a path from a leg it waits on back to it: the shortest, breadth first
+      const from = new Map<string, string>(wn.map((x) => [x, id])), todo = [...wn];
+      while (todo.length > 0 && !from.has(id + "\n")) {
+        const x = todo.shift() ?? "";
+        for (const y of on.get(x) ?? []) {
+          if (y === id) { from.set(id + "\n", x); break; }
+          if (!from.has(y)) { from.set(y, x); todo.push(y); }
+        }
+      }
+      // from.get(y) = the leg that waits on y on the way; the cycle reads from id forward
+      const back = from.get(id + "\n");
+      if (back !== undefined) {
+        const path = [back];
+        for (let x = from.get(back); x !== undefined && x !== id; x = from.get(x)) path.unshift(x);
+        throw new Die(`a cycle: ${[id, ...path, id].join(" waits on ")}`);
+      }
+    }
     // depth 1 (depth, 12-14): a leg goes under a leg on the trunk, and a leg with legs under it stays on the trunk
     const kids = all.filter((l) => l.under === id && l.state !== "cut").map((l) => l.leg);
     if (under !== undefined && under !== "") {
@@ -239,15 +264,16 @@ export const cmdLeg = operation({
       if (ns.length > 0) d.host.get().out([`notes on ${id} (${ns.length}, newest first${ns.length > 2 ? `; all: mission leg show ${m.p}/${m.s} ${id}` : ""}):`,
         ...ns.slice(-2).reverse().map((l) => `  ${t.stamp(t.S(l.t))} ${t.oneLine(t.txt(l.text), 200)}`)].join("\n") + "\n");
     }
-    const wk = waits ? all.find((l) => l.leg === waits) : undefined;
-    if (wk && wk.state !== "ask") d.host.get().out(`note: ${wk.leg} is ${wk.state}, not ask: the road shows what an answer moves only under an ask\n`);
     // a leg that starts while the ask it waits on is open: the last responsible moment to ask again (leg six, 12-08)
     if (state === "now") {
-      const me = d.legs.run({ input: [...lines, line] }).find((l) => l.leg === id), ak = me?.waits ? all.find((l) => l.leg === me.waits) : undefined;
-      if (ak?.state === "ask") {
+      const me = d.legs.run({ input: [...lines, line] }).find((l) => l.leg === id), ws = all.filter((l) => me?.waits.includes(l.leg));
+      for (const ak of ws.filter((l) => l.state === "ask")) {
         const a = t.askedAgo(ak.since, clock.currentTimeMillis());
         d.host.get().out(`${id} waits on ${ak.leg} (ask${a === "" ? "" : `, asked ${a} ago`}): ask the human again now, in full. The question:\n  ${t.oneLine(t.txt(ak.text), 400)}\n`);
       }
+      // a leg that starts while a leg it waits on is not done (depth, 12-14): say so, once
+      const open = ws.filter((l) => l.state === "now" || l.state === "next");
+      if (open.length > 0) d.host.get().out(`${id} waits on ${open.map((l) => `${l.leg} (${l.state})`).join(", ")}: not done yet. Start it only if that is right; else: mission leg ${m.p}/${m.s} ${id} next\n`);
     }
     // with the done line, so a done right after a cut starts a new life (whose notes are none)
     if (state === "done" && d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).sinceNow === 0) d.host.get().out(DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? `${m.p}/${m.s}` : id)));
@@ -416,9 +442,11 @@ export const roadLines = operation({
       const mark = g.state === "done" ? (pv.has(g.leg) ? "✔ " : d.humanWord.run({ input: g }) ? "✔☺" : "✔?") : t.S(MARK[g.state] ?? null);
       // a leg under a leg runs on the rail (│), its name 2 signs shorter so its text stays in the column
       const up = par.get(g.leg), ks = kids.get(g.leg) ?? [], at = up === undefined ? ind : indK, nw = up === undefined ? w : w - 2;
-      const tl = ks.length === 0 ? "" : ` · ${ks.filter((k) => k.state === "done").length} of ${ks.length}`;
+      // a leg that waits on legs that are not done (an ask: as before, under the ask) is blocked (depth, 12-14)
+      const bl = g.state === "done" ? [] : g.waits.filter((x) => R.some((l) => l.leg === x && (l.state === "now" || l.state === "next")));
+      const tl = (ks.length === 0 ? "" : ` · ${ks.filter((k) => k.state === "done").length} of ${ks.length}`) + (bl.length === 0 ? "" : ` · ${t.cut(`⊘ waits on ${bl.join(", ")}`, 28)}`);
       out.push(`${up === undefined ? "  " : "  │ "}${mark} ${t.pad(t.cut(g.leg, nw), nw)} `
-        + (g.state === "ask" ? "◀ waits on you" + asked(g) + tl : g.state === "now" ? t.pad(t.cut(t.txt(g.text), 60 - w - t.clen(tl)) + tl, 61 - w) + "◀ now" : t.cut(t.txt(g.text), 76 - w - t.clen(tl)) + tl));
+        + (g.state === "ask" ? "◀ waits on you" + asked(g) + tl : g.state === "now" ? t.pad(t.cut(t.txt(g.text), Math.max(8, 60 - w - t.clen(tl))) + tl, 61 - w) + "◀ now" : t.cut(t.txt(g.text), Math.max(8, 76 - w - t.clen(tl))) + tl));
       if (g.state === "ask") {
         // the words in lines of at most 78 - w signs
         const wrapped = [""];
@@ -430,9 +458,12 @@ export const roadLines = operation({
         }
         for (const l of wrapped.filter((y) => y !== "")) out.push(at + l);
         // the legs its answer moves (--waits; leg six, 12-08)
-        const sh = R.filter((l) => l.waits === g.leg && l.state !== "done");
+        const sh = R.filter((l) => l.waits.includes(g.leg) && l.state !== "done");
         if (sh.length > 0) for (const l of t.wrapWords(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(at + l);
       }
+      // what a leg that is not done yet holds (depth, 12-14, as beads' blocks)
+      const hb = g.state === "now" || g.state === "next" ? R.filter((l) => l.waits.includes(g.leg) && l.state !== "done") : [];
+      if (hb.length > 0) for (const l of t.wrapWords(`blocks: ${hb.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(at + l);
       for (const x of O) {
         if (homes.get(x.stream) !== g.leg) continue;
         const tag = x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`;

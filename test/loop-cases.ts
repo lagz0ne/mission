@@ -130,5 +130,23 @@ export function loopCases(fx: Fx): LoopCase[] {
     // an ask that has legs under it keeps its tally (the cross-review, 12-14)
     at(7, "leg", F, "q", "ask", "pick?"), at(7, "leg", F, "kq", "done", "x", "--under", "q"), at(7, "road", F),
   ] });
+  // waits, as beads' blocks (depth, 12-14): any legs, more than one; the blocked leg shows ⊘, the leg it waits on says
+  // what it holds; a cycle is refused; a wait on an ask reads as before
+  const W = "gamma/depth-waits";
+  cases.push({ name: "depth waits", steps: [
+    s("leg", W, "api", "now", "the api"), s("leg", W, "db", "next", "the schema"), s("leg", W, "look", "ask", "which look? pick: rails"),
+    s("leg", W, "ui", "next", "the screens", "--waits", "api,db"), s("leg", W, "docs", "next", "the docs", "--waits", "ui,look"), s("road", W),
+    s("leg", W, "api", "next", "the api", "--waits", "docs"), s("leg", W, "db", "next", "the schema", "--waits", "db"), s("leg", W, "db", "next", "x", "--waits", "api,nope"),
+    s("leg", W, "db", "next", "x", "--waits"), s("leg", W, "ui", "now"), s("leg", W, "docs", "now"),
+    s("leg", W, "api", "done", "a1b2c3d"), s("leg", W, "db", "done", "b2c3d4e"), s("road", W),
+    s("leg", W, "docs", "next", "the docs", "--waits", ""), s("road", W), s("leg", "show", W, "ui"),
+    // the cross-review (12-14): names trimmed and once; a cut leg waits on nothing when it comes back and is out of the
+    // cycle check; more than two show as +N
+    s("leg", W, "docs", "next", "the docs", "--waits", "ui, ui"), s("leg", W, "x1", "next", "x1", "--waits", "docs"), s("leg", W, "x1", "cut"),
+    s("leg", W, "docs", "next", "the docs", "--waits", "ui"), s("leg", W, "x1", "next", "back, waits on nothing"),
+    s("leg", W, "a-leg-with-a-long-name", "next", "one"), s("leg", W, "another-long-leg-name", "next", "two"),
+    s("leg", W, "z", "now", "a leg that waits on three legs with long names and a text long enough to be cut", "--waits", "a-leg-with-a-long-name,another-long-leg-name,docs"),
+    s("road", W),
+  ] });
   return cases;
 }

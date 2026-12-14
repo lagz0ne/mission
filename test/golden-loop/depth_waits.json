@@ -1,0 +1,338 @@
+{
+ "name": "depth waits",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "api",
+    "now",
+    "the api"
+   ],
+   "stdout": "road gamma/depth-waits: api now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "db",
+    "next",
+    "the schema"
+   ],
+   "stdout": "road gamma/depth-waits: db next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "look",
+    "ask",
+    "which look? pick: rails"
+   ],
+   "stdout": "road gamma/depth-waits: look ask\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "ui",
+    "next",
+    "the screens",
+    "--waits",
+    "api,db"
+   ],
+   "stdout": "road gamma/depth-waits: ui next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "docs",
+    "next",
+    "the docs",
+    "--waits",
+    "ui,look"
+   ],
+   "stdout": "road gamma/depth-waits: docs next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-waits"
+   ],
+   "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n░░░░░  0 of 5 legs done · 0 proven by a run · now: api · waits on you: look\n\n  ▶  api    the api                                                ◀ now\n            blocks: ui (next)\n  ○  db     the schema\n            blocks: ui (next)\n  ?  look   ◀ waits on you\n            which look? pick: rails\n            shapes: docs (next)\n  ○  ui     the screens · ⊘ waits on api, db\n            blocks: docs (next)\n  ○  docs   the docs · ⊘ waits on ui\n  ◎  end    Done when, in the mission page\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "api",
+    "next",
+    "the api",
+    "--waits",
+    "docs"
+   ],
+   "stdout": "",
+   "stderr": "mission: a cycle: api waits on docs waits on ui waits on api\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "db",
+    "next",
+    "the schema",
+    "--waits",
+    "db"
+   ],
+   "stdout": "",
+   "stderr": "mission: a leg cannot wait on itself\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "db",
+    "next",
+    "x",
+    "--waits",
+    "api,nope"
+   ],
+   "stdout": "",
+   "stderr": "mission: no leg nope on the road\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "db",
+    "next",
+    "x",
+    "--waits"
+   ],
+   "stdout": "",
+   "stderr": "mission: give the legs it waits on (a,b; \"\" to clear)\n",
+   "code": 1
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "ui",
+    "now"
+   ],
+   "stdout": "road gamma/depth-waits: ui now\nui waits on api (now), db (next): not done yet. Start it only if that is right; else: mission leg gamma/depth-waits ui next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "docs",
+    "now"
+   ],
+   "stdout": "road gamma/depth-waits: docs now\ndocs waits on look (ask): ask the human again now, in full. The question:\n  which look? pick: rails\ndocs waits on ui (now): not done yet. Start it only if that is right; else: mission leg gamma/depth-waits docs next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "api",
+    "done",
+    "a1b2c3d"
+   ],
+   "stdout": "road gamma/depth-waits: api done\nhint: no note on leg api; the next session knows only what notes say: mission note gamma/depth-waits api \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "db",
+    "done",
+    "b2c3d4e"
+   ],
+   "stdout": "road gamma/depth-waits: db done\nhint: no note on leg db; the next session knows only what notes say: mission note gamma/depth-waits db \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-waits"
+   ],
+   "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░  2 of 5 legs done · 0 proven by a run · now: ui, docs · waits on you: look\n\n  ✔? api    a1b2c3d\n  ✔? db     b2c3d4e\n  ?  look   ◀ waits on you\n            which look? pick: rails\n            shapes: docs (now)\n  ▶  ui     the screens                                            ◀ now\n            blocks: docs (now)\n  ▶  docs   the docs · ⊘ waits on ui                               ◀ now\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "docs",
+    "next",
+    "the docs",
+    "--waits",
+    ""
+   ],
+   "stdout": "road gamma/depth-waits: docs next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-waits"
+   ],
+   "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░  2 of 5 legs done · 0 proven by a run · now: ui · waits on you: look\n\n  ✔? api    a1b2c3d\n  ✔? db     b2c3d4e\n  ?  look   ◀ waits on you\n            which look? pick: rails\n  ▶  ui     the screens                                            ◀ now\n  ○  docs   the docs\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/depth-waits",
+    "ui"
+   ],
+   "stdout": "leg gamma/depth-waits ui · now since 12-01 04:00 UTC · 4 of 5 on the road\nbefore it: look (ask) · after it: docs (next)\nGoal: the screens\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nNo note since it became now: add what the next session needs before done: mission note gamma/depth-waits ui \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "docs",
+    "next",
+    "the docs",
+    "--waits",
+    "ui, ui"
+   ],
+   "stdout": "road gamma/depth-waits: docs next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "x1",
+    "next",
+    "x1",
+    "--waits",
+    "docs"
+   ],
+   "stdout": "road gamma/depth-waits: x1 next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "x1",
+    "cut"
+   ],
+   "stdout": "road gamma/depth-waits: x1 cut\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "docs",
+    "next",
+    "the docs",
+    "--waits",
+    "ui"
+   ],
+   "stdout": "road gamma/depth-waits: docs next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "x1",
+    "next",
+    "back, waits on nothing"
+   ],
+   "stdout": "road gamma/depth-waits: x1 next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "a-leg-with-a-long-name",
+    "next",
+    "one"
+   ],
+   "stdout": "road gamma/depth-waits: a-leg-with-a-long-name next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "another-long-leg-name",
+    "next",
+    "two"
+   ],
+   "stdout": "road gamma/depth-waits: another-long-leg-name next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-waits",
+    "z",
+    "now",
+    "a leg that waits on three legs with long names and a text long enough to be cut",
+    "--waits",
+    "a-leg-with-a-long-name,another-long-leg-name,docs"
+   ],
+   "stdout": "road gamma/depth-waits: z now\nz waits on docs (next), a-leg-with-a-long-name (next), another-long-leg-name (next): not done yet. Start it only if that is right; else: mission leg gamma/depth-waits z next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-waits"
+   ],
+   "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░░░░░  2 of 9 legs done · 0 proven by a run · now: ui, z · waits on you: look\n\n  ✔? api                  a1b2c3d\n  ✔? db                   b2c3d4e\n  ?  look                 ◀ waits on you\n                          which look? pick: rails\n  ▶  ui                   the screens                              ◀ now\n                          blocks: docs (next)\n  ○  docs                 the docs · ⊘ waits on ui\n                          blocks: z (now)\n  ○  x1                   back, waits on nothing\n  ○  a-leg-with-a-long-n… one\n                          blocks: z (now)\n  ○  another-long-leg-na… two\n                          blocks: z (now)\n  ▶  z                    a leg th… · ⊘ waits on a-leg-with-a-lon… ◀ now\n  ◎  end                  Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/depth-waits.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"now\",\"text\":\"the api\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"next\",\"text\":\"the schema\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"look\",\"state\":\"ask\",\"text\":\"which look? pick: rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"next\",\"text\":\"the screens\",\"waits\":\"api,db\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"look,ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ui\",\"state\":\"now\",\"text\":\"the screens\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"now\",\"text\":\"the docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"api\",\"state\":\"done\",\"text\":\"a1b2c3d\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"db\",\"state\":\"done\",\"text\":\"b2c3d4e\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"x1\",\"waits\":\"docs\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"cut\",\"text\":\"x1\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"docs\",\"state\":\"next\",\"text\":\"the docs\",\"waits\":\"ui\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"next\",\"text\":\"back, waits on nothing\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a-leg-with-a-long-name\",\"state\":\"next\",\"text\":\"one\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"another-long-leg-name\",\"state\":\"next\",\"text\":\"two\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"z\",\"state\":\"now\",\"text\":\"a leg that waits on three legs with long names and a text long enough to be cut\",\"waits\":\"a-leg-with-a-long-name,another-long-leg-name,docs\"}\n"
+ },
+ "paseo": []
+}

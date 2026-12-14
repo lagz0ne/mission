@@ -10,7 +10,7 @@ export interface StreamState {
   stream: string; open: boolean; opened: string; by: unknown; kind: string; last: unknown; at: string; bys: string[];
   check: string; proof: Proof; leg: string; res: string; res_at: string; res_proof: string;
 }
-export interface Leg { leg: string; state: string; text: unknown; at: string; after: string | null; since: string; waits: string | null; under: string | null }
+export interface Leg { leg: string; state: string; text: unknown; at: string; after: string | null; since: string; waits: string[]; under: string | null }
 
 /** [[ -s file ]] */
 export const hasData = operation({
@@ -125,11 +125,11 @@ export const legs = operation({
       let i = -1;
       for (let k = 0; k < e.length; k++) if (e[k]?.state !== z.state) i = k;
       const after = e.map((x) => x.after).find((x) => x != null && x !== false);
-      // the ask this leg waits on (leg six, 12-08): the last --waits wins, --waits "" clears it
-      const wl = [...e].reverse().find((x) => typeof x.waits === "string"), waits = wl && wl.waits !== "" ? t.S(wl.waits) : null;
+      // the legs this leg waits on (leg six, 12-08; any legs, a,b: depth 12-14): the last --waits wins, --waits "" clears it
       // the leg it is under (depth, 12-14): the last --under of this life wins, --under "" takes it out; a leg used again
-      // after a cut starts on the trunk
+      // after a cut starts on the trunk, and waits on nothing
       const cut = z.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");
+      const wl = e.slice(cut + 1).reverse().find((x) => typeof x.waits === "string"), waits = wl ? t.S(wl.waits).split(",").filter((x) => x !== "") : [];
       const ul = e.slice(cut + 1).reverse().find((x) => typeof x.under === "string"), under = ul && ul.under !== "" ? t.S(ul.under) : null;
       all.push({ leg: id, state: t.S(z.state), text: z.text, at: t.S(z.t), after: after == null ? null : t.S(after), since: t.S(i === -1 ? e[0]?.t : e[i + 1]?.t), waits, under });
     }

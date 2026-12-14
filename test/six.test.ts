@@ -63,7 +63,7 @@ describe("leg six: questions that shape the road", () => {
     await run(["leg", K, "data", "ask", "the exports?"]);
     expect((await run(["leg", K, "eval", "next", "the eval", "--waits", "nope"])).stderr).toContain("no leg nope on the road");
     expect((await run(["leg", K, "data", "ask", "the exports?", "--waits", "data"])).stderr).toContain("a leg cannot wait on itself");
-    expect((await run(["leg", K, "eval", "next", "the eval", "--waits"])).stderr).toContain("give the ask leg it waits on");
+    expect((await run(["leg", K, "eval", "next", "the eval", "--waits"])).stderr).toContain("give the legs it waits on");
   });
   test("the rules ask for what an answer moves, and name --waits", async () => {
     buildWorld();
@@ -71,7 +71,7 @@ describe("leg six: questions that shape the road", () => {
     expect(r).toContain("what each answer does to which legs with its cost, and by when (what you do until then)");
     expect(r).toContain(`mission leg ${K} <leg> next "<what>" --waits <ask leg>`);
   });
-  test("a cut ask moves nothing; --waits given with now in one command brings the question back; a --waits on no ask says so", async () => {
+  test("a cut ask moves nothing; --waits given with now in one command brings the question back; a --waits on a leg that is not done says so when it starts", async () => {
     buildWorld();
     await run(["leg", K, "data", "ask", "the exports?"]);
     const r = await run(["leg", K, "eval", "now", "the eval", "--waits", "data"], NOW + 2 * H);
@@ -80,11 +80,12 @@ describe("leg six: questions that shape the road", () => {
     expect(await road(NOW)).not.toContain("shapes:");
     expect((await run(["leg", K, "eval", "now", "the eval"])).stdout).not.toContain("waits on");
     await run(["leg", K, "prep", "next", "prep"]);
-    expect((await run(["leg", K, "eval", "next", "the eval", "--waits", "prep"])).stdout).toContain("note: prep is next, not ask: the road shows what an answer moves only under an ask\n");
+    expect((await run(["leg", K, "eval", "next", "the eval", "--waits", "prep"])).stdout).toBe(`road ${K}: eval next\n`);
+    expect((await run(["leg", K, "eval", "now", "the eval"])).stdout).toContain(`eval waits on prep (next): not done yet. Start it only if that is right; else: mission leg ${K} eval next\n`);
   });
   test("the plugin core takes --waits and says the same as the binary", async () => {
     const steps: [string[], number][] = [[["leg", K, "data", "ask", "the exports?"], NOW], [["leg", K, "eval", "next", "the eval", "--waits", "data"], NOW],
-      [["leg", K, "ship", "next", "ship it with a long name list", "--waits", "data"], NOW], [["leg", K, "prep", "next", "prep", "--waits", "eval"], NOW],
+      [["leg", K, "ship", "next", "ship it with a long name list", "--waits", "data"], NOW], [["leg", K, "prep", "next", "prep", "--waits", "data"], NOW],
       [["leg", K, "eval", "now", "the eval"], NOW + 26 * H], [["road", K], NOW + 50 * H]];
     const viaApp: string[] = [], viaCore: string[] = [];
     buildWorld();
