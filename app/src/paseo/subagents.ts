@@ -212,6 +212,9 @@ export const openSubagent = operation({
         args: [agent, id, { direction: "tail", limit: newest }],
       },
     });
+    // closed while it read: it stays closed
+    if (!views.of({ agent, id }).get()) return { kind: "closed" } as const;
+
     const read = answer.kind === "done" ? page.safeParse(answer.value) : undefined;
     if (!read?.success) {
       const error =

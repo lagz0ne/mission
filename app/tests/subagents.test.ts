@@ -335,3 +335,19 @@ test("an older list does not undo a newer change", async () => {
   held();
   await live.close();
 });
+
+test("a card closed while its timeline is read stays closed", async () => {
+  const fake = fakeDaemon([described("s3", "running")]);
+  const live = await start(fake);
+  const view = live.resolve(subagentViews.of({ agent: "a1", id: "s3" }));
+
+  const reading = live.run(openSubagent, { input: { agent: "a1", id: "s3" } });
+  await expect.poll(() => view.get()?.state).toBe("reading");
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s3" } })).toEqual({
+    kind: "closed",
+  });
+  fake.release();
+  expect(await reading).toEqual({ kind: "closed" });
+  expect(view.get()).toBeUndefined();
+  await live.close();
+});
