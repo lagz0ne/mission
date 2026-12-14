@@ -45,20 +45,24 @@ own; the human picks; then plan the build.
   (hosts.client) and adds hosts only by ssh:// or a pairing link. It sends the sha; then b-hosts is done.
 
 - b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
-- b-parity: `scripts/parity.ts` (7c66082) reads the live daemon's config keys and providers beside Mission's daemon;
-  20 differ (plugins, Paseo's tools, a custom provider, claude env, relay for the Paseo app). Waits on ask-parity.
+- **The human, 2026-12-14 (ask-parity): "carry over all, relay included".** b-parity (418a2d7): each `mission daemon
+  start` carries the paseoHome word's config.json whole but OWN (cmds/daemon.ts), checked by the pinned server's
+  loadConfig first, plus plugin-settings. `bun scripts/parity.ts`: ON PAR (config and providers). Not covered:
+  plugins loaded, Paseo's tools in a live agent, the relay connected: a trial mission proves those.
+- b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
 
 ## Next steps
 1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
    with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
-2. After ask-parity: build what the human picks (start merges the live config's parts), `bun scripts/parity.ts`
-   to ON PAR, Fable, then ask-live again (the human: not till on par).
+2. ask-live: the trial (pick). Steps when yes: `npm install --prefix ~/.local/share/mission-daemon/server
+   @getpaseo/server@0.21.0`, `dist/mission daemon start` (real HOME), `MISSION_DAEMON=own MISSION_SELF=<bin>
+   dist/mission new <project>/<slug> "..."`, the human pairs the Paseo app; check genui, Paseo tools, mission tools,
+   hooks in that lead. The config word daemon: own would move every mission at once: not before the trial.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- ask-parity: how Mission's daemon gets the machine's Paseo setup. Pick: carry over all but the socket at each start.
-  ask-live comes back after b-parity.
+- ask-live: move work to Mission's daemon. Pick: a trial mission first.
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
