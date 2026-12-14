@@ -1,0 +1,228 @@
+import { data, operation, type Operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { bridge } from "./bridge";
+import type { TimelineItem } from "./daemon";
+import type { Line } from "./feed";
+
+// A lead's sub-agents, as Paseo's own track has them (agent.provider_subagents): the daemon lists them, then tells
+// each change. Each names the Agent call that launched it, so the chat draws a card under that call, counts the ones
+// that still run (also those sent to the background), and a list over the composer can link to the cards.
+
+/** A sub-agent of a lead, as the chat keeps it; `callId` is the Agent call that launched it ("" if none). */
+export type Subagent = {
+  agent: string;
+  id: string;
+  callId: string;
+  /** The sub-agent that launched this one, "" for the lead's own. */
+  parent: string;
+  provider: string;
+  title: string;
+  description: string;
+  /** What the provider says of it in a few words, for the track. */
+  subtitle: string;
+  status: "running" | "completed" | "failed" | "canceled";
+  /** Where it works: its worktree, "" if the daemon does not say. */
+  cwd: string;
+  updatedAt: string;
+};
+
+/** Each lead's sub-agents, by the lead and the sub-agent's id. */
+export const subagents = data({
+  label: "paseo.subagents",
+  mode: "keyed",
+  key: (one: Subagent) => ({ agent: one.agent, id: one.id }),
+});
+
+/** A sub-agent's own timeline, read when its card opens; a member is an open card. */
+export type SubagentView = {
+  agent: string;
+  id: string;
+  state: "reading" | "read" | "failed";
+  error: string;
+  lines: readonly Line[];
+};
+
+export const subagentViews = data({
+  label: "paseo.subagents.views",
+  mode: "keyed",
+  key: (view: SubagentView) => ({ agent: view.agent, id: view.id }),
+});
+
+/** A sub-agent as the daemon describes it (ProviderSubagentDescriptorPayload). */
+const described = z.object({
+  id: z.string(),
+  parentAgentId: z.string(),
+  parentSubagentId: z.optional(z.nullable(z.string())),
+  provider: z.string(),
+  title: z.nullable(z.string()),
+  description: z.nullable(z.string()),
+  status: z.enum(["running", "completed", "failed", "canceled"]),
+  updatedAt: z.string(),
+  toolCallId: z.nullable(z.string()),
+  cwd: z.optional(z.nullable(z.string())),
+  subtitle: z.optional(z.nullable(z.string())),
+});
+
+/** The daemon's list of a lead's sub-agents. */
+const listed = z.object({ subagents: z.array(described) });
+
+/** A change the daemon tells: a sub-agent that came or changed. Its timeline items are read when a card opens. */
+const told = z.object({
+  type: z.literal("agent.provider_subagents.update"),
+  payload: z.object({ kind: z.literal("upsert"), subagent: described }),
+});
+
+/** A page of a sub-agent's timeline. */
+const page = z.object({
+  rows: z.array(
+    z.object({ seq: z.number(), timestamp: z.string(), item: z.custom<TimelineItem>() }),
+  ),
+});
+
+/** A card reads at most this many of the sub-agent's newest items. */
+const newest = 80;
+
+/** What the chat keeps of a sub-agent the daemon describes. */
+export const subagentEntry = operation({
+  label: "paseo.subagents.entry",
+  run: (_, { input: one }: Operation.Ctx<z.infer<typeof described>>): Subagent => ({
+    agent: one.parentAgentId,
+    id: one.id,
+    callId: one.toolCallId ?? "",
+    parent: one.parentSubagentId ?? "",
+    provider: one.provider,
+    title: one.title ?? "",
+    description: one.description ?? "",
+    subtitle: one.subtitle ?? "",
+    status: one.status,
+    cwd: one.cwd ?? "",
+    updatedAt: one.updatedAt,
+  }),
+});
+
+/** Reads a lead's sub-agents whole: one the daemon no longer lists leaves. */
+export const loadSubagents = operation({
+  label: "paseo.subagents.load",
+  input: z.object({ agent: z.string() }),
+  depends: { call: bridge.api["daemon.call"], entry: subagentEntry, all: subagents.controller },
+  run: async ({ call, entry, all }, { input: { agent } }) => {
+    const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
+    if (answer.kind === "failed") return answer;
+
+    const read = listed.safeParse(answer.value);
+    if (!read.success)
+      return {
+        kind: "failed",
+        error: "Paseo listed sub-agents in a shape Mission does not read",
+      } as const;
+
+    const kept = new Set(read.data.subagents.map((one) => one.id));
+    for (const gone of all.where({ agent }).get()) {
+      if (!kept.has(gone.id)) all.delete({ agent, id: gone.id });
+    }
+    for (const one of read.data.subagents) all.set(entry.run({ input: one }));
+    return { kind: "read", count: read.data.subagents.length } as const;
+  },
+});
+
+/** A change the daemon told: a sub-agent of this lead is kept; anything else is not this lead's. */
+export const takeSubagent = operation({
+  label: "paseo.subagents.take",
+  input: z.object({ agent: z.string(), message: z.unknown() }),
+  depends: { entry: subagentEntry, all: subagents.controller },
+  run: ({ entry, all }, { input: { agent, message } }) => {
+    const read = told.safeParse(message);
+    if (!read.success || read.data.payload.subagent.parentAgentId !== agent) {
+      return { kind: "other" } as const;
+    }
+
+    all.set(entry.run({ input: read.data.payload.subagent }));
+    return { kind: "taken", id: read.data.payload.subagent.id } as const;
+  },
+});
+
+/** Opens a sub-agent's card to its timeline, read from the daemon now; open, it closes. */
+export const openSubagent = operation({
+  label: "paseo.subagents.open",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { call: bridge.api["daemon.call"], views: subagentViews.controller },
+  run: async ({ call, views }, { input: { agent, id } }) => {
+    if (views.of({ agent, id }).get()) {
+      views.delete({ agent, id });
+      return { kind: "closed" } as const;
+    }
+
+    views.set({ agent, id, state: "reading", error: "", lines: [] });
+    const answer = await call.run({
+      input: {
+        method: "fetchProviderSubagentTimeline",
+        args: [agent, id, { direction: "tail", limit: newest }],
+      },
+    });
+    const read = answer.kind === "done" ? page.safeParse(answer.value) : undefined;
+    if (!read?.success) {
+      const error =
+        answer.kind === "failed"
+          ? answer.error
+          : "Paseo gave the timeline in a shape Mission does not read";
+      views.set({ agent, id, state: "failed", error, lines: [] });
+      return { kind: "failed", error } as const;
+    }
+
+    const lines = read.data.rows.map((row) => ({
+      agent: id,
+      id: String(row.seq),
+      at: row.seq,
+      item: row.item,
+      phase: "complete" as const,
+      time: row.timestamp,
+    }));
+    views.set({ agent, id, state: "read", error: "", lines });
+    return { kind: "opened", count: lines.length } as const;
+  },
+});
+
+const leadId = tag<string>({ label: "paseo.subagents.agent" });
+
+const callId = tag<string>({ label: "paseo.subagents.call" });
+
+/**
+ * Follows a lead's sub-agents while something reads them: the daemon's changes, and its list once the watch is in (what
+ * came before it). A chat's count of its sub-agents holds it; so can a list of them.
+ */
+export const watchSubagents = resource({
+  label: "paseo.subagents.watch",
+  config: { agent: leadId.required },
+  depends: { observe: bridge.api["daemon.observe"], load: loadSubagents, take: takeSubagent },
+  factory: ({ observe, load, take }, { config: { agent }, defer }) => {
+    const left = new AbortController();
+    defer(left.abort.bind(left));
+
+    const self = {
+      listen: async () => {
+        const seen = await observe.run({
+          input: { method: "observeEvents", args: [["agent.provider_subagents.update"]] },
+          signal: left.signal,
+        });
+        for await (const one of seen) {
+          if (one.kind === "snapshot") await load.run({ input: { agent } });
+          if (one.kind === "update") void take.run({ input: { agent, message: one.message } });
+        }
+      },
+    };
+    // the list at once; again once the watch is in, for what came before it. A daemon with no such watch: the list alone
+    void load.run({ input: { agent } }).catch(() => undefined);
+    void self.listen().catch(() => undefined);
+    return self;
+  },
+});
+
+/** The sub-agent an Agent call launched, if the daemon has told of it. */
+export const subagentOf = resource({
+  label: "paseo.subagents.of",
+  config: { agent: leadId.required, call: callId.required },
+  depends: (c) => ({ mine: subagents.where({ agent: c.agent }) }),
+  factory: ({ mine }, { config }) =>
+    config.call ? ([...mine.get()].find((one) => one.callId === config.call) ?? null) : null,
+});

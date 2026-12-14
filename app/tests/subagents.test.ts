@@ -1,0 +1,235 @@
+import { exits } from "@tinkered/cli/test";
+import { expect, test } from "vite-plus/test";
+
+import type { Link } from "@/paseo/bridge.server";
+import { helpersOf, lines, order, type Line } from "@/paseo/feed";
+import {
+  loadSubagents,
+  openSubagent,
+  subagentOf,
+  subagents,
+  subagentViews,
+  watchSubagents,
+} from "@/paseo/subagents";
+
+import { fakeLink, joined } from "./browser/paseo-side";
+
+// A lead's sub-agents, as Paseo's own track has them: the daemon lists them, then tells each change; each is keyed by
+// the Agent call that launched it, so the chat draws a card under that call and counts the ones that still run.
+
+/** A sub-agent as the daemon describes it. */
+const described = (id: string, status: string, more: object = {}) => ({
+  id,
+  parentAgentId: "a1",
+  parentSubagentId: null,
+  provider: "claude",
+  title: `Helper ${id}`,
+  description: "find the config",
+  status,
+  createdAt: "2026-12-14T10:00:00Z",
+  updatedAt: "2026-12-14T10:01:00Z",
+  toolCallId: `toolu_${id}`,
+  cwd: `/wt/${id}`,
+  subtitle: "Explore",
+  ...more,
+});
+
+/** What the store keeps of it. */
+const kept = (id: string, status: string) => ({
+  agent: "a1",
+  id,
+  callId: `toolu_${id}`,
+  parent: "",
+  provider: "claude",
+  title: `Helper ${id}`,
+  description: "find the config",
+  subtitle: "Explore",
+  status,
+  cwd: `/wt/${id}`,
+  updatedAt: "2026-12-14T10:01:00Z",
+});
+
+const line = (at: number, item: object): Line =>
+  JSON.parse(
+    JSON.stringify({ agent: "a1", id: String(at), at, item, phase: "complete", time: `t${at}` }),
+  );
+
+const call = (at: number, name: string, callId: string, detail: object, status = "completed") =>
+  line(at, { type: "tool_call", callId, name, status, detail, error: null });
+
+const launch = (at: number, id: string, status = "completed") =>
+  call(
+    at,
+    "Agent",
+    `toolu_${id}`,
+    { type: "sub_agent", subAgentType: "Explore", description: "Look" },
+    status,
+  );
+
+const shell = (at: number) =>
+  call(at, "Bash", `c${at}`, { type: "shell", command: `step ${at}`, output: "" });
+
+/** A daemon whose lead a1 has these sub-agents; `emit` sends a watch what the daemon tells it. */
+function fakeDaemon(listed: object[]) {
+  const watchers = new Set<Parameters<Link["observe"]>[2]>();
+  const asked: string[] = [];
+  const side = fakeLink([], false, {
+    call: async (method, args) => {
+      asked.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "listProviderSubagents" && args[0] === "a1") {
+        return JSON.parse(JSON.stringify({ parentAgentId: "a1", subagents: listed, error: null }));
+      }
+      if (method === "fetchProviderSubagentTimeline" && args[1] === "s1") {
+        return JSON.parse(
+          JSON.stringify({
+            subagentId: "s1",
+            rows: [
+              { seq: 1, timestamp: "t1", item: { type: "user_message", text: "Find the config" } },
+              { seq: 2, timestamp: "t2", item: { type: "assistant_message", text: "Found it." } },
+            ],
+            error: null,
+          }),
+        );
+      }
+      throw new Error(`no ${method} here`);
+    },
+    observe: (method, args, listener) => {
+      asked.push(`${method} ${JSON.stringify(args)}`);
+      watchers.add(listener);
+      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      return () => void watchers.delete(listener);
+    },
+  });
+  const emit = (payload: object) =>
+    watchers.forEach((listener) =>
+      listener({
+        kind: "update",
+        message: JSON.parse(JSON.stringify({ type: "agent.provider_subagents.update", payload })),
+      }),
+    );
+  return { link: side.link, asked, emit };
+}
+
+const start = (fake: ReturnType<typeof fakeDaemon>) =>
+  joined(fake.link, { first: () => exits({ file: process.env.TINKER_EXITS }), capsules: [] });
+
+test("a lead's sub-agents come from the daemon: listed at first, then each change", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const mine = live.resolve(subagents.where({ agent: "a1" }));
+
+  await expect.poll(() => [...mine.get()]).toEqual([kept("s1", "running")]);
+  expect(fake.asked).toContain('observeEvents [["agent.provider_subagents.update"]]');
+  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_s1" })).get()).toEqual(
+    kept("s1", "running"),
+  );
+  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_none" })).get()).toBeNull();
+
+  // a second one starts, the first ends; another lead's, and a sub-agent's own timeline, are not this lead's
+  fake.emit({ kind: "upsert", subagent: described("s2", "running") });
+  fake.emit({ kind: "upsert", subagent: described("s1", "completed") });
+  fake.emit({ kind: "upsert", subagent: described("x9", "running", { parentAgentId: "a2" }) });
+  fake.emit({
+    kind: "timeline",
+    parentAgentId: "a1",
+    subagentId: "s1",
+    provider: "claude",
+    item: { type: "assistant_message", text: "hi" },
+    timestamp: "t",
+    seq: 3,
+    epoch: "e",
+  });
+  await expect
+    .poll(() => [...mine.get()].map((one) => `${one.id} ${one.status}`).sort())
+    .toEqual(["s1 completed", "s2 running"]);
+  expect([...live.resolve(subagents.where({ agent: "a2" })).get()]).toEqual([]);
+
+  held();
+  await live.close();
+});
+
+test("a list the daemon refuses leaves the store as it was, and says why", async () => {
+  const live = await start(fakeDaemon([]));
+  expect(await live.run(loadSubagents, { input: { agent: "a2" } })).toEqual({
+    kind: "failed",
+    error: "no listProviderSubagents here",
+  });
+  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
+    kind: "read",
+    count: 0,
+  });
+  await live.close();
+});
+
+test("an Agent call that launched a sub-agent stays out of the folded steps", async () => {
+  const fake = fakeDaemon([described("s1", "running"), described("c9", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(2);
+
+  const write = live.controller(lines);
+  [
+    line(1, { type: "user_message", text: "Go", messageId: "u1" }),
+    shell(2),
+    launch(3, "s1"),
+    shell(4),
+    shell(5),
+    // a call of another provider's shape, known only by the store
+    call(6, "spawn", "toolu_c9", { type: "plain_text", text: "spawned" }),
+    shell(7),
+  ].forEach((one) => write.set(one));
+
+  expect(live.resolve(order({ agent: "a1" })).get()).toBe("1 2 3 4,5 6 7");
+
+  held();
+  await live.close();
+});
+
+test("the sub-agents that run count, also those sent to the background", async () => {
+  const fake = fakeDaemon([described("s1", "running"), described("s2", "completed")]);
+  const live = await start(fake);
+  const write = live.controller(lines);
+  // both launches returned at once (background); a third call still runs, and the daemon does not list it
+  [launch(1, "s1"), launch(2, "s2"), launch(3, "s3", "running")].forEach((one) => write.set(one));
+
+  const count = live.resolve(helpersOf({ agent: "a1" }));
+  const held = count.watch(() => undefined);
+  await expect.poll(() => count.get()).toBe(2);
+
+  fake.emit({ kind: "upsert", subagent: described("s1", "completed") });
+  await expect.poll(() => count.get()).toBe(1);
+
+  held();
+  await live.close();
+});
+
+test("Open reads the sub-agent's timeline on demand; again, it closes; a refusal says why", async () => {
+  const live = await start(fakeDaemon([described("s1", "running")]));
+  const view = live.resolve(subagentViews.of({ agent: "a1", id: "s1" }));
+
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+  expect(view.get()?.state).toBe("read");
+  expect(view.get()?.lines.map((one) => `${one.agent} ${one.id} ${one.item.type}`)).toEqual([
+    "s1 1 user_message",
+    "s1 2 assistant_message",
+  ]);
+
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "closed",
+  });
+  expect(view.get()).toBeUndefined();
+
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s2" } })).toEqual({
+    kind: "failed",
+    error: "no fetchProviderSubagentTimeline here",
+  });
+  expect(live.resolve(subagentViews.of({ agent: "a1", id: "s2" })).get()).toMatchObject({
+    state: "failed",
+    error: "no fetchProviderSubagentTimeline here",
+  });
+  await live.close();
+});

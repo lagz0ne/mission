@@ -6,6 +6,7 @@ import { agents } from "./chat";
 import { firstItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { running, seed } from "./state";
+import { subagents, watchSubagents } from "./subagents";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -478,12 +479,27 @@ const steps = new Set<TimelineItem["type"]>(["tool_call", "reasoning"]);
 export const order = resource({
   label: "paseo.chat.order",
   config: { agent: agentId.required },
-  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
-  factory: ({ part }) =>
-    [...part.get()]
+  depends: (c) => ({
+    part: lines.where({ agent: c.agent }),
+    helpers: subagents.where({ agent: c.agent }),
+  }),
+  factory: ({ part, helpers }) => {
+    // A call that launched a sub-agent does not fold: its card shows under it (the human, 12-14: "Subagents dont seem
+    // to show up on chat view"). Paseo marks it a sub_agent call, or the daemon names it in the lead's sub-agents.
+    const launched = new Set([...helpers.get()].map((one) => one.callId).filter(Boolean));
+    const launches = new Set(
+      [...part.get()].flatMap((line) =>
+        line.item.type === "tool_call" &&
+        (line.item.detail.type === "sub_agent" || launched.has(line.item.callId))
+          ? [line.id]
+          : [],
+      ),
+    );
+
+    return [...part.get()]
       .sort((a, b) => a.at - b.at)
       .reduce<{ step: boolean; ids: string[] }[]>((runs, line) => {
-        const step = steps.has(line.item.type);
+        const step = steps.has(line.item.type) && !launches.has(line.id);
         const last = runs.at(-1);
         if (step && last?.step) {
           last.ids.push(line.id);
@@ -494,7 +510,8 @@ export const order = resource({
         return runs;
       }, [])
       .map((run) => run.ids.join(","))
-      .join(" "),
+      .join(" ");
+  },
 });
 
 const runIds = tag<string>({ label: "paseo.chat.run" });
@@ -527,24 +544,38 @@ export const stepsOf = resource({
   },
 });
 
-/** How many sub-agents the agent runs now: its sub-agent calls still running since its last words or yours. */
+/**
+ * How many sub-agents the agent runs now: those the daemon says still run, also those sent to the background (their
+ * Agent call ended at once). A daemon that lists none: its sub-agent calls still running since its last words or yours.
+ * Reading the count follows the lead's sub-agents.
+ */
 export const helpersOf = resource({
   label: "paseo.chat.helpers",
   config: { agent: agentId.required },
-  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
-  factory: ({ part }) => {
+  depends: (c) => ({
+    part: lines.where({ agent: c.agent }),
+    helpers: subagents.where({ agent: c.agent }),
+    watch: watchSubagents({ agent: c.agent }),
+  }),
+  factory: ({ part, helpers }) => {
+    const listed = [...helpers.get()];
+    const known = new Set(listed.map((one) => one.callId).filter(Boolean));
+
     const all = [...part.get()];
     const said = all.filter(
       (line) => line.item.type === "assistant_message" || line.item.type === "user_message",
     );
     const since = Math.max(-1, ...said.map((line) => line.at));
-    return all.filter(
+    const unlisted = all.filter(
       (line) =>
         line.at > since &&
         line.item.type === "tool_call" &&
         line.item.status === "running" &&
-        line.item.detail.type === "sub_agent",
-    ).length;
+        line.item.detail.type === "sub_agent" &&
+        !known.has(line.item.callId),
+    );
+
+    return listed.filter((one) => one.status === "running").length + unlisted.length;
   },
 });
 

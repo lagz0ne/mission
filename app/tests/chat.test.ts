@@ -570,8 +570,8 @@ test("over the box, the sub-agents that run since the agent's last words", async
   const chat = openChat(live);
   await tab.draw();
 
-  // the one before the words is an old run's; of the three after (one line of calls), two still run
-  await expect.poll(() => chat.order()).toBe("40 41 42,43,44");
+  // the one before the words is an old run's; of the three after, two still run; each launch stays out of the fold
+  await expect.poll(() => chat.order()).toBe("40 41 42 43 44");
   expect(live.resolve(helpersOf({ agent: "a1" })).get()).toBe(2);
 
   chat.release();
