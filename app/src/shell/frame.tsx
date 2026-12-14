@@ -5,6 +5,8 @@ import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
 
+import { ConnectionBar } from "./connection-bar";
+import { connection } from "./connection";
 import { Desk } from "./keys";
 import { Rail } from "./rail";
 import { palette } from "./state";
@@ -22,7 +24,8 @@ export const topStrip = "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(d
  * the way back to it. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
  * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). Installed, a hairline under that strip: the
  * window's title over the app has no line of its own, so the bars below looked cut off (the human, 12-14). A newer build on the server: a line over the
- * screen offers it.
+ * screen offers it. A link to Mission that is not well: a line over the screen says what is wrong and what Mission does
+ * (connection-bar.tsx).
  */
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
@@ -33,6 +36,7 @@ export function Frame({ children }: { children: ReactNode }) {
         <div className="flex min-h-0 flex-1">
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+            <ConnectionBar />
             <UpdateBanner />
             {children}
           </main>
@@ -49,7 +53,10 @@ export function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-/** The server refused the socket: the session ran out (src/gate.server.ts). One link to sign in again. */
+/**
+ * The server refused the socket: the session ran out (src/gate.server.ts). Behind a sign-in proxy the socket only
+ * fails, so the worker's probe tells it (src/shell/connection.ts). One link to sign in again.
+ */
 function SignedOut() {
   const boardOut = useData(board.live.faults, (all) =>
     Object.values(all).some((one) => one?.fault === "refused"),
@@ -57,7 +64,8 @@ function SignedOut() {
   const paseoOut = useData(bridge.live.faults, (all) =>
     Object.values(all).some((one) => one?.fault === "refused"),
   );
-  if (!boardOut && !paseoOut) return null;
+  const probedOut = useData(connection.status, (now) => now.kind === "signed-out");
+  if (!boardOut && !paseoOut && !probedOut) return null;
 
   return (
     <div

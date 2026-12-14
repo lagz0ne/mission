@@ -20,6 +20,7 @@ import { routeTree } from "@/routes";
 import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
+import { connection, workerProbe } from "@/shell/connection";
 import { lastChatKey } from "@/shell/state";
 
 /**
@@ -70,6 +71,10 @@ const app = createScope({
         : {},
     }),
     bridge.api({ remote: ws.client }),
+    // The link to Mission, for the frame's connection bar: the browser's online and offline events, the live data's
+    // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
+    workerProbe(),
+    connection({ probe: workerProbe.ask, reset: ws.client.reset }),
     // Push: the server's key, and this device kept or dropped.
     push.api({ remote: ws.client }),
     // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).
