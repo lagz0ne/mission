@@ -51,6 +51,13 @@ const moves = resource({
   },
 });
 
+/**
+ * A project's head, the start of its area (the human, 12-14: "colored of primary to help separating areas"): its name
+ * in primary on a faint primary band, with a primary edge on the left.
+ */
+export const projectHead =
+  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none focus-visible:bg-primary/10 active:cursor-grabbing";
+
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
   "[&_[data-drop=before]]:shadow-[inset_0_2px_0_var(--color-primary)] [&_[data-drop=after]]:shadow-[inset_0_-2px_0_var(--color-primary)] [&_[data-dragging]]:opacity-40";
@@ -169,7 +176,7 @@ function ProjectGroup({
         data-project-head
         draggable
         tabIndex={0}
-        className="flex h-8 cursor-grab items-center gap-2 border-b px-4 pt-1 font-mono text-xs text-muted-foreground outline-none select-none focus-visible:text-foreground active:cursor-grabbing"
+        className={projectHead}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(kind, group.project);
@@ -184,7 +191,7 @@ function ProjectGroup({
         }}
       >
         <span className="min-w-0 flex-1 truncate">{group.project}</span>
-        <span className="tabular-nums">{group.missions.length}</span>
+        <span className="text-primary/60 tabular-nums">{group.missions.length}</span>
       </h3>
       <ProjectLines project={group.project} shown={group.missions} full={full} row={row} />
     </li>

@@ -91,6 +91,17 @@ const open = async () => {
   return { element, close };
 };
 
+/** What a class gives, as the browser computes it. */
+const computed = (className: string) => {
+  const probe = document.createElement("span");
+  probe.className = className;
+  document.body.append(probe);
+
+  const { color, backgroundColor } = getComputedStyle(probe);
+  probe.remove();
+  return { color, backgroundColor };
+};
+
 test("the menu in groups by project: a key or a drag moves a mission in its project, or a project; never across", async () => {
   const { element, close } = await open();
   const projects = () => [...element.querySelectorAll("[data-group-of]")].map((one) => one.getAttribute("data-group-of"));
@@ -115,6 +126,16 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   await expect.poll(projects, { timeout: 5000 }).toEqual(["alpha", "gamma"]);
   expect(items("alpha")).toEqual(["a", "b"]);
   expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha2");
+
+  // each head starts its area in primary (menu-tint): its name, a faint band, an edge on the left; light and dark
+  const head = at("[data-group-of='alpha'] [data-project-head]");
+  for (const dark of [false, true]) {
+    document.documentElement.classList.toggle("dark", dark);
+    expect(getComputedStyle(head).color).toBe(computed("text-primary").color);
+    expect(getComputedStyle(head).backgroundColor).toBe(computed("bg-primary/5").backgroundColor);
+    expect(getComputedStyle(head).boxShadow).toContain(computed("text-primary").color);
+  }
+  document.documentElement.classList.remove("dark");
 
   // Alt+Shift+↑ on b: it goes over a, and stays there; both glide to their places (side-motion), no jump
   const animated: string[] = [];
