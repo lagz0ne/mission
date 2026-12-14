@@ -1,16 +1,27 @@
 // Parity of Mission's daemon with the daemon the machine runs now (b-parity, docs/missions/embed.md): what each one
 // offers a lead, side by side, read only. The live daemon is the one paseoHome names (default ~/.paseo); it is only
 // read: its config file and, over its own socket or port, the providers it has. Mission's daemon runs in a home of the
-// run (HOME stays, so the logins in it count, as in real use). Values of the config are never printed: only its keys.
+// run (HOME stays, so the logins in it count, as in real use). A text or a list in the config is compared by its hash
+// and never printed; a flag or a number is. What ON PAR covers: each config key and value but Mission's own parts, and
+// each provider's status and model count. Not covered: plugins loaded, tools in a live agent, the relay connected.
 // Run: bun run build, then this. Exit 0 when the two are on par, 1 with the list of what differs.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { OWN } from "../cmds/daemon.ts";
+
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env, home = env.HOME || homedir();
-const liveHome = env.PARITY_LIVE_HOME || join(home, ".paseo");
+// the live home as mission reads it: the paseoHome word of its config file (PASEO_HOME is a session's, not the machine's)
+const tilde = (s: string): string => s.replace(/^~(?=\/|$)/, home);
+const wordOf = (): string => {
+  const file = env.MISSION_CONFIG || join(env.XDG_CONFIG_HOME || join(home, ".config"), "mission", "config.json");
+  try { const v = JSON.parse(readFileSync(file, "utf8")); return typeof v?.paseoHome === "string" ? tilde(v.paseoHome) : ""; } catch { return ""; }
+};
+const liveHome = wordOf() || join(home, ".paseo");
 const ownHome = join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission", "parity", "home");
 const fromPaseo = (): string => {
   const p = spawnSync("bash", ["-c", "command -v paseo"], { encoding: "utf8" }).stdout.trim();
@@ -20,11 +31,14 @@ const server = env.MISSION_DAEMON_SERVER || fromPaseo();
 if (!existsSync(BIN) || server === "") { console.log("FAIL: bun run build, and a server (MISSION_DAEMON_SERVER)"); process.exit(1); }
 const daemon = (word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { ...env, MISSION_DAEMON_HOME: ownHome, MISSION_DAEMON_SERVER: server } });
 
+const hash = (s: string): string => createHash("sha256").update(s).digest("hex");
+const shown = (v: string): string => v.replace(/#[0-9a-f]{64}$/, "");
 /** Key paths of a config, each with the kind of its value; a list or a value is a leaf. */
 const keysOf = (o: unknown, p = ""): Map<string, string> => {
   const m = new Map<string, string>();
   if (o !== null && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) for (const [kk, vv] of keysOf(v, p ? `${p}.${k}` : k)) m.set(kk, vv);
-  else m.set(p, Array.isArray(o) ? `list of ${o.length}` : typeof o === "string" ? "text" : JSON.stringify(o));
+  // a text is compared by its hash and shown as "text": its value (a path, a login) is never printed
+  else m.set(p, Array.isArray(o) ? `list of ${o.length}#${hash(JSON.stringify(o))}` : typeof o === "string" ? `text#${hash(o)}` : JSON.stringify(o));
   return m;
 };
 const configOf = (h: string): unknown => { try { return JSON.parse(readFileSync(join(h, "config.json"), "utf8")); } catch { return {}; } };
@@ -42,7 +56,8 @@ const sideOf = async (h: string): Promise<Side> => {
   const config = keysOf(configOf(h)), providers = new Map<string, string>();
   const o = await open(h);
   try {
-    const snap = await o.api.providers.waitForReady({ timeoutMs: 60_000 } as never).catch(() => o.api.providers.snapshot());
+    // half-loaded providers would compare as the same: not ready is a failure
+    const snap = await o.api.providers.waitForReady({ timeoutMs: 60_000 } as never);
     const list = ((snap as { entries?: unknown[]; providers?: unknown[] }).entries ?? (snap as { providers?: unknown[] }).providers ?? []) as Record<string, unknown>[];
     for (const e of list) {
       const id = String(e.provider ?? e.id ?? "?");
@@ -54,6 +69,8 @@ const sideOf = async (h: string): Promise<Side> => {
   return { config, providers };
 };
 
+// a daemon of the run left up would run on an older config: stopped first
+daemon("stop");
 const started = daemon("start");
 if (started.status !== 0) { console.log(`FAIL: mission daemon start: ${(started.stdout + started.stderr).trim()}`); process.exit(1); }
 let differ = 0;
@@ -64,16 +81,22 @@ try {
     for (const k of [...new Set([...a.keys(), ...b.keys()])].sort()) {
       if (ignore.test(k)) continue;
       const x = a.get(k) ?? "-", y = b.get(k) ?? "-";
-      // config text values are not compared (they hold paths and secrets): only that both have the key
       const same = x === y;
       if (!same) differ++;
       rows.push([kind, k, x, y]);
     }
   };
-  // the socket, the mark and the skill sync are Mission's daemon's own on purpose
-  cmp("config", live.config, own.config, /^(version|daemon\.listen|agents\.skills\.selection\.)/);
+  // Mission's daemon's own on purpose: its OWN parts (cmds/daemon.ts), never carried
+  cmp("config", live.config, own.config, new RegExp(`^(${OWN.map((path) => path.join("\\.")).join("|")})(\\.|$)`));
   cmp("provider", live.providers, own.providers, /^$/);
-  for (const [kind, k, x, y] of rows) console.log(`${x === y ? "same" : "DIFF"} ${kind} ${k}: live ${x} · own ${y}`);
-} finally { daemon("stop"); }
+  for (const [kind, k, x, y] of rows) console.log(`${x === y ? "same" : "DIFF"} ${kind} ${k}: live ${shown(x)} · own ${shown(y)}${x !== y && shown(x) === shown(y) ? " (another value)" : ""}`);
+} catch (e) {
+  differ++;
+  console.log(`FAIL ${(e as Error).message}`);
+} finally {
+  daemon("stop");
+  // the carried config holds the live one's logins: not left in a cache folder
+  for (const f of readdirSync(ownHome)) if (/^(config\.json|\.carried-config|\.config-started|plugin-settings|\.config-check\.\d+|\.plugin-settings(-old)?\.\d+)$/.test(f)) rmSync(join(ownHome, f), { recursive: true, force: true });
+}
 console.log(differ === 0 ? "ON PAR" : `NOT ON PAR: ${differ} differ`);
 process.exit(differ === 0 ? 0 : 1);

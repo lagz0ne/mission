@@ -101,12 +101,16 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
   projects: Object.keys(projects),
 };
 if (bad === "" && process.argv[2] === "daemon") {
+  const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
   const w = {
     home: daemonHome,
     server: (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home),
     node: (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).replace(tilde, home),
     // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes
-    notOurs: [join(home, ".paseo"), home],
+    notOurs: [join(home, ".paseo"), liveHome, home],
+    // the live daemon whose config start carries over: the paseoHome word, not PASEO_HOME (in a lead on Mission's
+    // daemon that is this home)
+    from: liveHome,
   };
   process.exit(await daemonCmd(process.argv.slice(3), w, env, { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));
 }

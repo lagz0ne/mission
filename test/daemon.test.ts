@@ -1,13 +1,13 @@
 // mission daemon: what it writes, what it gives the child, and the lines it prints, with a made-up Node; and the runner
 // itself, in a real Node, against a made-up @getpaseo/server. scripts/daemon-smoke.ts starts a real daemon.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { spawnSync } from "node:child_process";
 
-import { childEnv, daemonCmd, homeConfig, MARK, nodeOk, PIN, type Ran, RUNNER, type Runner, runNode, USAGE_DAEMON } from "../cmds/daemon.ts";
+import { carriedConfig, childEnv, daemonCmd, homeConfig, MARK, nodeOk, PIN, type Ran, RUNNER, type Runner, runNode, USAGE_DAEMON } from "../cmds/daemon.ts";
 
 const world = (version = PIN) => {
   const d = mkdtempSync(join(tmpdir(), "mission-daemon-"));
@@ -139,6 +139,158 @@ describe("mission daemon", () => {
     const no = await say(["stop"], { ok: false, error: 'Daemon PID 7 did not stop; use --force.\nStatus: paseo daemon status --home "/x"' });
     expect(no.slice(0, 3)).toEqual([1, "", "mission daemon: Daemon PID 7 did not stop; use mission daemon stop --force.\nStatus: mission daemon status\n"]);
   });
+  test("start carries the live daemon's config: providers, plugins, Paseo's tools, relay, cors, app; Mission's own parts win", async () => {
+    const w = world(), from = join(w.home, "..", "live"), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
+    mkdirSync(from, { recursive: true });
+    const live = {
+      version: 1,
+      daemon: { listen: "127.0.0.1:6767", mcp: { injectIntoAgents: true }, relay: { enabled: true }, cors: { allowedOrigins: ["https://app.example"] } },
+      app: { baseUrl: "https://app.example" },
+      pluginsEnabled: true,
+      plugins: { genui: { source: "directory", path: "/p/genui", enabled: true } },
+      agents: { providers: { claude: { env: { TOKEN: "t" } }, codex: { enabled: false } }, skills: { selection: { mode: "all" } } },
+      features: { webUi: { enabled: true }, voiceMode: { enabled: false } },
+      log: { level: "debug" },
+    };
+    writeFileSync(join(from, "config.json"), JSON.stringify(live));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, f.run)).toBe(0);
+    const got = JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"));
+    expect(got).toEqual({
+      version: 1,
+      daemon: { listen: `unix://${join(w.home, "paseo.sock")}`, mcp: { injectIntoAgents: true }, relay: { enabled: true }, cors: { allowedOrigins: ["https://app.example"] } },
+      app: { baseUrl: "https://app.example" },
+      pluginsEnabled: true,
+      plugins: { genui: { source: "directory", path: "/p/genui", enabled: true } },
+      agents: { providers: { claude: { env: { TOKEN: "t" } }, codex: { enabled: false } }, skills: { selection: { mode: "custom", skills: [] } } },
+      features: { webUi: { enabled: false }, voiceMode: { enabled: false } },
+    });
+    expect(statSync(join(w.home, "config.json")).mode & 0o777).toBe(0o600);
+    // at each start: a change on the live side comes along, a hand edit of Mission's is replaced
+    writeFileSync(join(from, "config.json"), JSON.stringify({ ...live, pluginsEnabled: false }));
+    writeFileSync(join(w.home, "config.json"), JSON.stringify({ ...got, app: { baseUrl: "https://by-hand.example" } }));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, f.run)).toBe(0);
+    const again = JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"));
+    expect(again.pluginsEnabled).toBe(false);
+    expect(again.app).toEqual({ baseUrl: "https://app.example" });
+    expect(readdirSync(w.home).filter((n) => n.includes(".tmp"))).toEqual([]);
+  });
+  test("no live config: the home config of its own, kept as before; the home itself, or a live config that is no JSON, is not carried", async () => {
+    const w = world(), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
+    expect(await daemonCmd(["start"], { ...w, from: join(w.home, "..", "none") }, {}, io().io, f.run)).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    // from the home itself (PASEO_HOME of a lead on Mission's daemon): nothing to carry, the config stays
+    expect(await daemonCmd(["start"], { ...w, from: w.home }, {}, io().io, f.run)).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    const bad = join(w.home, "..", "bad");
+    mkdirSync(bad, { recursive: true });
+    writeFileSync(join(bad, "config.json"), "{ not json");
+    const { o, io: i } = io(), before = readFileSync(join(w.home, "config.json"), "utf8");
+    expect(await daemonCmd(["start"], { ...w, from: bad }, {}, i, f.run)).toBe(1);
+    expect(o.err).toContain(`cannot carry ${join(bad, "config.json")}`);
+    expect(readFileSync(join(w.home, "config.json"), "utf8")).toBe(before);
+  });
+  test("all else carries (a system prompt, speech providers); the host names, the password, the log, the worktrees and the socket do not", () => {
+    const got = carriedConfig("/h", { daemon: { auth: { password: "x" }, appendSystemPrompt: "p", hostnames: ["a"], allowedHosts: true, trustedProxies: ["b"], listen: "0.0.0.0:1" }, providers: { speech: 1 }, log: { file: "/live/daemon.log" }, worktrees: { root: "/w" } });
+    expect(got).toEqual({
+      version: 1,
+      daemon: { appendSystemPrompt: "p", listen: "unix:///h/paseo.sock" },
+      providers: { speech: 1 },
+      features: { webUi: { enabled: false } },
+      agents: { skills: { selection: { mode: "custom", skills: [] } } },
+    });
+    // a daemon part that is no object: Mission's socket only
+    expect((carriedConfig("/h", { daemon: "x" }).daemon)).toEqual({ listen: "unix:///h/paseo.sock" });
+  });
+  test("Mission's own parts of the home's config stay (a password set on it); a check folder a killed start left goes", async () => {
+    const w = world(), from = join(w.home, "..", "live"), ok = fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run;
+    mkdirSync(from, { recursive: true });
+    writeFileSync(join(from, "config.json"), JSON.stringify({ daemon: { auth: { password: "live" } }, pluginsEnabled: true }));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    const c = JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"));
+    expect(c.daemon.auth).toBeUndefined();
+    writeFileSync(join(w.home, "config.json"), JSON.stringify({ ...c, daemon: { ...c.daemon, auth: { password: "mine" } }, log: { level: "debug" } }));
+    mkdirSync(join(w.home, ".config-check.999"));
+    writeFileSync(join(w.home, ".config-check.999", "config.json"), "{}");
+    writeFileSync(join(from, "config.json"), JSON.stringify({ daemon: { auth: { password: "live" } }, pluginsEnabled: false }));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    const again = JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"));
+    expect([again.daemon.auth, again.log, again.pluginsEnabled]).toEqual([{ password: "mine" }, { level: "debug" }, false]);
+    expect(existsSync(join(w.home, ".config-check.999"))).toBe(false);
+  });
+  test("a live config that is no JSON is refused without a word of it; one that cannot be read too", async () => {
+    const w = world(), from = join(w.home, "..", "live"), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
+    mkdirSync(from, { recursive: true });
+    writeFileSync(join(from, "config.json"), '{"agents":{"providers":{"claude":{"env":{"TOKEN": SECRETsecret123}}}}}');
+    const { o, io: i } = io();
+    expect(await daemonCmd(["start"], { ...w, from }, {}, i, f.run)).toBe(1);
+    expect(o.err).toBe(`mission daemon: cannot carry ${join(from, "config.json")}: not valid JSON\n`);
+    expect(o.err).not.toContain("SECRET");
+    writeFileSync(join(from, "config.json"), "{}");
+    chmodSync(join(from, "config.json"), 0o000);
+    try {
+      const { o: o2, io: i2 } = io();
+      expect(await daemonCmd(["start"], { ...w, from }, {}, i2, f.run)).toBe(1);
+      expect(o2.err).toContain("cannot carry");
+    } finally { chmodSync(join(from, "config.json"), 0o600); }
+  });
+  test("a changed config while it runs says so, each time; the plugins' settings go along, as files", async () => {
+    const w = world(), from = join(w.home, "..", "live");
+    mkdirSync(join(from, "plugin-settings", "genui"), { recursive: true });
+    writeFileSync(join(from, "plugin-settings", "genui", "settings.json"), "{\"style\":1}");
+    writeFileSync(join(w.home, "..", "linked.json"), "{\"l\":1}");
+    symlinkSync(join(w.home, "..", "linked.json"), join(from, "plugin-settings", "genui", "link.json"));
+    writeFileSync(join(from, "config.json"), JSON.stringify({ pluginsEnabled: true }));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run)).toBe(0);
+    expect(readFileSync(join(w.home, "plugin-settings", "genui", "settings.json"), "utf8")).toBe("{\"style\":1}");
+    expect(lstatSync(join(w.home, "plugin-settings", "genui", "link.json")).isSymbolicLink()).toBe(false);
+    const running = fake({ ok: true, spawned: false, pid: 1, listen: "/s" }).run;
+    const same = io();
+    expect(await daemonCmd(["start"], { ...w, from }, {}, same.io, running)).toBe(0);
+    expect(same.o.out).toBe("daemon: already running · pid 1 · /s\n");
+    writeFileSync(join(from, "config.json"), JSON.stringify({ pluginsEnabled: false }));
+    const said = "daemon: already running · pid 1 · /s\ndaemon: its config changed since it started: mission daemon stop, then start, to use it\n";
+    for (let i = 0; i < 2; i++) { const ch = io(); expect(await daemonCmd(["start"], { ...w, from }, {}, ch.io, running)).toBe(0); expect(ch.o.out).toBe(said); }
+  });
+  test("a live config the pinned server refuses (another Paseo) is never written, and the one there stays", async () => {
+    const w = world(), from = join(w.home, "..", "live");
+    mkdirSync(from, { recursive: true });
+    writeFileSync(join(from, "config.json"), JSON.stringify({ pluginsEnabled: true }));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run)).toBe(0);
+    const there = readFileSync(join(w.home, "config.json"), "utf8");
+    writeFileSync(join(from, "config.json"), JSON.stringify({ pluginsEnabled: true, features: { newThing: {} } }));
+    const ops: string[] = [];
+    const run: Runner = async (_n, args) => {
+      if (args[0] === "--version") return { code: 0, stdout: "v24.1.0\n", stderr: "" };
+      ops.push(args[3] ?? "");
+      expect(readFileSync(join(args[4] ?? "", "config.json"), "utf8")).toContain("newThing");
+      return { code: 1, stdout: `${JSON.stringify({ ok: false, error: `[Config] Invalid config in ${args[4]}/config.json:\n  - features: Unrecognized key: "newThing"` })}\n`, stderr: "" };
+    };
+    const no = io();
+    expect(await daemonCmd(["start"], { ...w, from }, {}, no.io, run)).toBe(1);
+    expect(ops).toEqual(["check"]);
+    expect(no.o.err).toBe(`mission daemon: the config of ${from} does not fit Paseo ${PIN}; nothing changed:\n- features: Unrecognized key: "newThing"\n`);
+    expect(readFileSync(join(w.home, "config.json"), "utf8")).toBe(there);
+    expect(readdirSync(w.home).filter((n) => n.startsWith(".config-check"))).toEqual([]);
+  });
+  test("the live config gone: the home's own config again, with nothing of the live one", async () => {
+    const w = world(), from = join(w.home, "..", "live");
+    mkdirSync(join(from, "plugin-settings"), { recursive: true });
+    writeFileSync(join(from, "plugin-settings", "p.json"), "{}");
+    writeFileSync(join(from, "config.json"), JSON.stringify({ agents: { providers: { claude: { env: { TOKEN: "t" } } } } }));
+    const ok = fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run;
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    expect(readFileSync(join(w.home, "config.json"), "utf8")).toContain("TOKEN");
+    rmSync(join(from, "config.json"));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8"))).toEqual(homeConfig(w.home));
+    expect(existsSync(join(w.home, "plugin-settings"))).toBe(false);
+    expect(readdirSync(w.home).filter((n) => !["config.json", MARK, ".config-started"].includes(n))).toEqual([]);
+    // and from then on the user's own config stays
+    const mine = JSON.stringify({ version: 1, daemon: { listen: `unix://${join(w.home, "paseo.sock")}` } });
+    writeFileSync(join(w.home, "config.json"), mine);
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    expect(readFileSync(join(w.home, "config.json"), "utf8")).toBe(mine);
+  });
   test("the home config: a socket in the home, nothing that reaches out, no skill sync", () => {
     expect(homeConfig("/h")).toEqual({
       version: 1,
@@ -176,7 +328,8 @@ describe("mission daemon", () => {
   });
   test("the runner, in a real Node, against a made-up daemon-control", async () => {
     const w = world(), root = join(w.server, "node_modules", "@getpaseo", "server");
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN, type: "module", exports: { "./daemon-control": "./dc.js" } }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN, type: "module", exports: { "./daemon-control": "./dc.js", "./configuration": "./cfg.js" } }));
+    writeFileSync(join(root, "cfg.js"), "export const loadConfig = (home) => { if (home === '/bad') throw new Error('[Config] Invalid config in /bad/config.json:\\n  - features: Unrecognized key'); return {}; };");
     writeFileSync(join(root, "dc.js"), [
       "export const startDaemonInstance = async (a) => ({ spawned: true, instance: { pid: 5, listen: null, seen: [a.home, a.command === process.execPath, a.args, a.mode, a.timeoutMs] } });",
       "export const waitForDaemonReady = async (home, o) => ({ pid: o.instance.pid, listen: JSON.stringify(o.instance.seen) + '|' + o.timeoutMs });",
@@ -189,5 +342,21 @@ describe("mission daemon", () => {
     expect(await go("stop", "/h", "/e.js", "9", "")).toEqual({ ok: true, action: "stopped", pid: 5, forced: false });
     expect(await go("status", "/h", "/e.js", "9", "")).toEqual({ ok: true, running: true, pid: 5, listen: "/s" });
     expect(await go("status", "/none", "/e.js", "9", "")).toEqual({ ok: true, running: false, pid: null, listen: null });
+    expect(await go("check", "/good", "", "0", "")).toEqual({ ok: true });
+    const bad = await go("check", "/bad", "", "0", "");
+    expect(bad.code).toBe(1);
+    expect(JSON.parse(bad.stdout)).toEqual({ ok: false, error: "[Config] Invalid config in /bad/config.json:\n  - features: Unrecognized key" });
   });
+});
+
+test("the seam carries from the paseoHome word, not from PASEO_HOME", () => {
+  const d = mkdtempSync(join(tmpdir(), "mission-daemon-from-")), main = join(import.meta.dir, "..", "cmds", "mission.ts");
+  const server = join(d, "server"), root = join(server, "node_modules", "@getpaseo", "server");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN }));
+  for (const [dir, text] of [["word", "{ not json"], ["env", "{}"]] as const) { mkdirSync(join(d, dir), { recursive: true }); writeFileSync(join(d, dir, "config.json"), text); }
+  writeFileSync(join(d, "config.json"), JSON.stringify({ projects: {}, ledgerDir: join(d, "led"), paseoHome: join(d, "word") }));
+  const r = spawnSync(process.execPath, [main, "daemon", "start"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_DAEMON_HOME: join(d, "dh"), MISSION_DAEMON_SERVER: server, PASEO_HOME: join(d, "env") } });
+  expect(r.status).toBe(1);
+  expect(r.stderr).toBe(`mission daemon: cannot carry ${join(d, "word", "config.json")}: not valid JSON\n`);
 });
