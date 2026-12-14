@@ -698,3 +698,25 @@ test("a chat's watch let go closes its sub-agent panel, and its timeline goes", 
   expect(live.resolve(subagentViews.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
   await live.close();
 });
+
+test("a sub-agent the list no longer has leaves as a removed one does: its panel closes, its timeline goes", async () => {
+  const listed = [described("s1", "running")];
+  const live = await start(fakeDaemon(listed));
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
+    kind: "read",
+    count: 1,
+  });
+
+  listed.splice(0, 1);
+  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
+    kind: "read",
+    count: 0,
+  });
+  expect(live.resolve(subagentViews.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
+  expect(live.resolve(subagentPanel)).toEqual({ agent: "a1", id: "s1", open: false });
+  await live.close();
+});

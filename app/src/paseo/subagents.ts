@@ -159,41 +159,6 @@ export const keptNewer = operation({
   ) => kept !== undefined && Date.parse(kept.updatedAt) > Date.parse(one.updatedAt),
 });
 
-/**
- * Reads a lead's sub-agents whole: one the daemon no longer lists leaves, and the rest are as the list says. The ids in
- * `touched` (the watch told of them while the list was read) are newer than the list: it leaves them as they are.
- */
-export const loadSubagents = operation({
-  label: "paseo.subagents.load",
-  input: z.object({
-    agent: z.string(),
-    touched: z.optional(z.custom<ReadonlySet<string>>((one) => one instanceof Set)),
-  }),
-  depends: { call: bridge.api["daemon.call"], entry: subagentEntry, all: subagents.controller },
-  run: async ({ call, entry, all }, { input: { agent, touched = new Set<string>() } }) => {
-    const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
-    if (answer.kind === "failed") return answer;
-
-    const read = listed.safeParse(answer.value);
-    if (!read.success) {
-      return {
-        kind: "failed",
-        error: "Paseo listed sub-agents in a shape Mission does not read",
-      } as const;
-    }
-
-    const kept = new Set(read.data.subagents.map((one) => one.id));
-    const gone = [...all.where({ agent }).get()].filter(
-      (one) => !kept.has(one.id) && !touched.has(one.id),
-    );
-    for (const one of gone) all.delete({ agent, id: one.id });
-    for (const one of read.data.subagents.filter((each) => !touched.has(each.id))) {
-      all.set(entry.run({ input: one }));
-    }
-    return { kind: "read", count: read.data.subagents.length } as const;
-  },
-});
-
 /** A sub-agent the daemon forgot: it leaves the store, its timeline goes, and its panel closes. */
 export const dropSubagent = operation({
   label: "paseo.subagents.drop",
@@ -212,6 +177,47 @@ export const dropSubagent = operation({
     if (shown?.open && shown.agent === agent && shown.id === id) {
       panel.set({ ...shown, open: false });
     }
+  },
+});
+
+/**
+ * Reads a lead's sub-agents whole: one the daemon no longer lists leaves, and the rest are as the list says. The ids in
+ * `touched` (the watch told of them while the list was read) are newer than the list: it leaves them as they are.
+ */
+export const loadSubagents = operation({
+  label: "paseo.subagents.load",
+  input: z.object({
+    agent: z.string(),
+    touched: z.optional(z.custom<ReadonlySet<string>>((one) => one instanceof Set)),
+  }),
+  depends: {
+    call: bridge.api["daemon.call"],
+    entry: subagentEntry,
+    drop: dropSubagent,
+    all: subagents.controller,
+  },
+  run: async ({ call, entry, drop, all }, { input: { agent, touched = new Set<string>() } }) => {
+    const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
+    if (answer.kind === "failed") return answer;
+
+    const read = listed.safeParse(answer.value);
+    if (!read.success) {
+      return {
+        kind: "failed",
+        error: "Paseo listed sub-agents in a shape Mission does not read",
+      } as const;
+    }
+
+    const kept = new Set(read.data.subagents.map((one) => one.id));
+    const gone = [...all.where({ agent }).get()].filter(
+      (one) => !kept.has(one.id) && !touched.has(one.id),
+    );
+    // as a removed one: its timeline goes and its panel closes
+    for (const one of gone) drop.run({ input: { agent, id: one.id } });
+    for (const one of read.data.subagents.filter((each) => !touched.has(each.id))) {
+      all.set(entry.run({ input: one }));
+    }
+    return { kind: "read", count: read.data.subagents.length } as const;
   },
 });
 
