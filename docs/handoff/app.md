@@ -318,6 +318,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   hand, a mission picked gives auto back. The Rail has no plugin places and no theme any more (⌘K, Settings).
 - Chat width (12-14, chat-width, 63373f3; "squeezed a little bit too much to the middle"): the chat's column, find
   bar and composer are 30rem on a phone (about 10 words a line, the human's earlier ask) and 48rem (md:max-w-3xl) wide.
+- No pane squeezed (12-14, min-width, dc8e823; "some min width so even on destkop, the app cannot be over squeezed"):
+  Strip is `@container/mission`; the chat and brief split only at 58rem of the mission's width (30rem chat + 28rem
+  brief), else the brief lies under the chat. The menu's `folds` map: shut and split (a lead's) fold at md+, narrow (no
+  lead) folds md..lg, open by hand lies over the screen (fixed, beside the Rail) below lg.
+- Road fence (12-14, road-fence, 678b965; "convert that [mission ascii] onto things that'll be renderered correctly on
+  OUR ui"): Markdown's `pre` is src/components/road-fence.tsx Fence. A fence with no language whose first line is
+  `<project>/<slug> · road · <when>` draws as the road (key, bar, tally, a row a leg, streams and an ask's question
+  under it). It parses roadLines' output (server/core/ledger-cmds.ts): a change to that format needs this too.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
