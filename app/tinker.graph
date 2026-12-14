@@ -100,6 +100,12 @@ paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:
 paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
 paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
+paseo.subagents.drop exits{value} faults{} reads{} writes{paseo.subagents.delete,paseo.subagents.views.delete} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.subagents.entry exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?? ?? ?? ?? ??} own{0} depth{0} reach{0} weight{0}
+paseo.subagents.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.subagents.where} writes{paseo.subagents.delete,paseo.subagents.set} calls{paseo.bridge.api/daemon.call,paseo.subagents.entry} uses{} tree{paseo.bridge.api/daemon.call if if .map .filter(&&) for .filter for(paseo.subagents.entry)} own{5} depth{1} reach{2} weight{6}
+paseo.subagents.newer exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
+paseo.subagents.open exits{closed,failed,opened} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.subagents.views.of} writes{paseo.subagents.views.delete,paseo.subagents.views.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call if ?: if(?:) .map} own{6} depth{2} reach{1} weight{6}
+paseo.subagents.take exits{other,removed,stale,taken} faults{} reads{paseo.subagents.of} writes{paseo.subagents.set} calls{paseo.subagents.drop,paseo.subagents.entry,paseo.subagents.newer} uses{} tree{if switch(case(if paseo.subagents.drop) case(if paseo.subagents.newer if paseo.subagents.entry))} own{8} depth{2} reach{3} weight{12}
 push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
 push.device.enable exits{away,blocked,failed,on,unsupported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.key,push.api/push.subscribe} uses{push.device} tree{if if push.api/push.key if .from .then .then if push.api/push.subscribe} own{4} depth{1} reach{2} weight{4}
 push.device.read exits{blocked,off,on,unsupported} faults{} reads{} writes{push.state.set} calls{} uses{push.device} tree{if if ?: ?:} own{4} depth{1} reach{0} weight{4}
@@ -230,6 +236,9 @@ view src/paseo/spaces-screen.tsx#Chip reads{paseo.live.labels.where} runs{}
 view src/paseo/spaces-screen.tsx#LabelMenu reads{paseo.live.labels.where} runs{paseo.spaces.label}
 view src/paseo/spaces-screen.tsx#MissionSpace reads{paseo.live.workspaces.where} runs{}
 view src/paseo/spaces-screen.tsx#WorkspacesScreen reads{paseo.live.reach.get,paseo.live.workspaces.where} runs{}
+view src/paseo/timeline.tsx#Inside reads{paseo.subagents.views.of} runs{}
+view src/paseo/timeline.tsx#Launched reads{?} runs{}
+view src/paseo/timeline.tsx#Opener reads{paseo.subagents.views.of} runs{paseo.subagents.open}
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
@@ -289,4 +298,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{87} lines{12249}
+outside tests files{90} lines{12761}
