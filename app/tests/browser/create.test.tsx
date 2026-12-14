@@ -358,7 +358,7 @@ test("a create that fails with the dialog shut: opened again, the failed step an
 });
 
 test("mission new with no answer: after the server's time and a margin the step fails, and one that breaks says why", async () => {
-  const { server, tab, element, page, clock } = await mount();
+  const { server, tab, router, element, page, clock } = await mount();
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
   await open(element);
@@ -380,7 +380,13 @@ test("mission new with no answer: after the server's time and a margin the step 
   expect(steps()).toEqual(["new failed", "lead later", "board later"]);
   expect(button("Start")?.disabled).toBe(false);
 
-  held.get("held-stuck")?.({ kind: "ran", code: 0, out: "", err: "" });
+  // the late answer to the first one changes nothing: the create stays as it is, and the app where it is
+  const before = tab.controller(making).get();
+  held.get("held-stuck")?.({ kind: "ran", code: 0, out: "lead-9\n", err: "" });
+  await act(async () => new Promise((done) => setTimeout(done, 200)));
+  expect(tab.controller(making).get()).toEqual(before);
+  expect(router.state.location.pathname).toBe("/");
+
   await act(async () => page.unmount());
   element.remove();
   await tab.close();
