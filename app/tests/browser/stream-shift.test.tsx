@@ -131,7 +131,10 @@ function streaming() {
 }
 
 /** The chat on a phone-sized page with the stylesheet's layout, React's commits counted. */
-async function mount(side: ReturnType<typeof streaming>) {
+async function mount(
+  side: Pick<ReturnType<typeof streaming>, "fake" | "listeners">,
+  newest = "Line 40",
+) {
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(side.fake.link, {
     first: () => exits({ store: localStorage }),
@@ -165,7 +168,7 @@ async function mount(side: ReturnType<typeof streaming>) {
     ),
   );
 
-  await expect.poll(() => host.textContent).toContain("Line 40");
+  await expect.poll(() => host.textContent).toContain(newest);
   await expect.poll(() => side.listeners.size).toBe(1);
   const scroller = host.querySelector("[data-scroller]");
   const column = host.querySelector("[data-chat-column]");
@@ -363,5 +366,98 @@ test("scrolled up with the view's middle in a gap between lines, what the human 
 
   expect(read).not.toBeNull();
   expect(Math.abs(topOf(read) - top)).toBeLessThan(1);
+  await chat.close();
+});
+
+/** What style.css gives a line off screen (no stylesheet in a test): the browser skips it, held at a guess of its size. */
+const skips = [
+  ...["auto_1.25rem", "auto_3rem", "auto_6rem"].map(
+    (size) =>
+      `.${CSS.escape(`[contain-intrinsic-size:${size}]`)} { contain-intrinsic-size: ${size.replace("_", " ")} }`,
+  ),
+  `.${CSS.escape("[content-visibility:auto]")} { content-visibility: auto }`,
+  `.${CSS.escape("has-[details[open]]:[content-visibility:visible]")}:has(details[open]) { content-visibility: visible }`,
+].join("\n");
+
+/** A long chat's item at `seq`: a word, a step, a question, or a reply of a few lines to some screens. */
+function said(seq: number) {
+  if (seq % 7 === 0) return call(`h${seq}`, "Bash", "completed", "out\n".repeat(seq % 13));
+  if (seq % 11 === 0) {
+    return { type: "user_message", text: `Question ${seq}?`, messageId: `u${seq}` };
+  }
+  const paragraphs = [1, 2, 6, 12, 3][seq % 5] ?? 1;
+  const text = Array.from(
+    { length: paragraphs },
+    (_, at) => `Line ${seq}, paragraph ${at}: said at some length, so that it wraps on a phone.`,
+  ).join("\n\n");
+  return { type: "assistant_message", text };
+}
+
+/** A daemon with a long chat: pages of it, older ones read as the human scrolls up. */
+function history(count: number) {
+  const entries = Array.from({ length: count }, (_, at) => ({
+    seqStart: at + 1,
+    timestamp: `t${at + 1}`,
+    item: said(at + 1),
+  }));
+  const listeners = new Set<(message: TimelineMessage) => void>();
+  const fake = fakeLink([entry("idle")], false, {
+    timeline: async (_agent, limit, _after, before) => {
+      const upTo = before ? before.seq - 1 : count;
+      const from = Math.max(0, upTo - (limit ?? 40));
+      return JSON.parse(
+        JSON.stringify({
+          entries: entries.slice(from, upTo),
+          endCursor: { epoch: "e1", seq: upTo },
+          reset: false,
+          hasOlder: from > 0,
+        }),
+      );
+    },
+    follow: (_agent, listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  });
+  return { fake, listeners };
+}
+
+test("scrolling up through a long chat, older pages coming in, moves nothing the human reads", async () => {
+  // the live sweep (12-14): about 30 shifts and a total of 1.3 to 3.5 on a scroll up, when an older page came in.
+  // The browser's own scroll anchoring is left as it is (Chrome has it): the chat's hold must be the only anchor.
+  const chat = await mount(history(400), "Line 400");
+  const style = document.createElement("style");
+  style.textContent = skips;
+  document.head.append(style);
+  await frames();
+  const first = chat.column.querySelectorAll("[data-at]").length;
+  const skipped = [...chat.column.querySelectorAll("[data-at]")].filter(
+    (one) => getComputedStyle(one).contentVisibility === "auto",
+  ).length;
+
+  // a fling's steps, up past where an older page comes in, then back down
+  const shift = shifts();
+  for (let at = 0; at < 20; at++) {
+    chat.scroller.scrollBy(0, -1200);
+    await frames();
+    await new Promise((done) => setTimeout(done, at % 2 ? 200 : 0));
+  }
+  const up = -chat.scroller.scrollTop;
+  for (let at = 0; at < 20; at++) {
+    chat.scroller.scrollBy(0, 1200);
+    await new Promise((done) => setTimeout(done, 120));
+  }
+  await frames();
+  shift.stop();
+
+  const rows = chat.column.querySelectorAll("[data-at]").length;
+  console.info("scroll-up-shift", JSON.stringify({ total: shift.seen.total, up, first, rows }));
+  expect({ skipped: skipped === first, older: rows > first, up: up > 12000 }).toEqual({
+    skipped: true,
+    older: true,
+    up: true,
+  });
+  expect(shift.seen.total).toBeLessThan(0.01);
+  style.remove();
   await chat.close();
 });
