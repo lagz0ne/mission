@@ -100,7 +100,7 @@ export function Composer({ agent }: { agent: string }) {
           ?.scrollTo({ top: 0, behavior: "smooth" });
       }}
     >
-      <div className="mx-auto flex max-w-[30rem] flex-col gap-1.5">
+      <div data-composer-column className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl">
         {send.data?.kind === "failed" ? (
           <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
         ) : null}

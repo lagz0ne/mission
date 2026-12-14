@@ -682,6 +682,11 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   const word = key()?.querySelector("button");
   expect(word ? getComputedStyle(word).writingMode : "").toBe("vertical-rl");
 
+  // the chat uses the width it has: its lines and its composer 48rem wide, not a phone's 30rem in the middle
+  const wide = (selector: string) => element.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+  expect(wide("[data-chat-column]")).toBe(768);
+  expect(wide("[data-composer-column]")).toBe(768);
+
   // the Rail: the mark, the missions' toggle, the mission's key, the settings; no plugin places, no theme
   expect(
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]

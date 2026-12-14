@@ -172,7 +172,11 @@ export function ChatBody({ agent }: { agent: string }) {
           }}
         >
           {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
-          <div className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3">
+          {/* 30rem on a phone, about 10 words a line; wide, 48rem (the human, 12-14: "squeezed a little bit too much to the middle") */}
+          <div
+            data-chat-column
+            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 py-4 max-sm:gap-2.5 max-sm:px-3 max-sm:py-3 md:max-w-3xl"
+          >
             {feed?.state === "out" ? (
               <Alert>
                 <AlertDescription>{feed.error}</AlertDescription>
@@ -298,7 +302,7 @@ export function FindBar({ agent }: { agent: string }) {
   return (
     <form
       data-find
-      className="mx-auto flex w-full max-w-[30rem] items-center gap-1 border-b px-6 py-1.5 max-sm:px-4"
+      className="mx-auto flex w-full max-w-[30rem] items-center gap-1 border-b px-6 py-1.5 max-sm:px-4 md:max-w-3xl"
       onSubmit={(event) => {
         event.preventDefault();
         const value = new FormData(event.currentTarget).get("query");
