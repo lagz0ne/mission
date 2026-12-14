@@ -123,6 +123,11 @@ const daemonReads = new Set([
   "searchAgentTimeline",
   "getDirectorySuggestions",
   "getCheckoutDiff",
+  // a getter of the client's last server info, cached on the server's side: no message goes to the daemon
+  "getLastServerInfoMessage",
+  // plugin.list.request and plugin.catalog.get.request: reads (the catalog also refreshes the client's bundle cache)
+  "listPlugins",
+  "getPluginCatalog",
 ]);
 
 /** One message of a live-link frame: a call (its name, its input as JSON, its meta, w) or the end of one (x). */
@@ -193,6 +198,77 @@ type Relay = { path: string; upstream: WebSocket | null; held: string[] };
 const relayed = new Map<string, number>();
 
 const count = (key: string) => relayed.set(key, (relayed.get(key) ?? 0) + 1);
+
+/** The page's telemetry as the relay takes it (tinker/components/telemetry/delivery.ts writes it): spans and log lines. */
+const Stamp = z.optional(z.union([z.string(), z.number()]));
+
+const Attribute = z.looseObject({
+  key: z.string(),
+  value: z.looseObject({ stringValue: z.optional(z.string()) }),
+});
+
+const Span = z.looseObject({
+  name: z.optional(z.string()),
+  startTimeUnixNano: Stamp,
+  endTimeUnixNano: Stamp,
+  attributes: z.optional(z.array(Attribute)),
+});
+
+const TelemetryBody = z.looseObject({
+  traces: z.array(Span),
+  logs: z.array(z.looseObject({ msg: z.optional(z.string()) })),
+});
+
+/** Records per span name and kind ("span <name> <tinker.kind>") or log message ("log <msg>"): how many, and the spans' summed time in ms. */
+type Tally = Map<string, { records: number; ms: number }>;
+
+/** The step's tally, and the whole run's; the relay adds to both, a step starts its own. */
+const tallies = { step: new Map() as Tally, run: new Map() as Tally };
+
+const tallyOne = (key: string, ms: number) => {
+  for (const tally of [tallies.step, tallies.run]) {
+    const was = tally.get(key) ?? { records: 0, ms: 0 };
+    tally.set(key, { records: was.records + 1, ms: was.ms + ms });
+  }
+};
+
+/** A span's time in ms, from its nanosecond stamps; 0 when it has none. */
+const spanMs = (span: z.infer<typeof Span>) => {
+  const { startTimeUnixNano: start, endTimeUnixNano: end } = span;
+  return start === undefined || end === undefined ? 0 : Number(BigInt(end) - BigInt(start)) / 1e6;
+};
+
+/** A span's key: its name, and its Tinker kind (operation, resource, ...) when it has one. */
+const spanKey = (span: z.infer<typeof Span>) => {
+  const kind = span.attributes?.find((one) => one.key === "tinker.kind")?.value.stringValue;
+  return "span " + (span.name ?? "?") + (kind ? " " + kind : "");
+};
+
+/** Counts one telemetry body's records; a body that does not read is counted as such. */
+const tallyBody = (text: string) => {
+  const body = TelemetryBody.safeParse(parsed(text));
+  if (!body.success) {
+    count("telemetry unread");
+    return;
+  }
+
+  for (const span of body.data.traces) tallyOne(spanKey(span), spanMs(span));
+  for (const line of body.data.logs) tallyOne("log " + (line.msg ?? "?").slice(0, 100), 0);
+};
+
+/** The 15 biggest of a tally: records, records a second over `seconds`, and the spans' summed ms. */
+const topOf = (tally: Tally, seconds: number) =>
+  [...tally.entries()]
+    .sort((a, b) => b[1].records - a[1].records)
+    .slice(0, 15)
+    .map(([name, one]) => ({
+      name,
+      records: one.records,
+      perSecond: Math.round((one.records / Math.max(seconds, 0.001)) * 10) / 10,
+      ms: Math.round(one.ms),
+    }));
+
+const recordsOf = (tally: Tally) => [...tally.values()].reduce((sum, one) => sum + one.records, 0);
 
 /** A socket to the server with the public origin: Bun's WebSocket takes headers, which the DOM's type does not say. */
 const upstreamOf = (path: string) => {
@@ -302,6 +378,7 @@ const relay = () =>
 
       if (request.method === "POST" && url.pathname === "/api/telemetry") {
         count("telemetry kept here");
+        tallyBody(await request.text());
         return new Response(null, { status: 202 });
       }
 
@@ -411,6 +488,8 @@ type Step = {
   longTasks: number[];
   shiftSources: z.infer<typeof Source>[];
   events: Event[];
+  /** The page's telemetry the relay took during the step (a tab sends every 5 s, so some of it lands in the next). */
+  telemetry: { records: number; top: ReturnType<typeof topOf> };
 };
 
 const viewports = {
@@ -516,6 +595,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   const step = async (name: string, run: () => Promise<string>) => {
     await read();
     events = [];
+    tallies.step = new Map();
     const started = Date.now();
     let note = "";
     let ok = true;
@@ -546,6 +626,10 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       // the biggest shifts' nodes, and how far each moved (dy) or grew (dh)
       shiftSources: perf.sources.sort((a, b) => b.value - a.value).slice(0, 6),
       events,
+      telemetry: {
+        records: recordsOf(tallies.step),
+        top: topOf(tallies.step, (Date.now() - started) / 1000),
+      },
     });
     console.error(view, name, ok ? "ok" : "FAILED", note);
   };
@@ -987,6 +1071,7 @@ const report: {
   at: string;
   base: string;
   relay: Record<string, number>;
+  telemetry: { records: number; seconds: number; top: ReturnType<typeof topOf> };
   dropped: string[];
   failed: string[];
   views: Record<string, Awaited<ReturnType<typeof sweep>>>;
@@ -994,6 +1079,7 @@ const report: {
   at: new Date().toISOString(),
   base: direct ? "(direct, no relay)" : "(through the relay, from SWEEP_URL or the bench config)",
   relay: {},
+  telemetry: { records: 0, seconds: 0, top: [] },
   dropped: [],
   failed: [],
   views: {},
@@ -1025,6 +1111,8 @@ try {
   await browser.close().catch(() => undefined);
 
   report.relay = Object.fromEntries(relayed);
+  const seconds = (Date.now() - Date.parse(report.at)) / 1000;
+  report.telemetry = { records: recordsOf(tallies.run), seconds, top: topOf(tallies.run, seconds) };
   report.dropped = dropped;
   report.failed = Object.values(report.views).flatMap((one) =>
     one.steps
