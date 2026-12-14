@@ -1,7 +1,6 @@
 import { capsule, data, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 
 // The tab's link to Mission, for the connection bar (connection-bar.tsx; the human: "We'll need page for offline and
@@ -76,6 +75,12 @@ const status = data<Status>({
   eq: (a, b) => JSON.stringify(a) === JSON.stringify(b),
 });
 
+/**
+ * How many times the link came back. A read that failed while it was down reads again at the next (its key holds
+ * this count: src/chats/brief-more.tsx). Read only; the start hook's look writes it.
+ */
+export const linkRounds = data({ label: "connection.linkRounds", initial: 0 });
+
 /** Goes up at each Retry now, so the tab looks again at once. */
 const nudge = data({ label: "connection.nudge", initial: 0 });
 
@@ -98,14 +103,27 @@ const setOnline = operation({
 /** What the live data says now: a stream down ("link" fault), and Paseo out of reach. */
 const seenNow = z.object({ link: z.boolean(), paseo: z.boolean() });
 
-/** Since when the link and Paseo are down; a link back up forgets the probe. */
+/** The link up now, and since when it was down before (or never): up after down is one more return. */
+const countBack = operation({
+  label: "connection.countBack",
+  input: z.object({ link: z.boolean(), since: z.nullable(z.number()) }),
+  depends: { rounds: linkRounds.controller },
+  run: ({ rounds }, { input }) => {
+    if (!input.link && input.since !== null) rounds.update((n) => n + 1);
+    return rounds.get();
+  },
+});
+
+/** Since when the link and Paseo are down; a link back up forgets the probe, and counts one more return. */
 const mark = operation({
   label: "connection.mark",
   input: seenNow,
-  depends: { facts: facts.controller },
-  run: ({ facts }, { input: { link, paseo }, clock }) => {
+  depends: { facts: facts.controller, countBack },
+  run: ({ facts, countBack }, { input: { link, paseo }, clock }) => {
     const now = clock.currentTimeMillis();
     const was = facts.get();
+    countBack.run({ input: { link, since: was.linkSince } });
+
     const next: Facts = {
       ...was,
       linkSince: link ? (was.linkSince ?? now) : null,
@@ -260,9 +278,12 @@ export const connection = capsule({
       const bell = new EventTarget();
 
       // The live data's cells as the hook reads them: an operation's own read of a remote cell can lag its watch.
-      const faults = [load(board.live.faults, why), load(bridge.live.faults, why)];
+      // The link is down while Paseo's reach has a link fault: a plain key, its stream opens with the tab and stays,
+      // so its fault clears as soon as the socket is back. A keyed part's link fault outlives its last reader (no
+      // stream asks for it again), so a screen that went while the link was down would keep the bar up for good.
+      const faults = load(bridge.live.faults, why);
       const reach = load(bridge.live.reach, why);
-      for (const cell of [...faults, reach, load(nudge, why)]) {
+      for (const cell of [faults, reach, load(nudge, why)]) {
         const stop = cell.watch(() => bell.dispatchEvent(new Event("ring")));
         closing.addEventListener("abort", stop, { once: true });
       }
@@ -280,28 +301,35 @@ export const connection = capsule({
       await run(setOnline, { input: globalThis.navigator?.onLine ?? true }, why);
 
       // The loop runs after the start, until the scope closes.
-      void Promise.resolve().then(async () => {
-        while (!closing.aborted) {
-          // the wait ends at the next ring, or when the time a look named is up; the other one goes
-          const lap = new AbortController();
-          const woke = new Promise<void>((go) => {
-            bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
-          });
+      void Promise.resolve()
+        .then(async () => {
+          while (!closing.aborted) {
+            // the wait ends at the next ring, or when the time a look named is up; the other one goes
+            const lap = new AbortController();
+            const woke = new Promise<void>((go) => {
+              bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
+            });
 
-          const link = faults.some((cell) => Object.values(cell.get()).some((one) => one?.fault === "link"));
-          const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
-          if (seen.probe) {
+            const link = faults.get().reach?.fault === "link";
+            const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
+            if (seen.probe) {
+              lap.abort();
+              await run(probe, {}, why).catch(() => undefined);
+              continue;
+            }
+
+            const up =
+              seen.wait === null
+                ? []
+                : [clock.sleep(seen.wait, AbortSignal.any([closing, lap.signal]))];
+            await Promise.race([woke, ...up]).catch(() => undefined);
             lap.abort();
-            await run(probe, {}, why).catch(() => undefined);
-            continue;
           }
-
-          const up = seen.wait === null ? [] : [clock.sleep(seen.wait, AbortSignal.any([closing, lap.signal]))];
-          await Promise.race([woke, ...up]).catch(() => undefined);
-          lap.abort();
-        }
-      }).catch(() => undefined);
-      closing.addEventListener("abort", () => bell.dispatchEvent(new Event("ring")), { once: true });
+        })
+        .catch(() => undefined);
+      closing.addEventListener("abort", () => bell.dispatchEvent(new Event("ring")), {
+        once: true,
+      });
       return done;
     },
   },

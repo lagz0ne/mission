@@ -4,9 +4,12 @@ import { makeTestClock, memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
-import { daemonReach } from "@/paseo/contract";
+import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
-import { connection, type Probe } from "@/shell/connection";
+import { daemonReach } from "@/paseo/contract";
+import { connection, linkRounds, type Probe } from "@/shell/connection";
+
+import { wsClient, wsServer } from "./support/ws";
 
 // The connection bar's state (src/shell/connection.ts; the human: "We'll need page for offline and reconnecting for
 // pwa"). It follows the browser's online and offline events, the live data's link faults and Paseo's reach, waits out
@@ -136,13 +139,19 @@ test("a settled trouble names no wait: the tab looks again only at the next chan
   await pass(0);
   await pass(2_000);
   expect(status()).toEqual({ kind: "paseo" });
-  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({ wait: null, probe: false });
+  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({
+    wait: null,
+    probe: false,
+  });
 
   // offline, settled
   goOffline();
   await pass(2_000);
   expect(status()).toEqual({ kind: "offline", since: null });
-  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({ wait: null, probe: false });
+  expect(tab.run(connection.look, { input: { link: false, paseo: true } })).toEqual({
+    wait: null,
+    probe: false,
+  });
   goOnline();
 
   // signed out, settled
@@ -151,7 +160,10 @@ test("a settled trouble names no wait: the tab looks again only at the next chan
   await pass(0);
   await pass(2_000);
   expect(status()).toEqual({ kind: "signed-out" });
-  expect(tab.run(connection.look, { input: { link: true, paseo: true } })).toEqual({ wait: null, probe: false });
+  expect(tab.run(connection.look, { input: { link: true, paseo: true } })).toEqual({
+    wait: null,
+    probe: false,
+  });
 
   tab.controller(answer).set("ok");
   await tab.close();
@@ -174,7 +186,12 @@ test("a check in flight: the bar names no past check time, and a tap during it i
   tab.controller(holds).set(false);
   held.release();
   await pass(0);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "trouble", next: first + 15_000 });
+  expect(status()).toEqual({
+    kind: "reconnecting",
+    since: start,
+    server: "trouble",
+    next: first + 15_000,
+  });
   await pass(15_000);
   expect(tab.controller(asked).get()).toBe(2);
 
@@ -207,7 +224,12 @@ test("the link lost: reconnecting since then; the worker's probe says how the se
   // a lasting fault: the probe runs at once; the page loads, so the server itself has trouble; the next check in 30 s
   await pass(2_000);
   const first = start + 2_000;
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "trouble", next: first + 30_000 });
+  expect(status()).toEqual({
+    kind: "reconnecting",
+    since: start,
+    server: "trouble",
+    next: first + 30_000,
+  });
   expect(tab.controller(asked).get()).toBe(1);
 
   // Retry now 15 s on: the check runs at once (the socket is left alone); it finds nothing that answers
@@ -217,13 +239,23 @@ test("the link lost: reconnecting since then; the worker's probe says how the se
   expect(tab.run(connection.retry)).toEqual({ at: first + 15_000 });
   await pass(0);
   expect(tab.controller(asked).get()).toBe(2);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "down", next: first + 45_000 });
+  expect(status()).toEqual({
+    kind: "reconnecting",
+    since: start,
+    server: "down",
+    next: first + 45_000,
+  });
 
   // a second tap at once: the check waits for its 15 s, and the bar says when
   expect(tab.run(connection.retry)).toEqual({ at: first + 30_000 });
   await pass(0);
   expect(tab.controller(asked).get()).toBe(2);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "down", next: first + 30_000 });
+  expect(status()).toEqual({
+    kind: "reconnecting",
+    since: start,
+    server: "down",
+    next: first + 30_000,
+  });
   await pass(15_000);
   expect(tab.controller(asked).get()).toBe(3);
 
@@ -255,3 +287,64 @@ test("the link lost: reconnecting since then; the worker's probe says how the se
 
   await tab.close();
 });
+
+test("the link back: a link fault left on a part no one reads now does not keep the bar up, and the tab counts the link's return", async () => {
+  const mission: Mission = {
+    project: "mission",
+    slug: "app",
+    legs: [{ leg: "build", state: "now", text: "build", since: "2026-12-11T10:00:00Z" }],
+    state: "now",
+    last: "2026-12-11T12:00:00Z",
+    focus: { leg: "build", text: "build", more: 0 },
+  };
+  const transport = wsServer.server({ path: "/rpc", services: [board.live, bridge.live] });
+  const server = await createScope({
+    capsules: [board.live({ serve: true }), bridge.live({ serve: true }), transport],
+  }).ready;
+  server.controller(missions).set(mission);
+  const door = server.resolve(transport);
+  // the socket's door: it closes (every socket with it) and opens again on the same port, as a network that comes back
+  const open = (port: number) =>
+    Bun.serve({
+      port,
+      idleTimeout: 0,
+      websocket: door.websocket,
+      fetch: (request, bun) =>
+        door.upgrade(request, server, bun) ?? new Response(null, { status: 404 }),
+    });
+  const first = open(0);
+  const port = first.port;
+  if (port === undefined) throw new Error("no port");
+  const tab = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      wsClient.client({ url: `ws://localhost:${port}/rpc` }),
+      board.live({ read: wsClient.client }),
+      bridge.live({ read: wsClient.client }),
+      probes(),
+      connection({ probe: probes.ask }),
+    ],
+  }).ready;
+  const status = () => tab.resolve(connection.status).get();
+
+  // a screen reads one mission (a keyed part)
+  const read = tab.resolve(board.live.missions.of({ project: "mission", slug: "app" }));
+  const leave = read.watch(() => undefined);
+  await expect.poll(() => read.get()?.slug).toBe("app");
+  expect(tab.resolve(linkRounds)).toBe(0);
+
+  // the link goes; the bar says so once past its blip; the screen that read the mission goes while it is down
+  await first.stop(true);
+  await expect.poll(() => status().kind, { timeout: 10_000 }).toBe("reconnecting");
+  leave();
+
+  // the link comes back: no one reads that part, so its link fault stays; the bar clears all the same
+  const again = open(port);
+  await expect.poll(() => status().kind, { timeout: 15_000 }).not.toBe("reconnecting");
+  expect(["back", "well"]).toContain(status().kind);
+  expect(tab.resolve(linkRounds)).toBe(1);
+
+  await tab.close();
+  await again.stop(true);
+  await server.close();
+}, 30_000);
