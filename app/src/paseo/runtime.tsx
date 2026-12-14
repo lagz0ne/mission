@@ -4,7 +4,7 @@ import * as sdkClient from "@getpaseo/plugin/client";
 import * as sdkHost from "@getpaseo/plugin/client/host";
 import * as query from "@tanstack/react-query";
 import { CatchBoundary, type ErrorComponentProps } from "@tanstack/react-router";
-import { useData } from "@tinkered/react";
+import { useData, useResource } from "@tinkered/react";
 import { Bot, Folder } from "lucide-react";
 import { DynamicIcon, iconNames } from "lucide-react/dynamic";
 import * as React from "react";
@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { dark } from "@/shell/state";
 
+import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
 
 // The plugin runtime: this file and all it imports load when the first plugin starts, never at start.
@@ -129,6 +130,77 @@ function ModalContent({ children, style, contentContainerStyle, scrollable = tru
 }
 
 const Modal = Object.assign(ModalRoot, { Content: ModalContent });
+
+/** A react-native part's props, as Mission dresses them: its style may be a function of its state (Pressable). */
+type PartProps = { style?: unknown; contentContainerStyle?: unknown };
+
+/** One react-native part in Mission's look (look.ts `dress`): its style, and a ScrollView's content style. */
+function Dressed({
+  part: Part,
+  kind,
+  style,
+  contentContainerStyle,
+  ...props
+}: PartProps & { part: React.ComponentType<PartProps>; kind: Kind }) {
+  const look = useResource(dress);
+  const restyled =
+    typeof style === "function"
+      ? (state: unknown) => look.restyle(rnw.StyleSheet.flatten(style(state)) ?? {}, kind)
+      : look.restyle(rnw.StyleSheet.flatten(style) ?? {}, kind);
+  const content =
+    contentContainerStyle === undefined
+      ? undefined
+      : look.restyle(rnw.StyleSheet.flatten(contentContainerStyle) ?? {}, "none");
+  return <Part {...props} style={restyled} contentContainerStyle={content} />;
+}
+
+function DressedView(props: PartProps) {
+  return <Dressed part={rnw.View} kind="none" {...props} />;
+}
+
+function DressedPressable(props: PartProps) {
+  return <Dressed part={rnw.Pressable} kind="none" {...props} />;
+}
+
+function DressedScrollView(props: PartProps) {
+  return <Dressed part={rnw.ScrollView} kind="none" {...props} />;
+}
+
+function DressedTouchableOpacity(props: PartProps) {
+  return <Dressed part={rnw.TouchableOpacity} kind="none" {...props} />;
+}
+
+function DressedTouchableHighlight(props: PartProps) {
+  return <Dressed part={rnw.TouchableHighlight} kind="none" {...props} />;
+}
+
+function DressedTextInput(props: PartProps) {
+  return <Dressed part={rnw.TextInput} kind="root" {...props} />;
+}
+
+/** Inside a text: a text in it inherits its font. */
+const InText = React.createContext(false);
+
+/** Text in Mission's look: only the outer text gets Mission's sans; text inside text inherits it. */
+function DressedText(props: PartProps) {
+  const nested = React.use(InText);
+  return (
+    <InText.Provider value>
+      <Dressed part={rnw.Text} kind={nested ? "nested" : "root"} {...props} />
+    </InText.Provider>
+  );
+}
+
+/** The react-native parts a plugin draws with, in Mission's look: the host hands these out for react-native-web's own. */
+export const dressed = {
+  View: DressedView,
+  Pressable: DressedPressable,
+  ScrollView: DressedScrollView,
+  TouchableOpacity: DressedTouchableOpacity,
+  TouchableHighlight: DressedTouchableHighlight,
+  TextInput: DressedTextInput,
+  Text: DressedText,
+};
 
 function StreamedText({ text, style }: { text: string; style?: unknown }) {
   return <rnw.Text style={style}>{text}</rnw.Text>;
@@ -382,7 +454,8 @@ export function PluginFrame({ installation, children }: FrameProps) {
         colors: {
           surface0: css.getPropertyValue("--background").trim(),
           surface1: css.getPropertyValue("--card").trim(),
-          surface2: css.getPropertyValue("--muted").trim(),
+          // A plugin fills its tiles, table heads and quiet buttons with surface2: Mission's ground, lighter than --muted.
+          surface2: css.getPropertyValue("--background").trim(),
           border: css.getPropertyValue("--border").trim(),
           foreground: css.getPropertyValue("--foreground").trim(),
           foregroundMuted: css.getPropertyValue("--muted-foreground").trim(),

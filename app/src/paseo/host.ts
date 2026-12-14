@@ -71,14 +71,20 @@ export const host = resource({
     // One snapshot object, so a plugin's selector sees no change and draws nothing again.
     const empty = { workspaces: [], agents: [], projects: [], terminals: [] };
 
-    // react-native for a plugin: react-native-web, copied by property, less `default` and `PushNotificationIOS`.
+    // react-native for a plugin: react-native-web, copied by property, less `default` and `PushNotificationIOS`;
+    // the parts it draws with are in Mission's look (runtime.tsx `dressed`).
     const native = Object.defineProperties(
       {},
-      Object.fromEntries(
-        Object.entries(Object.getOwnPropertyDescriptors(rt.libs.rnw)).filter(
-          ([key]) => key !== "default" && key !== "PushNotificationIOS",
+      {
+        ...Object.fromEntries(
+          Object.entries(Object.getOwnPropertyDescriptors(rt.libs.rnw)).filter(
+            ([key]) => key !== "default" && key !== "PushNotificationIOS",
+          ),
         ),
-      ),
+        ...Object.fromEntries(
+          Object.entries(rt.dressed).map(([key, value]) => [key, { value, enumerable: true }]),
+        ),
+      },
     );
 
     const text = z.custom<PluginText>(

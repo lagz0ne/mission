@@ -12,5 +12,12 @@ declare module "react-native-web" {
     children?: ReactNode;
   }>;
   export const FlatList: unknown;
-  export const TextInput: unknown;
+
+  /** A part as a plugin gets it: its style may be a function of its state (Pressable). */
+  type Part = ComponentType<{ style?: Style; contentContainerStyle?: Style; children?: ReactNode }>;
+  export const TextInput: Part;
+  export const Pressable: Part;
+  export const TouchableOpacity: Part;
+  export const TouchableHighlight: Part;
+  export const StyleSheet: { flatten(style: Style): Record<string, unknown> | undefined };
 }

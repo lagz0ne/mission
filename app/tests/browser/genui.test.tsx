@@ -142,6 +142,45 @@ test("the Generative UI plugin draws a reply's ui block, as it streams and once 
   await chat.close();
 });
 
+// Mission's look (paseo/look.ts): the plugin draws with its own corners and the system font; in Mission each corner is
+// --radius, but a circle stays round, text gets Mission's sans, monospace gets Mission's mono, text inside text inherits.
+const looks = [
+  "A look.",
+  "",
+  `${fence}ui`,
+  'Card("Looks", [Text("Plain **and bold**"), Steps([{title: "One", status: "done"}]), Code("let a = 1", "js"), Button("Go")])',
+  fence,
+].join("\n");
+
+test("a ui block takes Mission's look: one corner, a step's number stays round, Mission's fonts, text in text inherits", async () => {
+  const chat = await open(true);
+  chat.write(reply("complete", looks));
+  await expect.poll(() => buttons(chat.host)).toEqual(expect.arrayContaining(["Go"]));
+
+  const all = [...chat.host.querySelectorAll<HTMLElement>("*")];
+  const corners = all.map((one) => one.style.borderTopLeftRadius).filter(Boolean);
+  expect(corners).toContain("var(--radius)");
+  expect(corners.filter((one) => one !== "var(--radius)")).toEqual(
+    all
+      .filter((one) => one.style.borderTopLeftRadius.endsWith("px"))
+      .filter((one) => parseFloat(one.style.borderTopLeftRadius) * 2 >= one.offsetWidth - 1)
+      .map((one) => one.style.borderTopLeftRadius),
+  );
+
+  const fonts = all.map((one) => one.style.fontFamily);
+  expect(fonts).toContain("var(--font-sans)");
+  expect(fonts).toContain("var(--font-mono)");
+  expect(fonts).not.toContain("monospace");
+  const nestedSans = all.filter(
+    (one) =>
+      one.style.fontFamily === "var(--font-sans)" &&
+      one.parentElement?.closest<HTMLElement>("[style*=font-family]") !== null,
+  );
+  expect(nestedSans.map((one) => one.textContent)).toEqual([]);
+
+  await chat.close();
+});
+
 test("with the plugin off in this tab, a ui reply shows as text and says where to turn it on", async () => {
   const chat = await open(false);
   chat.write(reply("complete", said));
