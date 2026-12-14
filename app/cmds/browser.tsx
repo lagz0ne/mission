@@ -9,6 +9,7 @@ import { abortReasons } from "~/components/errors";
 import { telemetry } from "~/components/telemetry";
 
 import { board } from "@/board";
+import { menus } from "@/board/order";
 import { inspect } from "@/inspect";
 import { inspectBook } from "@/inspect/book";
 import { paseo } from "@/paseo";
@@ -56,7 +57,10 @@ const app = createScope({
         : {},
     }),
     board.api({ remote: ws.client }),
-    // The frame: the project shown, the theme, the progress panel and the last chat.
+    // The missions menu's order, live from the server, which keeps it; a move sets it there (src/board/order.ts).
+    menus.live({ read: ws.client }),
+    menus.api({ remote: ws.client }),
+    // The frame: the project shown, the theme and the last chat.
     shell({ store: localStorage }),
     // Paseo through the server: its agents live, and its calls.
     bridge.live({

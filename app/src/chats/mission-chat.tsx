@@ -16,6 +16,7 @@ import { answered } from "@/board/answer";
 import { Answer, AskText } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
+import { groupsOf } from "@/board/order";
 import { AdminFailed, NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Tip } from "@/components/tip";
@@ -41,7 +42,7 @@ import { TopBar } from "@/shell/top-bar";
 import { Admin } from "./admin";
 import { Bar } from "./bar";
 import { BriefMore } from "./brief-more";
-import { olderOf, pagesOf } from "./pages";
+import { MenuGroups } from "./menu-groups";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
@@ -587,16 +588,14 @@ const folds = {
  * 12-13: "I also don't need the home screen, the current menu is fine"): the active ones, then the older ones a tap
  * away at its end; at its foot only the settings.
  */
-function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
+function Menu({ lead }: { lead: string }) {
   const swiper = useResource(swipe);
   const fold = useData(menu);
   const pick = useRun(setMenu);
   const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
-  const hidden = useData(olderOf({}));
-  const wide = useData(older);
+  const groups = useData(groupsOf({}));
+  const row = (project: string, slug: string) => <MissionRow project={project} slug={slug} grouped />;
 
-  // the older ones, when shown, come last (pages.ts): the row that folds them sits above them
-  const active = pages.length - (wide ? hidden : 0);
   return (
     <nav
       data-under
@@ -635,15 +634,14 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
           <NewMission />
         </span>
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto">
-        {pages.slice(0, active).map((one) => (
-          <MissionRow key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
-        ))}
-        <OlderRow hidden={hidden} />
-        {pages.slice(active).map((one) => (
-          <MissionRow key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
-        ))}
-      </ul>
+      {/* in groups by project, each mission at its place (menu-groups.tsx); the older ones, when shown, under their row */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <MenuGroups groups={groups.active} all={groups.all} row={row} />
+        <ul>
+          <OlderRow hidden={groups.hidden} />
+        </ul>
+        <MenuGroups groups={groups.older} all={groups.all} row={row} />
+      </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
       {/* the foot: only the settings (the human, 12-13: "the footer of mission list, remove those are not needed"); wide, the Rail has them */}
@@ -696,7 +694,6 @@ function OlderRow({ hidden }: { hidden: number }) {
 
 /** A mission's screen, the missions menu beside it (under it on a phone). */
 function Paged({ lead, children }: { lead: string; children: ReactNode }) {
-  const pages = useData(pagesOf({}));
   const widths = useData(panes);
 
   return (
@@ -709,7 +706,7 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
       }}
       className="flex min-h-0 flex-1"
     >
-      <Menu pages={pages} lead={lead} />
+      <Menu lead={lead} />
       <Strip lead={lead}>{children}</Strip>
     </div>
   );

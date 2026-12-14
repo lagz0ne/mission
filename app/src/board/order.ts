@@ -64,27 +64,43 @@ const all = board.live.missions.where({});
 
 /**
  * The menu's groups: the active missions in theirs (a step in the tab's active days, Settings), then, when the older
- * ones are shown, theirs under the older row. A group with none is left out.
+ * ones are shown, theirs under the older row. A group with none is left out. `all`: every group with every mission
+ * not retired, the order a move counts in; `pages`: the missions in the menu's order, as a swipe goes through them.
  */
+export const menuOf = resource({
+  label: "board.order.menu",
+  depends: { ordered },
+  factory: ({ ordered }) => ({
+    of: (missions: readonly Mission[], kept: MenuOrder, days: number, wide: boolean) => {
+      const newest = Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
+      const since = new Date(newest - days * 86_400_000).toISOString();
+      const fresh = new Set(missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`));
+      const groups = ordered.groups(missions, kept);
+
+      const active = groups
+        .map((one) => ({ ...one, missions: one.missions.filter((slug) => fresh.has(`${one.project}/${slug}`)) }))
+        .filter((one) => one.missions.length > 0);
+      const quiet = groups
+        .map((one) => ({ ...one, missions: one.missions.filter((slug) => !fresh.has(`${one.project}/${slug}`)) }))
+        .filter((one) => one.missions.length > 0);
+      const shown = [...active, ...(wide ? quiet : [])];
+      return {
+        active,
+        older: wide ? quiet : [],
+        hidden: quiet.reduce((sum, one) => sum + one.missions.length, 0),
+        all: groups,
+        pages: shown.flatMap((one) => one.missions.map((slug) => ({ project: one.project, slug }))),
+      };
+    },
+  }),
+});
+
+/** The menu's groups, live (menuOf). */
 export const groupsOf = resource({
   label: "board.order.groups",
   config: {},
-  depends: { rows: all, kept: orderLive.order, days: activeDays, wide: older, ordered },
-  factory: ({ rows, kept, days, wide, ordered }) => {
-    const missions = [...rows.get()];
-    const newest = Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
-    const since = new Date(newest - days * 86_400_000).toISOString();
-    const fresh = new Set(missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`));
-    const groups = ordered.groups(missions, kept.get());
-
-    const active = groups
-      .map((one) => ({ ...one, missions: one.missions.filter((slug) => fresh.has(`${one.project}/${slug}`)) }))
-      .filter((one) => one.missions.length > 0);
-    const quiet = groups
-      .map((one) => ({ ...one, missions: one.missions.filter((slug) => !fresh.has(`${one.project}/${slug}`)) }))
-      .filter((one) => one.missions.length > 0);
-    return { active, older: wide ? quiet : [], hidden: quiet.reduce((sum, one) => sum + one.missions.length, 0) };
-  },
+  depends: { rows: all, kept: orderLive.order, days: activeDays, wide: older, menu: menuOf },
+  factory: ({ rows, kept, days, wide, menu }) => menu.of([...rows.get()], kept.get(), days, wide),
 });
 
 /** A mission to a place in its project (0 is the top; past the end is the end). The server keeps the new order. */

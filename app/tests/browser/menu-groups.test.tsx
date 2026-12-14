@@ -26,7 +26,17 @@ const mission = (project: string, slug: string): Mission => ({
 /** The menu's groups as the tab reads them, each row the mission's slug. */
 function Shown() {
   const groups = useData(groupsOf({}));
-  return <MenuGroups groups={groups.active} row={(project, slug) => <a href={`/m/${project}/${slug}`}>{slug}</a>} />;
+  return (
+    <MenuGroups
+      groups={groups.active}
+      all={groups.all}
+      row={(project, slug) => (
+        <li data-mission={`${project}/${slug}`}>
+          <a href={`/m/${project}/${slug}`}>{slug}</a>
+        </li>
+      )}
+    />
+  );
 }
 
 /** A server with alpha's two missions and gamma's one, its order in memory, and the menu drawn in a tab. */
@@ -85,7 +95,7 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   const { element, close } = await open();
   const projects = () => [...element.querySelectorAll("[data-group-of]")].map((one) => one.getAttribute("data-group-of"));
   const items = (project: string) =>
-    [...element.querySelectorAll(`[data-group-of='${project}'] [data-item]`)].map((one) => one.getAttribute("data-item"));
+    [...element.querySelectorAll(`[data-group-of='${project}'] [data-mission]`)].map((one) => one.getAttribute("data-mission")?.split("/")[1]);
   const at = (selector: string) => element.querySelector(selector) ?? document.body;
   const key = (selector: string, name: string) =>
     act(async () => void at(selector).dispatchEvent(new KeyboardEvent("keydown", { key: name, altKey: true, shiftKey: true, bubbles: true })));
@@ -106,16 +116,25 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   expect(items("alpha")).toEqual(["a", "b"]);
   expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha2");
 
-  // Alt+Shift+↑ on b: it goes over a, and stays there
-  await key("[data-item='b']", "ArrowUp");
+  // Alt+Shift+↑ on b: it goes over a, and stays there; both glide to their places (side-motion), no jump
+  const animated: string[] = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (this: Element, ...args: Parameters<Element["animate"]>) {
+    animated.push(this.getAttribute("data-mission")?.split("/")[1] ?? this.getAttribute("data-group-of") ?? "");
+    return animate.apply(this, args);
+  };
+
+  await key("[data-mission='alpha/b']", "ArrowUp");
   await expect.poll(() => items("alpha")).toEqual(["b", "a"]);
+  await expect.poll(() => animated).toEqual(expect.arrayContaining(["a", "b"]));
+  Element.prototype.animate = animate;
 
   // a drag of b onto the lower half of a: under it again
-  await drag("[data-item='b']", "[data-item='a']", true);
+  await drag("[data-mission='alpha/b']", "[data-mission='alpha/a']", true);
   await expect.poll(() => items("alpha")).toEqual(["a", "b"]);
 
   // a mission dropped on another project's row stays where it is
-  await drag("[data-item='a']", "[data-item='z']", false);
+  await drag("[data-mission='alpha/a']", "[data-mission='gamma/z']", false);
   expect(items("alpha")).toEqual(["a", "b"]);
   expect(items("gamma")).toEqual(["z"]);
 

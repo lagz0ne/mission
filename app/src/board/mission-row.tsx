@@ -134,7 +134,17 @@ const whole = "truncate after:absolute after:inset-0 hover:underline";
  * The mission's key, a link that opens its screen, after its lead's state as a dot. Its
  * lead is the agent labelled as this mission's lead, the newest first. Paseo down: no dot.
  */
-function Key({ project, slug, quiet }: { project: string; slug: string; quiet: boolean }) {
+function Key({
+  project,
+  slug,
+  quiet,
+  grouped,
+}: {
+  project: string;
+  slug: string;
+  quiet: boolean;
+  grouped: boolean;
+}) {
   const lead = useData(agents, (list) => {
     const one = list.find(
       (agent) =>
@@ -147,7 +157,8 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
   const [id = "", status = ""] = lead.split(" ");
   const name = (
     <>
-      <span className="text-muted-foreground">{project}/</span>
+      {/* under its project's name in the menu's groups, the project is said, not shown */}
+      <span className={cn("text-muted-foreground", grouped && "sr-only")}>{project}/</span>
       <span className={cn("font-medium", quiet && "font-normal")}>{slug}</span>
     </>
   );
@@ -162,13 +173,13 @@ function Key({ project, slug, quiet }: { project: string; slug: string; quiet: b
   );
 }
 
-type RowProps = { project: string; slug: string };
+type RowProps = { project: string; slug: string; grouped?: boolean };
 
 /**
  * One mission in the missions menu: its key and its road, then the leg that matters, its line and its age, in two
  * lines. It reads its own mission, so it draws again only when that changes.
  */
-export const MissionRow = memo(function MissionRow({ project, slug }: RowProps) {
+export const MissionRow = memo(function MissionRow({ project, slug, grouped = false }: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
   if (!mission) return null;
 
@@ -187,7 +198,7 @@ export const MissionRow = memo(function MissionRow({ project, slug }: RowProps) 
   );
   const cells = (
     <>
-      <Key project={project} slug={slug} quiet={quiet} />
+      <Key project={project} slug={slug} quiet={quiet} grouped={grouped} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
       <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
         <Road mission={mission} />

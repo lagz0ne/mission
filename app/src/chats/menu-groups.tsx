@@ -1,104 +1,158 @@
-import { useRun } from "@tinkered/react";
-import { cn } from "cn";
-import type { ReactNode } from "react";
+import autoAnimate from "@formkit/auto-animate";
+import { resource } from "@tinkered/core";
+import { useResource, useRun } from "@tinkered/react";
+import { Fragment, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { type Group, moveMission, moveProject } from "@/board/order";
 
 // The missions menu in groups by project, each mission at a place that stays (the human, 12-14: "Categorized the menu
 // mission by project, static position and can change position"). As Slack's sidebar sections: a project's name over
 // its missions; a drag moves a mission in its project, or a project among the projects (a line shows where it lands),
-// and so does Alt+Shift+↑/↓ on a focused row or name. The server keeps the order (src/board/order.ts), every tab
-// follows. A drop of a mission onto another project's row is refused: a mission belongs to its project.
+// and so does Alt+Shift+↑/↓ on a focused line or name. The server keeps the order (src/board/order.ts), every tab
+// follows. A drop of a mission onto another project's line is refused: a mission belongs to its project.
+//
+// A line is the menu's own row (`row`, an li with data-mission="<project>/<slug>"): its list listens for the drag
+// and the keys of each line in it, so the row stays as the menu draws it. Its link is what the drag carries.
 
-/** Where a drop lands on a row, by the pointer's half: a line over it, or under it. */
+/**
+ * The rows glide to their new place, so the menu does not jump (the human, 12-14: "sidebar should also be animated
+ * when the item got update, so those won't be jittering"): a moved row slides, a new one fades in, a gone one fades
+ * out, and a row that grows pushes the next ones smoothly. FormKit's auto-animate (FLIP on the Web Animations API,
+ * transform and opacity only, so the compositor does it); 180 ms on the strong ease-in-out, as a move on the screen
+ * wants; a phone set to reduce motion gets none. Each list once: the WeakSet keeps a list from being watched twice.
+ * With it, what a drag or a key needs of a line: which it is, the half the pointer is over, and where it goes.
+ */
+const moves = resource({
+  label: "chats.menu.moves",
+  depends: {},
+  factory: () => {
+    const watched = new WeakSet<HTMLElement>();
+    return {
+      glide: (element: HTMLElement | null) => {
+        if (!element || watched.has(element)) return;
+
+        watched.add(element);
+        autoAnimate(element, { duration: 180, easing: "cubic-bezier(0.77, 0, 0.175, 1)" });
+      },
+      /** The line an event is on, and its slug. */
+      lineOf: (event: { target: EventTarget | null }) => {
+        const line = event.target instanceof Element ? event.target.closest("[data-mission]") : null;
+        return { line, slug: line?.getAttribute("data-mission")?.split("/").slice(1).join("/") ?? "" };
+      },
+      /** Marks the half of the line the pointer is over. */
+      mark: (line: Element, event: DragEvent) => {
+        const box = line.getBoundingClientRect();
+        line.setAttribute("data-drop", event.clientY < box.top + box.height / 2 ? "before" : "after");
+      },
+      /** Where a slug goes, past `target` (after it, or before), in the full list without it. */
+      place: (full: readonly string[], moved: string, target: string, after: boolean) =>
+        full.filter((one) => one !== moved).indexOf(target) + Number(after),
+    };
+  },
+});
+
+/** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
-  "data-[drop=before]:shadow-[inset_0_2px_0_var(--color-primary)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--color-primary)] data-dragging:opacity-40";
+  "[&_[data-drop=before]]:shadow-[inset_0_2px_0_var(--color-primary)] [&_[data-drop=after]]:shadow-[inset_0_-2px_0_var(--color-primary)] [&_[data-dragging]]:opacity-40";
 
-/** One mission's place in its group: a drag or Alt+Shift+↑/↓ moves it; the row itself is the menu's (`children`). */
-function MissionItem({
+/**
+ * One project's lines: a drag of a line onto another of its project, or Alt+Shift+↑/↓ on one, moves it. `shown`
+ * are the lines in this list, `full` the project's whole order (older ones too), which a move counts in.
+ */
+function ProjectLines({
   project,
-  slug,
-  list,
-  children,
+  shown,
+  full,
+  row,
 }: {
   project: string;
-  slug: string;
-  list: string[];
-  children: ReactNode;
+  shown: readonly string[];
+  full: readonly string[];
+  row: (project: string, slug: string) => ReactNode;
 }) {
   const move = useRun(moveMission);
+  const kit = useResource(moves);
   const kind = `application/x-mission.${project}`;
-  const at = list.indexOf(slug);
 
   return (
-    <li
-      data-item={slug}
-      draggable
+    <ul
+      ref={kit.glide}
       className={drops}
       onDragStart={(event) => {
+        const { line: on, slug } = kit.lineOf(event);
+        if (!on) return;
+
         event.stopPropagation();
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(kind, slug);
-        event.currentTarget.setAttribute("data-dragging", "");
+        on.setAttribute("data-dragging", "");
       }}
-      onDragEnd={(event) => event.currentTarget.removeAttribute("data-dragging")}
+      onDragEnd={(event) => kit.lineOf(event).line?.removeAttribute("data-dragging")}
       onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(kind)) return;
+        const { line: on } = kit.lineOf(event);
+        if (!on || !event.dataTransfer.types.includes(kind)) return;
 
         event.preventDefault();
         event.stopPropagation();
-        const box = event.currentTarget.getBoundingClientRect();
-        event.currentTarget.setAttribute("data-drop", event.clientY < box.top + box.height / 2 ? "before" : "after");
+        kit.mark(on, event);
       }}
-      onDragLeave={(event) => event.currentTarget.removeAttribute("data-drop")}
+      onDragLeave={(event) => kit.lineOf(event).line?.removeAttribute("data-drop")}
       onDrop={(event) => {
+        const { line: on, slug } = kit.lineOf(event);
         const moved = event.dataTransfer.getData(kind);
-        const after = event.currentTarget.getAttribute("data-drop") === "after";
-        event.currentTarget.removeAttribute("data-drop");
-        if (!moved || moved === slug) return;
+        const after = on?.getAttribute("data-drop") === "after";
+        on?.removeAttribute("data-drop");
+        if (!moved || !slug || moved === slug) return;
 
         event.preventDefault();
         event.stopPropagation();
-        const to = list.filter((one) => one !== moved).indexOf(slug) + Number(after);
-        move.run({ input: { project, slug: moved, to } });
+        move.run({ input: { project, slug: moved, to: kit.place(full, moved, slug, after) } });
       }}
-      onKeyDown={(event) => {
+      onKeyDown={(event: KeyboardEvent) => {
         const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
-        if (!by || !event.altKey || !event.shiftKey) return;
+        const { slug } = kit.lineOf(event);
+        const next = shown[shown.indexOf(slug) + by];
+        if (!by || !event.altKey || !event.shiftKey || !next) return;
 
         event.preventDefault();
-        move.run({ input: { project, slug, to: at + by } });
+        move.run({ input: { project, slug, to: kit.place(full, slug, next, by > 0) } });
       }}
     >
-      {children}
-    </li>
+      {shown.map((slug) => (
+        <Fragment key={slug}>{row(project, slug)}</Fragment>
+      ))}
+    </ul>
   );
 }
 
-/** One project: its name (a drag or Alt+Shift+↑/↓ on it moves the project) over its missions. */
+/** One project: its name (a drag or Alt+Shift+↑/↓ on it moves the project) over its lines. */
 function ProjectGroup({
   group,
+  full,
   projects,
+  allProjects,
   row,
 }: {
   group: Group;
-  projects: string[];
+  full: readonly string[];
+  projects: readonly string[];
+  allProjects: readonly string[];
   row: (project: string, slug: string) => ReactNode;
 }) {
   const lift = useRun(moveProject);
+  const kit = useResource(moves);
   const kind = "application/x-mission-project";
   const at = projects.indexOf(group.project);
 
   return (
     <li
       data-group-of={group.project}
-      className={cn("border-b", drops)}
+      className="border-b data-[drop=before]:shadow-[inset_0_2px_0_var(--color-primary)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--color-primary)]"
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes(kind)) return;
 
         event.preventDefault();
-        const box = event.currentTarget.getBoundingClientRect();
-        event.currentTarget.setAttribute("data-drop", event.clientY < box.top + box.height / 2 ? "before" : "after");
+        kit.mark(event.currentTarget, event);
       }}
       onDragLeave={(event) => event.currentTarget.removeAttribute("data-drop")}
       onDrop={(event) => {
@@ -108,54 +162,63 @@ function ProjectGroup({
         if (!moved || moved === group.project) return;
 
         event.preventDefault();
-        const to = projects.filter((one) => one !== moved).indexOf(group.project) + Number(after);
-        lift.run({ input: { project: moved, to } });
+        lift.run({ input: { project: moved, to: kit.place(allProjects, moved, group.project, after) } });
       }}
     >
       <h3
         data-project-head
         draggable
         tabIndex={0}
-        className="flex h-8 cursor-grab items-center gap-2 px-4 pt-2 font-mono text-xs text-muted-foreground outline-none select-none focus-visible:text-foreground active:cursor-grabbing"
+        className="flex h-8 cursor-grab items-center gap-2 border-b px-4 pt-1 font-mono text-xs text-muted-foreground outline-none select-none focus-visible:text-foreground active:cursor-grabbing"
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(kind, group.project);
         }}
         onKeyDown={(event) => {
           const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
-          if (!by || !event.altKey || !event.shiftKey) return;
+          const next = projects[at + by];
+          if (!by || !event.altKey || !event.shiftKey || !next) return;
 
           event.preventDefault();
-          lift.run({ input: { project: group.project, to: at + by } });
+          lift.run({ input: { project: group.project, to: kit.place(allProjects, group.project, next, by > 0) } });
         }}
       >
         <span className="min-w-0 flex-1 truncate">{group.project}</span>
         <span className="tabular-nums">{group.missions.length}</span>
       </h3>
-      <ol>
-        {group.missions.map((slug) => (
-          <MissionItem key={slug} project={group.project} slug={slug} list={group.missions}>
-            {row(group.project, slug)}
-          </MissionItem>
-        ))}
-      </ol>
+      <ProjectLines project={group.project} shown={group.missions} full={full} row={row} />
     </li>
   );
 }
 
-/** The menu's missions in their groups; `row` draws one mission's row, as the menu has it. */
+/**
+ * The menu's missions in their groups; `row` draws one mission's line, as the menu has it (an li with
+ * data-mission). `all` is every group with every mission not retired: a move counts places in it.
+ */
 export function MenuGroups({
   groups,
+  all,
   row,
 }: {
-  groups: Group[];
+  groups: readonly Group[];
+  all: readonly Group[];
   row: (project: string, slug: string) => ReactNode;
 }) {
+  const kit = useResource(moves);
   const projects = groups.map((one) => one.project);
+  const allProjects = all.map((one) => one.project);
+
   return (
-    <ol data-groups>
+    <ol data-groups ref={kit.glide}>
       {groups.map((group) => (
-        <ProjectGroup key={group.project} group={group} projects={projects} row={row} />
+        <ProjectGroup
+          key={group.project}
+          group={group}
+          full={all.find((one) => one.project === group.project)?.missions ?? group.missions}
+          projects={projects}
+          allProjects={allProjects}
+          row={row}
+        />
       ))}
     </ol>
   );

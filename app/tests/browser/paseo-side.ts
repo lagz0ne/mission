@@ -1,6 +1,7 @@
-import { type Capsule, createScope, type Scope } from "@tinkered/core";
+import { type Capsule, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 
+import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 
@@ -77,10 +78,23 @@ export function fakeLink(
 }
 
 /** The server's half: Paseo's bridge on `fake`, the services it serves, the preset of its link. */
+/** The server's menu order, in memory, as order.server.ts keeps it without a file (that one reads the disk). */
+const keptOrder = operation({
+  label: "test.side.order",
+  input: menuOrder,
+  depends: { kept: order.controller },
+  run: ({ kept }, { input }) => {
+    kept.set(input);
+    return input;
+  },
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
     capsules: [
+      menus.live({ serve: true }),
+      menus.api({ implement: { "order.set": keptOrder } }),
       side,
       bridge.api({
         implement: {
@@ -94,7 +108,7 @@ export function serverSide(fake: Link) {
       }),
       bridge.live({ serve: true }),
     ],
-    services: [bridge.api, bridge.live],
+    services: [bridge.api, bridge.live, menus.live, menus.api],
     presets: [preset(link, async () => fake)],
   };
 }
@@ -103,6 +117,8 @@ export function serverSide(fake: Link) {
 export const tabSide = () => [
   bridge.live({ read: memory.client }),
   bridge.api({ remote: memory.client }),
+  menus.live({ read: memory.client }),
+  menus.api({ remote: memory.client }),
 ];
 
 /**

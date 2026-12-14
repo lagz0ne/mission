@@ -391,7 +391,7 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
 
   // the menu is drawn under the chat all along, each line the mission's whole line, to its screen
   const rows = () => [...menu.querySelectorAll("li[data-mission]")].map((one) => one.getAttribute("data-mission"));
-  await expect.poll(rows).toEqual(["mission/asks", "mission/app", "mission/old"]);
+  await expect.poll(rows).toEqual(["mission/app", "mission/asks", "mission/old"]);
   const old = menu.querySelector("[data-mission='mission/old'] a");
   const screen = strip.querySelector("h1");
   if (!(old instanceof HTMLAnchorElement) || !(screen instanceof HTMLElement)) throw new Error("no line or title");
@@ -435,7 +435,7 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
 test("the missions menu marks the open mission, and the mark follows a tap on another", async () => {
   const { element, router, close } = await open("/m/mission/app");
   const marked = () =>
-    [...element.querySelectorAll("[aria-label='Missions menu'] li:has(a[aria-current='page'])")].map(
+    [...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]:has(a[aria-current='page'])")].map(
       (one) => one.getAttribute("data-mission"),
     );
 
@@ -501,22 +501,24 @@ test("the menu shows the active missions; the older ones fold out at its end, un
   const menu = element.querySelector("[aria-label='Missions menu']");
   if (!menu) throw new Error("no menu");
   const lines = () =>
-    [...menu.querySelectorAll("li")].map((one) => one.getAttribute("data-mission") ?? one.textContent);
+    [...menu.querySelectorAll("li[data-mission], li:has(> button[aria-expanded])")].map(
+      (one) => one.getAttribute("data-mission") ?? one.textContent,
+    );
 
-  await expect.poll(lines, { timeout: 10_000 }).toEqual(["mission/asks", "mission/app", "mission/old"]);
+  await expect.poll(lines, { timeout: 10_000 }).toEqual(["mission/app", "mission/asks", "mission/old"]);
 
   // active for a day: old (a day and a half before the newest step) folds into the row at the end
   expect(await tab.run(setActiveDays, { input: 1 })).toBe(1);
-  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+"]);
+  await expect.poll(lines).toEqual(["mission/app", "mission/asks", "1 older missionquiet 1d+"]);
   const fold = () => menu.querySelector<HTMLButtonElement>("li > button");
   expect(fold()?.getAttribute("aria-expanded")).toBe("false");
 
   await act(async () => fold()?.click());
-  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+", "mission/old"]);
+  await expect.poll(lines).toEqual(["mission/app", "mission/asks", "1 older missionquiet 1d+", "mission/old"]);
   expect(fold()?.getAttribute("aria-expanded")).toBe("true");
 
   await act(async () => fold()?.click());
-  await expect.poll(lines).toEqual(["mission/asks", "mission/app", "1 older missionquiet 1d+"]);
+  await expect.poll(lines).toEqual(["mission/app", "mission/asks", "1 older missionquiet 1d+"]);
 
   // the tab keeps the days: back to 7, so the next test's tab starts as the others
   expect(await tab.run(setActiveDays, { input: 7 })).toBe(7);
@@ -956,13 +958,14 @@ test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the
   await press("b", { ctrlKey: true }, box);
   expect(shows("[aria-label='Missions menu']")).toBe(false);
 
-  // Alt+Down and Alt+Up: the next mission in the menu's order (what asks, what moves, the rest), and back
+  // Alt+Down and Alt+Up: the next mission in the menu's order (its groups, each mission at its place), and back; at
+  // the top, Up stays
   await press("ArrowDown", { altKey: true });
-  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/asks");
   await press("ArrowUp", { altKey: true });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
   await press("ArrowUp", { altKey: true });
-  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/asks");
+  expect(router.state.location.pathname).toBe("/m/mission/app");
 
   // ?: every key, each with its name; Escape shuts it
   await press("?", { shiftKey: true });

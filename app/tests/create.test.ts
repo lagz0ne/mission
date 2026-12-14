@@ -10,6 +10,8 @@ import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { ledgers } from "@/board/ledgers.server";
+import { menus, orderLive } from "@/board/order";
+import { orderServer } from "@/board/order.server";
 import { pagesOf } from "@/chats/pages";
 
 // Bug b-create (the human, 12-14): a mission made from the app did not come onto the menu. `mission new` now writes
@@ -20,21 +22,34 @@ const fixtures = new URL("../../test/fixtures/ledgers", import.meta.url).pathnam
 test("a mission that mission new just made is on the menu, at its top, before missions with a road", async () => {
   const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
   cpSync(fixtures, dir, { recursive: true });
+  // the menu's order as the server keeps it (in memory here): a new mission goes into it first
+  const order = orderServer({ env: {} });
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       ledgers({ dir, host: hostOf({ backend: disk }) }),
+      order,
       board.live({ serve: true }),
-      memory.server({ services: [board.live] }),
+      menus.live({ serve: true }),
+      menus.api({ implement: { "order.set": order.set } }),
+      memory.server({ services: [board.live, menus.live, menus.api] }),
     ],
   }).ready;
   const tab = await createScope({
-    capsules: [memory.client({ peer: server }), board.live({ read: memory.client })],
+    capsules: [
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      menus.live({ read: memory.client }),
+    ],
   }).ready;
   const pages = tab.resolve(pagesOf({}));
   const stop = tab.resolve(board.live.missions.where({})).watch(() => undefined);
   const keys = () => pages.get().map((one) => `${one.project}/${one.slug}`);
   await expect.poll(() => keys().length, { timeout: 3000 }).toBeGreaterThan(0);
+  // the server's first fill of the order, by name: the menu's places from then on
+  const kept = tab.resolve(orderLive.order);
+  const unwatch = kept.watch(() => undefined);
+  await expect.poll(() => kept.get().projects.length, { timeout: 3000 }).toBeGreaterThan(0);
   const before = keys();
   // an hour after the newest line of the fixtures, so every mission stays in the active days
   const newest = tab
@@ -59,6 +74,7 @@ test("a mission that mission new just made is on the menu, at its top, before mi
   expect(fresh?.legs).toEqual([]);
 
   stop();
+  unwatch();
   await tab.close();
   await server.close();
   rmSync(dir, { recursive: true });
