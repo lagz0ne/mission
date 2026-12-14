@@ -143,6 +143,10 @@ const settings = createRoute({
   loader: ({ context }) => {
     void context.scope.run(paseo.sync, {}).catch(() => undefined);
     void context.scope.run(readPush, {}).catch(() => undefined);
+    // the hosts, as the daemon has them now (src/paseo/hosts.ts); its code loads with Settings, not at start
+    void import("@/paseo/hosts")
+      .then((m) => context.scope.run(m.loadHosts, { input: {} }))
+      .catch(() => undefined);
   },
   component: () => <SettingsScreen />,
 });

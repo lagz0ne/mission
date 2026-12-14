@@ -16,6 +16,7 @@ import { forceUpdate } from "@/shell/update";
 import { BackSwipe } from "@/shell/back-swipe";
 import { ownBuild } from "@/shell/build";
 
+import { HostsSection } from "./hosts-screen";
 import { approve, revoke } from "./plugins";
 import { approved, failures, installed, reach, running, type Of } from "./state";
 
@@ -334,6 +335,7 @@ export function SettingsScreen() {
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>
+          <HostsSection />
           <SettingsSection
             title="Plugins"
             info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."

@@ -1,0 +1,177 @@
+import { useData, useRun } from "@tinkered/react";
+import { cn } from "cn";
+import { RotateCw, Trash2 } from "lucide-react";
+
+import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+
+import { addHost, dropHost, hostList, loadHosts, turnHost, type Host } from "./hosts";
+
+// Settings > Hosts: the machines this Paseo reaches, as `paseo host ls` lists them (src/paseo/hosts.ts). Each says how
+// it is now (a dot and a word), and can be turned off or removed; a host is added by its connection.
+
+/** How a host is, in a dot of the road's colours: online as done, connecting as now, failed as an ask. */
+const dots = {
+  online: "bg-leg-done",
+  connecting: "bg-leg-now",
+  error: "bg-signal",
+  offline: "bg-signal",
+  disabled: "border border-leg-next",
+} as const;
+
+/** One host: its name, where it is, how it is now; a switch connects it or lets it go; remove forgets it. */
+function HostRow({ host, hint }: { host: Host; hint: string }) {
+  const turn = useRun(turnHost);
+  const drop = useRun(dropHost);
+
+  const name = host.label ?? host.targetDescription;
+  // what a turn or a remove said, when it failed; else what the daemon says of the host
+  const said = turn.data?.kind === "failed" ? turn.data : drop.data;
+  const busy = turn.status === "pending" || drop.status === "pending";
+  return (
+    <div data-host={host.registrationId}>
+      <SettingsRow label={name} hint={hint} error={said?.kind === "failed" ? said.error : host.error?.message}>
+        <span className="flex shrink-0 items-center gap-2">
+          <span data-host-status={host.status} className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+            <span aria-hidden="true" className={cn("size-2 rounded-full", dots[host.status])} />
+            {host.status}
+          </span>
+          <Switch
+            aria-label={`Connect to ${name}`}
+            checked={host.enabled}
+            disabled={busy}
+            onCheckedChange={(on) => turn.run({ input: { registration: host.registrationId, on } })}
+          />
+          <AlertDialog>
+            <AlertDialogTrigger
+              render={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} disabled={busy} />}
+            >
+              <Trash2 />
+            </AlertDialogTrigger>
+            <AlertDialogContent size="sm">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Paseo lets it go and forgets it. Its agents and files stay on it; add it again any time.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep</AlertDialogCancel>
+                <AlertDialogCancel
+                  variant="danger"
+                  onClick={() => drop.run({ input: { registration: host.registrationId } })}
+                >
+                  Remove
+                </AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </span>
+      </SettingsRow>
+    </div>
+  );
+}
+
+/** A host by its connection, and a name for it if you like; the daemon connects to it. */
+function AddHost() {
+  const add = useRun(addHost);
+  const failed = add.data?.kind === "failed" ? add.data.error : "";
+  return (
+    <form
+      aria-label="Add a host"
+      className="flex flex-col gap-2 px-3 py-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const fields = new FormData(form);
+        void add
+          .runAsync({
+            input: { connection: String(fields.get("connection") ?? ""), label: String(fields.get("label") ?? "") },
+          })
+          .then((done) => done.kind === "added" && form.reset());
+      }}
+    >
+      <div className="flex gap-2 max-sm:flex-col">
+        <Input
+          name="connection"
+          required
+          aria-label="Connection"
+          placeholder="Pairing link, host:port or ssh://host"
+          autoComplete="off"
+          className="flex-[2]"
+        />
+        <Input name="label" aria-label="Name" placeholder="Name (optional)" autoComplete="off" className="flex-1" />
+        <Button type="submit" size="sm" variant="primary" className="h-8 self-start max-sm:self-end" disabled={add.status === "pending"}>
+          {add.status === "pending" ? <Spinner /> : null}
+          Add host
+        </Button>
+      </div>
+      {failed ? (
+        <p role="alert" className="text-xs text-destructive">
+          {failed}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+/** The Hosts section of Settings: this Paseo first, then each host added to it, then a way to add one. */
+export function HostsSection() {
+  const list = useData(hostList);
+  const read = useRun(loadHosts);
+  return (
+    <SettingsSection
+      title="Hosts"
+      info="The machines this Paseo reaches, as in Paseo's app. Add one by the link `paseo pair` prints on it, its host:port, or ssh://host."
+      trailing={
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Read the hosts again"
+          disabled={list.state === "loading"}
+          onClick={() => read.run({ input: {} })}
+        >
+          {list.state === "loading" ? <Spinner /> : <RotateCw />}
+        </Button>
+      }
+    >
+      {list.state === "failed" ? (
+        <p role="alert" className="text-xs text-destructive">
+          Could not read the hosts: {list.error}
+        </p>
+      ) : null}
+      <SettingsCard>
+        {list.self ? (
+          <SettingsRow label={list.self} hint="This Paseo">
+            <span className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+              <span aria-hidden="true" className="size-2 rounded-full bg-leg-done" />
+              here
+            </span>
+          </SettingsRow>
+        ) : null}
+        {list.hosts.map((one) => (
+          <HostRow
+            key={one.registrationId}
+            host={one}
+            // where it is, when it has a name of its own; its Paseo's version
+            hint={[one.label && one.targetDescription, one.version && `Paseo ${one.version}`].filter(Boolean).join(" · ")}
+          />
+        ))}
+        <AddHost />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}

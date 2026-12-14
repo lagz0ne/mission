@@ -80,6 +80,7 @@ export type Link = {
  * Not the connection's own (connect, close) or the client's local stores (agentQueue).
  */
 const calls = new Set([
+  "addHost",
   "archiveAgent",
   "archiveWorkspace",
   "buildAgentForkContext",
@@ -106,6 +107,7 @@ const calls = new Set([
   "listAgentQueue",
   "listAvailableProviders",
   "listCommands",
+  "listHosts",
   "listPlugins",
   "listProjects",
   "listProviderControls",
@@ -119,6 +121,7 @@ const calls = new Set([
   "promoteAgentQueueItem",
   "refreshAgent",
   "refreshProvidersSnapshot",
+  "removeHost",
   "respondToPermission",
   "rewindAgent",
   "searchAgentTimeline",
@@ -136,6 +139,7 @@ const calls = new Set([
   "setWorkspaceTitle",
   "stopAgentBackgroundWork",
   "updateAgent",
+  "updateHost",
   "waitForFinish",
   "withdrawAgentQueueItem",
 ]);
