@@ -21,18 +21,19 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 - 807de2e b-create-menu (the dialog shows each real step, opens the mission when ready), build 2026.12.14-0955.
 - efcd2af b-detail-follow, build 2026.12.14-1000.
 - cb61d41 b-subagents-ui (one-line card and composer list, side panel with the live timeline), build 2026.12.14-1241.
+- 7273a63 b-offline (offline page from the service worker, 502-504 too; reconnect bar, Retry now; a server check every
+  30 s), build 2026.12.14-1316.
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
-- b-offline (worktree-agent-addd0af40fab9aedf): offline.html, a reconnect bar, a service-worker probe; second
-  review round (a look loop on wait Infinity, the shell kept from any navigation, a 502 with no offline page).
-- b-tool-shift: the stutter and layout shift as a tool call grows (steps fold remount, rescans, markdown reparse,
-  scroll anchor); it rebases onto cb61d41.
-Next leg: b-polish (low review nits from round 1).
+- b-tool-shift (worktree-agent-a9349d6e45f649e71): CLS 0.369 to 0, render per chunk about 28.6 to 2.5 ms; review
+  round 2 sent back (the scroll ref reattaches each render; markdown blocks must split on lexer tokens, not lines;
+  the Working strip covers the Not sent line).
+- b-polish: a worktree subagent on the low review nits.
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
    of `tinker check --write` plus the build (pull graph, effects and app/dist-new; pin --host vibea2, vibea flakes on
-   browser hook timeouts), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
+   browser hook timeouts; pin nothing else, see Traps), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
    rename dist-new to dist, restart, read the build stamp.
 2. Next round: run the baseline again and read the hosted app's log.
 
@@ -54,7 +55,8 @@ Next leg: b-polish (low review nits from round 1).
 - A stream's check is set at open; `mission log --check` refused a check that passes now. Write checks that run fast at
   close (offload browser checks time out in its line).
 - A dist built before another lead's push rolls back their change: rebuild after every rebase before you deploy.
-- offload has 1 slot on each host; four runs at once wait in line. Do not pin --host for tests: vibea2-only runs queue while vibea sits free.
+- offload has 1 slot on each host; four runs at once wait in line. work/perf (12-14 13:13): pin --host vibea2 only
+  for browser test files and the full check; plain tests, typecheck, lint and check-sw go unpinned. Tell subagents.
 - A test that races a timer (setTimeout 400 ms vs the next key) can miss an exit under offload load and fail the
   exits stage: answer on a gate the test opens instead (slash.test.tsx, cb61d41).
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
