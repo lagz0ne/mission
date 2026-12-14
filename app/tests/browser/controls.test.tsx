@@ -94,6 +94,8 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   const fake = fakeLink([entry("a1", "claude"), entry("a2", "codex")], false, {
     call: async (method, args) => {
       if (down || args[0] === "codex") throw new Error("Paseo is down");
+      // the chat's sub-agents, read for the strip over the box: none here, and not a call this test checks
+      if (method === "listProviderSubagents") return { subagents: [] };
       calls.push(`${method} ${JSON.stringify(args)}`);
       return method === "listProviderModels" ? listed : null;
     },

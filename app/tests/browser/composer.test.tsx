@@ -76,6 +76,8 @@ test("images from a file and a paste go on the message; while the agent works it
   const fake = fakeLink([entry("running")], false, {
     call: async (method, args) => {
       if (down) throw new Error("Paseo is down");
+      // the chat's sub-agents, read for the strip over the box: none here, and not a call this test checks
+      if (method === "listProviderSubagents") return { subagents: [] };
       calls.push(`${method} ${JSON.stringify(args)}`);
       return undefined;
     },
