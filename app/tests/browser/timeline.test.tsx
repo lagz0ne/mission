@@ -1,3 +1,6 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { ScopeProvider } from "@tinkered/react";
 import { act, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
@@ -60,17 +63,27 @@ const calls = [
   call("mcp", { type: "unknown", input: { q: 1 }, output: { a: 2 } }),
 ];
 
-/** Draws `lines` with `Look`, and gives back each one's text. */
+/** Draws `lines` with `Look`, and gives back each one's text. A call reads its sub-agent's card from the scope. */
 async function drawn(lines: Line[], Look: ComponentType<{ line: Line }>) {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
 
-  await act(async () => root.render(lines.map((one, at) => <Look key={at} line={one} />)));
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={scope}>
+        {lines.map((one, at) => (
+          <Look key={at} line={one} />
+        ))}
+      </ScopeProvider>,
+    ),
+  );
 
   const texts = [...host.children].map((one) => one.textContent ?? "");
   await act(async () => root.unmount());
   host.remove();
+  await scope.close();
   return texts;
 }
 

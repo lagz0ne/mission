@@ -1,10 +1,13 @@
+import { useData, useRun } from "@tinkered/react";
 import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
 
 import type { Line } from "./feed";
 import { Subject } from "./permits";
+import { openSubagent, subagentOf, subagentViews, type Subagent } from "./subagents";
 
 // The agent's work in the chat, each kind in its own look: a tool call in one line that opens to what
 // it did, the todo list, and the daemon's notes.
@@ -144,11 +147,11 @@ function Worktree({ detail }: { detail: Detail }) {
   );
 }
 
+/** What a sub-agent did, as its call tells it; who it is shows on its card, under the call. */
 function SubAgent({ detail }: { detail: Detail }) {
   if (detail.type !== "sub_agent") return null;
   return (
     <>
-      <Small text={[detail.subAgentType, detail.description].filter(Boolean).join(" · ")} />
       {detail.actions?.map((step) => (
         <Small key={step.index} text={`${step.toolName} ${step.summary ?? ""}`} />
       ))}
@@ -185,7 +188,135 @@ const views: Record<Detail["type"], ComponentType<{ detail: Detail }>> = {
   unknown: Unknown,
 };
 
-/** A tool call in one line: its state, its name, its subject. It opens to what the tool did, or its error. */
+/** A sub-agent's state in a word, and its icon's look. */
+const said = { running: "running", completed: "done", failed: "failed", canceled: "canceled" };
+
+const spins = {
+  running: "size-3.5 shrink-0 animate-spin",
+  completed: "size-3.5 shrink-0",
+  failed: "size-3.5 shrink-0 text-destructive",
+  canceled: "size-3.5 shrink-0",
+};
+
+/** What a sub-agent call tells of its sub-agent. */
+type Sub = Extract<Detail, { type: "sub_agent" }>;
+
+/** A line of a sub-agent's own timeline: what it was asked, its words, a tool call. */
+function Said({ line }: { line: Line }) {
+  const item = line.item;
+  if (item.type === "tool_call") return <Tool line={line} />;
+  if (item.type === "user_message") return <Out text={item.text} />;
+  return item.type === "assistant_message" ? (
+    <div className="text-sm">
+      <Markdown>{item.text}</Markdown>
+    </div>
+  ) : null;
+}
+
+/** A sub-agent's own timeline, while its card is open. */
+function Inside({ agent, id }: { agent: string; id: string }) {
+  const view = useData(subagentViews.of({ agent, id }));
+  if (!view) return null;
+  switch (view.state) {
+    case "reading":
+      return <Small text="Reading its timeline…" />;
+    case "failed":
+      return <p className="text-xs text-destructive">{view.error}</p>;
+    case "read":
+      return view.lines.length ? (
+        <div className="flex max-h-96 flex-col gap-2 overflow-auto border-l pl-3">
+          {view.lines.map((one) => (
+            <Said key={one.id} line={one} />
+          ))}
+        </div>
+      ) : (
+        <Small text="Nothing in its timeline yet" />
+      );
+  }
+}
+
+/** Opens the card to the sub-agent's own timeline, and closes it; a sub-agent with no id has none to read. */
+function Opener({ agent, id }: { agent: string; id: string }) {
+  const view = useData(subagentViews.of({ agent, id }));
+  const open = useRun(openSubagent);
+  if (!id) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="ml-auto"
+      disabled={open.status === "pending"}
+      onClick={() => open.run({ input: { agent, id } })}
+    >
+      {view ? "Close" : "Open"}
+    </Button>
+  );
+}
+
+/** The card's first line: its state, live from the daemon, its title, and Open. */
+function Head({ agent, id, call, found, sub }: Props & { id: string }) {
+  const status = found ? found.status : call.status;
+  const Icon = icons[status];
+  return (
+    <div className="flex items-center gap-2">
+      <Icon className={spins[status]} />
+      <span className="truncate text-sm text-foreground">
+        {found?.title || sub?.description || call.name}
+      </span>
+      <span className="text-muted-foreground">{said[status]}</span>
+      <Opener agent={agent} id={id} />
+    </div>
+  );
+}
+
+/** What the sub-agent was asked, and where it works. */
+function About({ found, sub }: Pick<Props, "found" | "sub">) {
+  return (
+    <>
+      <Small
+        text={[sub?.subAgentType, sub?.description ?? found?.description]
+          .filter(Boolean)
+          .join(" · ")}
+      />
+      <Small text={[found?.subtitle, found?.cwd].filter(Boolean).join(" · ")} />
+    </>
+  );
+}
+
+type Props = { agent: string; call: Call; found: Subagent | null; sub: Sub | null };
+
+/** The card of a sub-agent: its head, what it was asked and where, its timeline when open. */
+function Card({ agent, call, found, sub }: Props) {
+  const id = found ? found.id : (sub?.childSessionId ?? "");
+  return (
+    <div
+      data-subagent={call.callId}
+      className="mt-1.5 ml-5.5 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs"
+    >
+      <Head agent={agent} id={id} call={call} found={found} sub={sub} />
+      <About found={found} sub={sub} />
+      <Inside agent={agent} id={id} />
+    </div>
+  );
+}
+
+/**
+ * The sub-agent an Agent call launched, in a card under the call (the human, 12-14: "Subagents dont seem to show up on
+ * chat view"). `data-subagent` is the call's id, for a list of the sub-agents to link to. A call that launched none
+ * has no card.
+ */
+function Launched({ line, call }: { line: Line; call: Call }) {
+  const found = useData(subagentOf({ agent: line.agent, call: call.callId }));
+  const sub = call.detail.type === "sub_agent" ? call.detail : null;
+  if (!found && !sub) return null;
+  return <Card agent={line.agent} call={call} found={found} sub={sub} />;
+}
+
+/**
+ * A tool call in one line: its state, its name, its subject. It opens to what the tool did, or its error. A call that
+ * launched a sub-agent has the sub-agent's card under it.
+ */
 export function Tool({ line }: { line: Line }) {
   const item = line.item;
   if (item.type !== "tool_call") return null;
@@ -193,17 +324,20 @@ export function Tool({ line }: { line: Line }) {
   const Icon = icons[item.status];
   const View = views[item.detail.type];
   return (
-    <details>
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-        <Icon className="size-3.5 shrink-0" />
-        <span className="text-foreground">{item.name}</span>
-        <Subject detail={item.detail} />
-      </summary>
-      <div className="mt-1.5 flex flex-col gap-1.5 pl-5.5">
-        <View detail={item.detail} />
-        {item.status === "failed" ? <Small text={String(item.error)} /> : null}
-      </div>
-    </details>
+    <div>
+      <details>
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <Icon className="size-3.5 shrink-0" />
+          <span className="text-foreground">{item.name}</span>
+          <Subject detail={item.detail} />
+        </summary>
+        <div className="mt-1.5 flex flex-col gap-1.5 pl-5.5">
+          <View detail={item.detail} />
+          {item.status === "failed" ? <Small text={String(item.error)} /> : null}
+        </div>
+      </details>
+      <Launched line={line} call={item} />
+    </div>
   );
 }
 
