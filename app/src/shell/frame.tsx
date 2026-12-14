@@ -5,8 +5,8 @@ import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { PluginToasts } from "@/paseo/slots";
 
-import { ConnectionBar } from "./connection-bar";
 import { connection } from "./connection";
+import { ConnectionBar } from "./connection-bar";
 import { Desk } from "./keys";
 import { Rail } from "./rail";
 import { palette } from "./state";
@@ -16,7 +16,8 @@ import { UpdateBanner } from "./update-banner";
 const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette })));
 
 /** The strip under a phone's status bar, and installed, a hairline under it (see Frame). */
-export const topStrip = "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
+export const topStrip =
+  "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
 
 /**
  * The app frame: the Rail (none on a phone), the screen, and the ⌘K palette while it is open. On a phone each screen
@@ -35,7 +36,7 @@ export function Frame({ children }: { children: ReactNode }) {
         <div aria-hidden data-top-strip className={topStrip} />
         <div className="flex min-h-0 flex-1">
           <Rail />
-          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-x-clip">
             <ConnectionBar />
             <UpdateBanner />
             {children}
