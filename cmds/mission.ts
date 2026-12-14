@@ -9,6 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { daemonPort } from "../server/daemon-port.ts";
+import { daemonCmd } from "./daemon.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
@@ -69,6 +70,20 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
   service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
   projects: Object.keys(projects),
 };
+// mission daemon: the Paseo daemon Mission owns, in its own home (cmds/daemon.ts). The config words daemonHome,
+// daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
+const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
+if (bad === "" && process.argv[2] === "daemon") {
+  const w = {
+    home: (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "home"))).replace(tilde, home),
+    server: (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home),
+    node: (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).replace(tilde, home),
+    // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes
+    notOurs: [join(home, ".paseo"), home],
+  };
+  process.exit(await daemonCmd(process.argv.slice(3), w, env, { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));
+}
+
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
 if (env.MISSION_SHIP === "1") {
   if (tele !== null) {
