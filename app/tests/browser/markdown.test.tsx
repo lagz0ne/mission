@@ -1,0 +1,61 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { Markdown } from "@/components/markdown";
+
+// A reply parses block by block while it streams; the blocks are the parser's own top-level blocks, so a cut never
+// falls inside a fence or a list.
+
+/** Draws `text` as markdown and gives back the page's element. */
+async function drawn(text: string) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Markdown>{text}</Markdown>));
+
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  return { host, close };
+}
+
+test("a fence of four backticks holds a fence of three and a blank line", async () => {
+  const page = await drawn(
+    "````md\n```ts\nconst a = 1;\n```\n\nafter the inner fence\n````\n\nThe end.",
+  );
+  expect(page.host.querySelectorAll("pre")).toHaveLength(1);
+  expect(page.host.querySelector("pre")?.textContent).toContain("after the inner fence");
+  expect(page.host.querySelector("p")?.textContent).toBe("The end.");
+  await page.close();
+});
+
+test("a backtick fence holds a tilde line and a blank line", async () => {
+  const page = await drawn("```\nfirst\n~~~\n\nsecond\n```\n\nThe end.");
+  expect(page.host.querySelectorAll("pre")).toHaveLength(1);
+  expect(page.host.querySelector("pre")?.textContent).toBe("first\n~~~\n\nsecond\n");
+  await page.close();
+});
+
+test("a loose list stays one list, and an ordered one counts on", async () => {
+  const loose = await drawn("- one\n\n- two\n\n- three");
+  expect(loose.host.querySelectorAll("ul")).toHaveLength(1);
+  expect(loose.host.querySelectorAll("li")).toHaveLength(3);
+  await loose.close();
+
+  const ordered = await drawn("1. one\n\n1. two\n\n1. three");
+  expect(ordered.host.querySelectorAll("ol")).toHaveLength(1);
+  expect(ordered.host.querySelectorAll("li")).toHaveLength(3);
+  await ordered.close();
+});
+
+test("paragraphs and a code block draw as written", async () => {
+  const page = await drawn("One **bold**.\n\n```ts\nconst b = 2;\n```\n\nTwo.");
+  expect([...page.host.querySelectorAll("p")].map((one) => one.textContent)).toEqual([
+    "One bold.",
+    "Two.",
+  ]);
+  expect(page.host.querySelector("pre code")?.textContent).toBe("const b = 2;\n");
+  await page.close();
+});
