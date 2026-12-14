@@ -200,7 +200,7 @@ shell.setPane exits{value} faults{} reads{shell.panes.get} writes{shell.panes.se
 shell.setTextFace exits{value} faults{} reads{} writes{shell.textFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
 shell.setTip exits{value} faults{} reads{} writes{shell.tip.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.showMission exits{value} faults{} reads{shell.recents.get} writes{} calls{shell.keepChat,shell.keepRecent,shell.setChat} uses{} tree{shell.keepChat && if shell.setChat shell.keepRecent} own{2} depth{1} reach{3} weight{6}
-shell.stale.check exits{not-kept,offline,reload,reloading,spent} faults{} reads{shell.stale.reloading.get} writes{shell.stale.reloading.set} calls{shell.stale.refresh} uses{shell.build.own} tree{if if if shell.stale.refresh if} own{4} depth{3} reach{1} weight{11}
+shell.stale.check exits{not-kept,offline,reload,reloading,spent,unstored} faults{} reads{shell.stale.reloading.get} writes{shell.stale.reloading.set} calls{shell.stale.refresh} uses{shell.build.own} tree{if if if shell.stale.refresh if catch} own{5} depth{3} reach{1} weight{12}
 shell.stale.refresh exits{kept,none,not-kept} faults{} reads{} writes{} calls{} uses{} tree{|| if Promise(setTimeout .addEventListener(|| if)) .finally ?:} own{7} depth{3} reach{0} weight{7}
 shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& && ?:} own{3} depth{1} reach{0} weight{3}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
@@ -384,5 +384,5 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
-outside scripts files{14} lines{1787}
-outside tests files{103} lines{16632}
+outside scripts files{14} lines{1854}
+outside tests files{103} lines{16645}
