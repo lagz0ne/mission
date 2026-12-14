@@ -151,7 +151,7 @@ export function Markdown({ children }: { children: string }) {
   const safe = fresh.map((one, at) => {
     const text = blocks[keep + at] ?? "";
     const shut = closed.some((fence) => fence.test(text));
-    return (!one.code || shut) && /\n[ \t]*\n$/.test(text);
+    return (!one.code || shut) && /\r?\n[ \t]*\r?\n$/.test(text);
   });
   last.text = children;
   last.starts = starts;
