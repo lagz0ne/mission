@@ -297,7 +297,7 @@ const readSubagent = operation({
     const answer = await call.run({
       input: {
         method: "fetchProviderSubagentTimeline",
-        args: [agent, id, { direction: "tail", limit: newest }],
+        args: [agent, id, { direction: "tail", limit: newest, timeout: deadline }],
       },
     });
     if (answer.kind === "failed") return { kind: "failed", error: answer.error } as const;
@@ -344,17 +344,120 @@ const shownView = operation({
     on.run({ input: { agent, id } }) ? views.of({ agent, id }).get() : undefined,
 });
 
+/** A read of a sub-agent's tail: its lines, or why not. */
+type Answer = { kind: "failed"; error: string } | { kind: "read"; lines: readonly Line[] };
+
+/** A stream's words come fast: after a read, the next one waits this long, so the panel does not read on and on. */
+const settle = 250;
+
+/** The lines a read gave, with each line that did not change kept as it was: its row draws nothing again. */
+const keepLines = operation({
+  label: "paseo.subagents.keep",
+  run: (
+    _,
+    { input: { kept, came } }: Operation.Ctx<{ kept: readonly Line[]; came: readonly Line[] }>,
+  ) => {
+    const old = new Map(kept.map((one) => [one.id, one]));
+    return came.map((one) => {
+      const was = old.get(one.id);
+      return was?.time === one.time && JSON.stringify(was.item) === JSON.stringify(one.item)
+        ? was
+        : one;
+    });
+  },
+});
+
+/** A sub-agent's view after a read: the lines it gave (each unchanged one kept), or the error (lines it had stay). */
+const viewAfter = operation({
+  label: "paseo.subagents.after",
+  depends: { keep: keepLines },
+  run: (
+    { keep },
+    { input: { view, answer } }: Operation.Ctx<{ view: SubagentView; answer: Answer }>,
+  ): SubagentView =>
+    answer.kind === "read"
+      ? {
+          ...view,
+          state: "read",
+          error: "",
+          lines: keep.run({ input: { kept: view.lines, came: answer.lines } }),
+          busy: false,
+        }
+      : {
+          ...view,
+          state: view.state === "read" ? "read" : "failed",
+          error: answer.error,
+          busy: false,
+        },
+});
+
+/** Where the side panel is for this sub-agent: open on it, shut on it, or away (on another one, or none). */
+const panelAt = operation({
+  label: "paseo.subagents.at",
+  depends: { panel: subagentPanel.controller },
+  run: ({ panel }, { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>) => {
+    const shown = panel.get();
+    if (shown?.agent !== agent || shown.id !== id) return "away" as const;
+    return shown.open ? ("open" as const) : ("shut" as const);
+  },
+});
+
+/**
+ * A read's answer, into the sub-agent's view, and what comes next: a word came while it read, one more read (after a
+ * failed read, only if none failed before), and the view stays busy until then. The panel shut meanwhile keeps the
+ * lines, for its exit and its next open; moved to another sub-agent, they go.
+ */
+const landRead = operation({
+  label: "paseo.subagents.land",
+  depends: { views: subagentViews.controller, where: panelAt, after: viewAfter },
+  run: (
+    { views, where, after },
+    {
+      input: { agent, id, answer, failed },
+    }: Operation.Ctx<{ agent: string; id: string; answer: Answer; failed: number }>,
+  ) => {
+    const at = where.run({ input: { agent, id } });
+    const view = views.of({ agent, id }).get();
+    if (!view || at === "away") {
+      views.delete({ agent, id });
+      return "closed" as const;
+    }
+
+    const tries = answer.kind === "read" ? 0 : failed + 1;
+    const again = at === "open" && view.stale && tries < 2;
+    views.set({ ...after.run({ input: { view, answer } }), busy: again });
+    if (at === "shut") return "closed" as const;
+    return again ? ("again" as const) : ("done" as const);
+  },
+});
+
+/** What a last read comes to: its lines counted, or why it failed. */
+const outcomeOf = operation({
+  label: "paseo.subagents.outcome",
+  run: (_, { input: answer }: Operation.Ctx<Answer>) =>
+    answer.kind === "failed"
+      ? ({ kind: "failed", error: answer.error } as const)
+      : ({ kind: "read", count: answer.lines.length } as const),
+});
+
 /**
  * Reads the shown sub-agent's tail into its panel, whole: the daemon's projection replaces the lines, in its order. A
- * word that came while it read reads it once more; the panel closed meanwhile, its timeline goes.
+ * word that came while it read reads it once more, a moment later.
  */
 const fillSubagent = operation({
   label: "paseo.subagents.fill",
-  depends: { views: subagentViews.controller, shown: shownView, read: readSubagent },
+  depends: {
+    views: subagentViews.controller,
+    shown: shownView,
+    read: readSubagent,
+    land: landRead,
+    outcome: outcomeOf,
+  },
   run: async (
-    { views, shown, read },
+    { views, shown, read, land, outcome },
     { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
   ) => {
+    let failed = 0;
     for (;;) {
       const view = shown.run({ input: { agent, id } });
       if (!view) return { kind: "closed" } as const;
@@ -362,25 +465,12 @@ const fillSubagent = operation({
       views.set({ ...view, busy: true, stale: false });
       // one read at a time for a panel: the next waits for this one
       const answer = await read.run({ input: { agent, id } });
-      const now = shown.run({ input: { agent, id } });
-      if (!now) {
-        views.delete({ agent, id });
-        return { kind: "closed" } as const;
-      }
+      const next = land.run({ input: { agent, id, answer, failed } });
+      if (next === "closed") return { kind: "closed" } as const;
+      if (next === "done") return outcome.run({ input: answer });
+      if (answer.kind === "failed") failed += 1;
 
-      if (answer.kind === "failed") {
-        // read before, it keeps its lines
-        views.set({
-          ...now,
-          state: now.state === "read" ? "read" : "failed",
-          error: answer.error,
-          busy: false,
-        });
-        return { kind: "failed", error: answer.error } as const;
-      }
-
-      views.set({ ...now, state: "read", error: "", lines: answer.lines, busy: false });
-      if (!now.stale) return { kind: "read", count: answer.lines.length } as const;
+      await new Promise((done) => setTimeout(done, settle));
     }
   },
 });
@@ -414,17 +504,44 @@ export const refreshSubagent = operation({
 });
 
 /**
+ * Whether the panel keeps the view it has: a read is out (it reads once more after it, so no second read goes
+ * alongside), or the panel showed it already and it read.
+ */
+const keepView = operation({
+  label: "paseo.subagents.reuse",
+  depends: { views: subagentViews.controller },
+  run: (
+    { views },
+    {
+      input: { agent, id, was },
+    }: Operation.Ctx<{ agent: string; id: string; was: "none" | "other" | "open" | "closed" }>,
+  ) => {
+    const view = views.of({ agent, id }).get();
+    if (view?.busy) {
+      views.set({ ...view, stale: true });
+      return true;
+    }
+
+    return was === "open" && view !== undefined && view.state !== "failed";
+  },
+});
+
+/**
  * Opens the side panel on a sub-agent, its timeline read from the daemon now; the one it showed before goes. Shown
- * already, it stays as it is; closed while it read, it stays closed.
+ * already, or a read out, it stays as it is; closed while it read, it stays closed.
  */
 export const openSubagent = operation({
   label: "paseo.subagents.open",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { views: subagentViews.controller, show: showPanel, fill: fillSubagent },
-  run: async ({ views, show, fill }, { input: { agent, id } }) => {
-    const view = views.of({ agent, id }).get();
+  depends: {
+    views: subagentViews.controller,
+    show: showPanel,
+    keep: keepView,
+    fill: fillSubagent,
+  },
+  run: async ({ views, show, keep, fill }, { input: { agent, id } }) => {
     const was = show.run({ input: { agent, id } });
-    if (was === "open" && view && view.state !== "failed") return { kind: "shown" } as const;
+    if (keep.run({ input: { agent, id, was } })) return { kind: "shown" } as const;
 
     views.set({ agent, id, state: "reading", error: "", lines: [], busy: false, stale: false });
     const done = await fill.run({ input: { agent, id } });
