@@ -16,6 +16,7 @@ import { paseo } from "@/paseo";
 import { Row } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 import { lines, type Line } from "@/paseo/feed";
+import { approvalsKey } from "@/paseo/plugins";
 
 import genui from "./genui/client.bundle.txt?raw";
 import { fakeLink, joined } from "./paseo-side";
@@ -34,6 +35,15 @@ const daemon: Daemon = {
   },
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** The daemon has the plugin, with its client code: this browser may let it run. */
+const offered: Daemon = {
+  ...daemon,
+  catalog: async () => [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+  plugins: async () => [
+    { id: "genui", name: "Generative UI", path: "/p/genui", enabled: true, status: "running" },
+  ],
 };
 
 const fence = "```";
@@ -60,12 +70,12 @@ const said = [
   "WAITING: human - pick one",
 ].join("\n");
 
-const open = async (launch: boolean) => {
+const open = async (launch: boolean, answers = daemon) => {
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fakeLink([]).link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
-    presets: [preset(backend.daemon, async () => daemon)],
+    presets: [preset(backend.daemon, async () => answers)],
   });
   if (launch) {
     const started = await live.run(backend.launch, {
@@ -99,6 +109,8 @@ const open = async (launch: boolean) => {
 
   return {
     host,
+    live,
+    backend,
     write: (line: Line) => live.controller(lines).set(line),
     close: async () => {
       await act(async () => page.unmount());
@@ -146,6 +158,29 @@ test("with the plugin off in this tab, a ui reply shows as text and says where t
   await expect.poll(() => chat.host.innerText).toContain("Plain words.");
   expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
 
+  await chat.close();
+});
+
+test("with the plugin off in this browser, Turn on under a ui reply lets it run here, and the block draws", async () => {
+  localStorage.removeItem(approvalsKey);
+  const chat = await open(false, offered);
+  const synced = await chat.live.run(chat.backend.sync);
+  expect(synced).toEqual({ kind: "synced", plugins: 1, running: 0 });
+  chat.write(reply("complete", said));
+
+  await expect
+    .poll(() => chat.host.querySelector("[data-genui-off]")?.textContent)
+    .toBe("The Generative UI plugin draws the ui blocks here, once this browser lets it run.Turn on");
+  expect(chat.host.querySelector("[data-genui-off] a")).toBeNull();
+  const on = chat.host.querySelector<HTMLButtonElement>("[data-genui-off] button");
+  await act(async () => on?.click());
+
+  await expect.poll(() => buttons(chat.host)).toEqual(expect.arrayContaining(["Yes", "No"]));
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  expect(chat.host.querySelector("pre code")).toBeNull();
+  expect(JSON.parse(localStorage.getItem(approvalsKey) ?? "[]")).toEqual(["genui"]);
+
+  localStorage.removeItem(approvalsKey);
   await chat.close();
 });
 

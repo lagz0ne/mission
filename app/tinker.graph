@@ -159,6 +159,7 @@ view src/paseo/chat-screen.tsx#ChatBody reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#FindBar reads{?,paseo.chat.finds.of} runs{paseo.chat.find,paseo.chat.find.step,paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#FindButton reads{} runs{paseo.chat.find.toggle}
+view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.plugins.installed.get} runs{paseo.plugins.approve}
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
@@ -253,4 +254,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptFaces,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{75} lines{10257}
+outside tests files{75} lines{10286}

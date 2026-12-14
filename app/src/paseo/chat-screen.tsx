@@ -30,7 +30,8 @@ import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
-import { ChatPanels, running, type Of, type Running } from "./state";
+import { approve } from "./plugins";
+import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then.
@@ -492,20 +493,46 @@ function ForkBar({ line }: { line: Line }) {
 /** A `ui` or `app` block: the Generative UI plugin draws it, when it runs in this tab. */
 const generative = /^```(?:ui|app)[ \t]*$/m;
 
+/**
+ * A `ui` block with no plugin to draw it. When the daemon has the plugin, one tap lets it run in this browser (each
+ * browser says yes once, as in Settings); else Settings says why.
+ */
+function GenuiOff() {
+  const offered = useData(installed, (all) => all.some((one) => one.id === "genui" && one.client));
+  const failed = useData(failures, (all) => all.genui);
+  const allow = useRun(approve);
+  return offered ? (
+    <div data-genui-off className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span>
+        The Generative UI plugin draws the <code>ui</code> blocks here, once this browser lets it run.
+      </span>
+      <Button
+        size="sm"
+        className="max-sm:h-9"
+        disabled={allow.isPending}
+        onClick={() => allow.run({ input: "genui" })}
+      >
+        Turn on
+      </Button>
+      {failed ? <span role="alert" className="text-destructive">{failed}</span> : null}
+    </div>
+  ) : (
+    <p data-genui-off className="text-xs text-muted-foreground">
+      The Generative UI plugin draws the <code>ui</code> blocks here.{" "}
+      <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
+        Turn it on in Settings
+      </Link>
+    </p>
+  );
+}
+
 /** The agent's reply; under it, fork the chat from here. A Generative UI block with no plugin to draw it says why. */
 function Reply({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
     <div className="group flex flex-col gap-1">
       <Markdown>{item.text}</Markdown>
-      {generative.test(item.text) ? (
-        <p data-genui-off className="text-xs text-muted-foreground">
-          The Generative UI plugin draws the <code>ui</code> blocks here.{" "}
-          <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
-            Turn it on in Settings
-          </Link>
-        </p>
-      ) : null}
+      {generative.test(item.text) ? <GenuiOff /> : null}
       <ForkBar line={line} />
     </div>
   ) : null;
