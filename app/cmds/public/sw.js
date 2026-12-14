@@ -3,9 +3,12 @@
 // names. Any other /assets/ file is kept the first time it loads; a hashed name never changes. Calls to
 // /api and /rpc go straight to the network. A sign-in in front of the app (the server's own /login, or a proxy's
 // /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the page reloads.
-// It also shows the server's push notifications, and a tap on one opens its screen.
-const CACHE = "mission-shell-v1";
+// It also shows the server's push notifications, and a tap on one opens its screen. A page that cannot open (no shell
+// kept, and no network or no server) gets the offline page, kept at install: it says which, and opens the app once the
+// server answers again.
+const CACHE = "mission-shell-v2";
 const SHELL = "/";
+const OFFLINE = "/offline.html";
 
 /** The /assets/ files a page names: its start code, styles and the preloads. */
 const named = (html) => [
@@ -62,15 +65,28 @@ const signedOut = async (event) => {
   }
 };
 
+/** Keeps the offline page; a sign-in sent in its place is not it. */
+const keepOffline = async () => {
+  const response = await fetch(OFFLINE, { cache: "no-cache", redirect: "manual" });
+  if (!response.ok || response.type !== "basic") return;
+  const cache = await caches.open(CACHE);
+  await cache.put(OFFLINE, response);
+};
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    ask()
-      .then(keep)
-      .then(() => self.skipWaiting()),
+    Promise.all([ask().then(keep), keepOffline()]).then(() => self.skipWaiting()),
   );
 });
 
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+/** The caches of older workers go (Workbox's cleanupOutdatedCaches): a new name holds all this one needs. */
+const tidy = async () => {
+  for (const name of await caches.keys()) {
+    if (name.startsWith("mission-shell-") && name !== CACHE) await caches.delete(name);
+  }
+};
+
+self.addEventListener("activate", (event) => event.waitUntil(tidy().then(() => self.clients.claim())));
 
 // A page on an older build found a file gone: it asks for the new shell before it reloads (cmds/browser.tsx).
 self.addEventListener("message", (event) => {
@@ -83,10 +99,13 @@ self.addEventListener("message", (event) => {
   );
 });
 
+/** The offline page, for a page that cannot open; none kept (an older worker's install): the network's own error. */
+const offline = async () => (await caches.match(OFFLINE)) ?? Response.error();
+
 /** A page opens from the cached shell at once; the network updates the shell for the next open. */
 const shell = async (event) => {
   const cached = await caches.match(SHELL);
-  if (!cached) return fetch(event.request);
+  if (!cached) return fetch(event.request).catch(offline);
 
   const fresh = ask().then((response) => (out(response) ? signedOut(event) : keep(response)));
   event.waitUntil(fresh.catch(() => undefined));

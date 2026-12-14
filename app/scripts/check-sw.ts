@@ -1,7 +1,9 @@
 // Proof that the PWA opens from its service worker's cache (Done when 10). It starts the built server
 // (dist/server) on a free port, opens the page and waits for the worker to hold it. Then it opens the page again:
 // the page and its start code must come from the worker. Then it stops the server and opens the page a third time:
-// the app must still draw.
+// the app must still draw. Then, the server still down, it drops the kept shell and opens the page a fourth time: the
+// worker's offline page must show, say the server does not answer and count down to its next try. Then it starts the
+// server again on the same port: the offline page must open the app by itself.
 //   bun scripts/check-sw.ts
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,10 +12,12 @@ import { chromium } from "playwright";
 
 const ledgers = await mkdtemp(tmpdir() + "/mission-sw-");
 
-const server = Bun.spawn(["dist/server"], {
+/** The built server on a port (0: a free one), and the url it says it listens on. */
+const serve = async (port: string) => {
+  const server = Bun.spawn(["dist/server"], {
   env: {
     ...process.env,
-    PORT: "0",
+    PORT: port,
     NODE_ENV: "production",
     // A service worker needs a secure context: 127.0.0.1 is one, the 0.0.0.0 a bare HOST gives is not.
     HOST: "127.0.0.1",
@@ -28,17 +32,21 @@ const server = Bun.spawn(["dist/server"], {
   stderr: "ignore",
 });
 
-// The server says where it listens: "tinker: listening on <url>".
-let said = "";
-const reader = server.stdout.getReader();
+  // The server says where it listens: "tinker: listening on <url>".
+  let said = "";
+  const reader = server.stdout.getReader();
 
-while (!/listening on (\S+)/.test(said)) {
-  const { value, done } = await reader.read();
-  if (done) throw new Error("dist/server ended before it listened: " + said);
-  said += new TextDecoder().decode(value);
-}
+  while (!/listening on (\S+)/.test(said)) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error("dist/server ended before it listened: " + said);
+    said += new TextDecoder().decode(value);
+  }
+  reader.releaseLock();
 
-const url = /listening on (\S+)/.exec(said)?.[1] ?? "";
+  return { server, url: /listening on (\S+)/.exec(said)?.[1] ?? "" };
+};
+
+const { server, url } = await serve("0");
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const fails: string[] = [];
@@ -48,6 +56,11 @@ await page.goto(url, { waitUntil: "load" });
 await page.evaluate(
   "navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller || new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done)))",
 );
+
+// The first open loads the chat screens' files a second after its load (cmds/browser.tsx), maybe before the worker
+// held the page: they land before the second open counts.
+await page.waitForTimeout(2500);
+await page.waitForLoadState("networkidle");
 
 // The second open: the page and every start file from the worker.
 const seen: { url: string; worker: boolean }[] = [];
@@ -81,12 +94,50 @@ const drawn = await page
 
 if (!drawn) fails.push("offline, the app drew nothing");
 
+// The fourth open, the server down and no shell kept (a first open, or a session that ran out): the offline page.
+await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
+
+await page
+  .reload({ waitUntil: "load" })
+  .catch((error: unknown) => fails.push("open with no shell: " + String(error)));
+
+const offlineText = await page
+  .waitForFunction("document.querySelector('[data-offline-next]')?.textContent.includes('Next try in')", undefined, {
+    timeout: 10000,
+  })
+  .then(() => page.evaluate("document.body.innerText"))
+  .then(String)
+  .catch(() => "");
+
+if (!offlineText.includes("Mission's server does not answer")) {
+  fails.push("no shell and the server down: no offline page that says so: " + JSON.stringify(offlineText.slice(0, 200)));
+}
+
+if (!offlineText.includes("Retry now")) fails.push("the offline page has no Retry now");
+
+// The server back on the same port: the offline page opens the app by itself, at its next try (10 s).
+const again = await serve(new URL(url).port);
+
+// Polled by hand: the page reloads in the middle, which ends a waitForFunction.
+let back = false;
+
+for (const end = Date.now() + 25000; !back && Date.now() < end; await Bun.sleep(250)) {
+  back = await page
+    .evaluate("!document.querySelector('[data-offline-what]') && document.getElementById('app')?.childElementCount > 0")
+    .then(Boolean)
+    .catch(() => false);
+}
+
+if (!back) fails.push("the server back: the offline page did not open the app");
+
+again.server.kill();
+await again.server.exited;
 await browser.close();
 
 console.log(
   fails.length
     ? "check-sw: FAILED\n" + fails.join("\n")
-    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws",
+    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows, and opens the app when the server is back",
 );
 
 process.exit(fails.length ? 1 : 0);
