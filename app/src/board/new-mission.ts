@@ -236,14 +236,46 @@ const waitReady = operation({
 });
 
 /**
+ * What a throw in a create says, by how far it got: ready (it came as the app opened the mission), made (on the way to
+ * ready: the mission is there), or before `mission new` ran.
+ */
+const failWords = operation({
+  label: "board.failWords",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    step: z.enum([...makeSteps, "ready"]),
+    made: z.boolean(),
+    what: z.string(),
+  }),
+  run: (_, { input }) => {
+    const { project, slug, step, made, what } = input;
+    if (step === "ready") {
+      return `${project}/${slug} is ready, but the app could not open it: ${what}. Open it from the menu.`;
+    }
+
+    return made
+      ? `${project}/${slug} is made, but the app stopped waiting for it: ${what}. The mission is there: find it in the menu once its lead writes its first line.`
+      : `The create stopped: ${what}`;
+  },
+});
+
+/**
  * Runs `mission new`, and says what it said with the mission it made; then waits until it is ready (waitReady).
  * Anything that throws on the way fails the step it was on, with what happened, so Start comes back.
  */
 export const newMission = operation({
   label: "board.newMission",
   input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
-  depends: { making: making.controller, agents: agents.controller, runNew, stepTo, waitReady },
-  run: async ({ making, agents, runNew, stepTo, waitReady }, { input, clock }) => {
+  depends: {
+    making: making.controller,
+    agents: agents.controller,
+    runNew,
+    stepTo,
+    waitReady,
+    failWords,
+  },
+  run: async ({ making, agents, runNew, stepTo, waitReady, failWords }, { input, clock }) => {
     const { project, slug } = input;
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
@@ -274,13 +306,8 @@ export const newMission = operation({
     } catch (error) {
       const what = error instanceof Error ? error.message : String(error);
       const step = making.get()?.step ?? "new";
-      // ready: the throw came as the app opened it (go); made: on the way to ready; else before mission new ran
-      const why =
-        step === "ready"
-          ? `${project}/${slug} is ready, but the app could not open it: ${what}. Open it from the menu.`
-          : made
-            ? `${project}/${slug} is made, but the app stopped waiting for it: ${what}. The mission is there: find it in the menu once its lead writes its first line.`
-            : `The create stopped: ${what}`;
+      const why = failWords.run({ input: { project, slug, step, made, what } });
+
       const said = { kind: "failed", why } as const;
       stepTo.run({ input: { project, slug, step, failed: true, said } });
       return { ...said, project, slug };
