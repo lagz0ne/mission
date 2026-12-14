@@ -15,6 +15,7 @@ In the ledger: `mission ledger mission/depth --verify`. First: the `page` ask (t
 ## Next steps
 1. With the yes: leg `ledger`: `--under` in `cmdLeg` (`src/mission/ledger-cmds.ts`), `under` in `legs`
    (`src/mission/ledger.ts`), children ordered after their parent; golden cases in `test/cases.ts`.
+   Then leg `waits`: `--waits a,b` on any leg (beads' `blocks`), blocked marks, cycles refused.
 2. Leg `road-cli`: rails in `roadLines` (`src/mission/ledger-cmds.ts`); flat roads byte-same
    (`bun scripts/live-compare.ts`).
 3. Leg `app-road`: agree files with mission/app first (it claims `app/src/chats/mission-chat.tsx`, `style.css`;
