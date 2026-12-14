@@ -1,13 +1,24 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
+import { cn } from "cn";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { pagesOf } from "@/chats/pages";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { TooltipProvider } from "@/components/ui/tooltip";
 
-import { briefOpen, keySheet, panel, setBrief, setKeySheet, setMenu, setPanel } from "./state";
+import {
+  briefOpen,
+  keySheet,
+  panel,
+  setBrief,
+  setKeySheet,
+  setMenu,
+  setPanel,
+  setTip,
+  tip,
+  tipSides,
+} from "./state";
 
 // The desktop's keys (the human, 12-14: "shortcuts needed"), written once: what runs them (Keys), what the tooltips
 // and the palette show, and the sheet of every key (?) all read this table. As VS Code, Linear and Slack have them:
@@ -143,12 +154,157 @@ function Keys() {
   );
 }
 
-/** The desktop's frame: the keys, and one tooltip group (half a second before the first, then at once, as Base UI's). */
+/**
+ * Watches the mouse and the keyboard's focus for a control with a tip (data-tip, src/components/tip.tsx), as Base UI's
+ * tooltips do: half a second on the first, at once on the next one within 0.4 s; a press, a scroll or leaving takes it
+ * away. A touch shows none. The tip says what the control says, and where it is (TipLayer places it).
+ */
+function TipWatch() {
+  const show = useRun(setTip);
+  return (
+    <span
+      hidden
+      ref={() => {
+        let timer = 0;
+        let on: Element | null = null;
+        let shown = false;
+        let gone = 0;
+
+        const quit = new AbortController();
+        const options = { capture: true, signal: quit.signal };
+        document.addEventListener(
+          "pointerover",
+          (event) => {
+            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            if (event.pointerType !== "mouse" || !target || target === on) return;
+
+            window.clearTimeout(timer);
+            on = target;
+            const wait = Date.now() - gone < 400 ? 0 : 500;
+            timer = window.setTimeout(() => {
+              shown = true;
+              show.run({
+                input: {
+                  label: target.getAttribute("data-tip"),
+                  keys: target.getAttribute("data-tip-keys"),
+                  side: target.getAttribute("data-tip-side"),
+                  instant: wait === 0,
+                  box: target.getBoundingClientRect(),
+                },
+              });
+            }, wait);
+          },
+          options,
+        );
+        document.addEventListener(
+          "focusin",
+          (event) => {
+            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            if (!target?.matches(":focus-visible")) return;
+
+            window.clearTimeout(timer);
+            on = target;
+            shown = true;
+            show.run({
+              input: {
+                label: target.getAttribute("data-tip"),
+                keys: target.getAttribute("data-tip-keys"),
+                side: target.getAttribute("data-tip-side"),
+                instant: true,
+                box: target.getBoundingClientRect(),
+              },
+            });
+          },
+          options,
+        );
+        for (const name of ["pointerout", "pointerdown", "focusout", "scroll"] as const) {
+          document.addEventListener(
+            name,
+            (event) => {
+              const to =
+                "relatedTarget" in event && event.relatedTarget instanceof Element
+                  ? event.relatedTarget.closest("[data-tip]")
+                  : null;
+              if (!on || to === on) return;
+
+              window.clearTimeout(timer);
+              if (shown) gone = Date.now();
+
+              on = null;
+              shown = false;
+              show.run({ input: null });
+            },
+            options,
+          );
+        }
+
+        return () => {
+          window.clearTimeout(timer);
+          quit.abort();
+        };
+      }}
+    />
+  );
+}
+
+/** Where a tip lies from its point, by its side. */
+const tipPlaces = {
+  top: "-translate-x-1/2 -translate-y-full origin-bottom",
+  bottom: "-translate-x-1/2 origin-top",
+  left: "-translate-x-full -translate-y-1/2 origin-right",
+  right: "-translate-y-1/2 origin-left",
+} as const;
+
+/** The one tip on screen: its words and its key, 6px from its control on its side, kept inside the window. */
+function TipLayer() {
+  const shown = useData(tip);
+  const all = useResource(keys);
+  if (!shown) return null;
+
+  const { box } = shown;
+  const side = tipSides.find((one) => one === shown.side) ?? "bottom";
+  const [x, y] = {
+    top: [box.left + box.width / 2, box.top - 6] as const,
+    bottom: [box.left + box.width / 2, box.bottom + 6] as const,
+    left: [box.left - 6, box.top + box.height / 2] as const,
+    right: [box.right + 6, box.top + box.height / 2] as const,
+  }[side];
+  const name = all.names.find((one) => one === shown.keys);
+  return (
+    <div
+      key={`${shown.label} ${x} ${y}`}
+      role="tooltip"
+      data-slot="tooltip-content"
+      data-side={side}
+      data-instant={shown.instant ? "" : undefined}
+      ref={(layer) => {
+        if (!layer) return;
+
+        layer.style.marginLeft = "";
+        const edge = layer.getBoundingClientRect();
+        const shift = edge.left < 8 ? 8 - edge.left : Math.min(0, window.innerWidth - 8 - edge.right);
+        layer.style.marginLeft = `${shift}px`;
+      }}
+      style={{ left: x, top: y }}
+      className={cn(
+        "pointer-events-none fixed z-50 inline-flex w-max max-w-xs items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background transition-[opacity,scale] duration-150 ease-out has-data-[slot=kbd]:pr-1.5 data-instant:transition-none starting:scale-95 starting:opacity-0",
+        tipPlaces[side],
+      )}
+    >
+      {shown.label}
+      {name ? <KeyCaps name={name} /> : null}
+    </div>
+  );
+}
+
+/** The desktop's frame: the keys, and the tips. */
 export function Desk({ children }: { children: ReactNode }) {
   return (
-    <TooltipProvider delay={500}>
+    <>
       <Keys />
+      <TipWatch />
       {children}
-    </TooltipProvider>
+      <TipLayer />
+    </>
   );
 }

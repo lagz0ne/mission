@@ -1,12 +1,12 @@
-import type { ReactElement } from "react";
+import { cloneElement, type ReactElement } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { KeyCaps, type KeyName } from "@/shell/keys";
+import type { KeyName } from "@/shell/keys";
 
 /**
  * A tooltip for a control with no words, only an icon (the human, 12-14: "tooltips where they belong"): its name, and
- * its key when it has one (src/shell/keys.tsx). The control keeps its aria-label; the tooltip repeats it for the eye
- * (WAI-ARIA's tooltip pattern). A control with words has none. A phone has none: a touch opens no tooltip.
+ * its key when it has one (src/shell/keys.tsx). The control keeps its aria-label; the tip repeats it for the eye. It
+ * only marks the control (data-tip): one layer for the whole app shows the tip (TipLayer), so a tooltip library is not
+ * start code. A control with words has none. A phone has none: a touch opens no tip.
  */
 export function Tip({
   label,
@@ -17,15 +17,7 @@ export function Tip({
   label: string;
   keys?: KeyName;
   side?: "top" | "bottom" | "left" | "right";
-  children: ReactElement;
+  children: ReactElement<Record<string, unknown>>;
 }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent side={side}>
-        {label}
-        {keys ? <KeyCaps name={keys} /> : null}
-      </TooltipContent>
-    </Tooltip>
-  );
+  return <>{cloneElement(children, { "data-tip": label, "data-tip-keys": keys, "data-tip-side": side })}</>;
 }

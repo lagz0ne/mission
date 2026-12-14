@@ -121,6 +121,7 @@ shell.setOlder exits{value} faults{} reads{} writes{shell.older.set} calls{} use
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPanel exits{value} faults{} reads{} writes{shell.panel.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setTextFace exits{value} faults{} reads{} writes{shell.textFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
+shell.setTip exits{value} faults{} reads{} writes{shell.tip.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
@@ -217,6 +218,8 @@ view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
 view src/shell/frame.tsx#SignedOut reads{?} runs{}
 view src/shell/key-sheet.tsx#KeySheet reads{shell.keySheet.get} runs{shell.setKeySheet}
 view src/shell/keys.tsx#Keys reads{?,shell.briefOpen.get,shell.keySheet.get,shell.panel.get} runs{shell.setBrief,shell.setKeySheet,shell.setMenu,shell.setPanel}
+view src/shell/keys.tsx#TipLayer reads{shell.tip.get} runs{}
+view src/shell/keys.tsx#TipWatch reads{} runs{shell.setTip}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeySheet,shell.setPalette,shell.toggleTheme}
 view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#RailMission reads{} runs{shell.setMenu}
@@ -249,7 +252,7 @@ capsule paseo.server exports{call=paseo.server.call,follow=paseo.server.follow,l
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
-capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptMenu=shell.keptMenu,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPanel=shell.setPanel,setTextFace=shell.setTextFace,textFace=shell.textFace,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
+capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptMenu=shell.keptMenu,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panel=shell.panel,pick=shell.pick,project=shell.project,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPanel=shell.setPanel,setTextFace=shell.setTextFace,setTip=shell.setTip,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
@@ -262,4 +265,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{77} lines{10766}
+outside tests files{77} lines{10779}

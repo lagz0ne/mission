@@ -179,6 +179,41 @@ export const setKeySheet = operation({
   },
 });
 
+/** A tip's sides, beside its control. */
+export const tipSides = ["top", "bottom", "left", "right"] as const;
+
+const shownTip = z.object({
+  label: z.nullable(z.string()),
+  keys: z.nullable(z.string()),
+  side: z.nullable(z.string()),
+  instant: z.boolean(),
+  box: z.object({
+    left: z.number(),
+    top: z.number(),
+    right: z.number(),
+    bottom: z.number(),
+    width: z.number(),
+    height: z.number(),
+  }),
+});
+
+/** The tip on screen: what its control says (data-tip, its key's name, its side) and the control's box; none: null. */
+export type ShownTip = z.infer<typeof shownTip>;
+
+/** The one tip on screen (src/shell/keys.tsx, TipLayer). */
+export const tip = data<ShownTip | null>({ label: "shell.tip", initial: null });
+
+/** Shows a tip by its control, or takes it away (null). */
+export const setTip = operation({
+  label: "shell.setTip",
+  input: z.nullable(shownTip),
+  depends: { shown: tip.controller },
+  run: ({ shown }, { input }) => {
+    shown.set(input);
+    return input;
+  },
+});
+
 /** The ⌘K palette: open or shut. */
 export const palette = data({ label: "shell.palette", initial: false });
 

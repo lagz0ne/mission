@@ -26,8 +26,10 @@ import {
   setChat,
   setKeySheet,
   setMenu,
+  setTip,
   setPanel,
   store,
+  tip,
   toggleTheme,
 } from "./state";
 
@@ -65,6 +67,8 @@ export const shell = capsule({
     keptBrief,
     keySheet,
     setKeySheet,
+    tip,
+    setTip,
     textFace,
     codeFace,
     setTextFace,

@@ -188,6 +188,24 @@ test("a lead's brief, wide, is open at first; folded is kept for the next start"
   await next.close();
 });
 
+test("a tip shows by its control, and goes", async () => {
+  const frame = shell();
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
+    .ready;
+
+  expect(live.resolve(frame.tip).get()).toBe(null);
+
+  const box = { left: 6, top: 60, right: 42, bottom: 96, width: 36, height: 36 };
+  const one = { label: "Settings", keys: "settings", side: "right", instant: false, box };
+  expect(await live.run(frame.setTip, { input: one })).toEqual(one);
+  expect(live.resolve(frame.tip).get()).toEqual(one);
+
+  expect(await live.run(frame.setTip, { input: null })).toBe(null);
+  expect(live.resolve(frame.tip).get()).toBe(null);
+
+  await live.close();
+});
+
 test("the sheet of all keys opens and shuts", async () => {
   const frame = shell();
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })

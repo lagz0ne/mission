@@ -98,4 +98,5 @@ shell.setMenu value writes{shell.menu}
 shell.setOlder value writes{shell.older}
 shell.setPalette value writes{shell.palette}
 shell.setTextFace value writes{shell.textFace}
+shell.setTip value writes{shell.tip}
 shell.toggleTheme value writes{shell.dark}
