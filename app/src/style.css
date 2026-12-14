@@ -38,6 +38,21 @@
   }
 }
 
+/*
+ * Scrollbars with a mouse (the human, 12-14: "a more refined scrollbar (on hover it shows the browser's default)"):
+ * thin, a muted thumb on no track, a little stronger while the pointer is over its scroller. The standard properties
+ * (Chrome 121+, Firefox, Safari 18.2+), no ::-webkit-scrollbar. A phone (a coarse pointer) keeps its overlay bars.
+ */
+@media (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent) transparent;
+  }
+  *:hover {
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 60%, transparent) transparent;
+  }
+}
+
 /* Find in a chat: the match's words (src/paseo/chat-screen.tsx, marks). */
 ::highlight(find) {
   background-color: color-mix(in oklab, var(--primary) 35%, transparent);
