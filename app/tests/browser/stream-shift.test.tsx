@@ -1,0 +1,308 @@
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act, Profiler } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { paseo } from "@/paseo";
+import { ChatBody } from "@/paseo/chat-screen";
+import type { Daemon, TimelineMessage } from "@/paseo/daemon";
+
+import { fakeLink, joined } from "./paseo-side";
+
+// While an agent runs, its tool calls and its reply stream in (the human, 12-14: "When the tool call growing, the
+// running can be stuttle, and causing layout shift"). Nothing the human reads may move: not at the bottom, not
+// scrolled up, not when a step joins the run before it, not when the turn starts or ends.
+
+/** The agent as the daemon lists it: running since `since`, or idle. */
+const entry = (status: string) =>
+  JSON.parse(
+    JSON.stringify({
+      agent: {
+        id: "a1",
+        title: "m: mission/app",
+        status,
+        provider: "claude",
+        workspaceId: "w1",
+        cwd: "/repo",
+        createdAt: "2026-12-11T10:00:00Z",
+        updatedAt: "2026-12-11T12:00:00Z",
+        requiresAttention: false,
+        labels: {},
+        pendingPermissions: [],
+        activeTurn:
+          status === "running" ? { turnId: "t1", startedAt: "2026-12-11T12:00:00Z" } : null,
+      },
+      project: { projectName: "mission" },
+    }),
+  );
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** The newest page: forty of the agent's words, more than a screen holds. */
+const page = JSON.parse(
+  JSON.stringify({
+    entries: Array.from({ length: 40 }, (_, at) => ({
+      seqStart: at + 1,
+      timestamp: `t${at + 1}`,
+      item: {
+        type: "assistant_message",
+        text: `Line ${at + 1}, said at some length to fill the chat.`,
+      },
+    })),
+    endCursor: { epoch: "e1", seq: 40 },
+    reset: false,
+    hasOlder: false,
+  }),
+);
+
+const call = (id: string, name: string, status: string, output = "") => ({
+  type: "tool_call",
+  callId: id,
+  name,
+  status,
+  detail: { type: "shell", command: `run ${id}`, output },
+  error: null,
+});
+
+/** What style.css gives the chat (no stylesheet in a test): the classes its layout stands on. */
+const css = `
+.flex { display: flex } .grid { display: grid } .hidden { display: none }
+.flex-col { flex-direction: column } .flex-col-reverse { flex-direction: column-reverse }
+.flex-1 { flex: 1 1 0% } .grow { flex-grow: 1 } .shrink-0 { flex-shrink: 0 } .min-h-0 { min-height: 0 }
+.justify-end { justify-content: flex-end } .items-center { align-items: center }
+.overflow-auto { overflow: auto } .gap-3 { gap: 0.75rem } .gap-2 { gap: 0.5rem } .gap-1\\.5 { gap: 0.375rem }
+.relative { position: relative } .absolute { position: absolute } .h-0 { height: 0 } .-mb-1\\.5 { margin-bottom: -0.375rem }
+.bottom-0 { bottom: 0 } .left-0 { left: 0 } .inset-x-0 { left: 0; right: 0 }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.py-4 { padding-block: 1rem } .px-6 { padding-inline: 1.5rem } .pt-1 { padding-top: 0.25rem } .pb-3 { padding-bottom: 0.75rem }
+.text-xs { font-size: 0.75rem; line-height: 1rem } .font-mono { font-family: monospace }
+`;
+
+/** Two frames: the feed draws stream events once a frame. */
+const frames = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+/** A daemon whose agent streams: `emit` sends the next item, then waits for the chat to draw it. */
+function streaming() {
+  const listeners = new Set<(message: TimelineMessage) => void>();
+  const fake = fakeLink([entry("idle")], false, {
+    timeline: async () => page,
+    follow: (_agent, listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  });
+
+  const at = { seq: 40 };
+  const emit = async (item: object) => {
+    at.seq += 1;
+    const message: TimelineMessage = JSON.parse(
+      JSON.stringify({
+        type: "agent_stream",
+        payload: {
+          agentId: "a1",
+          event: { type: "timeline", provider: "claude", item },
+          timestamp: `t${at.seq}`,
+          seq: at.seq,
+          epoch: "e1",
+        },
+      }),
+    );
+    listeners.forEach((listener) => listener(message));
+    await frames();
+  };
+
+  const turn = async (status: string) => {
+    fake.tell({ kind: "all", entries: [entry(status)] });
+    await frames();
+  };
+  return { fake, listeners, emit, turn };
+}
+
+/** The chat on a phone-sized page with the stylesheet's layout, React's commits counted. */
+async function mount(side: ReturnType<typeof streaming>) {
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(side.fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+
+  const host = document.createElement("div");
+  host.style.cssText = "display:flex;flex-direction:column;height:480px;width:390px";
+  document.body.append(host);
+  const root = createRoot(host);
+
+  const drawn = { commits: 0, ms: 0 };
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <Profiler
+          id="chat"
+          onRender={(_id, _phase, ms) => {
+            drawn.commits += 1;
+            drawn.ms += ms;
+          }}
+        >
+          <ChatBody agent="a1" />
+        </Profiler>
+      </ScopeProvider>,
+    ),
+  );
+
+  await expect.poll(() => host.textContent).toContain("Line 40");
+  await expect.poll(() => side.listeners.size).toBe(1);
+  const scroller = host.querySelector("[data-scroller]");
+  const column = host.querySelector("[data-chat-column]");
+  if (!(scroller instanceof HTMLElement) || !(column instanceof HTMLElement)) {
+    throw new Error("no chat");
+  }
+
+  await frames();
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    style.remove();
+    await live.close();
+  };
+  return { host, scroller, column, drawn, close };
+}
+
+/** The layout shift the page sees, but for what a tap moved. */
+function shifts() {
+  const seen = { total: 0 };
+  const watch = new PerformanceObserver((list) => {
+    for (const one of list.getEntries()) {
+      if (!Reflect.get(one, "hadRecentInput")) seen.total += Number(Reflect.get(one, "value"));
+    }
+  });
+  watch.observe({ type: "layout-shift" });
+  return { seen, stop: () => watch.disconnect() };
+}
+
+/** The chat's line that holds a step: the run it is in, as the column's child. */
+function runOf(column: HTMLElement, id: string) {
+  let node = column.querySelector(`[data-at="${id}"]`);
+  while (node && node.parentElement !== column) node = node.parentElement;
+  return node;
+}
+
+/** The first fold in a run's line: the run itself, or the line of its one step. */
+function fold(run: Element | null) {
+  if (run instanceof HTMLDetailsElement) return run;
+  const inner = run ? run.querySelector("details") : null;
+  return inner;
+}
+
+/** Taps the summary of a run's first fold. */
+function tap(run: Element | null) {
+  const summary = fold(run)?.querySelector("summary");
+  summary?.click();
+}
+
+/** Whether a run's first fold is open. */
+function isOpen(run: Element | null) {
+  return fold(run)?.open === true;
+}
+
+/** Where an element's top is in the view; none: 0. */
+function topOf(one: Element | null) {
+  return one ? one.getBoundingClientRect().top : 0;
+}
+
+/** The text of a chunk of the reply: words, a paragraph's end now and then, a code block once. */
+function chunk(at: number) {
+  if (at === 12) return "\n\n```ts\nconst a = 1;\n```\n\n";
+  return at % 6 === 5 ? "\n\n" : `word ${at} `;
+}
+
+/** A long reply so far: each chunk after it shows what a chunk costs late in a reply. */
+const long = Array.from({ length: 30 }, (_, at) =>
+  at % 5 === 4
+    ? `\`\`\`ts\nconst line${at} = ${at};\nexport { line${at} };\n\`\`\`\n\n`
+    : `Paragraph ${at}: **some** words, a [link](https://example.com) and \`code\`.\n\n`,
+).join("");
+
+test("a run of steps and a reply stream in with no layout shift, at the bottom and scrolled up", async () => {
+  const side = streaming();
+  const chat = await mount(side);
+  const shift = shifts();
+
+  // at the bottom: the turn starts, a step comes, the human opens its line; two more steps join it
+  await side.turn("running");
+  await expect.poll(() => chat.host.querySelector("[data-working]")).not.toBeNull();
+  await side.emit({ type: "user_message", text: "Go", messageId: "u1" });
+  await side.emit(call("c1", "Bash", "running"));
+  const run = runOf(chat.column, "42");
+  tap(run);
+  await frames();
+  expect(isOpen(run)).toBe(true);
+  await side.emit(call("c1", "Bash", "completed", "one\ntwo\nthree"));
+  await side.emit(call("c2", "Read", "running"));
+  await side.emit(call("c2", "Read", "completed", "a file"));
+  await side.emit({ type: "reasoning", text: "Next, the edit." });
+  await side.emit(call("c3", "Edit", "running"));
+
+  // the run is the same line from one step to three, and stays open
+  const same = runOf(chat.column, "42") === run && runOf(chat.column, "47") === run;
+  const open = isOpen(runOf(chat.column, "47"));
+
+  // the reply streams in, chunk by chunk, after a long start
+  await side.emit(call("c3", "Edit", "completed"));
+  await side.emit({ type: "assistant_message", text: long });
+  const before = { ...chat.drawn };
+  const chunks = 24;
+  for (let at = 0; at < chunks; at++) await side.emit({ type: "assistant_message", text: chunk(at) });
+  const perChunk = (chat.drawn.commits - before.commits) / chunks;
+  const msPerChunk = (chat.drawn.ms - before.ms) / chunks;
+
+  // the turn ends: the strip over the box goes
+  await side.turn("idle");
+  await expect.poll(() => chat.host.querySelector("[data-working]")).toBeNull();
+  await frames();
+  const atBottom = shift.seen.total;
+
+  // scrolled up: what the human reads stays where it is while more comes below
+  chat.scroller.scrollTop = -240;
+  await frames();
+  const box = chat.scroller.getBoundingClientRect();
+  const read = document.elementFromPoint(box.left + box.width / 2, box.top + 40);
+  const top = topOf(read);
+  shift.seen.total = 0;
+  await side.turn("running");
+  await side.emit({ type: "user_message", text: "More", messageId: "u2" });
+  await side.emit(call("c4", "Bash", "running"));
+  await side.emit(call("c4", "Bash", "completed", "out"));
+  await side.emit(call("c5", "Grep", "running"));
+  for (let at = 0; at < 12; at++) await side.emit({ type: "assistant_message", text: chunk(at) });
+  await side.turn("idle");
+  await frames();
+  const scrolledUp = shift.seen.total;
+  const moved = Math.abs(topOf(read) - top);
+  shift.stop();
+
+  console.info("stream-shift", JSON.stringify({ atBottom, scrolledUp, moved, perChunk, msPerChunk }));
+  expect({
+    same,
+    open,
+    atBottom: atBottom < 0.01,
+    scrolledUp: scrolledUp < 0.01,
+    moved: moved < 1,
+  }).toEqual({ same: true, open: true, atBottom: true, scrolledUp: true, moved: true });
+  await chat.close();
+});
