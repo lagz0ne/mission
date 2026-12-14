@@ -1,5 +1,5 @@
 import { useData, useRun } from "@tinkered/react";
-import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDashed, CircleX } from "lucide-react";
 import { memo, type ComponentType } from "react";
 
 import { Markdown } from "@/components/markdown";
@@ -272,13 +272,18 @@ function Head({ call, found, sub }: Omit<Props, "agent">) {
         {found?.title || sub?.description || call.name}
       </span>
       <Took status={status} since={found?.createdAt ?? ""} />
+      <ChevronRight
+        data-chevron
+        aria-hidden
+        className="size-3.5 shrink-0 transition-transform group-open/subagent:rotate-90 motion-reduce:transition-none"
+      />
     </summary>
   );
 }
 
-/** How long it runs (said "running" to a screen reader), or how it ended. */
+/** How long it runs (said "running" to a screen reader), or how it ended; a start that does not read: the word. */
 function Took({ status, since }: { status: Subagent["status"]; since: string }) {
-  return status === "running" && since ? (
+  return status === "running" && !Number.isNaN(Date.parse(since)) ? (
     <>
       <span className="sr-only">running</span>
       <Elapsed since={since} />
@@ -314,7 +319,7 @@ function Card({ agent, call, found, sub }: Props) {
     <details
       data-subagent={call.callId}
       // the list over the composer opens it and lights it a moment when it scrolls here (data-flash)
-      className="mt-1.5 ml-5.5 scroll-my-6 rounded-md border px-3 py-1.5 text-xs transition-shadow duration-300 data-flash:ring-2 data-flash:ring-ring motion-reduce:transition-none"
+      className="group/subagent mt-1.5 ml-5.5 scroll-my-6 rounded-md border px-3 py-1.5 text-xs transition-shadow duration-300 data-flash:ring-2 data-flash:ring-ring motion-reduce:transition-none"
     >
       <Head call={call} found={found} sub={sub} />
       <div className="mt-1.5 flex flex-col gap-1">

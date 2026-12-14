@@ -112,6 +112,15 @@ function daemon(listed: object[]) {
   return { link: fake.link, emit, tail };
 }
 
+/** A tap on a line that opens what it heads: its chevron, still before, turns a quarter. */
+async function opens(line: HTMLElement) {
+  const chevron = line.querySelector("svg[data-chevron]");
+  if (!chevron) throw new Error("no chevron on the line");
+  expect(getComputedStyle(chevron).rotate).not.toBe("90deg");
+  await act(async () => line.click());
+  await expect.poll(() => getComputedStyle(chevron).rotate).toBe("90deg");
+}
+
 async function mount(listed: object[], count: number) {
   const fake = daemon(listed);
   const live = await joined(fake.link, {
@@ -165,7 +174,8 @@ test("an Agent call shows its sub-agent's card; Open shows its timeline in a sid
   // a tap on the line opens it: what it was asked, where it works, and Open
   const line = card.querySelector("summary");
   if (!line) throw new Error("no line to open");
-  await act(async () => line.click());
+  // a chevron says it opens, and turns when it does
+  await opens(line);
   expect(card.open).toBe(true);
   expect(card.innerText).toContain("Explore · Look for the config");
   expect(card.innerText).toContain("/wt/config-hunt");
@@ -260,7 +270,9 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   expect(list.open).toBe(false);
   expect(summary.textContent).toBe("1 sub-agent running · 4 done");
   expect(first.checkVisibility()).toBe(false);
-  await act(async () => summary.click());
+  // the keys see it, as they see the card's line; a chevron turns when it opens
+  expect(summary.className).toContain("focus-visible:outline-2");
+  await opens(summary);
   expect(list.open).toBe(true);
   expect(first.checkVisibility()).toBe(true);
   // running first, then the latest done ones; the rest counted
@@ -322,6 +334,35 @@ test("a tap on a row scrolls to its card, lights it a moment and hands it the ke
   expect(card.hasAttribute("data-flash")).toBe(true);
   await expect.poll(() => card.hasAttribute("data-flash"), { timeout: 3000 }).toBe(false);
   expect(live.resolve(subagentPanel)).toBeNull();
+
+  await end();
+});
+
+test("a running sub-agent with a start time that does not read says it runs, in words", async () => {
+  const { live, host, root, end } = await mount(
+    [described("s1", "running", { createdAt: "bad" })],
+    1,
+  );
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <Tool line={launch} />
+        <SubagentList agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+
+  const line = host.querySelector("[data-subagent=toolu_s1] summary");
+  if (!(line instanceof HTMLElement)) throw new Error("no card line");
+  // the word itself, to the eye too: no clock that cannot count
+  expect(line.querySelector(".sr-only")).toBeNull();
+  expect(line.innerText).toContain("running");
+  expect(line.querySelector("[data-elapsed]")).toBeNull();
+  // so does its row in the list
+  const row = host.querySelector("[data-entry=s1]");
+  if (!(row instanceof HTMLElement)) throw new Error("no row");
+  expect(row.querySelector(".sr-only")).toBeNull();
+  expect(row.textContent).toContain("running");
 
   await end();
 });

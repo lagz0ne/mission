@@ -1,4 +1,5 @@
 import { useData, useRun } from "@tinkered/react";
+import { ChevronRight } from "lucide-react";
 
 import { Elapsed } from "./elapsed";
 import { openSubagent, subagentList, type Subagent } from "./subagents";
@@ -15,7 +16,7 @@ const dots: Record<Subagent["status"], string> = {
 };
 
 const words: Record<Subagent["status"], string> = {
-  running: "",
+  running: "running",
   completed: "done",
   failed: "failed",
   canceled: "canceled",
@@ -34,9 +35,14 @@ export function SubagentList({ agent }: { agent: string }) {
     // shut until the human opens it; the browser keeps it open or shut as rows change
     <details
       data-subagents
-      className="mx-auto w-full max-w-[30rem] shrink-0 px-6 pt-1 max-sm:px-2 md:max-w-3xl"
+      className="group/subagents mx-auto w-full max-w-[30rem] shrink-0 px-6 pt-1 max-sm:px-2 md:max-w-3xl"
     >
-      <summary className="flex h-6 cursor-pointer list-none items-center gap-2 px-3 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="flex h-6 cursor-pointer list-none items-center gap-2 rounded-sm px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          data-chevron
+          aria-hidden
+          className="size-3.5 shrink-0 transition-transform group-open/subagents:rotate-90 motion-reduce:transition-none"
+        />
         {[
           running ? `${running} sub-agent${running === 1 ? "" : "s"} running` : "",
           done ? (running ? `${done} done` : `${done} sub-agent${done === 1 ? "" : "s"} done`) : "",
@@ -90,7 +96,7 @@ export function SubagentList({ agent }: { agent: string }) {
               <span className="min-w-0 flex-1 truncate text-foreground">
                 {one.title || one.description || "Sub-agent"}
               </span>
-              {one.status === "running" ? (
+              {one.status === "running" && !Number.isNaN(Date.parse(one.createdAt)) ? (
                 <>
                   <span className="sr-only">running</span>
                   <Elapsed since={one.createdAt} />
