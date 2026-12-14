@@ -316,6 +316,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   tab). The Menu says `data-fold` (shut, split = auto beside a lead's chat, open) and folds by CSS (md:hidden, or
   xl:hidden when split); the Rail's RailMission shows by `group-has-[[data-fold=…]]/frame` on the Frame. Opened by
   hand, a mission picked gives auto back. The Rail has no plugin places and no theme any more (⌘K, Settings).
+- Chat width (12-14, chat-width, 63373f3; "squeezed a little bit too much to the middle"): the chat's column, find
+  bar and composer are 30rem on a phone (about 10 words a line, the human's earlier ask) and 48rem (md:max-w-3xl) wide.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
