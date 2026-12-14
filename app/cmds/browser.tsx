@@ -74,7 +74,7 @@ const app = createScope({
     // The link to Mission, for the frame's connection bar: the browser's online and offline events, the live data's
     // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
     workerProbe(),
-    connection({ probe: workerProbe.ask, reset: ws.client.reset }),
+    connection({ probe: workerProbe.ask }),
     // Push: the server's key, and this device kept or dropped.
     push.api({ remote: ws.client }),
     // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).

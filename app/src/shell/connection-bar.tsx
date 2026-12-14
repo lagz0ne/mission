@@ -33,7 +33,7 @@ export function ConnectionBar() {
       return (
         <Line kind="offline">
           Offline. Mission reconnects when the network is back.
-          <AsOf at={now.since} />
+          {now.since === null ? null : <AsOf at={now.since} />}
         </Line>
       );
     case "reconnecting":
@@ -48,6 +48,7 @@ export function ConnectionBar() {
         >
           Reconnecting to Mission since <Clock at={now.since} />. {server[now.server]}
           {"It tries again at least every 5 s."}
+          <NextCheck at={now.next} />
           <AsOf at={now.since} />
         </Line>
       );
@@ -71,12 +72,27 @@ function Line({ kind, children, action }: { kind: string; children: ReactNode; a
   );
 }
 
-/** A time of day, as the tab's locale writes it: 10:42. */
-function Clock({ at }: { at: number }) {
+/** A time of day, as the tab's locale writes it: 10:42, or 10:42:30 with its seconds. */
+function Clock({ at, seconds }: { at: number; seconds?: boolean }) {
   return (
     <time dateTime={new Date(at).toISOString()}>
-      {new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+      {new Date(at).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+        second: seconds ? "2-digit" : undefined,
+      })}
     </time>
+  );
+}
+
+/** When the worker checks the server next; none before its first check (it runs at once). */
+function NextCheck({ at }: { at: number }) {
+  if (!Number.isFinite(at)) return null;
+  return (
+    <>
+      {" "}
+      Next server check at <Clock at={at} seconds />.
+    </>
   );
 }
 

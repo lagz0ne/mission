@@ -18,24 +18,31 @@ import "@/style.css";
 // underneath logic ... so user knows what to expect"): it says what is wrong, what Mission does about it, and how old
 // the data on screen is. Hidden while all is well.
 
-const resets = data({ label: "test.bar.resets", initial: 0 });
+const asked = data({ label: "test.bar.asked", initial: 0 });
 
 const probes = capsule({
   label: "test.bar",
   exports: {
-    ask: operation({ label: "test.bar.ask", run: async () => "ok" as const }),
-    reset: operation({
-      label: "test.bar.reset",
-      depends: { resets: resets.controller },
-      run: ({ resets }) => {
-        resets.update((n) => n + 1);
+    ask: operation({
+      label: "test.bar.ask",
+      depends: { asked: asked.controller },
+      run: async ({ asked }) => {
+        asked.update((n) => n + 1);
+        return "ok" as const;
       },
     }),
   },
 });
 
+/** A time as the bar writes it, with its seconds or not. */
+const clockOf = (at: number, seconds = false) =>
+  new Date(at).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
+  });
+
 const start = new Date(2026, 11, 14, 10, 42).getTime();
-const at = new Date(start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; nothing while all is well", async () => {
   const clock = makeTestClock({ now: start });
@@ -54,7 +61,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
       board.live({ read: memory.client }),
       bridge.live({ read: memory.client }),
       probes(),
-      connection({ probe: probes.ask, reset: probes.reset }),
+      connection({ probe: probes.ask }),
     ],
   }).ready;
   const host = document.createElement("div");
@@ -78,12 +85,10 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
 
   expect(bar()).toBeNull();
 
-  // offline: what is wrong, what Mission does, how old the data is
+  // offline, the socket still up: what is wrong and what Mission does; the data is not stale yet
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
-  await expect
-    .poll(() => bar()?.textContent)
-    .toBe(`Offline. Mission reconnects when the network is back. The data on screen is as of ${at}.`);
+  await expect.poll(() => bar()?.textContent).toBe("Offline. Mission reconnects when the network is back.");
   expect(bar()?.getAttribute("role")).toBe("status");
   expect(bar()?.getAttribute("data-connection")).toBe("offline");
 
@@ -106,24 +111,24 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await pass(2_000);
   await expect.poll(bar).toBeNull();
 
-  // the server gone: reconnecting since when, what the probe found, how often it tries, and Retry now
+  // the server gone: reconnecting since when, what the probe found, how often it tries, the next check, and Retry now
   await server.close();
-  const lost = new Date(clock.currentTimeMillis()).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const closed = clock.currentTimeMillis();
+  const lost = clockOf(closed);
   await pass(0);
   await pass(2_000);
-  await expect
-    .poll(() => bar()?.textContent)
-    .toBe(
-      `Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. The data on screen is as of ${lost}.Retry now`,
-    );
+  const said = (next: number) =>
+    `Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.Retry now`;
+  await expect.poll(() => bar()?.textContent).toBe(said(closed + 2_000 + 30_000));
+  expect(tab.controller(asked).get()).toBe(1);
+
+  // Retry now just after a check: the next one comes 15 s after it, and the bar says when
   const retry = [...(bar()?.querySelectorAll("button") ?? [])].find(
     (one) => one.textContent === "Retry now",
   );
   await act(async () => retry?.click());
-  await expect.poll(() => tab.controller(resets).get()).toBe(1);
+  await expect.poll(() => bar()?.textContent).toBe(said(closed + 2_000 + 15_000));
+  expect(tab.controller(asked).get()).toBe(1);
 
   await act(async () => root.unmount());
   host.remove();

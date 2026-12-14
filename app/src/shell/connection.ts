@@ -7,10 +7,12 @@ import { bridge } from "@/paseo/bridge";
 // The tab's link to Mission, for the connection bar (connection-bar.tsx; the human: "We'll need page for offline and
 // reconnecting for pwa"). It reads what is honestly there: the browser's online and offline events, the live data's
 // faults (Tinker writes "link" while a stream is down and opens it again on its own, 50 ms doubling to 5 s) and
-// whether the server reaches Paseo. A trouble under 2 s is a blip and shows nothing; after one that showed, "Back"
-// shows for 2 s. While the link stays down the service worker asks for the page (cmds/public/sw.js, "probe"), at most
-// every 15 s: a sign-in in its place means the session ran out (a proxy's sign-in redirects the socket too, so the
-// socket alone says only "link"); the page loading means Mission's server has trouble with the socket itself.
+// whether the server reaches Paseo. Each trouble under 2 s is a blip and shows nothing; after one that showed, "Back"
+// shows for 2 s. While the link stays down the service worker asks for the page (cmds/public/sw.js, "probe"), every
+// 30 s, and at a tap of Retry now no sooner than 15 s after the last: a sign-in in its place means the session ran out
+// (a proxy's sign-in redirects the socket too, so the socket alone says only "link"); the page loading means Mission's
+// server has trouble with the socket itself. Retry now leaves the socket alone: Tinker's own tries go on, and a reset
+// would fail the calls still on their way.
 
 /** A trouble shorter than this is a blip: the bar says nothing. */
 const blip = 2_000;
@@ -18,8 +20,11 @@ const blip = 2_000;
 /** How long "Back" stays. */
 const backFor = 2_000;
 
-/** How often, at most, a lasting link fault asks the worker how the page answers. */
-const probeEvery = 15_000;
+/** How often a lasting link fault asks the worker how the page answers. */
+const probeEvery = 30_000;
+
+/** A tap of Retry now asks no sooner than this after the last ask. */
+const tapGap = 15_000;
 
 /** What the worker's probe found: the page, a sign-in, nothing, or no worker to ask. */
 const probes = ["ok", "out", "down", "none"] as const;
@@ -34,6 +39,7 @@ type Facts = {
   paseoSince: number | null;
   probe: Probe;
   probedAt: number | null;
+  askAt: number | null;
   shown: boolean;
   backAt: number | null;
 };
@@ -42,9 +48,9 @@ type Facts = {
 export type Status =
   | { kind: "well" }
   | { kind: "back" }
-  | { kind: "offline"; since: number }
+  | { kind: "offline"; since: number | null }
   | { kind: "signed-out" }
-  | { kind: "reconnecting"; since: number; server: "unknown" | "down" | "trouble" }
+  | { kind: "reconnecting"; since: number; server: "unknown" | "down" | "trouble"; next: number }
   | { kind: "paseo" };
 
 const facts = data<Facts>({
@@ -56,6 +62,7 @@ const facts = data<Facts>({
     paseoSince: null,
     probe: "none",
     probedAt: null,
+    askAt: null,
     shown: false,
     backAt: null,
   },
@@ -73,9 +80,6 @@ const nudge = data({ label: "connection.nudge", initial: 0 });
 
 /** The slot that asks how the page answers: the worker's (workerProbe), or a test's. */
 const asker = tag<Operation.Handle<Promise<Probe>, void>>({ label: "connection.asker" });
-
-/** The slot that drops the socket, so the next try opens a new one: ws.client.reset. */
-const resetter = tag<Operation.Handle<void | undefined, void>>({ label: "connection.resetter" });
 
 /** The browser went off or on line (its offline and online events). */
 const setOnline = operation({
@@ -107,6 +111,7 @@ const mark = operation({
       paseoSince: paseo ? (was.paseoSince ?? now) : null,
       probe: link ? was.probe : "none",
       probedAt: link ? was.probedAt : null,
+      askAt: link ? was.askAt : null,
     };
     facts.set(next);
     return next;
@@ -116,17 +121,30 @@ const mark = operation({
 /** What the probe says of the server, while the link is down. */
 const servers = { ok: "trouble", down: "down", none: "unknown", out: "unknown" } as const;
 
-/** The trouble that lasted past a blip, the first that applies: offline, signed out, reconnecting, Paseo. */
+/** When the worker is asked next: 30 s after the last ask, or sooner at a tap of Retry now. */
+const nextCheck = operation({
+  label: "connection.nextCheck",
+  depends: { facts },
+  run: ({ facts: seen }) => Math.min((seen.probedAt ?? -Infinity) + probeEvery, seen.askAt ?? Infinity),
+});
+
+/**
+ * The first trouble that lasted past its own blip (it started no later than the input): offline, signed out,
+ * reconnecting, Paseo. Offline says how old the data is only when the link is down too.
+ */
 const pick = operation({
   label: "connection.pick",
-  depends: { facts },
-  run: ({ facts: seen }): Status => {
-    if (!seen.online) {
-      return { kind: "offline", since: Math.min(seen.offSince ?? Infinity, seen.linkSince ?? Infinity) };
-    }
-    if (seen.linkSince === null) return { kind: "paseo" };
+  input: z.number(),
+  depends: { facts, nextCheck },
+  run: ({ facts: seen, nextCheck }, { input: cut }): Status => {
+    const off = (seen.offSince ?? Infinity) <= cut;
+    const link = (seen.linkSince ?? Infinity) <= cut;
+    if (off) return { kind: "offline", since: seen.linkSince };
+    if (!link) return { kind: "paseo" };
     if (seen.probe === "out") return { kind: "signed-out" };
-    return { kind: "reconnecting", since: seen.linkSince, server: servers[seen.probe] };
+
+    const since = seen.linkSince ?? cut;
+    return { kind: "reconnecting", since, server: servers[seen.probe], next: nextCheck.run() };
   },
 });
 
@@ -149,17 +167,18 @@ const back = operation({
 /** While reconnecting: whether the worker's probe is due, else when it will be. */
 const due = operation({
   label: "connection.due",
-  depends: { facts: facts.controller, status: status.controller },
-  run: ({ facts, status }, { clock }) => {
+  depends: { status: status.controller, nextCheck },
+  run: ({ status, nextCheck }, { clock }) => {
     if (status.get().kind !== "reconnecting") return { wait: null, probe: false };
-    const next = (facts.get().probedAt ?? -Infinity) + probeEvery - clock.currentTimeMillis();
+    const next = nextCheck.run() - clock.currentTimeMillis();
     return { wait: Math.max(next, 0), probe: next <= 0 };
   },
 });
 
 /**
- * Looks at the link and says it: a trouble past its blip shows, one under it waits (the bar keeps what it says),
- * none says Back or nothing. Answers when to look again (ms, or only at the next change) and whether to probe.
+ * Looks at the link and says it: each trouble shows once past its own blip; while none has, the bar keeps what it
+ * says; none at all says Back or nothing. Answers when to look again (ms, or only at the next change: the next blip's
+ * end, or the next check) and whether to probe.
  */
 const look = operation({
   label: "connection.look",
@@ -168,35 +187,48 @@ const look = operation({
   run: ({ mark, pick, back, due, facts, status }, { input, clock }) => {
     const seen = mark.run({ input });
     const now = clock.currentTimeMillis();
-    const first = Math.min(seen.offSince ?? Infinity, seen.linkSince ?? Infinity, seen.paseoSince ?? Infinity);
-    if (first === Infinity) return back.run();
-    if (now - first < blip) return { wait: first + blip - now, probe: false };
+    const starts = [seen.offSince, seen.linkSince, seen.paseoSince].filter((at) => at !== null);
+    if (!starts.length) return back.run();
 
-    status.set(pick.run());
+    const young = starts.filter((at) => at > now - blip).map((at) => at + blip - now);
+    const blipEnd = young.length ? Math.min(...young) : null;
+    if (young.length === starts.length) return { wait: blipEnd, probe: false };
+
+    status.set(pick.run({ input: now - blip }));
     facts.set({ ...facts.get(), shown: true, backAt: null });
-    return due.run();
+    const next = due.run();
+    return { probe: next.probe, wait: Math.min(next.wait ?? Infinity, blipEnd ?? Infinity) };
   },
 });
 
-/** Asks the worker how the page answers, and keeps the answer. */
+/** Asks the worker how the page answers, and keeps the answer. The ask counts even when it throws: no spin. */
 const probe = operation({
   label: "connection.probe",
   depends: { asker, facts: facts.controller },
   run: async ({ asker, facts }, { clock }) => {
-    const said = await asker.run();
-    facts.set({ ...facts.get(), probe: said, probedAt: clock.currentTimeMillis() });
-    return said;
+    try {
+      const said = await asker.run();
+      facts.set({ ...facts.get(), probe: said });
+      return said;
+    } finally {
+      facts.set({ ...facts.get(), probedAt: clock.currentTimeMillis(), askAt: null });
+    }
   },
 });
 
-/** Retry now: drops the socket, so the next try opens a new one, and asks the worker again at once. */
+/**
+ * Retry now: asks the worker again at once, or 15 s after its last ask; answers when. The socket is left alone:
+ * Tinker's own tries go on (at least every 5 s), and a reset would fail the calls still on their way.
+ */
 const retry = operation({
   label: "connection.retry",
-  depends: { resetter, facts: facts.controller, nudge: nudge.controller },
-  run: ({ resetter, facts, nudge }) => {
-    resetter.run();
-    facts.set({ ...facts.get(), probedAt: null });
+  depends: { facts: facts.controller, nudge: nudge.controller },
+  run: ({ facts, nudge }, { clock }) => {
+    const was = facts.get();
+    const at = Math.max(clock.currentTimeMillis(), (was.probedAt ?? -Infinity) + tapGap);
+    facts.set({ ...was, askAt: at });
     nudge.update((n) => n + 1);
+    return { at };
   },
 });
 
@@ -207,7 +239,7 @@ const retry = operation({
  */
 export const connection = capsule({
   label: "connection",
-  config: { probe: asker.required, reset: resetter.required },
+  config: { probe: asker.required },
   exports: { status, retry },
   hooks: {
     async start({ next, run, load, clock, closing }) {
@@ -217,9 +249,9 @@ export const connection = capsule({
       const bell = new EventTarget();
 
       // The live data's cells as the hook reads them: an operation's own read of a remote cell can lag its watch.
-      const faults = [await load(board.live.faults, why), await load(bridge.live.faults, why)];
-      const reach = await load(bridge.live.reach, why);
-      for (const cell of [...faults, reach, await load(nudge, why)]) {
+      const faults = [load(board.live.faults, why), load(bridge.live.faults, why)];
+      const reach = load(bridge.live.reach, why);
+      for (const cell of [...faults, reach, load(nudge, why)]) {
         const stop = cell.watch(() => bell.dispatchEvent(new Event("ring")));
         closing.addEventListener("abort", stop, { once: true });
       }
@@ -266,7 +298,7 @@ export const connection = capsule({
 
 /**
  * Asks the service worker how the page answers (cmds/public/sw.js, "probe"), with 5 s for its answer. No worker in
- * charge of the tab (dev, or its first open): nothing is known.
+ * charge of the tab (dev, or its first open), or no answer in time: nothing is known.
  */
 const ask = operation({
   label: "connection.ask",
@@ -276,13 +308,16 @@ const ask = operation({
 
     const channel = new MessageChannel();
     const answer = new Promise<Probe>((said) => {
-      channel.port1.addEventListener("message", (event) => said(probes.find((one) => one === event.data) ?? "down"));
+      const timer = setTimeout(() => said("none"), 5_000);
+      channel.port1.addEventListener("message", (event) => {
+        clearTimeout(timer);
+        said(probes.find((one) => one === event.data) ?? "down");
+      });
       channel.port1.start();
-      setTimeout(() => said("down"), 5_000);
     });
 
     worker.postMessage("probe", [channel.port2]);
-    return answer;
+    return answer.finally(() => channel.port1.close());
   },
 });
 

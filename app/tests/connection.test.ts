@@ -12,27 +12,21 @@ import { connection, type Probe } from "@/shell/connection";
 // pwa"). It follows the browser's online and offline events, the live data's link faults and Paseo's reach, waits out
 // a blip, says "Back" after, and while the link stays down asks the worker how the page itself answers.
 
-/** What the worker's probe answers in a test, and how often it was asked; the resets Retry now made. */
+/** What the worker's probe answers in a test (or it throws), and how often it was asked. */
 const answer = data<Probe>({ label: "test.connection.answer", initial: "ok" });
+const fails = data({ label: "test.connection.fails", initial: false });
 const asked = data({ label: "test.connection.asked", initial: 0 });
-const resets = data({ label: "test.connection.resets", initial: 0 });
 
 const probes = capsule({
   label: "test.connection",
   exports: {
     ask: operation({
       label: "test.connection.ask",
-      depends: { answer, asked: asked.controller },
-      run: async ({ answer, asked }) => {
+      depends: { answer, fails, asked: asked.controller },
+      run: async ({ answer, fails, asked }) => {
         asked.update((n) => n + 1);
+        if (fails) throw new Error("the worker broke");
         return answer;
-      },
-    }),
-    reset: operation({
-      label: "test.connection.reset",
-      depends: { resets: resets.controller },
-      run: ({ resets }) => {
-        resets.update((n) => n + 1);
       },
     }),
   },
@@ -59,7 +53,7 @@ async function joined() {
       board.live({ read: memory.client }),
       bridge.live({ read: memory.client }),
       probes(),
-      connection({ probe: probes.ask, reset: probes.reset }),
+      connection({ probe: probes.ask }),
     ],
   }).ready;
 
@@ -91,12 +85,12 @@ test("all well: nothing to say; a blip under 2 s says nothing, not even Back", a
   await server.close();
 });
 
-test("offline for 2 s: the bar says offline, since when; back on line: Back, then nothing", async () => {
+test("offline for 2 s with the socket still up: the bar says offline, and nothing of stale data; back on line: Back, then nothing", async () => {
   const { tab, server, status, pass } = await joined();
 
   goOffline();
   await pass(2_000);
-  expect(status()).toEqual({ kind: "offline", since: start });
+  expect(status()).toEqual({ kind: "offline", since: null });
 
   goOnline();
   await pass(0);
@@ -125,45 +119,75 @@ test("Paseo out of reach for 2 s: Mission is up, Paseo is not; in reach again: B
   await server.close();
 });
 
-test("the link lost: reconnecting since then; the worker's probe says how the server answers, every 15 s at most", async () => {
+test("each trouble waits out its own blip: a link blip while Paseo is out does not flash Reconnecting", async () => {
+  const { tab, server, status, pass } = await joined();
+
+  server.controller(daemonReach).set("out");
+  await pass(0);
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "paseo" });
+
+  await server.close();
+  await pass(1_000);
+  expect(status()).toEqual({ kind: "paseo" });
+  await pass(1_000);
+  expect(status()).toMatchObject({ kind: "reconnecting", since: start + 2_000 });
+
+  await tab.close();
+});
+
+test("the link lost: reconnecting since then; the worker's probe says how the server answers, every 30 s, a tap at most every 15 s", async () => {
   const { tab, server, status, pass } = await joined();
   await server.close();
   await pass(0);
   expect(status()).toEqual({ kind: "well" });
 
-  // a lasting fault: the probe runs at once; the page loads, so the server itself has trouble
+  // a lasting fault: the probe runs at once; the page loads, so the server itself has trouble; the next check in 30 s
   await pass(2_000);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "trouble" });
+  const first = start + 2_000;
+  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "trouble", next: first + 30_000 });
   expect(tab.controller(asked).get()).toBe(1);
 
-  // no second probe before 15 s; then one, which finds nothing that answers
+  // Retry now 15 s on: the check runs at once (the socket is left alone); it finds nothing that answers
   tab.controller(answer).set("down");
-  await pass(10_000);
+  await pass(15_000);
   expect(tab.controller(asked).get()).toBe(1);
-  await pass(5_000);
-  expect(tab.controller(asked).get()).toBe(2);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "down" });
-
-  // Retry now: the socket starts over, and the worker asks again at once
-  expect(await tab.run(connection.retry)).toBeUndefined();
+  expect(tab.run(connection.retry)).toEqual({ at: first + 15_000 });
   await pass(0);
-  expect(tab.controller(resets).get()).toBe(1);
+  expect(tab.controller(asked).get()).toBe(2);
+  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "down", next: first + 45_000 });
+
+  // a second tap at once: the check waits for its 15 s, and the bar says when
+  expect(tab.run(connection.retry)).toEqual({ at: first + 30_000 });
+  await pass(0);
+  expect(tab.controller(asked).get()).toBe(2);
+  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "down", next: first + 30_000 });
+  await pass(15_000);
   expect(tab.controller(asked).get()).toBe(3);
+
+  // a probe that throws does not spin: the next one waits its 30 s
+  tab.controller(fails).set(true);
+  await pass(30_000);
+  expect(tab.controller(asked).get()).toBe(4);
+  await pass(0);
+  await pass(10_000);
+  expect(tab.controller(asked).get()).toBe(4);
+  tab.controller(fails).set(false);
 
   // a probe the worker cannot make (no worker yet): nothing more is known
   tab.controller(answer).set("none");
-  await pass(15_000);
-  expect(status()).toEqual({ kind: "reconnecting", since: start, server: "unknown" });
+  await pass(20_000);
+  expect(status()).toMatchObject({ kind: "reconnecting", server: "unknown" });
 
   // the page goes to a sign-in now: the session is gone (the frame shows Signed out)
   tab.controller(answer).set("out");
-  await tab.run(connection.retry);
-  await pass(0);
+  expect(tab.run(connection.retry)).toEqual({ at: first + 105_000 });
+  await pass(15_000);
   expect(status()).toEqual({ kind: "signed-out" });
 
-  // off line too: offline comes first
+  // off line too: offline comes first, with the data as of the link's loss
   goOffline();
-  await pass(0);
+  await pass(2_000);
   expect(status()).toEqual({ kind: "offline", since: start });
   goOnline();
 
