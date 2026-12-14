@@ -5,7 +5,7 @@
 // worker's offline page must show, say the server does not answer and count down to its next try. Then a proxy's
 // 502 stands on the port (a deploy restart behind it): an open must still give the offline page, not the 502. Then it
 // starts the server again on the same port: the offline page must open the app by itself, and the worker must keep
-// that page as the shell again.
+// that page as the shell again; an open that answers an error (a 404) with no shell kept keeps the shell too.
 //   bun scripts/check-sw.ts
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -185,6 +185,27 @@ for (const end = Date.now() + 10000; !shellText && Date.now() < end; await Bun.s
 if (!shellText) fails.push("an open of another page with no shell kept no shell");
 if (shellText.includes("data-offline-what")) fails.push("the offline page was kept as the shell");
 
+// With no shell kept, an open whose answer is an error (a 404 here) while "/" is fine keeps the shell all the same.
+await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
+const missing = await page
+  .goto(url + "assets/no-such-file.js", { waitUntil: "load" })
+  .then((response) => response?.status() ?? 0)
+  .catch(() => 0);
+
+let keptAfterError = false;
+
+for (const end = Date.now() + 10000; !keptAfterError && Date.now() < end; await Bun.sleep(250)) {
+  keptAfterError = await page
+    .evaluate("caches.match('/').then(Boolean)")
+    .then(Boolean)
+    .catch(() => false);
+}
+
+if (missing < 400) fails.push("an open of a missing file did not answer an error: " + missing);
+if (!keptAfterError) {
+  fails.push("an open that answered " + missing + " with no shell kept no shell");
+}
+
 again.server.kill();
 await again.server.exited;
 await browser.close();
@@ -192,7 +213,7 @@ await browser.close();
 console.log(
   fails.length
     ? "check-sw: FAILED\n" + fails.join("\n")
-    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows (a 502 too), and opens the app when the server is back, which is kept; another page is never kept as the shell",
+    : "check-sw: OK: " + start.length + " start files from the worker; offline it draws; with no shell the offline page shows (a 502 too), and opens the app when the server is back, which is kept; another page is never kept as the shell, nor is an error page's open left without one",
 );
 
 process.exit(fails.length ? 1 : 0);

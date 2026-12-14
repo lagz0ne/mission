@@ -140,13 +140,16 @@ const gateway = (response) => [502, 503, 504].includes(response.status);
 
 /**
  * No shell kept: the network's answer; then the shell is kept again, fetched as the other callers do (this answer may
- * be another page, an icon or a proxy's). No answer, or a proxy's error: the offline page.
+ * be another page, an icon, a 404 or a 500 while "/" is fine). Not after a sign-in: the session is gone. No answer, or
+ * a proxy's error: the offline page.
  */
 const network = async (event) => {
   const response = await fetch(event.request).catch(() => null);
   if (!response) return offline();
   if (gateway(response)) return offline(response);
-  if (response.ok) event.waitUntil(ask().then(keep).catch(() => false));
+  if (!out(response)) {
+    event.waitUntil(ask().then(keep).catch(() => false));
+  }
   return response;
 };
 
