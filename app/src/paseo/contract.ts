@@ -44,6 +44,8 @@ export type Agent = {
   labels: Readonly<Record<string, string>>;
   /** The permissions it waits on, oldest first. */
   asks: readonly Permit[];
+  /** The terminal it waits on the human in (mission term), from its metadata: there the human types. */
+  terminal?: { id: string; workspace: string; name: string } | null;
   /** How full its context is, in tokens, when its provider says. */
   context?: { used: number; max: number } | null;
   /** Its provider's own figures for the session (tokens, cache, cost), as the provider words them. */

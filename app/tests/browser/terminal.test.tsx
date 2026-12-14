@@ -16,6 +16,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
+import { Permits } from "@/paseo/permits";
 import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -52,14 +53,14 @@ const workspace = JSON.parse(
 );
 
 /** `fails`: the daemon calls (and "input") that fail, as when Paseo is down. */
-async function setUp(first: string, fails: string[] = []) {
+async function setUp(first: string, fails: string[] = [], entries: unknown[] = []) {
   const calls: string[] = [];
   const typed: string[] = [];
   const screens = new Map<string, (seen: TermSeen) => void>();
   const terms = [{ id: "t1", name: "Terminal 1" }];
 
   const fake = fakeLink(
-    [],
+    JSON.parse(JSON.stringify(entries)),
     false,
     {
       call: async (method, args) => {
@@ -118,8 +119,14 @@ async function setUp(first: string, fails: string[] = []) {
     path: "/workspaces/$space/terminals",
     component: () => <TerminalsScreen {...list.useParams()} />,
   });
+  // an agent's asks, as its chat and /asks show them
+  const asks = createRoute({
+    getParentRoute: () => root,
+    path: "/a/$agent",
+    component: () => <Permits {...asks.useParams()} />,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([list, terminal]),
+    routeTree: root.addChildren([list, terminal, asks]),
     history: createMemoryHistory({ initialEntries: [first] }),
   });
   const host = document.createElement("div");
@@ -244,6 +251,36 @@ test("Paseo cannot make one, take its keys or end it: each says why, and the pag
   await userEvent.click(host.querySelector("[aria-label='End this terminal']") ?? host);
   await expect.poll(() => host.querySelector("[role=alert]")?.textContent).toBe("Paseo is down");
   expect(router.state.location.pathname).toBe("/terminals/t1");
+
+  await close();
+});
+
+test("a lead that waits for the human in a terminal says so where it asks, and the link opens that terminal", async () => {
+  const lead = {
+    agent: {
+      id: "a1",
+      title: "m: mission/app",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/mission/w1",
+      createdAt: "2026-12-14T08:00:00Z",
+      updatedAt: "2026-12-14T08:00:00Z",
+      requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: "app" },
+      pendingPermissions: [],
+      metadata: { terminal: { id: "t1", workspace: "w1", name: "For you: sudo true" } },
+    },
+    project: { projectName: "mission" },
+  };
+  const { host, router, close } = await setUp("/a/a1", [], [lead]);
+
+  await expect
+    .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
+    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+  await userEvent.click(host.querySelector("[data-term-wait=t1]") ?? host);
+  await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
+  await expect.poll(() => shown(host)).toContain("hello from t1");
 
   await close();
 });

@@ -1,4 +1,6 @@
+import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
+import { SquareTerminal } from "lucide-react";
 import { lazy, Suspense, type MouseEvent } from "react";
 import { z } from "zod/mini";
 
@@ -182,14 +184,37 @@ function Ask({ agent, permit }: { agent: string; permit: Permit }) {
   );
 }
 
-/** The permissions `agent` waits on, oldest first; nothing when it waits on none. */
+/** The permissions `agent` waits on, oldest first, and the terminal it waits in; nothing when it waits on none. */
 export function Permits({ agent }: { agent: string }) {
   const asks = useData(agents, (list) => list.find((one) => one.id === agent)?.asks);
-  return asks?.length ? (
-    <div className="flex flex-col gap-2">
-      {asks.map((permit) => (
-        <Ask key={permit.id} agent={agent} permit={permit} />
-      ))}
-    </div>
+  return (
+    <>
+      <TermWait agent={agent} />
+      {asks?.length ? (
+        <div className="flex flex-col gap-2">
+          {asks.map((permit) => (
+            <Ask key={permit.id} agent={agent} permit={permit} />
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The terminal `agent` waits on the human in (a lead's `mission term`): it opens there, to type. */
+function TermWait({ agent }: { agent: string }) {
+  const term = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
+  return term ? (
+    <Link
+      to="/terminals/$terminal"
+      params={{ terminal: term.id }}
+      search={{ space: term.workspace }}
+      data-term-wait={term.id}
+      className="flex items-center gap-2 border bg-card px-3 py-2 text-sm hover:bg-muted"
+    >
+      <SquareTerminal className="size-4 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1 truncate">Waits for you in a terminal: {term.name}</span>
+      <span className="font-medium text-primary">Open</span>
+    </Link>
   ) : null;
 }

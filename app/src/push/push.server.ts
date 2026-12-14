@@ -207,7 +207,8 @@ const seen = resource({
       asks: Set<string>;
       started: number;
       leads: Map<string, { status: string; asks: number }>;
-    } = { asks: new Set(), started: 0, leads: new Map() };
+      terms: Map<string, string>;
+    } = { asks: new Set(), started: 0, leads: new Map(), terms: new Map() };
     const self = {
       /**
        * The asks open now; those to tell: not seen before, and made since the server started (a minute of slack). An
@@ -239,6 +240,23 @@ const seen = resource({
         return told
           .filter(Boolean)
           .map((body) => ({ title: where, body, url: `/m/${where}`, tag: `lead:${where}` }));
+      },
+      /** A lead that waits on the human in a terminal it did not wait in before: the note opens that terminal. */
+      terminal: (lead: Agent) => {
+        const now = lead.terminal ?? null;
+        const before = state.terms.get(lead.id) ?? "";
+        state.terms.set(lead.id, now?.id ?? "");
+        if (now === null || now.id === before) return [];
+
+        const where = `${lead.labels.project}/${lead.labels.mission}`;
+        return [
+          {
+            title: where,
+            body: `The lead waits for you in a terminal: ${now.name}`,
+            url: `/terminals/${now.id}?space=${now.workspace}`,
+            tag: `term:${where}`,
+          },
+        ];
       },
     };
     return self;
@@ -278,7 +296,7 @@ export const scanLeads = operation({
     const fresh = agents
       .get()
       .filter((one) => one.labels.role === "lead")
-      .flatMap((lead) => seen.lead(lead));
+      .flatMap((lead) => [...seen.lead(lead), ...seen.terminal(lead)]);
     for (const one of fresh) await notify.run({ input: one });
     return { kind: "told", count: fresh.length } as const;
   },

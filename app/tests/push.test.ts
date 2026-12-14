@@ -197,8 +197,8 @@ const mission = (state: "now" | "ask", since: string): Mission => ({
   focus: { leg: "push", text: "Which key?", more: 0 },
 });
 
-/** The lead of mission/app, in `status`, waiting on `asks` permissions. */
-const lead = (status: string, asks: number): Agent => ({
+/** The lead of mission/app, in `status`, waiting on `asks` permissions (and on the human in `terminal`). */
+const lead = (status: string, asks: number, terminal: Agent["terminal"] = null): Agent => ({
   id: "a1",
   title: "m: mission/app",
   status,
@@ -216,6 +216,7 @@ const lead = (status: string, asks: number): Agent => ({
   attention: false,
   labels: { role: "lead", project: "mission", mission: "app" },
   asks: Array.from({ length: asks }, () => JSON.parse("{}")),
+  terminal,
 });
 
 test("a new ask and a lead's ended turn or new permission tell each device; what waited at the start does not", async () => {
@@ -245,6 +246,15 @@ test("a new ask and a lead's ended turn or new permission tell each device; what
   await Bun.sleep(50);
   live.controller(agents).set(lead("error", 1));
   await expect.poll(() => said().length).toBe(4);
+
+  // It waits on the human in a terminal (mission term): a note; the same terminal again, or none, says nothing.
+  const term = { id: "t1", workspace: "w1", name: "For you: sudo apt update" };
+  live.controller(agents).set(lead("error", 1, term));
+  await expect.poll(() => said().length).toBe(5);
+  live.controller(agents).set(lead("error", 1, { ...term }));
+  live.controller(agents).set(lead("error", 1, null));
+  await Bun.sleep(50);
+  expect(said().length).toBe(5);
   await tab.close();
   await live.close();
 });

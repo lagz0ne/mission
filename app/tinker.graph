@@ -116,7 +116,7 @@ paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.app
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
-paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.usage} own{0} depth{1} reach{1} weight{1}
+paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage,paseo.server.wait} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.wait paseo.server.usage} own{0} depth{1} reach{2} weight{2}
 paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule} uses{paseo.server.link} tree{if ?:(paseo.host.rule) if .then .then(?:)} own{5} depth{3} reach{2} weight{19}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
@@ -126,6 +126,7 @@ paseo.server.terminal.follow exits{value} faults{} reads{} writes{} calls{} uses
 paseo.server.terminal.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{catch(?:)} own{3} depth{2} reach{0} weight{3}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
+paseo.server.wait exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
 paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
@@ -276,6 +277,7 @@ view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
 view src/paseo/permits.tsx#Ask reads{} runs{paseo.bridge.api/agent.permit}
 view src/paseo/permits.tsx#Permits reads{paseo.agents.get} runs{}
+view src/paseo/permits.tsx#TermWait reads{paseo.agents.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
 view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
@@ -366,4 +368,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{13} lines{963}
-outside tests files{98} lines{15310}
+outside tests files{98} lines{15351}

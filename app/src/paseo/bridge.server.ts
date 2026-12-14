@@ -400,6 +400,20 @@ export const link = resource({
   },
 });
 
+/** What a lead's `mission term` puts in its metadata while it waits on the human: the terminal to type in. */
+const termWait = z.object({
+  terminal: z.object({ id: z.string(), workspace: z.string(), name: z.string() }),
+});
+
+/** The terminal an agent waits on the human in; an agent that waits in none keeps its shape. */
+export const waitOf = operation({
+  label: "paseo.server.wait",
+  run: (_, { input: metadata }: Operation.Ctx<unknown>) => {
+    const read = termWait.safeParse(metadata);
+    return read.success ? { terminal: read.data.terminal } : {};
+  },
+});
+
 /** What an agent's turn uses: its context, its provider's figures, when its turn began, its jobs in the background. */
 export const usageOf = operation({
   label: "paseo.server.usage",
@@ -421,8 +435,8 @@ export const usageOf = operation({
 /** An agent as a row shows it, from the daemon's entry. */
 export const agentOf = operation({
   label: "paseo.server.agent",
-  depends: { usageOf },
-  run: ({ usageOf }, { input: { agent, project } }: Operation.Ctx<Entry>): Agent => ({
+  depends: { usageOf, waitOf },
+  run: ({ usageOf, waitOf }, { input: { agent, project } }: Operation.Ctx<Entry>): Agent => ({
     id: agent.id,
     title: agent.title ?? "",
     status: agent.status,
@@ -440,6 +454,7 @@ export const agentOf = operation({
     attention: agent.requiresAttention ?? false,
     labels: agent.labels ?? {},
     asks: agent.pendingPermissions,
+    ...waitOf.run({ input: agent.metadata }),
     ...usageOf.run({ input: agent }),
   }),
 });
