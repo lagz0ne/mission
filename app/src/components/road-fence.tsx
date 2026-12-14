@@ -1,9 +1,9 @@
 import { cn } from "cn";
 import { Flag } from "lucide-react";
-import { isValidElement, type ReactNode } from "react";
+import { Fragment, isValidElement, type ReactNode } from "react";
 
-import { LegIcon } from "@/board/road";
 import type { LegState } from "@/board/contract";
+import { LegIcon } from "@/board/road";
 
 // A lead's report opens with `mission road` in a code fence (the human, 12-14: "given we control the output of
 // mission ascii, are we able to magically convert that onto things that'll be renderered correctly on OUR ui"). Mission
@@ -11,6 +11,8 @@ import type { LegState } from "@/board/contract";
 // and its tally, then a line a leg, its mark in two columns, its name, its text; under a leg, its open streams and an
 // ask's question, indented. Drawn as the brief's road: the state icons say what the legend said. Anything else in a
 // fence stays code; the text stays the source, so a terminal and an old chat read it as before.
+// Depth (12-14): legs under a leg print on a rail (`  │ `) between a fork (`  ├─╮`) and a merge (`  ├─╯`). Drawn as a git
+// graph: the trunk runs through the legs' icons, a branch forks off it to a lane of its own and merges back.
 
 /** The first line: `<project>/<slug> · road · <when>`. */
 const head = /^(\S+\/\S+) · road · (.+)$/;
@@ -18,8 +20,11 @@ const head = /^(\S+\/\S+) · road · (.+)$/;
 /** The second: the bar, how many of how many legs are done, then the rest as said. */
 const tally = /^[█░]*\s+(\d+) of (\d+) legs done(?: · (.*))?$/;
 
-/** A leg: its mark (two columns), its name, its text. */
-const leg = /^ {2}(✔☺|✔\?|✔ |▶ |○ |\? |◎ ) (\S+)\s+(.*?)\s*$/;
+/** A leg: its mark (two columns), its name, its text; on a branch, after the rail. */
+const leg = /^ {2}(│ )?(✔☺|✔\?|✔ |▶ |○ |\? |◎ ) (\S+)\s+(.*?)\s*$/;
+
+/** A line under a leg: indented, on the trunk or on a branch's rail. */
+const below = /^( {6}| {2}│ {3})/;
 
 /** What each mark says: the leg's state, and for a done one what proves it. */
 const marks = new Map<string, { state: LegState | "end"; proof?: string }>([
@@ -34,7 +39,9 @@ const marks = new Map<string, { state: LegState | "end"; proof?: string }>([
 
 /** A reply's code block: a `mission road` (no language named) draws as the road; any other stays code. */
 export function Fence({ children, className }: { children?: ReactNode; className?: string }) {
-  const code = isValidElement<{ children?: unknown; className?: string }>(children) ? children.props : {};
+  const code = isValidElement<{ children?: unknown; className?: string }>(children)
+    ? children.props
+    : {};
   const text = typeof code.children === "string" && !code.className ? code.children : "";
   return head.test(text.slice(0, text.indexOf("\n"))) ? (
     <RoadFence text={text} />
@@ -47,17 +54,39 @@ export function Fence({ children, className }: { children?: ReactNode; className
 function RoadFence({ text }: { text: string }) {
   const lines = text.replace(/\n+$/, "").split("\n");
 
-  // a leg's line, and the indented lines under it up to the next line that is not
-  const legs = lines.flatMap((line, at) => {
-    const end = lines.findIndex((one, past) => past > at && !one.startsWith("      "));
-    return leg.test(line) ? [{ line, under: lines.slice(at + 1, end < 0 ? undefined : end) }] : [];
+  // a leg's line, and the indented lines under it up to the next line that is not; a leg on a rail goes to the branch
+  // of the leg before it
+  type One = { line: string; under: string[]; kids: One[] };
+  const legs: One[] = [];
+  lines.forEach((line, at) => {
+    const end = lines.findIndex((one, past) => past > at && !below.test(one));
+    const one = { line, under: lines.slice(at + 1, end < 0 ? undefined : end), kids: [] };
+    const parent = legs.at(-1);
+    if (!leg.test(line)) return;
+    if (leg.exec(line)?.[1] && parent) parent.kids.push(one);
+    else legs.push(one);
   });
   return (
     <figure data-road-fence className="my-2 overflow-hidden rounded-sm border bg-card">
       <FenceHead first={lines[0]} second={lines[1]} />
-      <div role="list" className="border-t">
+      <div role="list" className="relative border-t">
+        <span
+          aria-hidden="true"
+          data-trunk
+          className="absolute top-4 bottom-4 left-[18.5px] w-px bg-muted-foreground/30"
+        />
         {legs.map((one) => (
-          <FenceLeg key={one.line} line={one.line} under={one.under} />
+          <Fragment key={one.line}>
+            <FenceLeg line={one.line} under={one.under} />
+            {one.kids.length > 0 ? (
+              <div role="group" data-branch className="relative">
+                <FenceRail />
+                {one.kids.map((kid) => (
+                  <FenceLeg key={kid.line} line={kid.line} under={kid.under} kid />
+                ))}
+              </div>
+            ) : null}
+          </Fragment>
         ))}
       </div>
     </figure>
@@ -97,9 +126,46 @@ function FenceHead({ first, second }: { first?: string; second?: string }) {
   );
 }
 
-/** One leg in one line, as the brief's road: its state, its name, its text; under it its streams and its question. */
-function FenceLeg({ line, under }: { line: string; under: string[] }) {
-  const [, mark = "", name = "", said = ""] = leg.exec(line) ?? [];
+/** A branch's lane: it forks off the trunk, runs beside it under the legs of the branch, and merges back. */
+function FenceRail() {
+  return (
+    <>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 22 22"
+        className="absolute -top-2 left-[18px] size-[22px] overflow-visible text-muted-foreground/30"
+      >
+        <path
+          d="M1 0C1 12 21 8 21 22"
+          fill="none"
+          stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <span
+        aria-hidden="true"
+        className="absolute top-3.5 bottom-3.5 left-[38.5px] w-px bg-muted-foreground/30"
+      />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 22 22"
+        className="absolute -bottom-2 left-[18px] size-[22px] overflow-visible text-muted-foreground/30"
+      >
+        <path
+          d="M21 0C21 14 1 10 1 22"
+          fill="none"
+          stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </>
+  );
+}
+
+/** One leg in one line, as the brief's road: its state, its name, its text; under it its streams and its question. On a
+ *  branch it sits on the branch's lane. */
+function FenceLeg({ line, under, kid }: { line: string; under: string[]; kid?: boolean }) {
+  const [, , mark = "", name = "", said = ""] = leg.exec(line) ?? [];
   const what = marks.get(mark) ?? { state: "next" };
   const now = said.endsWith("◀ now");
   return (
@@ -108,31 +174,60 @@ function FenceLeg({ line, under }: { line: string; under: string[] }) {
       data-fence-leg={name}
       data-state={what.state}
       title={what.proof}
-      className={cn("px-3 py-1.5", now && "bg-muted/60")}
+      className={cn("relative py-1.5 pr-3", kid ? "pl-8" : "pl-3", now && "bg-muted/60")}
     >
       <div className="flex items-baseline gap-2.5">
-        {what.state === "end" ? (
-          <Flag aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
-        ) : (
-          <LegIcon state={what.state} className="size-3.5 self-center" />
-        )}
-        <FenceSaid name={name} said={said} now={now} />
+        <FenceMark state={what.state} />
+        <FenceSaid name={name} said={said} now={now} kid={kid} />
       </div>
       <FenceUnder lines={under} />
     </div>
   );
 }
 
-/** A leg's name and text; the done legs folded into one line say how many. */
-function FenceSaid({ name, said, now }: { name: string; said: string; now: boolean }) {
-  const text = said.replace(/\s*◀ now$/, "").replace(/^◀ /, "");
+/** A leg's icon, over the trunk (or its lane): the end's flag, or its state. */
+function FenceMark({ state }: { state: LegState | "end" }) {
+  return state === "end" ? (
+    <Flag
+      aria-hidden="true"
+      className="relative z-10 size-3.5 shrink-0 self-center bg-card text-muted-foreground"
+    />
+  ) : (
+    <LegIcon state={state} className="relative z-10 size-3.5 self-center rounded-full bg-card" />
+  );
+}
+
+/** A leg's name and text; the done legs folded into one line say how many. A parent's tally (`· 1 of 3`) and what a
+ *  leg waits on (`· ⊘ waits on a`) come off the text and stand at its end. */
+function FenceSaid({
+  name,
+  said,
+  now,
+  kid,
+}: {
+  name: string;
+  said: string;
+  now: boolean;
+  kid?: boolean;
+}) {
+  const all = said.replace(/\s*◀ now$/, "").replace(/^◀ /, "");
+  const waits = / · ⊘ (waits on .*)$/.exec(all);
+  const rest = waits ? all.slice(0, waits.index) : all;
+
+  const tally = / · (\d+ of \d+)$/.exec(rest);
+  const text = tally ? rest.slice(0, tally.index) : rest;
+
   return name === "…" ? (
-    <span className="font-mono text-xs text-muted-foreground">{text.replace(/\s*\(mission road .*\)$/, "")}</span>
+    <span className="font-mono text-xs text-muted-foreground">
+      {text.replace(/\s*\(mission road .*\)$/, "")}
+    </span>
   ) : (
     <>
       <span
         className={cn(
-          "w-24 shrink-0 truncate font-mono text-xs",
+          // on a branch the name is 20px narrower, so the text keeps the trunk's column
+          kid ? "w-[76px]" : "w-24",
+          "shrink-0 truncate font-mono text-xs",
           now ? "font-medium text-foreground" : "text-muted-foreground",
         )}
       >
@@ -141,6 +236,39 @@ function FenceSaid({ name, said, now }: { name: string; said: string; now: boole
       <span data-said className="min-w-0 flex-1 truncate text-sm">
         {text}
       </span>
+      <FenceEnds tally={tally} waits={waits} now={now} />
+    </>
+  );
+}
+
+/** What stands at the end of a leg's line: a parent's tally, what it waits on, and now. */
+function FenceEnds({
+  tally,
+  waits,
+  now,
+}: {
+  tally: RegExpExecArray | null;
+  waits: RegExpExecArray | null;
+  now: boolean;
+}) {
+  return (
+    <>
+      {tally ? (
+        <span
+          data-tally-branch
+          className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+        >
+          {tally[1]}
+        </span>
+      ) : null}
+      {waits ? (
+        <span
+          data-waits
+          className="max-w-[40%] shrink-0 truncate font-mono text-xs text-muted-foreground"
+        >
+          ⊘ {waits[1]}
+        </span>
+      ) : null}
       {now ? (
         <span data-now className="shrink-0 font-mono text-xs text-leg-now">
           now
@@ -150,12 +278,14 @@ function FenceSaid({ name, said, now }: { name: string; said: string; now: boole
   );
 }
 
-/** What is indented under a leg: its open streams, a line each; the rest (an ask's question) as one text. */
+/** What is indented under a leg: its open streams, a line each; what it holds (`blocks:`); the rest (an ask's question)
+ *  as one text. A branch's rail comes off first. */
 function FenceUnder({ lines }: { lines: string[] }) {
-  const steps = lines.map((one) => one.trim()).filter((one) => one.startsWith("· "));
-  const asked = lines
-    .map((one) => one.trim())
-    .filter((one) => one !== "" && !one.startsWith("· "))
+  const said = lines.map((one) => one.replace(/^ {2}│/, "").trim());
+  const steps = said.filter((one) => one.startsWith("· "));
+  const blocks = said.filter((one) => one.startsWith("blocks: "));
+  const asked = said
+    .filter((one) => one !== "" && !one.startsWith("· ") && !one.startsWith("blocks: "))
     .join(" ");
   return (
     <>
@@ -164,10 +294,23 @@ function FenceUnder({ lines }: { lines: string[] }) {
           {asked}
         </span>
       ) : null}
+      {blocks.map((one) => (
+        <span
+          key={one}
+          data-blocks
+          className="mt-0.5 block truncate pl-6 font-mono text-[11px] text-muted-foreground"
+        >
+          {one}
+        </span>
+      ))}
       {steps.map((one) => {
         const [, stream = "", last = "", tag = ""] = /^· (\S+)\s+(.*?)\s*\[(.*)\]$/.exec(one) ?? [];
         return (
-          <span key={one} data-step className="mt-0.5 flex items-baseline gap-2.5 pl-6 font-mono text-[11px] text-muted-foreground">
+          <span
+            key={one}
+            data-step
+            className="mt-0.5 flex items-baseline gap-2.5 pl-6 font-mono text-[11px] text-muted-foreground"
+          >
             <span className="w-24 shrink-0 truncate">{stream}</span>
             <span className="min-w-0 flex-1 truncate">{last}</span>
             <span className="shrink-0">{tag}</span>
