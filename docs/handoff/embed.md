@@ -36,13 +36,16 @@ own; the human picks; then plan the build.
   as systemPrompt and `mission mcp` (env PASEO_AGENT_ID, PASEO_HOME, MISSION_CONFIG). The bin is named by MISSION_SELF,
   the config word `self` (the installed path: set it, a dist/ path goes stale), or itself. Gaps: adopt gets neither
   (output change needs the human); the bin path is stored in each lead's config for its life.
+- b-skill (9770a83): mission-setup writes a `mission` pointer skill into `~/.agents/skills` and `~/.claude/skills`
+  with a manifest `.mission-setup.json` (by, sha256 of SKILL.md); changes and takes out only its own; `--no-skill`.
+  No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
 ## In flight
 
 ## Next steps
 1. b-switch: the command line's side is in (14343a4, config word daemon: own). The app's side (b-switch-app): asked
    mission/app (it claims app/); wait for its answer.
-2. b-skill, then b-hosts (after b-switch) (app part: ask mission/app, it claims app/src/paseo), b-hosts, b-skill, b-docs, b-parity.
+2. b-hosts (after b-switch) (app part: ask mission/app, it claims app/src/paseo), b-docs, b-parity.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
