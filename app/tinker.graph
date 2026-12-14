@@ -163,6 +163,7 @@ view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
+view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of} runs{}
 view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
@@ -304,4 +305,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{90} lines{12872}
+outside tests files{90} lines{12889}

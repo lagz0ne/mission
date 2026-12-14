@@ -571,7 +571,26 @@ test("a mission's line, held, opens its own menu: the chat, the brief, its key, 
     [...document.querySelectorAll("[role='menu'][aria-label='mission/old'] [role='menuitem']")].map(
       (one) => one.textContent,
     );
-  await expect.poll(items).toEqual(["The chat", "The brief", "Copy mission/old", "Start a lead", "Retire"]);
+  await expect.poll(items).toEqual([
+    "The chat",
+    "The brief",
+    "Copy mission/old",
+    "Move up",
+    "Move down",
+    "Start a lead",
+    "Retire",
+  ]);
+
+  // the last of its group: Move down is off; Move up takes it over the one above it, and it stays there
+  const menuItem = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>("[role='menu'][aria-label='mission/old'] [role='menuitem']")].find(
+      (one) => one.textContent === name,
+    );
+  expect(menuItem("Move down")?.hasAttribute("data-disabled")).toBe(true);
+  await act(async () => menuItem("Move up")?.click());
+  const rows = () =>
+    [...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]")].map((one) => one.getAttribute("data-mission"));
+  await expect.poll(rows).toEqual(["mission/app", "mission/old", "mission/asks"]);
 
   await close();
 });

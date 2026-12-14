@@ -1,7 +1,7 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
@@ -10,6 +10,7 @@ import { finds, toggleFind } from "@/paseo/find";
 import { setChat } from "@/shell/state";
 
 import { LeadControls, RetireAsk } from "./life";
+import { groupsOf, moveMission } from "./order";
 
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
 // (the human, 12-13: "holding should pop the menu to quickly access"). Base UI's ContextMenu opens on both and keeps
@@ -18,6 +19,41 @@ import { LeadControls, RetireAsk } from "./life";
 /** The class of each item: a line of 40 px a finger can take, its icon before its words; off, faded. */
 const item =
   "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
+
+/**
+ * Move up and Move down in its project's group: a phone has no drag (the menu's order, src/board/order.ts; the human,
+ * 12-14: "static position and can change position"). At the group's top or end, the way it cannot go is off.
+ */
+function MoveItems({ project, slug }: { project: string; slug: string }) {
+  const groups = useData(groupsOf({}));
+  const move = useRun(moveMission);
+  const shown =
+    [...groups.active, ...groups.older].find((one) => one.project === project && one.missions.includes(slug))
+      ?.missions ?? [];
+  const full = (groups.all.find((one) => one.project === project)?.missions ?? []).filter((one) => one !== slug);
+  const at = shown.indexOf(slug);
+
+  return (
+    <>
+      <ContextMenu.Item
+        className={item}
+        disabled={at <= 0}
+        onClick={() => move.run({ input: { project, slug, to: full.indexOf(shown[at - 1] ?? "") } })}
+      >
+        <ArrowUp />
+        Move up
+      </ContextMenu.Item>
+      <ContextMenu.Item
+        className={item}
+        disabled={at < 0 || at >= shown.length - 1}
+        onClick={() => move.run({ input: { project, slug, to: full.indexOf(shown[at + 1] ?? "") + 1 } })}
+      >
+        <ArrowDown />
+        Move down
+      </ContextMenu.Item>
+    </>
+  );
+}
 
 /**
  * The line, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
@@ -104,6 +140,7 @@ export function RowMenu({
                 <ClipboardCopy />
                 Copy {project}/{slug}
               </ContextMenu.Item>
+              <MoveItems project={project} slug={slug} />
               {/* what to do with its lead, as the brief's foot: start one, or stop its turn; retire */}
               <ContextMenu.Separator className="-mx-1 my-1 h-px bg-border" />
               <LeadControls
