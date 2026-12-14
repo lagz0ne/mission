@@ -26,11 +26,13 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 - 91fbd97 b-polish (a throw after ready kept; stop message; The brief by route match), build 2026.12.14-1358.
 - c011c69 b-tool-shift (CLS 0.369 to 0; render per chunk about 28.6 to 4.1 ms; runs of steps never remount; markdown
   by blocks; scroll hold for Safari; gfm deps declared; row-menu admin test 45 s), build 2026.12.14-1448.
+- e93591a b-polish2 (own words when a ready mission cannot open; check-sw 404 step), build 2026.12.14-1507.
+- 46dc657 b-md-split, b-polish3 (the streamed split matches a whole parse; failWords tested), build 2026.12.14-1525.
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
-- b-md-split (worktree-agent-a9349d6e45f649e71): the incremental markdown split differs from a whole split for
-  indented code or tab lines; keep the tail only after a blank line.
-- b-polish2 (worktree-agent-ad7459c4d59baa80d): four low nits from the b-polish review.
+Round 1 is done (leg r1). Round 2 (leg r2) started 15:29 with a green baseline: root bun test 551 pass, tsc ok,
+app tinker check OK at 46dc657, no errors in the hosted log for 7 h. ask-r2 asks the human for the next bugs.
+- b-leftovers (worktree-agent-a9349d6e45f649e71): tilde fence regex, CRLF fast path, a fence test, a check-sw comment.
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
