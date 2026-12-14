@@ -5,7 +5,7 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { caller, host, paseo } from "./deps.ts";
-import { Die } from "./fail.ts";
+import { Die, PaseoFail } from "./fail.ts";
 
 export const TERM_USAGE = 'mission term [--name "<title>"] [--wait <minutes>] -- <command> [<arg>...]';
 
@@ -13,19 +13,22 @@ export const TERM_USAGE = 'mission term [--name "<title>"] [--wait <minutes>] --
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g;
 
 /** The words before the command: a title for the terminal, and how long to wait for the human (15 minutes). */
-const options = (a: string[]): { name: string; wait: number; cmd: string[] } => {
-  const cut = a.indexOf("--");
-  const opts = cut < 0 ? a : a.slice(0, cut), cmd = cut < 0 ? [] : a.slice(cut + 1);
-  let name = "", wait = 15;
-  for (let i = 0; i < opts.length; i++) {
-    if (opts[i] === "--name") name = opts[++i] ?? "";
-    else if (opts[i] === "--wait") wait = Number(opts[++i]);
-    else throw new Die(`term: ${opts[i]} is not an option; give the command after --: ${TERM_USAGE}`);
-  }
-  if (cmd.length === 0) throw new Die(`give the command after --: ${TERM_USAGE}`);
-  if (!(wait > 0)) throw new Die("--wait takes minutes, more than 0");
-  return { name, wait, cmd };
-};
+export const termOptions = operation({
+  label: "term.options",
+  run: (_, { input: a }: Operation.Ctx<string[]>): { name: string; wait: number; cmd: string[] } => {
+    const cut = a.indexOf("--");
+    const opts = cut < 0 ? a : a.slice(0, cut), cmd = cut < 0 ? [] : a.slice(cut + 1);
+    let name = "", wait = 15;
+    for (let i = 0; i < opts.length; i++) {
+      if (opts[i] === "--name") name = opts[++i] ?? "";
+      else if (opts[i] === "--wait") wait = Number(opts[++i]);
+      else throw new Die(`term: ${opts[i]} is not an option; give the command after --: ${TERM_USAGE}`);
+    }
+    if (cmd.length === 0) throw new Die(`give the command after --: ${TERM_USAGE}`);
+    if (!(wait > 0)) throw new Die("--wait takes minutes, more than 0");
+    return { name, wait, cmd };
+  },
+});
 
 /** term [--name "<title>"] [--wait <minutes>] -- <command> [<arg>...]: opens a terminal in the caller's workspace that
  *  runs the command, tells the human (the lead's metadata says "terminal", and the Mission app sends a push), waits until
@@ -33,9 +36,9 @@ const options = (a: string[]): { name: string; wait: number; cmd: string[] } => 
  *  time; the terminal is ended. */
 export const cmdTerm = operation({
   label: "cmd.term",
-  depends: { caller, host: host.required, paseo: paseo.required },
+  depends: { caller, host: host.required, paseo: paseo.required, options: termOptions },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
-    const h = d.host.get(), me = d.caller.agentId, { name, wait, cmd } = options(a);
+    const h = d.host.get(), me = d.caller.agentId, { name, wait, cmd } = d.options.run({ input: a });
     if (!me) throw new Die("run it as an agent: the terminal opens in your workspace, and PASEO_AGENT_ID is not set");
     const P = await d.paseo.get().open();
     const { openTerminal, followTerminal, killTerminal } = P;
@@ -47,7 +50,8 @@ export const cmdTerm = operation({
     const mark = `mission-term-${crypto.randomUUID().slice(0, 8)}`;
     const script = `"$@"; c=$?; printf '\\n[%s exit %s]\\n' '${mark}' "$c"; sleep 600; exit "$c"`;
     const title = (name || `For you: ${cmd.join(" ")}`).slice(0, 60);
-    const id = await openTerminal.call(P, { cwd: self.cwd, workspaceId: self.workspaceId, name: title, command: "sh", args: ["-c", script, "sh", ...cmd] });
+    const id = await openTerminal.call(P, { cwd: self.cwd, workspaceId: self.workspaceId, name: title, command: "sh", args: ["-c", script, "sh", ...cmd] })
+      .catch((e: unknown) => { throw new PaseoFail(e); });
     await P.setAgentMetadata(me, { terminal: { id, workspace: self.workspaceId, name: title } });
     h.err(`mission: terminal ${id} runs ${cmd.join(" ")} in your workspace; the human is told; waiting up to ${wait} min\n`);
     const exit = new RegExp(`\\[${mark} exit (\\d+)\\]`);
