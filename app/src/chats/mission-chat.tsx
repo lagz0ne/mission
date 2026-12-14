@@ -62,7 +62,7 @@ function Head({ project, slug }: Key) {
   );
 }
 
-/** What waits on you, each ask as a card with its box; the leg that moves now is on the road. */
+/** The blockers: what waits on you, each ask as a card with its box; none, no group. The rest is on the road. */
 function Waits({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const legs = mission?.legs ?? [];
@@ -70,8 +70,8 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
 
   if (asks.length > 0) {
     return (
-      <section aria-label="Waits on you" className="flex flex-col gap-3 px-6 pt-6 max-sm:px-4">
-        <h2 className="text-xs text-muted-foreground">Waits on you</h2>
+      <section aria-label="Blockers" className="flex flex-col gap-3 px-6 pt-6 max-sm:px-4">
+        <h2 className="text-xs text-muted-foreground">Blockers</h2>
         {asks.map((leg) => (
           <div
             key={leg.leg}
@@ -100,45 +100,69 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
 
 /**
  * The road as `mission road` prints it (the human, 12-13: "a better skimmable onto the mission view, learn from the
- * current ascii format"): one line a leg in road order, its state, its name in a column, its text cut to the line, how
- * long ago. The done legs before the first open one fold into one line; the leg that moves now stands out. A tap on a
- * line shows its whole text.
+ * current ascii format"), in groups (the human, 12-14: "blockers (hide if none) - in progress (hide if none) - and
+ * finished"; "the in progress show first, and not yet show next, in the same category"). The asks are the blockers,
+ * over it (Waits). In progress: the legs that move now, then those not yet started. Finished: the last three done,
+ * the earlier ones folded into one line. A tap on a line shows its whole text.
  */
 function Road({ project, slug }: Key) {
   const mission = useData(board.live.missions.of({ project, slug }));
   if (!mission) return null;
 
-  const legs = mission.legs.filter((leg) => leg.state !== "cut");
-  const open = legs.findIndex((leg) => leg.state !== "done");
-  const folded = open < 0 ? legs : legs.slice(0, open);
-  const rest = open < 0 ? [] : legs.slice(open);
+  const legs = mission.legs;
+  const moving = [
+    ...legs.filter((leg) => leg.state === "now"),
+    ...legs.filter((leg) => leg.state === "next"),
+  ];
   return (
-    <section aria-label="Road" className="pt-5">
+    <section aria-label="Road" className="flex flex-col gap-5 pt-5">
+      <RoadGroup name="progress" title="In progress" legs={moving} keep={moving.length} />
+      <RoadGroup
+        name="finished"
+        title="Finished"
+        legs={legs.filter((leg) => leg.state === "done")}
+        keep={3}
+      />
+    </section>
+  );
+}
+
+/** One group of the road, its name and count over its lines; all but the last `keep` fold into one line. None: no group. */
+function RoadGroup({ name, title, legs, keep }: { name: string; title: string; legs: Leg[]; keep: number }) {
+  if (legs.length === 0) return null;
+
+  const cut = Math.max(0, legs.length - keep);
+  return (
+    <div data-group={name}>
+      <h3 className="flex items-baseline gap-2 px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">
+        {title}
+        <span className="font-mono tabular-nums">{legs.length}</span>
+      </h3>
       <ol className="border-y bg-card">
-        {folded.length > 0 ? (
+        {cut > 0 ? (
           <li>
             <details className="group/fold">
               <summary
-                data-folded={folded.length}
+                data-folded={cut}
                 className="flex cursor-pointer list-none items-center gap-2.5 px-6 py-1.5 font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden"
               >
                 <LegIcon state="done" className="size-3.5" />
-                <span className="flex-1">… {folded.length} done</span>
+                <span className="flex-1">… {cut} earlier</span>
                 <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
               </summary>
               <ol>
-                {folded.map((leg) => (
+                {legs.slice(0, cut).map((leg) => (
                   <RoadLeg key={leg.leg} leg={leg} />
                 ))}
               </ol>
             </details>
           </li>
         ) : null}
-        {rest.map((leg) => (
+        {legs.slice(cut).map((leg) => (
           <RoadLeg key={leg.leg} leg={leg} />
         ))}
       </ol>
-    </section>
+    </div>
   );
 }
 

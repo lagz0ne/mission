@@ -108,6 +108,10 @@
 @layer components {
   .leg-icon {
     --hue: var(--muted-foreground);
+    /* a faint fill in the state's own hue, so the states part at a glance (the human, 12-14: "a faded version with
+       color so we can distinguise those quickly"); next and cut stay bare */
+    --tint: transparent;
+    background: color-mix(in oklab, var(--tint) 18%, transparent);
     display: inline-grid;
     flex-shrink: 0;
     place-items: center;
@@ -128,12 +132,15 @@
   }
   .leg-icon[data-leg-icon="done"] {
     --hue: var(--leg-done);
+    --tint: oklch(0.66 0.15 150);
   }
   .leg-icon[data-leg-icon="now"] {
     --hue: var(--leg-now);
+    --tint: oklch(0.64 0.15 250);
   }
   .leg-icon[data-leg-icon="ask"] {
     --hue: var(--signal);
+    --tint: var(--signal);
   }
   .leg-icon[data-leg-icon="next"] {
     --hue: var(--leg-next);

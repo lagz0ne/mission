@@ -230,6 +230,7 @@ const open = async (path: string, framed = false) => {
     tab,
     element,
     router,
+    write,
     close: async () => {
       page.unmount();
       element.remove();
@@ -331,13 +332,15 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   expect(element.querySelector("[data-brief] textarea")).toBeNull();
   expect(element.querySelector("[data-admin]")).toBeNull();
 
-  // nothing waits: the road as `mission road` prints it, the done leg before the open ones folded into one line, then
-  // the leg that moves now, marked
-  expect(element.querySelector("[aria-label='Waits on you']")).toBeNull();
+  // nothing blocks: no Blockers; the road in its groups, In progress (the leg that moves now, marked), then Finished
+  expect(element.querySelector("[aria-label='Blockers']")).toBeNull();
   const road = element.querySelector("[data-brief] section[aria-label='Road']");
-  expect(road?.querySelector("[data-folded]")?.textContent).toBe("… 1 done");
-  expect(road?.querySelector("details [data-leg=plan]")).not.toBeNull();
-  const now = road?.querySelector("[data-leg=build]");
+  expect([...(road?.querySelectorAll("h3") ?? [])].map((one) => one.textContent)).toEqual([
+    "In progress1",
+    "Finished1",
+  ]);
+  expect(road?.querySelector("[data-group='finished'] [data-leg=plan]")).not.toBeNull();
+  const now = road?.querySelector("[data-group='progress'] [data-leg=build]");
   expect(now?.getAttribute("data-state")).toBe("now");
   expect(now?.textContent).toMatch(/^build.*now$/);
 
@@ -696,10 +699,10 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
 
   // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());
-  expect(shows(menu())).toBe(true);
+  await expect.poll(() => shows(menu())).toBe(true);
   expect(shows(key())).toBe(false);
   await act(async () => toggle()?.click());
-  expect(shows(menu())).toBe(false);
+  await expect.poll(() => shows(menu())).toBe(false);
   expect(shows(key())).toBe(true);
   expect(localStorage.getItem(menuKey)).toBe("shut");
 
@@ -765,4 +768,54 @@ test("wide, no pane is squeezed: the chat keeps 30rem, its brief goes under it w
   localStorage.removeItem(menuKey);
   await close();
   await browser.viewport(414, 896);
+});
+
+test("the brief in three groups: Blockers, In progress (now first, then not yet started), Finished (the last three, the rest folded); each icon tinted", async () => {
+  const { element, write, close } = await open("/m/mission/wide");
+  write.set(
+    mission(
+      "wide",
+      [
+        leg("a", "done"),
+        leg("b", "done"),
+        leg("c", "done"),
+        leg("d", "done"),
+        leg("e", "done"),
+        leg("f", "ask", "Which way? I pick the left one."),
+        leg("h", "next"),
+        leg("g", "now"),
+        leg("i", "next"),
+      ],
+      "2026-12-11T13:00:00Z",
+      "going",
+    ),
+  );
+  // a part of the brief, or all those a selector names
+  const find = (selector: string) => element.querySelector(`[data-brief] ${selector}`);
+  const all = (selector: string) => [...element.querySelectorAll(`[data-brief] ${selector}`)];
+  await expect.poll(() => find("[data-ask='f']")?.textContent, { timeout: 10_000 }).toContain("Which way?");
+
+  // blockers first: the ask with its box; then the road's groups, each with its count
+  expect(find("section[aria-label='Blockers'] h2")?.textContent).toBe("Blockers");
+  expect(find("section[aria-label='Blockers'] [data-ask='f'] textarea")).not.toBeNull();
+  const group = (name: string) =>
+    all(`[data-group='${name}'] [data-leg]`).map((one) => [one.getAttribute("data-leg"), one.getAttribute("data-state")]);
+  expect(all("section[aria-label='Road'] h3").map((one) => one.textContent)).toEqual(["In progress3", "Finished5"]);
+  expect(group("progress")).toEqual([
+    ["g", "now"],
+    ["h", "next"],
+    ["i", "next"],
+  ]);
+  expect(group("finished").map(([name]) => name)).toEqual(["a", "b", "c", "d", "e"]);
+  expect(find("[data-group='finished'] [data-folded]")?.textContent).toBe("… 2 earlier");
+  expect(find("[data-group='finished'] details [data-leg='a']")).not.toBeNull();
+  expect(find("[data-group='finished'] details [data-leg='c']")).toBeNull();
+  expect(find("section[aria-label='Road'] [data-leg='f']")).toBeNull();
+
+  // each icon tinted faintly in its own hue, so the states part at a glance
+  const fills = ["done", "now", "ask"].map((state) => getComputedStyle(find(`[data-leg-icon='${state}']`) ?? document.body).backgroundColor);
+  expect(fills.every((one) => one !== "rgba(0, 0, 0, 0)")).toBe(true);
+  expect(new Set(fills).size).toBe(3);
+
+  await close();
 });

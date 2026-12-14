@@ -3,7 +3,7 @@
 // bash: true is a read command the bash CLI has: the recorder also runs it with bash and stops when bash prints
 // something else, so a ledger with notes still reads the same with the bash CLI (the way back).
 import type { Case, Step } from "./cases.ts";
-import { agents, type Fx } from "./world.ts";
+import { agents, type Fx, NOW } from "./world.ts";
 
 export interface LoopStep extends Step { bash?: boolean }
 export interface LoopCase extends Case { steps: LoopStep[] }
@@ -103,6 +103,32 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", C, "c", "next", "back, on the trunk"), s("road", C),
     s("leg", C, "d", "next", "under b", "--under", "b"), s("leg", C, "e", "next", "x", "--under", "b", "--after", "c"), s("leg", C, "e", "next", "x", "--after", "d"),
     s("leg", C, "e", "next", "under b, after a", "--under", "b", "--after", "a"), s("road", C),
+  ] });
+  // depth: the road as a git tree: the fork, the rail, the merge, the parent's tally; a branch all old and done folds
+  const T = "gamma/depth-road";
+  cases.push({ name: "depth road", steps: [
+    s("leg", T, "ledger", "done", "a1b2c3d: mission leg takes --under"), s("leg", T, "cli", "done", "b2c3d4e: road draws the rails"),
+    s("leg", T, "brief", "now", "the brief as a git tree"),
+    s("leg", T, "groups", "done", "c3d4e5f: Blockers, In progress, Finished", "--under", "brief"),
+    s("leg", T, "tint", "now", "each icon tinted in its own hue, with a text long enough to be cut at the end", "--under", "brief"),
+    s("leg", T, "a-long-leg-name", "next", "the last three done, the rest folded", "--under", "brief"),
+    s("leg", T, "look", "ask", "rails or an indented tree? pick: rails, as git log --graph draws them; the answer moves fence", "--under", "brief"),
+    s("leg", T, "fence", "next", "the chat road block draws the rails", "--waits", "look"),
+    s("open", T, "tint.1", "the chats test fails before", "--check", "exit 1"), s("road", T),
+    s("leg", T, "look", "done", "the human: rails"), s("leg", T, "tint", "done", "d4e5f6a"), s("leg", T, "a-long-leg-name", "done", "e5f6a7b"),
+    s("leg", T, "brief", "done", "f6a7b8c"), s("road", T),
+    s("leg", T, "fence", "now"), s("leg", T, "x1", "done", "x1"), s("leg", T, "x2", "done", "x2"), s("leg", T, "x3", "done", "x3"), s("leg", T, "x4", "done", "x4"),
+    s("road", T), s("road", T, "--all"), s("leg", "show", T, "brief"),
+  ] });
+  // a branch whose legs are all old and done folds into its parent's line, which keeps the tally
+  const F = "gamma/depth-fold", at = (min: number, ...argv: string[]): LoopStep => ({ argv, env: { FAKE_EPOCH: String(NOW / 1000 + min * 60) } });
+  cases.push({ name: "depth fold", steps: [
+    at(0, "leg", F, "a", "done", "a"), at(0, "leg", F, "b", "done", "b"), at(0, "leg", F, "p", "next", "the parent"),
+    at(1, "leg", F, "k1", "done", "k1", "--under", "p"), at(1, "leg", F, "k2", "done", "k2", "--under", "p"),
+    at(3, "leg", F, "p", "done", "the parent, done"), at(4, "leg", F, "c", "done", "c"), at(5, "leg", F, "d", "done", "d"), at(5, "leg", F, "e", "next", "e"),
+    at(6, "road", F), at(6, "road", F, "--all"),
+    // an ask that has legs under it keeps its tally (the cross-review, 12-14)
+    at(7, "leg", F, "q", "ask", "pick?"), at(7, "leg", F, "kq", "done", "x", "--under", "q"), at(7, "road", F),
   ] });
   return cases;
 }

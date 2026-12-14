@@ -1,0 +1,217 @@
+{
+ "name": "depth fold",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "a",
+    "done",
+    "a"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097600"
+   },
+   "stdout": "road gamma/depth-fold: a done\nhint: no note on leg a; the next session knows only what notes say: mission note gamma/depth-fold a \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "b",
+    "done",
+    "b"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097600"
+   },
+   "stdout": "road gamma/depth-fold: b done\nhint: no note on leg b; the next session knows only what notes say: mission note gamma/depth-fold b \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "p",
+    "next",
+    "the parent"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097600"
+   },
+   "stdout": "road gamma/depth-fold: p next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "k1",
+    "done",
+    "k1",
+    "--under",
+    "p"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097660"
+   },
+   "stdout": "road gamma/depth-fold: k1 done, under p\nhint: no note on leg k1; the next session knows only what notes say: mission note gamma/depth-fold k1 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "k2",
+    "done",
+    "k2",
+    "--under",
+    "p"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097660"
+   },
+   "stdout": "road gamma/depth-fold: k2 done, under p\nhint: no note on leg k2; the next session knows only what notes say: mission note gamma/depth-fold k2 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "p",
+    "done",
+    "the parent, done"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097780"
+   },
+   "stdout": "road gamma/depth-fold: p done\nhint: no note on leg p; the next session knows only what notes say: mission note gamma/depth-fold p \"<kind>: <fact>\"\nthe road is at its end, but there is no Done when to review: docs/handoff/depth-fold.md names no mission page (a line: Mission page: `docs/missions/depth-fold.md`). Write it, then: mission leg gamma/depth-fold end now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "c",
+    "done",
+    "c"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097840"
+   },
+   "stdout": "road gamma/depth-fold: c done\nhint: no note on leg c; the next session knows only what notes say: mission note gamma/depth-fold c \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "d",
+    "done",
+    "d"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097900"
+   },
+   "stdout": "road gamma/depth-fold: d done\nhint: no note on leg d; the next session knows only what notes say: mission note gamma/depth-fold d \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "e",
+    "next",
+    "e"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097900"
+   },
+   "stdout": "road gamma/depth-fold: e next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-fold"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097960"
+   },
+   "stdout": "gamma/depth-fold · road · 12-01 04:06 UTC\n███████░  7 of 8 legs done · 0 proven by a run\n\n  ✔  … 4 more done legs (mission road gamma/depth-fold --all)\n  ✔? p      the parent, done · 2 of 2\n  ✔? c      c\n  ✔? d      d\n  ○  e      e\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-fold",
+    "--all"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796097960"
+   },
+   "stdout": "gamma/depth-fold · road · 12-01 04:06 UTC\n███████░  7 of 8 legs done · 0 proven by a run\n\n  ✔? a      a\n  ✔? b      b\n  ✔? p      the parent, done · 2 of 2\n  ├─╮\n  │ ✔? k1   k1\n  │ ✔? k2   k2\n  ├─╯\n  ✔? c      c\n  ✔? d      d\n  ○  e      e\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "q",
+    "ask",
+    "pick?"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098020"
+   },
+   "stdout": "road gamma/depth-fold: q ask\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-fold",
+    "kq",
+    "done",
+    "x",
+    "--under",
+    "q"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098020"
+   },
+   "stdout": "road gamma/depth-fold: kq done, under q\nhint: no note on leg kq; the next session knows only what notes say: mission note gamma/depth-fold kq \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-fold"
+   ],
+   "env": {
+    "FAKE_EPOCH": "1796098020"
+   },
+   "stdout": "gamma/depth-fold · road · 12-01 04:07 UTC\n████████░░  8 of 10 legs done · 0 proven by a run · waits on you: q\n\n  ✔  … 5 more done legs (mission road gamma/depth-fold --all)\n  ✔? c      c\n  ✔? d      d\n  ○  e      e\n  ?  q      ◀ waits on you · 1 of 1\n            pick?\n  ├─╮\n  │ ✔? kq   x\n  ├─╯\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/depth-fold.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a\",\"state\":\"done\",\"text\":\"a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"b\",\"state\":\"done\",\"text\":\"b\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"p\",\"state\":\"next\",\"text\":\"the parent\"}\n{\"t\":\"2026-12-01T04:01:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"k1\",\"state\":\"done\",\"text\":\"k1\",\"under\":\"p\"}\n{\"t\":\"2026-12-01T04:01:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"k2\",\"state\":\"done\",\"text\":\"k2\",\"under\":\"p\"}\n{\"t\":\"2026-12-01T04:03:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"p\",\"state\":\"done\",\"text\":\"the parent, done\"}\n{\"t\":\"2026-12-01T04:04:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"c\",\"state\":\"done\",\"text\":\"c\"}\n{\"t\":\"2026-12-01T04:05:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"d\",\"state\":\"done\",\"text\":\"d\"}\n{\"t\":\"2026-12-01T04:05:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"e\",\"state\":\"next\",\"text\":\"e\"}\n{\"t\":\"2026-12-01T04:07:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"q\",\"state\":\"ask\",\"text\":\"pick?\"}\n{\"t\":\"2026-12-01T04:07:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"kq\",\"state\":\"done\",\"text\":\"x\",\"under\":\"q\"}\n"
+ },
+ "paseo": []
+}

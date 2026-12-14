@@ -58,7 +58,7 @@
     "road",
     "gamma/depth"
    ],
-   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run\n\n  ○  a      the parent\n  ○  c      under a\n  ○  d      also under a\n  ○  b      on the trunk\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run\n\n  ○  a      the parent · 0 of 2\n  ├─╮\n  │ ○  c    under a\n  │ ○  d    also under a\n  ├─╯\n  ○  b      on the trunk\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -161,7 +161,7 @@
     "road",
     "gamma/depth"
    ],
-   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: c\n\n  ○  a      the parent\n  ▶  c      under a                                                ◀ now\n  ○  b      on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: c\n\n  ○  a      the parent · 0 of 1\n  ├─╮\n  │ ▶  c    under a                                                ◀ now\n  ├─╯\n  ○  b      on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -198,7 +198,7 @@
     "road",
     "gamma/depth"
    ],
-   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: a\n\n  ○  b      on the trunk\n  ▶  a      the parent                                             ◀ now\n  ○  c      back on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/depth · road · 12-01 04:00 UTC\n░░░░  0 of 4 legs done · 0 proven by a run · now: a\n\n  ○  b      on the trunk · 0 of 1\n  ├─╮\n  │ ▶  a    the parent                                             ◀ now\n  ├─╯\n  ○  c      back on the trunk\n  ○  d      also under a\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },

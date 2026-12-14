@@ -1,0 +1,283 @@
+{
+ "name": "depth road",
+ "steps": [
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "ledger",
+    "done",
+    "a1b2c3d: mission leg takes --under"
+   ],
+   "stdout": "road gamma/depth-road: ledger done\nhint: no note on leg ledger; the next session knows only what notes say: mission note gamma/depth-road ledger \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "cli",
+    "done",
+    "b2c3d4e: road draws the rails"
+   ],
+   "stdout": "road gamma/depth-road: cli done\nhint: no note on leg cli; the next session knows only what notes say: mission note gamma/depth-road cli \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "brief",
+    "now",
+    "the brief as a git tree"
+   ],
+   "stdout": "road gamma/depth-road: brief now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "groups",
+    "done",
+    "c3d4e5f: Blockers, In progress, Finished",
+    "--under",
+    "brief"
+   ],
+   "stdout": "road gamma/depth-road: groups done, under brief\nhint: no note on leg groups; the next session knows only what notes say: mission note gamma/depth-road groups \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "tint",
+    "now",
+    "each icon tinted in its own hue, with a text long enough to be cut at the end",
+    "--under",
+    "brief"
+   ],
+   "stdout": "road gamma/depth-road: tint now, under brief\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "a-long-leg-name",
+    "next",
+    "the last three done, the rest folded",
+    "--under",
+    "brief"
+   ],
+   "stdout": "road gamma/depth-road: a-long-leg-name next, under brief\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "look",
+    "ask",
+    "rails or an indented tree? pick: rails, as git log --graph draws them; the answer moves fence",
+    "--under",
+    "brief"
+   ],
+   "stdout": "road gamma/depth-road: look ask, under brief\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "fence",
+    "next",
+    "the chat road block draws the rails",
+    "--waits",
+    "look"
+   ],
+   "stdout": "road gamma/depth-road: fence next\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "open",
+    "gamma/depth-road",
+    "tint.1",
+    "the chats test fails before",
+    "--check",
+    "exit 1"
+   ],
+   "stdout": "ledger gamma/depth-road: open tint.1 (check: proxy, fails first: yes)\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-road"
+   ],
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███░░░░░  3 of 8 legs done · 0 proven by a run · now: brief, tint · waits on you: look\n\n  ✔? ledger            a1b2c3d: mission leg takes --under\n  ✔? cli               b2c3d4e: road draws the rails\n  ▶  brief             the brief as a git tree · 1 of 4            ◀ now\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ▶  tint            each icon tinted in its own hue, with a te… ◀ now\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ○  a-long-leg-name the last three done, the rest folded\n  │ ?  look            ◀ waits on you\n  │                    rails or an indented tree? pick: rails, as git log --graph\n  │                    draws them; the answer moves fence\n  │                    shapes: fence (next)\n  ├─╯\n  ○  fence             the chat road block draws the rails\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "look",
+    "done",
+    "the human: rails"
+   ],
+   "stdout": "road gamma/depth-road: look done\nhint: no note on leg look; the next session knows only what notes say: mission note gamma/depth-road look \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "tint",
+    "done",
+    "d4e5f6a"
+   ],
+   "stdout": "road gamma/depth-road: tint done\nhint: no note on leg tint; the next session knows only what notes say: mission note gamma/depth-road tint \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "a-long-leg-name",
+    "done",
+    "e5f6a7b"
+   ],
+   "stdout": "road gamma/depth-road: a-long-leg-name done\nhint: no note on leg a-long-leg-name; the next session knows only what notes say: mission note gamma/depth-road a-long-leg-name \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "brief",
+    "done",
+    "f6a7b8c"
+   ],
+   "stdout": "road gamma/depth-road: brief done\nhint: no note on leg brief; the next session knows only what notes say: mission note gamma/depth-road brief \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-road"
+   ],
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████░  7 of 8 legs done · 0 proven by a run · 1 your word\n\n  ✔  … 2 more done legs (mission road gamma/depth-road --all)\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ○  fence             the chat road block draws the rails\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "fence",
+    "now"
+   ],
+   "stdout": "road gamma/depth-road: fence now\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "x1",
+    "done",
+    "x1"
+   ],
+   "stdout": "road gamma/depth-road: x1 done\nhint: no note on leg x1; the next session knows only what notes say: mission note gamma/depth-road x1 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "x2",
+    "done",
+    "x2"
+   ],
+   "stdout": "road gamma/depth-road: x2 done\nhint: no note on leg x2; the next session knows only what notes say: mission note gamma/depth-road x2 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "x3",
+    "done",
+    "x3"
+   ],
+   "stdout": "road gamma/depth-road: x3 done\nhint: no note on leg x3; the next session knows only what notes say: mission note gamma/depth-road x3 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "gamma/depth-road",
+    "x4",
+    "done",
+    "x4"
+   ],
+   "stdout": "road gamma/depth-road: x4 done\nhint: no note on leg x4; the next session knows only what notes say: mission note gamma/depth-road x4 \"<kind>: <fact>\"\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-road"
+   ],
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████████░  11 of 12 legs done · 0 proven by a run · 1 your word · now: fence\n\n  ✔  … 3 more done legs (mission road gamma/depth-road --all)\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ▶  fence             the chat road block draws the rails         ◀ now\n  ✔? x2                x2\n  ✔? x3                x3\n  ✔? x4                x4\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-road",
+    "--all"
+   ],
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████████░  11 of 12 legs done · 0 proven by a run · 1 your word · now: fence\n\n  ✔? ledger            a1b2c3d: mission leg takes --under\n  ✔? cli               b2c3d4e: road draws the rails\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ▶  fence             the chat road block draws the rails         ◀ now\n  ✔? x1                x1\n  ✔? x2                x2\n  ✔? x3                x3\n  ✔? x4                x4\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "leg",
+    "show",
+    "gamma/depth-road",
+    "brief"
+   ],
+   "stdout": "leg gamma/depth-road brief · done since 12-01 04:00 UTC · 3 of 12 on the road\nbefore it: cli (done) · after it: groups (done)\nGoal: the brief as a git tree\nLast word: f6a7b8c\nNotes (0, newest first):\n  none\nStreams (0):\n  none\nAdd a fact: mission note gamma/depth-road brief \"<text>\"\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "gamma/depth-road.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"ledger\",\"state\":\"done\",\"text\":\"a1b2c3d: mission leg takes --under\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"cli\",\"state\":\"done\",\"text\":\"b2c3d4e: road draws the rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"brief\",\"state\":\"now\",\"text\":\"the brief as a git tree\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"groups\",\"state\":\"done\",\"text\":\"c3d4e5f: Blockers, In progress, Finished\",\"under\":\"brief\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"tint\",\"state\":\"now\",\"text\":\"each icon tinted in its own hue, with a text long enough to be cut at the end\",\"under\":\"brief\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a-long-leg-name\",\"state\":\"next\",\"text\":\"the last three done, the rest folded\",\"under\":\"brief\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"look\",\"state\":\"ask\",\"text\":\"rails or an indented tree? pick: rails, as git log --graph draws them; the answer moves fence\",\"under\":\"brief\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"fence\",\"state\":\"next\",\"text\":\"the chat road block draws the rails\",\"waits\":\"look\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"tint.1\",\"kind\":\"open\",\"text\":\"the chats test fails before\",\"check\":\"exit 1\",\"proof\":\"proxy\",\"baseline\":\"fail\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"look\",\"state\":\"done\",\"text\":\"the human: rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"tint\",\"state\":\"done\",\"text\":\"d4e5f6a\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"a-long-leg-name\",\"state\":\"done\",\"text\":\"e5f6a7b\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"brief\",\"state\":\"done\",\"text\":\"f6a7b8c\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"fence\",\"state\":\"now\",\"text\":\"the chat road block draws the rails\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x1\",\"state\":\"done\",\"text\":\"x1\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x2\",\"state\":\"done\",\"text\":\"x2\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x3\",\"state\":\"done\",\"text\":\"x3\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"leg\",\"leg\":\"x4\",\"state\":\"done\",\"text\":\"x4\"}\n"
+ },
+ "paseo": []
+}

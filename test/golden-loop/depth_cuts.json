@@ -101,7 +101,7 @@
     "road",
     "gamma/depth-cut"
    ],
-   "stdout": "gamma/depth-cut · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done · 0 proven by a run\n\n  ○  b      on the trunk\n  ○  a      the parent\n  ○  c      back, on the trunk\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/depth-cut · road · 12-01 04:00 UTC\n░░░  0 of 3 legs done · 0 proven by a run\n\n  ○  b      on the trunk · 0 of 1\n  ├─╮\n  │ ○  a    the parent\n  ├─╯\n  ○  c      back, on the trunk\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -170,7 +170,7 @@
     "road",
     "gamma/depth-cut"
    ],
-   "stdout": "gamma/depth-cut · road · 12-01 04:00 UTC\n░░░░░  0 of 5 legs done · 0 proven by a run\n\n  ○  b      on the trunk\n  ○  a      the parent\n  ○  e      under b, after a\n  ○  d      under b\n  ○  c      back, on the trunk\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/depth-cut · road · 12-01 04:00 UTC\n░░░░░  0 of 5 legs done · 0 proven by a run\n\n  ○  b      on the trunk · 0 of 3\n  ├─╮\n  │ ○  a    the parent\n  │ ○  e    under b, after a\n  │ ○  d    under b\n  ├─╯\n  ○  c      back, on the trunk\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   }

@@ -382,10 +382,21 @@ export const roadLines = operation({
     const hw = new Set(R.filter((l) => l.state === "done" && !pv.has(l.leg) && d.humanWord.run({ input: l })).map((l) => l.leg));
     const done = R.filter((l) => l.state === "done"), n = R.length;
     const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
-    const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg)))), ind = " ".repeat(6 + w);
+    // depth (12-14): the leg each leg is under on this road (a leg on the trunk, as in legs), and the legs under each
+    const par = new Map(R.filter((g) => g.under != null && R.some((p) => p.leg === g.under && (p.under == null || !R.some((q) => q.leg === p.under)))).map((g) => [g.leg, t.S(g.under)]));
+    const kids = new Map<string, Leg[]>();
+    for (const g of R) { const p = par.get(g.leg); if (p !== undefined) kids.set(p, [...(kids.get(p) ?? []), g]); }
+    const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg) + (par.has(l.leg) ? 2 : 0)))), ind = " ".repeat(6 + w), indK = "  │" + " ".repeat(3 + w);
     const busy = [...homes.values()];
     const old = t.sortBy(done.filter((l) => !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
-    const hide = all || old.length < 2 ? [] : old;
+    const hide = all || old.length < 2 ? [] : [...old];
+    // a branch with a leg that shows shows whole, its parent too; a branch all old and done folds into its parent
+    for (const p of R) {
+      const ks = (kids.get(p.leg) ?? []).map((k) => k.leg);
+      if (ks.length === 0 || ks.every((k) => hide.includes(k))) continue;
+      for (const k of [p.leg, ...ks]) if (hide.includes(k)) hide.splice(hide.indexOf(k), 1);
+    }
+    if (hide.length < 2) hide.length = 0;
     const ps = `${m.p}/${m.s}`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
     // tinker-gap: G1
@@ -403,8 +414,11 @@ export const roadLines = operation({
     for (const g of R) {
       if (hide.includes(g.leg)) continue;
       const mark = g.state === "done" ? (pv.has(g.leg) ? "✔ " : d.humanWord.run({ input: g }) ? "✔☺" : "✔?") : t.S(MARK[g.state] ?? null);
-      out.push(`  ${mark} ${t.pad(t.cut(g.leg, w), w)} `
-        + (g.state === "ask" ? "◀ waits on you" + asked(g) : g.state === "now" ? t.pad(t.cut(t.txt(g.text), 60 - w), 61 - w) + "◀ now" : t.cut(t.txt(g.text), 76 - w)));
+      // a leg under a leg runs on the rail (│), its name 2 signs shorter so its text stays in the column
+      const up = par.get(g.leg), ks = kids.get(g.leg) ?? [], at = up === undefined ? ind : indK, nw = up === undefined ? w : w - 2;
+      const tl = ks.length === 0 ? "" : ` · ${ks.filter((k) => k.state === "done").length} of ${ks.length}`;
+      out.push(`${up === undefined ? "  " : "  │ "}${mark} ${t.pad(t.cut(g.leg, nw), nw)} `
+        + (g.state === "ask" ? "◀ waits on you" + asked(g) + tl : g.state === "now" ? t.pad(t.cut(t.txt(g.text), 60 - w - t.clen(tl)) + tl, 61 - w) + "◀ now" : t.cut(t.txt(g.text), 76 - w - t.clen(tl)) + tl));
       if (g.state === "ask") {
         // the words in lines of at most 78 - w signs
         const wrapped = [""];
@@ -414,16 +428,20 @@ export const roadLines = operation({
           else if (t.clen(l) + 1 + t.clen(x) > 78 - w) wrapped.push(x);
           else wrapped[wrapped.length - 1] = l + " " + x;
         }
-        for (const l of wrapped.filter((y) => y !== "")) out.push(ind + l);
+        for (const l of wrapped.filter((y) => y !== "")) out.push(at + l);
         // the legs its answer moves (--waits; leg six, 12-08)
         const sh = R.filter((l) => l.waits === g.leg && l.state !== "done");
-        if (sh.length > 0) for (const l of t.wrapWords(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
+        if (sh.length > 0) for (const l of t.wrapWords(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(at + l);
       }
       for (const x of O) {
         if (homes.get(x.stream) !== g.leg) continue;
         const tag = x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`;
-        out.push(`${ind}· ${t.pad(x.stream, 12)} ${t.pad(t.cut(t.txt(x.last), 40), 41)} [${tag}]`);
+        out.push(`${at}· ${t.pad(x.stream, 12)} ${t.pad(t.cut(t.txt(x.last), 40), 41)} [${tag}]`);
       }
+      // the branch forks under its parent and merges after its last leg that shows (git log --graph, as tig draws it)
+      if (ks.some((k) => !hide.includes(k.leg))) out.push("  ├─╮");
+      const sib = up === undefined ? [] : (kids.get(up) ?? []).filter((k) => !hide.includes(k.leg));
+      if (sib.length > 0 && sib[sib.length - 1]?.leg === g.leg) out.push("  ├─╯");
     }
     out.push(`  ◎  ${t.pad("end", w)} Done when, in ${mp}`);
     if (done.length > 0) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
