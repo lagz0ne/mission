@@ -223,7 +223,7 @@ const TelemetryBody = z.looseObject({
 type Tally = Map<string, { records: number; ms: number }>;
 
 /** The step's tally, and the whole run's; the relay adds to both, a step starts its own. */
-const tallies = { step: new Map() as Tally, run: new Map() as Tally };
+const tallies: { step: Tally; run: Tally } = { step: new Map(), run: new Map() };
 
 const tallyOne = (key: string, ms: number) => {
   for (const tally of [tallies.step, tallies.run]) {
@@ -232,10 +232,12 @@ const tallyOne = (key: string, ms: number) => {
   }
 };
 
-/** A span's time in ms, from its nanosecond stamps; 0 when it has none. */
+/** A span's time in ms, from its nanosecond stamps; 0 when it has none or one is not a whole number (BigInt would throw). */
 const spanMs = (span: z.infer<typeof Span>) => {
-  const { startTimeUnixNano: start, endTimeUnixNano: end } = span;
-  return start === undefined || end === undefined ? 0 : Number(BigInt(end) - BigInt(start)) / 1e6;
+  const start = String(span.startTimeUnixNano ?? "");
+  const end = String(span.endTimeUnixNano ?? "");
+  const whole = /^\d+$/;
+  return whole.test(start) && whole.test(end) ? Number(BigInt(end) - BigInt(start)) / 1e6 : 0;
 };
 
 /** A span's key: its name, and its Tinker kind (operation, resource, ...) when it has one. */
@@ -378,7 +380,7 @@ const relay = () =>
 
       if (request.method === "POST" && url.pathname === "/api/telemetry") {
         count("telemetry kept here");
-        tallyBody(await request.text());
+        tallyBody(await request.text().catch(() => ""));
         return new Response(null, { status: 202 });
       }
 
