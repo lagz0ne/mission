@@ -308,6 +308,14 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   folder (createProjectDirectory, cloneGithubProject into a parent, addProject); then board.api project.add has the
   server write the mission config's projects (page.server.ts addProjectOf, by a new file and a rename; only
   `projects` changes). projects.read lists the config's projects, so a project with no mission can be picked.
+- Turn on (12-14, genui-on, e67a256; Edge on the desktop drew no ui): plugin approval is per browser (localStorage),
+  so a new browser shows the ui fence as text. Under such a reply, when the daemon has genui with client code, Turn on
+  runs `approve` in place (GenuiOff in chat-screen.tsx); with no such plugin the line still links to Settings.
+- Rail fold (12-14, rail-fold, d14f689; "the missions side bar should be collapsable", auto-collapse in split view,
+  the title vertical on the sidebar, no gallery or chat icon): `shell.menu` is auto | open | shut (shut kept in the
+  tab). The Menu says `data-fold` (shut, split = auto beside a lead's chat, open) and folds by CSS (md:hidden, or
+  xl:hidden when split); the Rail's RailMission shows by `group-has-[[data-fold=…]]/frame` on the Frame. Opened by
+  hand, a mission picked gives auto back. The Rail has no plugin places and no theme any more (⌘K, Settings).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
