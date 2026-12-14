@@ -6,7 +6,7 @@ run on it, and the branch merges back. Leads use it, because it is easier than w
 Asked by the human, 2026-12-14: "enrich the mission's depth with nested leg. Start with maximum 1. Though it seems
 to be available already, just need to be more appealing. On the way the display of the mission, we can make it to
 look more like a git tree."
-The human has not yet agreed to this page.
+The human agreed to this page as written, 2026-12-14 (--under, --waits widened to blocks, git graph rails).
 
 ## What is there today (checked 2026-12-14)
 - Legs are a flat list (`src/mission/ledger.ts`, `legs`). Only streams sit under a leg (`<leg>.x`, `--leg`).

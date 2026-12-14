@@ -7,7 +7,8 @@ Leads so far: none before this one.
 A leg can hold legs, one level deep (`--under`), and the road reads like a git tree (fork, rail, merge).
 
 ## Done
-- Mission page written (not yet agreed).
+- Mission page agreed by the human, 2026-12-14, as written. That is the yes for the new output (rails, ⊘ marks,
+  blocks: lines, the parent hint, the rules line); flat roads print as before.
 
 ## In flight
 In the ledger: `mission ledger mission/depth --verify`. First: the `page` ask (the human's yes on the page).
@@ -22,8 +23,7 @@ In the ledger: `mission ledger mission/depth --verify`. First: the `page` ask (t
    its leg road-groups is changing the brief now).
 
 ## Waiting on the human
-- `page`: yes to docs/missions/depth.md. Pick: `--under` field, lead sets parent state, bar counts all legs, git
-  graph rails.
+- none
 
 ## Traps
 - `mission leg ... --waits <ask>` needs the text argument too; without it: "unknown: <ask>".
