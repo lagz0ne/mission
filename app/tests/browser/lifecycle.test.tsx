@@ -186,7 +186,8 @@ const api = board.api({
     "mission.run": operation({
       label: "test.life.run",
       input: boardApi["mission.run"].input,
-      run: (_, { input }) => {
+      depends: { rows: missions.controller },
+      run: ({ rows }, { input }) => {
         asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}`);
 
         if (input.slug === "taken") {
@@ -208,6 +209,14 @@ const api = board.api({
             out: "",
             err: "mission: lead lead-1 is running\n",
           } as const;
+        }
+        // a new mission: its lead is in Paseo, and its ledger on the board (the dialog waits for both)
+        if (input.command === "new") {
+          leads.tell({
+            kind: "upsert",
+            entry: JSON.parse(JSON.stringify(agent("lead-9", input.slug, "running"))),
+          });
+          rows.set({ ...mission(input.slug), legs: [], state: "next" });
         }
         return { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" } as const;
       },
@@ -359,6 +368,8 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   };
   await fill("taken");
   await expect.poll(() => form()?.textContent).toContain("mission/taken has a lead");
+  // the step that failed says so, and Start is there again
+  expect(form()?.querySelector('[data-step="new"]')?.getAttribute("data-state")).toBe("failed");
   await fill("fresh");
   // made: the dialog shuts and the app goes to its chat (bug b-create)
   await expect.poll(() => went.at(-1)).toBe("/m/mission/fresh");

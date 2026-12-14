@@ -7,15 +7,16 @@ import {
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
-import { memory, preset } from "@tinkered/core/testing";
+import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
-import { boardApi, missions } from "@/board/contract";
+import { boardApi, missions, type Mission } from "@/board/contract";
 import { NewMission } from "@/board/life";
+import { making } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -25,6 +26,9 @@ import { fakeLink, serverSide, tabSide } from "./paseo-side";
 // Bug b-create (the human, 12-14): "the menu to create will be very stubborn till I fed up and close that myself. And
 // actually, without the dialog, I can't even navigate to the newly created mission." A mission made goes: the dialog
 // shuts and the app opens its chat; the dialog opens again blank.
+// Bug b-create-menu (the human, 12-14): "wait till the state is ready, can show the loading state, and exposing the
+// underneath logic to make the progress, so user knows what to expect". The dialog stays with the steps it can see:
+// mission new ran, its lead is in Paseo, its ledger is on the board; then it opens the mission.
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -38,6 +42,36 @@ const daemon: Daemon = {
 };
 
 const asked: string[] = [];
+
+/** A lead as the daemon lists it. */
+const lead = (slug: string) =>
+  JSON.parse(
+    JSON.stringify({
+      agent: {
+        id: `lead-${slug}`,
+        title: `m: mission/${slug}`,
+        status: "running",
+        provider: "claude",
+        workspaceId: "w1",
+        cwd: "/repo",
+        createdAt: "2026-12-14T10:00:00Z",
+        updatedAt: "2026-12-14T10:00:00Z",
+        labels: { role: "lead", project: "mission", mission: slug, gen: "1" },
+        pendingPermissions: [],
+      },
+      project: { projectName: "mission" },
+    }),
+  );
+
+/** A mission as the board has it once its ledger has a line: no road yet. */
+const row = (slug: string): Mission => ({
+  project: "mission",
+  slug,
+  legs: [],
+  state: "next",
+  last: "2026-12-14T10:00:00Z",
+  focus: { leg: "", text: "", more: 0 },
+});
 
 const api = board.api({
   implement: {
@@ -83,9 +117,10 @@ const api = board.api({
   },
 });
 
-/** The stand-in server with one mission, and a tab with the New mission button at "/". */
+/** The stand-in server with one mission, and a tab with the New mission button at "/"; its clock is the test's. */
 async function mount() {
-  const paseoSide = serverSide(fakeLink([], false).link);
+  const fake = fakeLink([], false);
+  const paseoSide = serverSide(fake.link);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
@@ -106,7 +141,9 @@ async function mount() {
 
   const history = createMemoryHistory({ initialEntries: ["/"] });
   const backend = paseo({ store: localStorage, go: (href) => history.push(href) });
+  const clock = makeTestClock({ now: Date.now() });
   const tab = await createScope({
+    clock,
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server }),
@@ -137,8 +174,37 @@ async function mount() {
       </ScopeProvider>,
     ),
   );
-  return { server, tab, router, element, page };
+  return { server, tab, router, element, page, fake, clock };
 }
+
+const open = async (element: HTMLElement) => {
+  const trigger = element.querySelector<HTMLElement>('[aria-label="New mission"]');
+  if (!trigger) throw new Error("no New mission button");
+  await act(async () => trigger.click());
+};
+
+// the mission's form (the New project form sits above it once it loads)
+const form = () =>
+  document.querySelector<HTMLFormElement>('[data-slot="dialog-content"] form:has([name="slug"])');
+
+const dialog = () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+
+/** Each step the dialog shows, as `<step> <state>`. */
+const steps = () =>
+  [...(dialog()?.querySelectorAll<HTMLElement>("[data-step]") ?? [])].map(
+    (one) => `${one.dataset.step} ${one.dataset.state}`,
+  );
+
+/** A button of the dialog by its words. */
+const button = (name: string) =>
+  [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+    (one) => one.textContent?.trim() === name,
+  );
+
+const click = async (one: HTMLElement | undefined) => {
+  if (!one) throw new Error("nothing to click");
+  await act(async () => one.click());
+};
 
 /** Fills the mission's form and sends it. */
 async function fill(box: HTMLFormElement | null, slug: string, goal: string) {
@@ -152,35 +218,93 @@ async function fill(box: HTMLFormElement | null, slug: string, goal: string) {
   await act(async () => box.requestSubmit());
 }
 
-test("a mission made: the dialog shuts, the app opens its chat, and the dialog opens again blank", async () => {
-  const { server, tab, router, element, page } = await mount();
-
-  const open = async () => {
-    const trigger = element.querySelector<HTMLElement>('[aria-label="New mission"]');
-    if (!trigger) throw new Error("no New mission button");
-    await act(async () => trigger.click());
-  };
-  // the mission's form (the New project form sits above it once it loads)
-  const form = () =>
-    document.querySelector<HTMLFormElement>('[data-slot="dialog-content"] form:has([name="slug"])');
+test("a mission made: the dialog shows each step, waits for its lead and the board, then opens its chat; again blank", async () => {
+  const { server, tab, router, element, page, fake } = await mount();
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
-  await open();
+  await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "fresh", "a goal");
 
-  // made: the dialog goes and the app is on the new mission's chat
-  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh");
-  await expect.poll(() => document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+  // mission new ran; the dialog stays and says what it waits for, the time on the one it waits for, no second Start
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
   expect(asked).toEqual(['new mission/fresh "a goal"']);
+  expect(router.state.location.pathname).toBe("/");
+  expect(dialog()?.querySelector('[data-step="lead"] [data-elapsed]')).not.toBeNull();
+  expect(button("Start")?.disabled).toBe(true);
 
-  // again: a blank form, with Start and no word from the last one
-  await open();
+  // its lead is in Paseo: the board is next
+  fake.tell({ kind: "upsert", entry: lead("fresh") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  expect(router.state.location.pathname).toBe("/");
+
+  // its ledger is on the board: the dialog goes and the app is on the new mission's chat
+  server.controller(missions).set(row("fresh"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh");
+  await expect.poll(dialog).toBeNull();
+
+  // again: a blank form, with Start and no word or step from the last one
+  await open(element);
   await expect.poll(() => form()?.querySelector<HTMLInputElement>('[name="slug"]')?.value).toBe("");
   expect(form()?.querySelector("[data-said]")).toBeNull();
-  expect(
-    [...(form()?.querySelectorAll("button") ?? [])].map((one) => one.textContent?.trim()),
-  ).toContain("Start");
+  expect(steps()).toEqual([]);
+  expect(button("Start")?.disabled).toBe(false);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a board slow to show the mission: the dialog says so and opens it anyway; a shut dialog does not stop a create", async () => {
+  const { server, tab, router, element, page, fake, clock } = await mount();
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "slow", "a goal");
+  fake.tell({ kind: "upsert", entry: lead("slow") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+
+  // shut while it waits: it goes on; opened again, it shows the steps still, with Start off
+  await click(button("Close"));
+  await expect.poll(dialog).toBeNull();
+  await open(element);
+  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  expect(button("Start")?.disabled).toBe(true);
+  expect(button("Open anyway")).toBeUndefined();
+
+  // 90 s and no ledger on the board: it says so, and opens the mission anyway
+  await act(async () => clock.advance(90_000));
+  await expect.poll(() => dialog()?.querySelector("[data-slow]")?.textContent).toContain("90 s");
+  await click(button("Open anyway"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/slow");
+  await expect.poll(dialog).toBeNull();
+
+  // let go: it opens blank, and the board that comes later moves nothing
+  await open(element);
+  await expect.poll(() => button("Start")?.disabled).toBe(false);
+  expect(steps()).toEqual([]);
+  server.controller(missions).set(row("slow"));
+  await click(button("Close"));
+  await expect.poll(dialog).toBeNull();
+
+  // one made with the dialog shut: ready, it stays where the human is, and the dialog opens blank
+  await router.navigate({ to: "/" });
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "later", "a goal");
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+  await click(button("Close"));
+  await expect.poll(dialog).toBeNull();
+  fake.tell({ kind: "upsert", entry: lead("later") });
+  server.controller(missions).set(row("later"));
+  await expect.poll(() => tab.controller(making).get()?.step).toBe("ready");
+  await open(element);
+  await expect.poll(() => button("Start")?.disabled).toBe(false);
+  expect(steps()).toEqual([]);
+  expect(router.state.location.pathname).toBe("/");
+  expect(asked.slice(-2)).toEqual(['new mission/slow "a goal"', 'new mission/later "a goal"']);
 
   await act(async () => page.unmount());
   element.remove();

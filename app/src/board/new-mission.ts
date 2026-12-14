@@ -1,38 +1,213 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
 
 import { board } from "./index";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>"` on the server. Made, its dialog shuts and the
 // app opens the new mission's chat (bug b-create, the human 12-14: the dialog stayed open, and nothing led to it).
+// Not at once (bug b-create-menu, the human 12-14: "wait till the state is ready, can show the loading state, and
+// exposing the underneath logic to make the progress, so user knows what to expect"): the dialog shows the steps the
+// app can see, and opens the mission when the last one is done. `mission new` ran (what it said, when it failed); its
+// lead is in Paseo (an agent labelled role lead, with its project and mission, as `mission new` labels it); its ledger
+// is on the board (board.missions has it; the menu is made from it). A board slow to show it says so, and the human
+// can open it anyway. A shut dialog does not stop it.
+
+/** The steps of a new mission, in order. */
+export const makeSteps = ["new", "lead", "board"] as const;
+
+export type MakeStep = (typeof makeSteps)[number];
+
+/** How long a step may wait before the dialog says so, and offers to open the mission anyway. */
+export const slowMs = 90_000;
+
+/**
+ * The new mission being made: its step ("ready" when all are done), when that step began and how long each done one
+ * took (ms, the scope's clock), whether `mission new` failed, whether the step waits longer than slowMs.
+ */
+export type Making = {
+  project: string;
+  slug: string;
+  step: MakeStep | "ready";
+  since: number;
+  took: readonly number[];
+  failed: boolean;
+  slow: boolean;
+};
+
+/** The new mission being made, or the last one; null for none. */
+export const making = data<Making | null>({ label: "board.making", initial: null });
 
 /** The New mission dialog: open or shut. */
 export const newOpen = data({ label: "board.newOpen", initial: false });
 
-/** Opens or shuts the New mission dialog, as the dialog asks. */
+/** Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way. */
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
-  depends: { open: newOpen.controller },
-  run: ({ open }, { input }) => {
+  depends: { open: newOpen.controller, making: making.controller },
+  run: ({ open, making }, { input }) => {
     open.set(input);
+    const now = making.get();
+    const going = now !== null && now.step !== "ready" && !now.failed;
+    if (input && !going) making.set(null);
     return input;
   },
 });
 
-/** Runs `mission new`, and says what it said with the mission it made; made, the dialog shuts and its chat opens. */
+const mission = z.object({ project: z.string(), slug: z.string() });
+
+/** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
+const stepTo = operation({
+  label: "board.makeStep",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    step: z.enum([...makeSteps, "ready"]),
+    failed: z.boolean(),
+  }),
+  depends: { making: making.controller },
+  run: ({ making }, { input, clock }) => {
+    const now = making.get();
+    if (!now || now.project !== input.project || now.slug !== input.slug) return now;
+
+    const at = clock.currentTimeMillis();
+    const moved = now.step !== input.step;
+    making.set({
+      ...now,
+      step: input.step,
+      since: moved ? at : now.since,
+      took: moved ? [...now.took, at - now.since] : now.took,
+      failed: input.failed,
+      slow: false,
+    });
+    return making.get();
+  },
+});
+
+/**
+ * Waits until the step is seen: the mission's lead in Paseo, or its ledger on the board. After slowMs it says the step
+ * is slow, and waits on. Let go when another mission is being made, or none (Open anyway).
+ */
+const waitStep = operation({
+  label: "board.makeWait",
+  input: z.object({ project: z.string(), slug: z.string(), step: z.enum(["lead", "board"]) }),
+  depends: {
+    agents: agents.controller,
+    rows: board.live.missions.where({}),
+    making: making.controller,
+  },
+  run: ({ agents, rows, making }, { input, clock }) => {
+    const { project, slug } = input;
+    const seen = () =>
+      input.step === "lead"
+        ? agents
+            .get()
+            .some(
+              (one) =>
+                one.labels.role === "lead" &&
+                one.labels.project === project &&
+                one.labels.mission === slug,
+            )
+        : rows.get().some((one) => one.project === project && one.slug === slug && !one.retired);
+    const mine = () => {
+      const now = making.get();
+      return now !== null && now.project === project && now.slug === slug;
+    };
+    const late = new AbortController();
+    return new Promise<{ kind: "seen" } | { kind: "let go" }>((done) => {
+      const stops: (() => void)[] = [];
+      const look = () => {
+        const out = !mine()
+          ? ({ kind: "let go" } as const)
+          : seen()
+            ? ({ kind: "seen" } as const)
+            : null;
+        if (!out || late.signal.aborted) return;
+        late.abort();
+        stops.forEach((stop) => stop());
+        done(out);
+      };
+      stops.push(agents.watch(look), rows.watch(look), making.watch(look));
+      clock.sleep(slowMs, late.signal).then(
+        () => {
+          const now = making.get();
+          if (now && mine()) making.set({ ...now, slow: true });
+        },
+        () => undefined,
+      );
+      look();
+    });
+  },
+});
+
+/**
+ * Runs `mission new`, and says what it said with the mission it made. Then it waits for its lead in Paseo and its
+ * ledger on the board; ready, the dialog shuts and its chat opens, if the dialog is still open.
+ */
 export const newMission = operation({
   label: "board.newMission",
   input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
-  depends: { life: board.api["mission.run"], open: newOpen.controller, go },
-  run: async ({ life, open, go }, { input }) => {
-    const ran = await life.run({ input: { ...input, command: "new" } });
-    if (ran.kind === "ran" && ran.code === 0) {
-      open.set(false);
-      go(`/m/${input.project}/${input.slug}`);
+  depends: {
+    life: board.api["mission.run"],
+    open: newOpen.controller,
+    making: making.controller,
+    stepTo,
+    waitStep,
+    go,
+  },
+  run: async ({ life, open, making, stepTo, waitStep, go }, { input, clock }) => {
+    const { project, slug } = input;
+    making.set({
+      project,
+      slug,
+      step: "new",
+      since: clock.currentTimeMillis(),
+      took: [],
+      failed: false,
+      slow: false,
+    });
+    const ran = await life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => {
+      // a call that did not come back (the server out of reach) ends the create too, so Start comes back
+      stepTo.run({ input: { project, slug, step: "new", failed: true } });
+      throw error;
+    });
+    const answer = { ...ran, project, slug };
+    if (ran.kind !== "ran" || ran.code !== 0) {
+      stepTo.run({ input: { project, slug, step: "new", failed: true } });
+      return answer;
     }
-    return { ...ran, project: input.project, slug: input.slug };
+
+    for (const step of ["lead", "board"] as const) {
+      stepTo.run({ input: { project, slug, step, failed: false } });
+      const out = await waitStep.run({ input: { project, slug, step } });
+      switch (out.kind) {
+        case "let go":
+          return answer;
+        case "seen":
+          break;
+      }
+    }
+    stepTo.run({ input: { project, slug, step: "ready", failed: false } });
+    if (open.get()) {
+      open.set(false);
+      go(`/m/${project}/${slug}`);
+    }
+    return answer;
+  },
+});
+
+/** Opens the mission being made before the board has it (a slow step): the dialog shuts and lets it go. */
+export const openAnyway = operation({
+  label: "board.openAnyway",
+  input: mission,
+  depends: { making: making.controller, open: newOpen.controller, go },
+  run: ({ making, open, go }, { input }) => {
+    making.set(null);
+    open.set(false);
+    go(`/m/${input.project}/${input.slug}`);
+    return input;
   },
 });

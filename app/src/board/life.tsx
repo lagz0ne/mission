@@ -1,6 +1,6 @@
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Archive, Play, Plus, Square, X } from "lucide-react";
+import { Archive, Check, Circle, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { Tip } from "@/components/tip";
@@ -40,7 +40,17 @@ import {
 import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
-import { newMission, newOpen, setNewOpen } from "./new-mission";
+import {
+  making,
+  makeSteps,
+  newMission,
+  newOpen,
+  openAnyway,
+  setNewOpen,
+  slowMs,
+  type MakeStep,
+  type Making,
+} from "./new-mission";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -485,22 +495,157 @@ function ProjectField() {
   );
 }
 
+/** What each step of a new mission says: waiting on it, and when it is slow. */
+const stepWords: Readonly<Record<MakeStep, { name: string; slow: string }>> = {
+  new: { name: "mission new makes it and starts its lead", slow: "" },
+  lead: {
+    name: "Its lead is in Paseo",
+    slow: `Paseo has not listed its lead after ${slowMs / 1000} s. It may still be starting.`,
+  },
+  board: {
+    name: "Its ledger is on the board, so the menu lists it",
+    slow: `The board has no ledger line for it after ${slowMs / 1000} s. The lead writes one soon; the mission may look empty until then.`,
+  },
+};
+
+/** The time on the step it waits on, in seconds, written straight to the text each second: no render. */
+function Elapsed({ since }: { since: number }) {
+  return (
+    <span
+      data-elapsed
+      className="shrink-0 text-xs text-muted-foreground tabular-nums"
+      ref={(node) => {
+        if (!node) return;
+        const tick = () => {
+          node.textContent = `${Math.max(0, Math.round((Date.now() - since) / 1000))} s`;
+        };
+        tick();
+        const timer = setInterval(tick, 1000);
+        return () => clearInterval(timer);
+      }}
+    />
+  );
+}
+
+/** How a step stands: done, waited on, failed, or not reached yet. */
+type StepState = "done" | "waiting" | "failed" | "later";
+
+/** Each state's mark, and the colour of its words. */
+const stepLooks: Readonly<Record<StepState, { mark: ReactNode; words: string }>> = {
+  done: { mark: <Check className="size-4 shrink-0 text-leg-done" />, words: "" },
+  waiting: { mark: <Spinner className="shrink-0" />, words: "" },
+  failed: { mark: <X className="size-4 shrink-0 text-destructive" />, words: "text-destructive" },
+  later: {
+    mark: <Circle className="size-4 shrink-0 text-muted-foreground" />,
+    words: "text-muted-foreground",
+  },
+};
+
+/** One step of a new mission: its mark, its words, and its time (so far, while it is waited on). */
+function StepLine(props: { step: MakeStep; state: StepState; since: number; took?: number }) {
+  const { step, state, took } = props;
+  return (
+    <li data-step={step} data-state={state} className="flex items-center gap-2">
+      {stepLooks[state].mark}
+      <span className={cn("min-w-0 flex-1", stepLooks[state].words)}>{stepWords[step].name}</span>
+      {state === "waiting" ? <Elapsed since={props.since} /> : null}
+      {state === "done" && took !== undefined ? (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {Math.round(took / 1000)} s
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** A step that waits longer than slowMs: what may hold it, and Open anyway (the create goes on). */
+function SlowWait({ project, slug, words }: { project: string; slug: string; words: string }) {
+  const anyway = useRun(openAnyway);
+  return (
+    <div data-slow className="flex flex-col gap-2 text-xs text-muted-foreground">
+      <p>{words}</p>
+      <Button
+        size="sm"
+        variant="plain"
+        className="self-start"
+        onClick={() => anyway.run({ input: { project, slug } })}
+      >
+        Open anyway
+      </Button>
+    </div>
+  );
+}
+
+/** The steps in order: each before the one it is on done, each after it later. */
+function StepList({ now }: { now: Making }) {
+  const here = now.step === "ready" ? makeSteps.length : makeSteps.indexOf(now.step);
+  const stuck = now.failed ? "failed" : "waiting";
+  return (
+    <ol aria-label="Making the mission" className="flex flex-col gap-1.5 text-sm">
+      {makeSteps.map((step, at) => (
+        <StepLine
+          key={step}
+          step={step}
+          state={at < here ? "done" : at > here ? "later" : stuck}
+          since={now.since}
+          took={now.took[at]}
+        />
+      ))}
+    </ol>
+  );
+}
+
+/** Under the steps while it goes on: a slow step's words with Open anyway, and that shutting does not stop it. */
+function MakingFoot({ now }: { now: Making }) {
+  if (now.step === "ready" || now.failed) return null;
+  // only a step that waits on Paseo or the board can be slow
+  const slow = now.step === "new" ? "" : stepWords[now.step].slow;
+  return (
+    <>
+      {now.slow && slow ? <SlowWait project={now.project} slug={now.slug} words={slow} /> : null}
+      <p className="text-xs text-muted-foreground">
+        Shutting this does not stop it: the mission goes on, and opens from the menu once it is on
+        the board.
+      </p>
+    </>
+  );
+}
+
 /**
- * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; made, the
- * dialog shuts and its chat opens (newMission). It opens again blank.
+ * A new mission's steps, as the app sees them (newMission): each done (with its time), waited on (with the time so
+ * far), failed, or later. A slow step says so, and the mission can open anyway.
+ */
+function MakingSteps() {
+  const now = useData(making);
+  if (!now) return null;
+  return (
+    <div className="flex flex-col gap-2" role="status" aria-live="polite">
+      <StepList now={now} />
+      <MakingFoot now={now} />
+    </div>
+  );
+}
+
+/**
+ * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; the dialog
+ * shows each step (MakingSteps), and when the board has it, shuts and opens its chat (newMission). It opens again
+ * blank, unless a new mission is still on its way.
  */
 export function NewMission() {
   const life = useRun(newMission);
   const read = useRun(readProjects);
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
+  // a create on its way: no second Start, and no reset when the dialog opens again
+  const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
+  const busy = going || life.status === "pending";
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         set.run({ input: next });
-        if (!next) return;
+        if (!next || busy) return;
         life.reset();
         read.run({ input: {} });
       }}
@@ -524,6 +669,7 @@ export function NewMission() {
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
+            if (busy) return;
             const form = new FormData(event.currentTarget);
             const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) =>
               String(form.get(name) ?? "").trim(),
@@ -553,9 +699,10 @@ export function NewMission() {
               placeholder="What it is for, in a line"
             />
           </label>
+          <MakingSteps />
           {life.data ? <Said ran={life.data} /> : null}
-          <Button type="submit" variant="primary" disabled={life.status === "pending"}>
-            {life.status === "pending" ? <Spinner /> : null}
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? <Spinner /> : null}
             Start
           </Button>
         </form>
