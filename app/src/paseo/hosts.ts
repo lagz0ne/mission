@@ -1,9 +1,9 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import type { Agent, Workspace } from "./contract";
+import type { Agent, HostSeen, Workspace } from "./contract";
 import { homes } from "./homes";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
@@ -156,5 +156,70 @@ export const chatOnHost = operation({
   depends: { homes: homes.controller },
   run: ({ homes }, { input: { server, agent } }) => {
     homes.set({ ...homes.get(), [agent]: server });
+  },
+});
+
+/** What a host's watch said, put in its view: its agents, one changed, one gone; out of reach, the agents stay. */
+export const hostSaw = operation({
+  label: "paseo.hosts.saw",
+  input: z.object({ server: z.string(), seen: z.custom<HostSeen>() }),
+  depends: { views: hostViews.controller },
+  run: ({ views }, { input: { server, seen } }) => {
+    const before: HostView = {
+      state: "done",
+      workspaces: [],
+      agents: [],
+      error: "",
+      ...views.get()[server],
+    };
+    const { agents } = before;
+    switch (seen.kind) {
+      case "all":
+        views.set({ ...views.get(), [server]: { ...before, state: "done", error: "", agents: seen.agents } });
+        return { kind: "all", agents: seen.agents.length } as const;
+      case "agent":
+        views.set({
+          ...views.get(),
+          [server]: {
+            ...before,
+            agents: agents.some((one) => one.id === seen.agent.id)
+              ? agents.map((one) => (one.id === seen.agent.id ? seen.agent : one))
+              : [seen.agent, ...agents],
+          },
+        });
+        return { kind: "agent", id: seen.agent.id } as const;
+      case "gone":
+        views.set({ ...views.get(), [server]: { ...before, agents: agents.filter((one) => one.id !== seen.id) } });
+        return { kind: "gone", id: seen.id } as const;
+      case "out":
+        views.set({
+          ...views.get(),
+          [server]: { ...before, state: "failed", error: "The host is out of reach. This is what it said last." },
+        });
+        return { kind: "out" } as const;
+    }
+  },
+});
+
+const hostTag = tag<string>({ label: "paseo.hosts.server" });
+
+/** Keeps a host's agents live in its view while one of its pages shows, as the host's daemon tells each change. */
+export const watchHost = resource({
+  label: "paseo.hosts.watch",
+  config: { server: hostTag.required },
+  depends: { watch: bridge.api["host.agents"], saw: hostSaw },
+  factory: ({ watch, saw }, { config, defer }) => {
+    const server = config.server;
+    const left = new AbortController();
+    defer(() => left.abort());
+
+    // a watch that ends or fails: the page shows what it read last, and the next visit watches again
+    void watch
+      .run({ input: { server }, signal: left.signal })
+      .then(async (told) => {
+        for await (const seen of told) saw.run({ input: { server, seen } });
+      })
+      .catch(() => undefined);
+    return server;
   },
 });

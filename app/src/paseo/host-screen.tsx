@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
 import type { Agent, Workspace } from "./contract";
-import { hostList, hostViews } from "./hosts";
+import { hostList, hostViews, watchHost } from "./hosts";
 import { Heading } from "./screens";
 
 // One host added to the daemon, whole: its workspaces and agents, read through Mission's daemon (routed, as Paseo's
@@ -15,6 +15,8 @@ import { Heading } from "./screens";
 
 /** A host's page: its name, then what it has. */
 export function HostScreen({ server }: { server: string }) {
+  // its agents, live while the page shows
+  void useData(watchHost({ server }));
   const host = useData(hostList).hosts.find((one) => one.serverId === server);
   // not read yet: the route's read is on its way
   const view = useData(hostViews)[server] ?? {

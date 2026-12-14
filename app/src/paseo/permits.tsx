@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { homes } from "./homes";
+import { hostViews } from "./hosts";
 import type { Permit } from "./contract";
 
 // What an agent waits on the human for, answered here: in its chat, and on /asks. A tool shows what it
@@ -122,6 +124,8 @@ function Outcome({ done }: { done: { kind: "sent" } | { kind: "failed"; error: s
 /** One permission: what it is, what it asks, and its answers. */
 function Ask({ agent, permit }: { agent: string; permit: Permit }) {
   const answer = useRun(bridge.api["agent.permit"]);
+  // an agent on another host: the answer goes to it
+  const server = useData(homes)[agent];
   const named = permit.actions?.length ? permit.actions : null;
   const actions = named ?? [
     { id: "allow", label: yes[permit.kind], behavior: "allow", variant: "primary" } as const,
@@ -143,6 +147,7 @@ function Ask({ agent, permit }: { agent: string; permit: Permit }) {
     answer.run({
       input: {
         agent,
+        server,
         request: permit.id,
         answer:
           action.behavior === "deny"
@@ -186,7 +191,13 @@ function Ask({ agent, permit }: { agent: string; permit: Permit }) {
 
 /** The permissions `agent` waits on, oldest first, and the terminal it waits in; nothing when it waits on none. */
 export function Permits({ agent }: { agent: string }) {
-  const asks = useData(agents, (list) => list.find((one) => one.id === agent)?.asks);
+  const home = useData(homes)[agent];
+  const here = useData(agents, (list) => list.find((one) => one.id === agent)?.asks);
+  // an agent on another host: as that host's watch keeps it (src/paseo/hosts.ts)
+  const there = useData(hostViews, (views) =>
+    home === undefined ? undefined : views[home]?.agents.find((one) => one.id === agent)?.asks,
+  );
+  const asks = here ?? there;
   return (
     <>
       <TermWait agent={agent} />

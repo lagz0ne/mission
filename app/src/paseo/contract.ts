@@ -145,6 +145,13 @@ export type Observed =
   | { kind: "error"; error: string };
 
 /** What a host added to the daemon has, read through the daemon (routed, `hosts.client`): its workspaces and agents. */
+/** A host's agents as they change, while a page of that host shows: all of them, one changed, one gone, or out of reach. */
+export type HostSeen =
+  | { kind: "all"; agents: readonly Agent[] }
+  | { kind: "agent"; agent: Agent }
+  | { kind: "gone"; id: string }
+  | { kind: "out" };
+
 export type HostRead =
   | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
   | { kind: "failed"; error: string };
@@ -214,6 +221,11 @@ export const paseoApi = rpc({
     mode: "stream" as const,
   },
   "terminal.input": { input: z.object({ terminal: z.string(), message: termInput }), output: sent },
+  "host.agents": {
+    input: z.object({ server: z.string() }),
+    output: z.custom<HostSeen>(),
+    mode: "stream" as const,
+  },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

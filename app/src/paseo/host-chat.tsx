@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { TopBar } from "@/shell/top-bar";
 
 import { ChatBody } from "./chat-screen";
-import { hostList, hostViews } from "./hosts";
+import { hostList, hostViews, watchHost } from "./hosts";
 import { Heading } from "./screens";
 
 // A chat with an agent on another host: the same lines and composer as a chat here, read, followed and sent through
@@ -13,6 +13,8 @@ import { Heading } from "./screens";
 
 /** One host agent's chat: the host, the agent's name, then its lines and the composer. */
 export function HostChat({ server, agent }: { server: string; agent: string }) {
+  // the host's agents, live while the chat shows: its permits and its state
+  void useData(watchHost({ server }));
   const host = useData(hostList).hosts.find((one) => one.serverId === server);
   const title = useData(hostViews)[server]?.agents.find((one) => one.id === agent)?.title;
   return (

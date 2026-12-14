@@ -14,6 +14,7 @@ import { expect, test } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
+import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
 import { say } from "@/paseo/feed";
 import { HostChat } from "@/paseo/host-chat";
@@ -24,8 +25,9 @@ import { fakeLink, joined } from "./paseo-side";
 
 import "@/style.css";
 
-// A chat with an agent on another host: its row on the host's page opens it; its lines are read and followed, and the
-// human's message sent, through Mission's daemon routed to that host (each call names the host's server id).
+// A chat with an agent on another host: its row on the host's page opens it; its lines are read and followed, the
+// human's message sent and its permits answered, through Mission's daemon routed to that host (each call names the
+// host's server id). The host's watch keeps its agents live while a page of it shows.
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -112,9 +114,21 @@ const page = JSON.parse(
   }),
 );
 
-test("a host's agent opens as a chat: its lines and its stream come from that host, and a message goes there", async () => {
+/** A permission the host's agent waits on. */
+const ask = {
+  id: "p1",
+  provider: "claude",
+  name: "Bash",
+  kind: "tool",
+  title: "Run a command",
+  detail: { type: "shell", command: "make deploy" },
+};
+
+const setUp = async () => {
   // each call the link got, with the host it named (none: this daemon)
   const calls: string[] = [];
+  // the host's watch, while a page of it shows
+  const watching: ((told: Told) => void)[] = [];
   const fake = fakeLink([], false, {
     call: async (method) => {
       calls.push(method);
@@ -134,6 +148,14 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
     },
     send: async (agent, text, server) => {
       calls.push(`send ${agent} ${server}: ${text}`);
+    },
+    permit: async (agent, request, answer, server) => {
+      calls.push(`permit ${agent} ${server} ${request} ${JSON.stringify(answer)}`);
+    },
+    watchHost: (server, listener) => {
+      calls.push(`watch ${server}`);
+      watching.push(listener);
+      return () => void watching.splice(watching.indexOf(listener) >>> 0, 1);
     },
   });
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -173,6 +195,29 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   await live.run(loadHosts, { input: {} });
   await live.run(readHost, { input: { server: "srv-h1" } });
 
+  return {
+    calls,
+    live,
+    element,
+    router,
+    tell: (told: Told) => watching.forEach((listener) => listener(told)),
+    close: async () => {
+      await act(async () => view.unmount());
+      element.remove();
+      await live.close();
+    },
+  };
+};
+
+/** The host's agent as its watch tells it, with what it waits on. */
+const agentWith = (status: string, pendingPermissions: object[]) => ({
+  ...onHost.entries[0],
+  agent: { ...onHost.entries[0].agent, status, pendingPermissions },
+});
+
+test("a host's agent opens as a chat: its lines and its stream come from that host, and a message goes there", async () => {
+  const { calls, live, element, router, close } = await setUp();
+
   // the agent's row opens its chat, under the host's name
   await expect.poll(() => element.querySelector("[data-host-agents] a")).not.toBeNull();
   await userEvent.click(element.querySelector("[data-host-agents] a") ?? element);
@@ -188,7 +233,42 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   expect(await live.run(say, { input: { agent: "ra1", text: "Ship it" } })).toEqual({ kind: "sent" });
   expect(calls).toContain("send ra1 srv-h1: Ship it");
 
-  await act(async () => view.unmount());
-  element.remove();
-  await live.close();
+  await close();
+});
+
+test("a host's agent's permits show in its chat as the host's watch tells them, and the answer goes to that host", async () => {
+  const { calls, element, router, tell, close } = await setUp();
+
+  // the host's page watches its agents: a change shows in its list
+  await expect.poll(() => calls).toContain("watch srv-h1");
+  tell({ kind: "reach", reach: "on" });
+  tell({ kind: "upsert", entry: agentWith("idle", []) });
+  await expect
+    .poll(() => element.querySelector("[data-host-agents] li")?.textContent)
+    .toBe("deploy checkidle");
+
+  await router.navigate({ to: "/hosts/$server/a/$agent", params: { server: "srv-h1", agent: "ra1" } });
+  await expect.poll(() => element.textContent).toContain("All green.");
+
+  // it asks: the permit shows, and Allow goes to the host
+  tell({ kind: "all", entries: [agentWith("running", [ask])] });
+  await expect.poll(() => element.querySelector("[data-permit='p1']")).not.toBeNull();
+  await userEvent.click(
+    [...element.querySelectorAll("[data-permit='p1'] button")].find((one) => one.textContent === "Allow") ??
+      element,
+  );
+  await expect.poll(() => calls).toContain('permit ra1 srv-h1 p1 {"behavior":"allow"}');
+
+  // answered: it waits on nothing; then it goes; out of reach, the page says so and keeps what it had
+  tell({ kind: "upsert", entry: agentWith("running", []) });
+  await expect.poll(() => element.querySelector("[data-permit='p1']")).toBeNull();
+  tell({ kind: "remove", id: "ra1" });
+  await router.navigate({ to: "/hosts/$server", params: { server: "srv-h1" } });
+  await expect.poll(() => element.querySelectorAll("[data-host-agents] li").length).toBe(0);
+  tell({ kind: "reach", reach: "out" });
+  await expect
+    .poll(() => element.querySelector("[role=alert]")?.textContent)
+    .toBe("The host is out of reach. This is what it said last.");
+
+  await close();
 });

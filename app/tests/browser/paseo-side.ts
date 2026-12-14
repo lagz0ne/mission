@@ -28,7 +28,16 @@ export function fakeLink(
   more: Partial<
     Pick<
       Link,
-      "send" | "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input" | "host"
+      | "send"
+      | "timeline"
+      | "follow"
+      | "permit"
+      | "call"
+      | "observe"
+      | "term"
+      | "input"
+      | "host"
+      | "watchHost"
     >
   > = {},
   spaces: Spaces = [],
@@ -85,6 +94,7 @@ export function fakeLink(
     host: async (server) => {
       throw new Error(`no host ${server} in this test`);
     },
+    watchHost: () => () => undefined,
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
@@ -122,6 +132,7 @@ export function serverSide(fake: Link) {
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,
           "host.read": side.hostRead,
+          "host.agents": side.hostAgents,
         },
       }),
       bridge.live({ serve: true }),

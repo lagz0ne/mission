@@ -7,6 +7,7 @@ import {
   agents,
   daemonReach,
   type HostRead,
+  type HostSeen,
   type Label,
   labels,
   type Observed,
@@ -85,6 +86,8 @@ export type Link = {
   term(terminal: string, listener: (seen: TermSeen) => void): () => void;
   /** Keys or a new size for a terminal. */
   input(terminal: string, message: TermInput): void;
+  /** Follows a host's agents through its route: all of them, then each change. The call it gives stops it. */
+  watchHost(server: string, listener: (told: Told) => void): () => void;
   /** A host added to the daemon: its workspaces and agents, read through the daemon (routed), never a client of its own. */
   host(server: string): Promise<{ spaces: readonly Space[]; entries: readonly Entry[] }>;
 };
@@ -275,25 +278,46 @@ export const link = resource({
         const owned = client.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
         held.owned = owned;
         owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
-        owned.subscribe({
-          snapshot: (snapshot) => {
-            listener({ kind: "reach", reach: "on" });
-            listener({ kind: "all", entries: snapshot.entries });
+        owned.subscribe(self.told(listener));
+      },
+      /** What an agents watch says, as the link tells it: of this daemon, or of a host through its route; closing, nothing. */
+      told: (listener: (told: Told) => void) => ({
+        snapshot: (snapshot: { entries: readonly Entry[] }) => {
+          if (closing.aborted) return;
+          listener({ kind: "reach", reach: "on" });
+          listener({ kind: "all", entries: snapshot.entries });
+        },
+        update: (message: Update) => {
+          if (message.type !== "agent_update" || closing.aborted) return;
+          const change = message.payload;
+          listener(
+            change.kind === "upsert"
+              ? {
+                  kind: "upsert",
+                  entry: { agent: change.agent, project: change.project ?? null },
+                }
+              : { kind: "remove", id: change.agentId },
+          );
+        },
+        error: () => listener({ kind: "reach", reach: "out" }),
+      }),
+      watchHost: (server: string, listener: (told: Told) => void) => {
+        // the host's route opens first; a stop before then stops the watch as it comes
+        const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
+        void self.via(server).then(
+          (on) => {
+            if (held.gone) return;
+            const owned = on.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
+            held.owned = owned;
+            owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
+            owned.subscribe(self.told(listener));
           },
-          update: (message) => {
-            if (message.type !== "agent_update") return;
-            const change = message.payload;
-            listener(
-              change.kind === "upsert"
-                ? {
-                    kind: "upsert",
-                    entry: { agent: change.agent, project: change.project ?? null },
-                  }
-                : { kind: "remove", id: change.agentId },
-            );
-          },
-          error: () => listener({ kind: "reach", reach: "out" }),
-        });
+          () => listener({ kind: "reach", reach: "out" }),
+        );
+        return () => {
+          held.gone = true;
+          void held.owned?.release().catch(() => undefined);
+        };
       },
       watchSpaces: (listener: (told: SpaceTold) => void) => {
         const held: { owned: { release(): Promise<unknown> }[] } = { owned: [] };
@@ -744,6 +768,42 @@ export const termFollowOf = operation({
 });
 
 /** A host's workspaces and agents, as the rows show them; a host that is off, gone or not reached says why. */
+/** What a host's watch says, as a tab keeps it: its agents as rows, one changed, one gone, or out of reach. */
+export const hostSeenOf = operation({
+  label: "paseo.server.host.seen",
+  depends: { agentOf },
+  run: ({ agentOf }, { input: told }: Operation.Ctx<Told>): HostSeen | null => {
+    switch (told.kind) {
+      case "all":
+        return { kind: "all", agents: told.entries.map((entry) => agentOf.run({ input: entry })) };
+      case "upsert":
+        return { kind: "agent", agent: agentOf.run({ input: told.entry }) };
+      case "remove":
+        return { kind: "gone", id: told.id };
+      case "reach":
+        // reached: the agents come next
+        return told.reach === "out" ? { kind: "out" } : null;
+    }
+  },
+});
+
+/** A host's agents for a tab, live, while it shows one of that host's pages. */
+export const hostAgentsOf = operation({
+  label: "paseo.server.host.agents",
+  input: paseoApi["host.agents"].input,
+  depends: { link, channel, hostSeenOf },
+  run: async ({ link, channel, hostSeenOf }, { input }) => {
+    const stop = link.watchHost(input.server, (told) => {
+      const seen = hostSeenOf.run({ input: told });
+      if (seen) channel.send(seen);
+    });
+    if (!channel.closed.aborted) {
+      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    }
+    stop();
+  },
+});
+
 export const hostReadOf = operation({
   label: "paseo.server.host.read",
   input: paseoApi["host.read"].input,
@@ -838,6 +898,7 @@ export const paseoServer = capsule({
     termFollow: termFollowOf,
     termInput: termInputOf,
     hostRead: hostReadOf,
+    hostAgents: hostAgentsOf,
     mirror,
     spaceMirror,
     link,
