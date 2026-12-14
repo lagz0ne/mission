@@ -38,7 +38,16 @@ reaches it; a localhost relay with a per-run key, an allowlist of read calls, 40
 - bddccab b-telemetry (tab telemetry every 5 s in batches; filed upstream as lagz0ne/tinkered#136), 1758.
 - 93895a9 b-stale-chunk (a tab open across a deploy reloads once on vite:preloadError, after the worker keeps the
   new shell), 1903.
-In flight: b-stale-lows and a re-sweep of the live app (run5-after in the sweep folder).
+- 637e024 b-stale-lows (a refused store write ends the reload wait; warm-up imports caught), 1921.
+- af51cfd b-span-flood, e30e8bc b-flood-lows (a loaded older page writes its lines in one go through a tick watcher,
+  since Core tells readers of writes made inside a watcher once; asked upstream for a real batch as
+  lagz0ne/tinkered#137; Steps rows read only their own lines; telemetry about 400 to 205 records a second), 1953.
+- 3170e5c b-recover-shift (the agents cell copies the live list first, then follows it: offline and cold start keep
+  the lead layout; recover CLS 0.44 to 0.016), 2004.
+- dfa5500 b-subagent-of (a call's card reads only its own sub-agent), 2019. Sweep fixes 370f0c4, 4211469 (pin the card
+  that has Open; the report records the live build).
+Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
+records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
@@ -72,6 +81,10 @@ In flight: b-stale-lows and a re-sweep of the live app (run5-after in the sweep 
 - Another lead's dist can be built before your push and roll it back (1540 lost b94fd74): after any deploy, grep the
   live dist for a string your change added, and rebuild from main if it is missing.
 - tinker/plain covers every named function in src/, cmds/ and tinker/; a const arrow passed by reference does not pass.
+- offload copies untracked files: an old app/dist-new left in a worktree makes the next tinker check fail on thousands
+  of blank-lines findings in dist-new. Move it out of the worktree before a second full check.
+- Core's watch fires on change only, never with the current value: copy the value once, then watch.
+- A full check run while a subagent still edits the worktree checks a mix: run it again once the subagent has committed.
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
 
 ## How
