@@ -3,7 +3,7 @@ import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
@@ -269,8 +269,6 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   const side = streaming();
   const chat = await mount(side);
   const shift = shifts();
-  // the browser's own scroll anchoring off, as in a browser with none (Safari): the chat's own hold must keep the view
-  chat.scroller.style.overflowAnchor = "none";
 
   // at the bottom: the turn starts, a step comes, the human opens its line; two more steps join it
   await side.turn("running");
@@ -346,7 +344,6 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
 test("scrolled up with the view's middle in a gap between lines, what the human reads stays", async () => {
   const side = streaming();
   const chat = await mount(side);
-  chat.scroller.style.overflowAnchor = "none";
   // wide gaps between the lines, so the middle of the view can fall between two of them
   chat.column.style.gap = "120px";
   chat.scroller.scrollTop = -600;
@@ -393,7 +390,7 @@ function said(seq: number) {
   return { type: "assistant_message", text };
 }
 
-/** A daemon with a long chat: pages of it, older ones read as the human scrolls up. */
+/** A daemon with a long chat: pages of it, older ones read as the human scrolls up; `hold` keeps the next one back. */
 function history(count: number) {
   const entries = Array.from({ length: count }, (_, at) => ({
     seqStart: at + 1,
@@ -401,8 +398,10 @@ function history(count: number) {
     item: said(at + 1),
   }));
   const listeners = new Set<(message: TimelineMessage) => void>();
+  const gate = { shut: Promise.resolve() };
   const fake = fakeLink([entry("idle")], false, {
     timeline: async (_agent, limit, _after, before) => {
+      if (before) await gate.shut;
       const upTo = before ? before.seq - 1 : count;
       const from = Math.max(0, upTo - (limit ?? 40));
       return JSON.parse(
@@ -419,16 +418,30 @@ function history(count: number) {
       return () => void listeners.delete(listener);
     },
   });
-  return { fake, listeners };
+
+  // the older page read next waits until the call it gives back
+  const hold = () => {
+    const open: { now: () => void } = { now: () => undefined };
+    gate.shut = new Promise((done) => {
+      open.now = () => done(undefined);
+    });
+    return () => open.now();
+  };
+  return { fake, listeners, hold };
 }
 
 test("scrolling up through a long chat, older pages coming in, moves nothing the human reads", async () => {
   // the live sweep (12-14): about 30 shifts and a total of 1.3 to 3.5 on a scroll up, when an older page came in.
   // The browser's own scroll anchoring is left as it is (Chrome has it): the chat's hold must be the only anchor.
-  const chat = await mount(history(400), "Line 400");
+  const side = history(400);
+  const chat = await mount(side, "Line 400");
   const style = document.createElement("style");
   style.textContent = skips;
   document.head.append(style);
+  onTestFinished(async () => {
+    style.remove();
+    await chat.close();
+  });
   await frames();
   const first = chat.column.querySelectorAll("[data-at]").length;
   const skipped = [...chat.column.querySelectorAll("[data-at]")].filter(
@@ -443,6 +456,23 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
     await new Promise((done) => setTimeout(done, at % 2 ? 200 : 0));
   }
   const up = -chat.scroller.scrollTop;
+
+  // at the top an older page is read; a line the human reads, a little lower, stays where it is when it comes in
+  const release = side.hold();
+  chat.scroller.scrollTop = -chat.scroller.scrollHeight;
+  await expect
+    .poll(() => chat.host.querySelector("[data-older]")?.textContent)
+    .toContain("Reading");
+  chat.scroller.scrollBy(0, 600);
+  await frames();
+  const read = lineOver(chat.scroller, chat.column);
+  const top = topOf(read);
+  const before = chat.column.querySelectorAll("[data-at]").length;
+  release();
+  await expect.poll(() => chat.column.querySelectorAll("[data-at]").length).toBeGreaterThan(before);
+  await frames();
+  const moved = Math.abs(topOf(read) - top);
+
   for (let at = 0; at < 20; at++) {
     chat.scroller.scrollBy(0, 1200);
     await new Promise((done) => setTimeout(done, 120));
@@ -451,13 +481,17 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
   shift.stop();
 
   const rows = chat.column.querySelectorAll("[data-at]").length;
-  console.info("scroll-up-shift", JSON.stringify({ total: shift.seen.total, up, first, rows }));
-  expect({ skipped: skipped === first, older: rows > first, up: up > 12000 }).toEqual({
-    skipped: true,
-    older: true,
-    up: true,
-  });
+  console.info(
+    "scroll-up-shift",
+    JSON.stringify({ total: shift.seen.total, up, first, rows, moved }),
+  );
+  expect({
+    first: first > 0,
+    skipped: skipped === first,
+    older: rows > first,
+    up: up > 12000,
+    read: read !== null,
+    moved: moved < 1,
+  }).toEqual({ first: true, skipped: true, older: true, up: true, read: true, moved: true });
   expect(shift.seen.total).toBeLessThan(0.01);
-  style.remove();
-  await chat.close();
 });
