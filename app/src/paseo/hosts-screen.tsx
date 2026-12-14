@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { RotateCw, Trash2 } from "lucide-react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { Tip } from "@/components/tip";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -15,7 +16,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tip } from "@/components/tip";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
@@ -44,9 +44,16 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
   const busy = turn.status === "pending" || drop.status === "pending";
   return (
     <div data-host={host.registrationId}>
-      <SettingsRow label={name} hint={hint} error={said?.kind === "failed" ? said.error : host.error?.message}>
+      <SettingsRow
+        label={name}
+        hint={hint}
+        error={said?.kind === "failed" ? said.error : host.error?.message}
+      >
         <span className="flex shrink-0 items-center gap-2">
-          <span data-host-status={host.status} className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+          <span
+            data-host-status={host.status}
+            className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
+          >
             <span aria-hidden="true" className={cn("size-2 rounded-full", dots[host.status])} />
             {host.status}
           </span>
@@ -59,7 +66,14 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
           <AlertDialog>
             <Tip label={`Remove ${name}`}>
               <AlertDialogTrigger
-                render={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} disabled={busy} />}
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Remove ${name}`}
+                    disabled={busy}
+                  />
+                }
               >
                 <Trash2 />
               </AlertDialogTrigger>
@@ -68,7 +82,8 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
               <AlertDialogHeader>
                 <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Paseo lets it go and forgets it. Its agents and files stay on it; add it again any time.
+                  Paseo lets it go and forgets it. Its agents and files stay on it; add it again any
+                  time.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -102,7 +117,10 @@ function AddHost() {
         const fields = new FormData(form);
         void add
           .runAsync({
-            input: { connection: String(fields.get("connection") ?? ""), label: String(fields.get("label") ?? "") },
+            input: {
+              connection: String(fields.get("connection") ?? ""),
+              label: String(fields.get("label") ?? ""),
+            },
           })
           .then((done) => done.kind === "added" && form.reset());
       }}
@@ -112,12 +130,24 @@ function AddHost() {
           name="connection"
           required
           aria-label="Connection"
-          placeholder="Pairing link, host:port or ssh://host"
+          placeholder="ssh://host or pairing link"
           autoComplete="off"
           className="flex-[2]"
         />
-        <Input name="label" aria-label="Name" placeholder="Name (optional)" autoComplete="off" className="flex-1" />
-        <Button type="submit" size="sm" variant="primary" className="h-8 self-start max-sm:self-end" disabled={add.status === "pending"}>
+        <Input
+          name="label"
+          aria-label="Name"
+          placeholder="Name (optional)"
+          autoComplete="off"
+          className="flex-1"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="primary"
+          className="h-8 self-start max-sm:self-end"
+          disabled={add.status === "pending"}
+        >
           {add.status === "pending" ? <Spinner /> : null}
           Add host
         </Button>
@@ -138,7 +168,7 @@ export function HostsSection() {
   return (
     <SettingsSection
       title="Hosts"
-      info="The machines this Paseo reaches, as in Paseo's app. Add one by the link `paseo pair` prints on it, its host:port, or ssh://host."
+      info="The machines this Paseo reaches, as in Paseo's app. Add one by ssh://host or the link `paseo pair` prints on it: both prove which Paseo answers, so a plain host:port is refused."
       trailing={
         <Tip label="Read the hosts again">
           <Button
@@ -172,7 +202,9 @@ export function HostsSection() {
             key={one.registrationId}
             host={one}
             // where it is, when it has a name of its own; its Paseo's version
-            hint={[one.label && one.targetDescription, one.version && `Paseo ${one.version}`].filter(Boolean).join(" · ")}
+            hint={[one.label && one.targetDescription, one.version && `Paseo ${one.version}`]
+              .filter(Boolean)
+              .join(" · ")}
           />
         ))}
         <AddHost />

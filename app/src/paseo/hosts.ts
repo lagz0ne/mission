@@ -6,8 +6,8 @@ import { bridge } from "./bridge";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
 // provided by paseo already"). The daemon keeps the hosts it reaches: its own, and each one added to it by a
-// connection (a pairing link, host:port, ssh://host), and keeps them connected itself, as `paseo host` does from the
-// command line. Mission lists them, adds one, turns one off or on, and removes one; the daemon does the rest.
+// connection (ssh://host or a pairing link; the server refuses a plain address, host-rule.ts), and keeps them
+// connected itself, as `paseo host` does from the command line. Mission lists them, adds one, turns one off or on, and removes one; the daemon does the rest.
 
 type Directory = Awaited<ReturnType<DaemonClient["listHosts"]>>;
 
@@ -27,8 +27,13 @@ export const hostList = data<Hosts>({
   initial: { state: "idle", self: "", hosts: [], error: "" },
 });
 
-const directory = z.custom<Directory>((value) => typeof value === "object" && value !== null && "hosts" in value);
-const summary = z.custom<Host>((value) => typeof value === "object" && value !== null && "registrationId" in value);
+const directory = z.custom<Directory>(
+  (value) => typeof value === "object" && value !== null && "hosts" in value,
+);
+
+const summary = z.custom<Host>(
+  (value) => typeof value === "object" && value !== null && "registrationId" in value,
+);
 
 /** Reads the daemon's hosts into `hostList`. */
 export const loadHosts = operation({

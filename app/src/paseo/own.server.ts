@@ -6,7 +6,10 @@ import { z } from "zod/mini";
 // daemon at PASEO_URL, as before. So a machine changes only when its config says so.
 
 /** The env the server runs with: the config file's place (MISSION_CONFIG, XDG_CONFIG_HOME, HOME) and the daemon's words. */
-export const daemonEnv = tag<Record<string, string | undefined>>({ label: "paseo.own.env", default: {} });
+export const daemonEnv = tag<Record<string, string | undefined>>({
+  label: "paseo.own.env",
+  default: {},
+});
 
 /** The config file's words for the daemon; any other shape counts as none. */
 const words = z.object({
@@ -56,7 +59,9 @@ export const configWords = operation({
   label: "paseo.own.words",
   depends: { env: daemonEnv, textOf, jsonOf },
   run: async ({ env, textOf, jsonOf }) => {
-    const file = env.MISSION_CONFIG || `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
+    const file =
+      env.MISSION_CONFIG ||
+      `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
     const read = words.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
     return read.success ? read.data : { daemon: "", daemonHome: "" };
   },
@@ -85,7 +90,9 @@ export const daemonAt = operation({
     if ((env.MISSION_DAEMON || said.daemon) !== "own") return null;
 
     const dir = ownHome.run({ input: said.daemonHome });
-    const pid = pidFile.safeParse(jsonOf.run({ input: await textOf.run({ input: `${dir}/paseo.pid` }) }));
+    const pid = pidFile.safeParse(
+      jsonOf.run({ input: await textOf.run({ input: `${dir}/paseo.pid` }) }),
+    );
     return {
       listen: pid.success ? pid.data.listen : `unix://${dir}/paseo.sock`,
       credential: `${dir}/local-credential`,

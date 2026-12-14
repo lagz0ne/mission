@@ -61,6 +61,10 @@ paseo.chat.deliver sent writes{}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
+paseo.host.rule value writes{}
+paseo.host.target socket writes{}
+paseo.host.target ssh writes{}
+paseo.host.target value writes{}
 paseo.import failed writes{}
 paseo.import imported writes{}
 paseo.import.find failed writes{paseo.import.sessions}

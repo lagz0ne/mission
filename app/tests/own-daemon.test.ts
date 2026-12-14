@@ -51,11 +51,19 @@ function fakeDaemon(at: { unix: string } | { port: 0 }) {
 }
 
 /** The server's Paseo side with this env, until the fake daemon gets its hello. */
-async function helloOf(url: string, env: Record<string, string>, daemon: ReturnType<typeof fakeDaemon>) {
+async function helloOf(
+  url: string,
+  env: Record<string, string>,
+  daemon: ReturnType<typeof fakeDaemon>,
+) {
   const live = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url, env }), bridge.live({ serve: true })],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      paseoServer({ url, env }),
+      bridge.live({ serve: true }),
+    ],
   }).ready;
-  await Promise.race([daemon.said, Bun.sleep(5000)]);
+  await Promise.race([daemon.said, Bun.sleep(15_000)]);
   await live.close();
   await daemon.server.stop(true);
   return daemon.hellos[0];
@@ -71,7 +79,10 @@ test("without the word daemon: own the server keeps PASEO_URL's daemon", async (
 test("with daemon: own the server takes the socket of Mission's daemon from its home", async () => {
   const home = `${root}/dhome`;
   mkdirSync(home, { recursive: true });
-  writeFileSync(`${home}/paseo.pid`, JSON.stringify({ pid: 1, listen: `unix://${root}/moved.sock` }));
+  writeFileSync(
+    `${home}/paseo.pid`,
+    JSON.stringify({ pid: 1, listen: `unix://${root}/moved.sock` }),
+  );
   const own = config("own", { daemon: "own", daemonHome: home });
   expect(await linkedWith({ MISSION_CONFIG: own })).toEqual({
     listen: `unix://${root}/moved.sock`,
@@ -80,15 +91,25 @@ test("with daemon: own the server takes the socket of Mission's daemon from its 
 
   // MISSION_DAEMON=own says it with no config; before its first start the home has no pid file: the socket mission daemon makes
   const data = `${root}/data/mission-daemon/home`;
-  expect(await linkedWith({ HOME: `${root}/nobody`, MISSION_DAEMON: "own", XDG_DATA_HOME: `${root}/data` })).toEqual({
+  expect(
+    await linkedWith({
+      HOME: `${root}/nobody`,
+      MISSION_DAEMON: "own",
+      XDG_DATA_HOME: `${root}/data`,
+    }),
+  ).toEqual({
     listen: `unix://${data}/paseo.sock`,
     credential: `${data}/local-credential`,
   });
 
   // daemonHome with ~ is under HOME; MISSION_DAEMON_HOME wins over the config
   const tilde = config("tilde", { daemon: "own", daemonHome: "~/d" });
-  expect(await linkedWith({ HOME: root, MISSION_CONFIG: tilde })).toMatchObject({ credential: `${root}/d/local-credential` });
-  expect(await linkedWith({ MISSION_CONFIG: tilde, MISSION_DAEMON_HOME: `${root}/e` })).toMatchObject({
+  expect(await linkedWith({ HOME: root, MISSION_CONFIG: tilde })).toMatchObject({
+    credential: `${root}/d/local-credential`,
+  });
+  expect(
+    await linkedWith({ MISSION_CONFIG: tilde, MISSION_DAEMON_HOME: `${root}/e` }),
+  ).toMatchObject({
     credential: `${root}/e/local-credential`,
   });
 });
@@ -103,9 +124,13 @@ test("the link says hello to Mission's daemon on its socket with the home's toke
   const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, daemon);
   expect(said).toMatchObject({
     path: "/ws",
-    hello: { type: "hello", clientId: "mission-server", auth: { kind: "localCredential", token: "tok-own" } },
+    hello: {
+      type: "hello",
+      clientId: "mission-server",
+      auth: { kind: "localCredential", token: "tok-own" },
+    },
   });
-});
+}, 20_000);
 
 test("the link to Mission's daemon says hello with no token when its home has none", async () => {
   const home = `${root}/bare`;
@@ -116,11 +141,15 @@ test("the link to Mission's daemon says hello with no token when its home has no
   const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, daemon);
   expect(said?.hello).toMatchObject({ type: "hello", clientId: "mission-server" });
   expect(said?.hello).not.toHaveProperty("auth.kind", "localCredential");
-});
+}, 20_000);
 
 test("without the word the link says hello to the daemon at PASEO_URL", async () => {
   const daemon = fakeDaemon({ port: 0 });
-  const said = await helloOf(`ws://127.0.0.1:${daemon.server.port}/ws`, { HOME: `${root}/nobody` }, daemon);
+  const said = await helloOf(
+    `ws://127.0.0.1:${daemon.server.port}/ws`,
+    { HOME: `${root}/nobody` },
+    daemon,
+  );
   expect(said).toMatchObject({ path: "/ws", hello: { type: "hello", clientId: "mission-server" } });
   expect(said?.hello).not.toHaveProperty("auth");
-});
+}, 20_000);

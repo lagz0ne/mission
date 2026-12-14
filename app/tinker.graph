@@ -95,6 +95,8 @@ paseo.composer.files exits{failed,files,stale} faults{} reads{paseo.composer.off
 paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.composer.seen.get} writes{paseo.composer.seen.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if .map(?:)} own{4} depth{2} reach{1} weight{4}
 paseo.composer.step exits{moved,none} faults{} reads{paseo.composer.offer.get} writes{paseo.composer.offer.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 paseo.composer.unoffer exits{value} faults{} reads{} writes{paseo.composer.offer.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.host.rule exits{value} faults{} reads{} writes{} calls{paseo.host.target} uses{} tree{?:(paseo.host.target) || if || ?:} own{5} depth{2} reach{1} weight{8}
+paseo.host.target exits{socket,ssh,value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.hosts.add exits{added,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .filter} own{2} depth{1} reach{1} weight{2}
 paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.remove exits{failed,removed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
@@ -114,7 +116,7 @@ paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failu
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
 paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.usage} own{0} depth{1} reach{1} weight{1}
-paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .then .then(?:)} own{3} depth{2} reach{0} weight{3}
+paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule} uses{paseo.server.link} tree{if ?:(paseo.host.rule) if .then .then(?:)} own{5} depth{3} reach{2} weight{19}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
 paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then(?:) ?:} own{3} depth{2} reach{0} weight{3}
@@ -353,4 +355,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{13} lines{936}
-outside tests files{93} lines{14313}
+outside tests files{94} lines{14448}

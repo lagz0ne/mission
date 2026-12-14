@@ -16,6 +16,7 @@ import {
   workspaces,
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
+import { hostRefusal } from "./host-rule";
 import { daemonEnv, ownDaemon, textOf } from "./own.server";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
@@ -187,7 +188,13 @@ const hostClientModule = resource({
  */
 export const link = resource({
   label: "paseo.server.link",
-  depends: { url: daemonUrl, own: ownDaemon, textOf, lib: daemonClientModule, host: hostClientModule },
+  depends: {
+    url: daemonUrl,
+    own: ownDaemon,
+    textOf,
+    lib: daemonClientModule,
+    host: hostClientModule,
+  },
   factory: async ({ url, own, textOf, lib, host }, { defer, closing }): Promise<Link> => {
     // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect
     const client = new lib.DaemonClient({
@@ -197,7 +204,9 @@ export const link = resource({
       appVersion: "0.21.0",
       transportFactory: own === null ? undefined : host.createHostTransportFactory(own.listen),
       localCredential: async () =>
-        own === null ? undefined : (await textOf.run({ input: own.credential })).trim() || undefined,
+        own === null
+          ? undefined
+          : (await textOf.run({ input: own.credential })).trim() || undefined,
     });
     defer(() => client.close());
     // in the background: the server starts and serves while the daemon is slow or away
@@ -562,11 +571,15 @@ export const permitOf = operation({
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link },
-  run: async ({ link }, { input: { method, args } }) => {
+  depends: { link, hostRefusal },
+  run: async ({ link, hostRefusal }, { input: { method, args } }) => {
     if (!calls.has(method)) {
       return { kind: "failed", error: `Mission does not pass ${method} to Paseo` } as const;
     }
+
+    // a host only by a connection that proves who answers (host-rule.ts)
+    const refused = method === "addHost" ? hostRefusal.run({ input: args }) : "";
+    if (refused !== "") return { kind: "failed", error: refused } as const;
 
     return link.call(method, args).then(
       (value: unknown) => ({ kind: "done", value }) as const,

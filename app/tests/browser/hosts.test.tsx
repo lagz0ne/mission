@@ -8,6 +8,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
+import { plainRefused } from "@/paseo/host-rule";
 import { loadHosts } from "@/paseo/hosts";
 import { HostsSection } from "@/paseo/hosts-screen";
 
@@ -25,10 +26,17 @@ const daemon: Daemon = {
   subscribe: () => () => {
     throw new Error("no subscriptions in this test");
   },
-  api: () => JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-const host = (id: string, label: string | null, target: string, status: string, enabled: boolean) => ({
+const host = (
+  id: string,
+  label: string | null,
+  target: string,
+  status: string,
+  enabled: boolean,
+) => ({
   registrationId: id,
   serverId: `srv-${id}`,
   label,
@@ -54,8 +62,11 @@ const setUp = async () => {
       if (down.has(method)) throw new Error("Paseo is down");
 
       const answers: Record<string, unknown> = {
-        listHosts: { self: { serverId: "srv-self", label: "home" }, hosts: [host("h1", "studio", "ssh://studio", "online", true)] },
-        addHost: host("h2", null, "box.example:6767", "connecting", true),
+        listHosts: {
+          self: { serverId: "srv-self", label: "home" },
+          hosts: [host("h1", "studio", "ssh://studio", "online", true)],
+        },
+        addHost: host("h2", null, "ssh://box.example", "connecting", true),
         updateHost: host("h1", "studio", "ssh://studio", "disabled", false),
       };
       return answers[method];
@@ -94,7 +105,8 @@ const setUp = async () => {
 
 const rows = (element: HTMLElement) =>
   [...element.querySelectorAll("[data-host]")].map(
-    (one) => `${one.getAttribute("data-host")} ${one.querySelector("[data-host-status]")?.textContent}`,
+    (one) =>
+      `${one.getAttribute("data-host")} ${one.querySelector("[data-host-status]")?.textContent}`,
   );
 
 test("the hosts: this Paseo first, then each host with how it is; one added by its connection, turned off, removed", async () => {
@@ -103,25 +115,35 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
   expect(element.textContent).toContain("homeThis Paseo");
-  expect(element.querySelector("[data-host='h1']")?.textContent).toContain("ssh://studio · Paseo 0.21.0");
+  expect(element.querySelector("[data-host='h1']")?.textContent).toContain(
+    "ssh://studio · Paseo 0.21.0",
+  );
 
   // a host by its connection, no name: it shows as it connects, by where it is; the form empties
   const connection = element.querySelector("input[name='connection']");
   if (!(connection instanceof HTMLInputElement)) throw new Error("no connection box");
-  await userEvent.fill(connection, " box.example:6767 ");
+  await userEvent.fill(connection, " ssh://box.example ");
   await userEvent.click(element.querySelector("button[type='submit']") ?? element);
   await expect.poll(() => rows(element)).toEqual(["h1 online", "h2 connecting"]);
-  expect(calls.filter((one) => one.startsWith("addHost"))).toEqual(['addHost [{"connection":"box.example:6767"}]']);
+  expect(calls.filter((one) => one.startsWith("addHost"))).toEqual([
+    'addHost [{"connection":"ssh://box.example"}]',
+  ]);
   expect(connection.value).toBe("");
 
   // the switch lets one go: it stays listed, off
   await userEvent.click(element.querySelector("[aria-label='Connect to studio']") ?? element);
   await expect.poll(() => rows(element)).toEqual(["h1 disabled", "h2 connecting"]);
-  expect(calls.filter((one) => one.startsWith("updateHost"))).toEqual(['updateHost ["h1",{"enabled":false}]']);
+  expect(calls.filter((one) => one.startsWith("updateHost"))).toEqual([
+    'updateHost ["h1",{"enabled":false}]',
+  ]);
 
   // remove asks first, then forgets it
-  await userEvent.click(element.querySelector("[aria-label='Remove box.example:6767']") ?? element);
-  const yes = [...document.querySelectorAll("[role='alertdialog'] button")].find((one) => one.textContent === "Remove");
+  await userEvent.click(
+    element.querySelector("[aria-label='Remove ssh://box.example']") ?? element,
+  );
+  const yes = [...document.querySelectorAll("[role='alertdialog'] button")].find(
+    (one) => one.textContent === "Remove",
+  );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
   await userEvent.click(yes);
   await expect.poll(() => rows(element)).toEqual(["h1 disabled"]);
@@ -131,30 +153,49 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
 });
 
 test("a hosts call that fails says why where it was asked", async () => {
-  const { down, live, element, close } = await setUp();
+  const { calls, down, live, element, close } = await setUp();
 
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
 
-  down.add("addHost");
+  // a plain address proves nothing: the server refuses it, and the daemon never sees it
   const connection = element.querySelector("input[name='connection']");
   if (!(connection instanceof HTMLInputElement)) throw new Error("no connection box");
-  await userEvent.fill(connection, "box.example:6767");
+  for (const plain of ["box.example:6767", "tcp://box.example:6767", "ws://box.example:6767/ws"]) {
+    await userEvent.fill(connection, plain);
+    await userEvent.click(element.querySelector("button[type='submit']") ?? element);
+    await expect
+      .poll(() => element.querySelector("form [role='alert']")?.textContent)
+      .toBe(plainRefused);
+    expect(connection.value).toBe(plain);
+  }
+  expect(calls.filter((one) => one.startsWith("addHost"))).toEqual([]);
+
+  down.add("addHost");
+  await userEvent.fill(connection, "ssh://box.example");
   await userEvent.click(element.querySelector("button[type='submit']") ?? element);
-  await expect.poll(() => element.querySelector("form [role='alert']")?.textContent).toBe("Paseo is down");
-  expect(connection.value).toBe("box.example:6767");
+  await expect
+    .poll(() => element.querySelector("form [role='alert']")?.textContent)
+    .toBe("Paseo is down");
+  expect(connection.value).toBe("ssh://box.example");
 
   down.add("updateHost");
   await userEvent.click(element.querySelector("[aria-label='Connect to studio']") ?? element);
-  await expect.poll(() => element.querySelector("[data-host='h1']")?.textContent).toContain("Paseo is down");
+  await expect
+    .poll(() => element.querySelector("[data-host='h1']")?.textContent)
+    .toContain("Paseo is down");
 
   down.add("removeHost");
   down.delete("updateHost");
   await userEvent.click(element.querySelector("[aria-label='Remove studio']") ?? element);
-  const yes = [...document.querySelectorAll("[role='alertdialog'] button")].find((one) => one.textContent === "Remove");
+  const yes = [...document.querySelectorAll("[role='alertdialog'] button")].find(
+    (one) => one.textContent === "Remove",
+  );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
   await userEvent.click(yes);
-  await expect.poll(() => element.querySelector("[data-host='h1']")?.textContent).toContain("Paseo is down");
+  await expect
+    .poll(() => element.querySelector("[data-host='h1']")?.textContent)
+    .toContain("Paseo is down");
   expect(rows(element)).toEqual(["h1 online"]);
 
   down.add("listHosts");
