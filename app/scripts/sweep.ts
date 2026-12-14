@@ -667,9 +667,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   let missions: z.infer<typeof Missions> = [];
   const heights = new Map<string, number>();
+  // the build the server serves, from the page's stamp (cmds/index.html)
+  let build = "";
 
   await step("open-board", async () => {
     await page.goto(app + "/", { waitUntil: "load", timeout: 30000 });
+    const stamp = page.locator("meta[name='mission-build']");
+    build = (await stamp.getAttribute("content").catch(() => null)) ?? "";
     await page.waitForFunction("document.getElementById('app')?.childElementCount > 0", undefined, {
       timeout: 30000,
     });
@@ -692,7 +696,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     missions = await listMissions(page);
     return (
       live +
-      "; menu " +
+      " (build " +
+      (build || "none") +
+      "); menu " +
       how +
       ", " +
       missions.length +
@@ -835,14 +841,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     );
   });
 
-  // the card the steps below click, pinned by its id: older pages that load as the chat scrolls make another card first
+  // the card the steps below click, pinned by its id: older pages that load as the chat scrolls make another card first.
+  // Only an Agent call's card has Open (its sub-agent's timeline); a SendMessage card carries data-subagent too.
   let card: string | undefined;
 
   await step("subagent-card", async () => {
-    const line = page.locator(scroller + " details[data-subagent] > summary").first();
+    const cards = page.locator(scroller + " details[data-subagent]");
+    const line = cards
+      .filter({ has: page.locator("button", { hasText: /^Open$/ }) })
+      .locator("> summary")
+      .first();
     const looked: string[] = [];
 
-    // none in this chat: the leads' chats in turn, each scrolled up a little, until one has a card
+    // none in this chat: the leads' chats in turn, each scrolled up a little, until one has a card with Open
     for (const one of missions.filter((each) => each.lead).slice(0, 8)) {
       if (await line.count()) break;
 
@@ -858,7 +869,12 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       }
     }
 
-    if (!(await line.count())) return "no sub-agent card in " + looked.join(", ");
+    if (!(await line.count())) {
+      const seen = await cards.count();
+      return seen
+        ? seen + " sub-agent cards, none with Open, in " + looked.join(", ")
+        : "no sub-agent card in " + looked.join(", ");
+    }
 
     card = (await line.locator("..").getAttribute("data-subagent")) ?? "";
     const pinned = page.locator(
@@ -874,7 +890,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   });
 
   await step("subagent-panel", async () => {
-    if (card === undefined) return "no sub-agent card, so no panel";
+    if (card === undefined) return "no sub-agent card with Open, so no panel";
 
     const details = page.locator(scroller + " details[data-subagent=" + JSON.stringify(card) + "]");
     await details.locator("summary").click();
@@ -1070,12 +1086,14 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   });
 
   await page.close();
-  return { steps, sent: Object.fromEntries(sent) };
+  return { build, steps, sent: Object.fromEntries(sent) };
 };
 
 const report: {
   at: string;
   base: string;
+  /** The live build, from the page's mission-build stamp. */
+  build: string;
   relay: Record<string, number>;
   telemetry: { records: number; seconds: number; top: ReturnType<typeof topOf> };
   dropped: string[];
@@ -1084,6 +1102,7 @@ const report: {
 } = {
   at: new Date().toISOString(),
   base: direct ? "(direct, no relay)" : "(through the relay, from SWEEP_URL or the bench config)",
+  build: "",
   relay: {},
   telemetry: { records: 0, seconds: 0, top: [] },
   dropped: [],
@@ -1116,6 +1135,7 @@ try {
 } finally {
   await browser.close().catch(() => undefined);
 
+  report.build = Object.values(report.views).find((one) => one.build)?.build ?? "";
   report.relay = Object.fromEntries(relayed);
   const seconds = (Date.now() - Date.parse(report.at)) / 1000;
   report.telemetry = { records: recordsOf(tallies.run), seconds, top: topOf(tallies.run, seconds) };
