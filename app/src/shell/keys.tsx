@@ -155,34 +155,44 @@ function Keys() {
 }
 
 /**
+ * What the tips' watch holds between renders (a run of setTip draws TipWatch again, and its listener with it): the
+ * timer of a tip to come, the control it is on, whether its tip shows, and when the last one went.
+ */
+const tipWatch = resource({
+  label: "shell.tipWatch",
+  factory: (): { timer: number; on: Element | null; shown: boolean; gone: number } => ({
+    timer: 0,
+    on: null,
+    shown: false,
+    gone: 0,
+  }),
+});
+
+/**
  * Watches the mouse and the keyboard's focus for a control with a tip (data-tip, src/components/tip.tsx), as Base UI's
  * tooltips do: half a second on the first, at once on the next one within 0.4 s; a press, a scroll or leaving takes it
  * away. A touch shows none. The tip says what the control says, and where it is (TipLayer places it).
  */
 function TipWatch() {
   const show = useRun(setTip);
+  const at = useResource(tipWatch);
   return (
     <span
       hidden
       ref={() => {
-        let timer = 0;
-        let on: Element | null = null;
-        let shown = false;
-        let gone = 0;
-
         const quit = new AbortController();
         const options = { capture: true, signal: quit.signal };
         document.addEventListener(
           "pointerover",
           (event) => {
             const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
-            if (event.pointerType !== "mouse" || !target || target === on) return;
+            if (event.pointerType !== "mouse" || !target || target === at.on) return;
 
-            window.clearTimeout(timer);
-            on = target;
-            const wait = Date.now() - gone < 400 ? 0 : 500;
-            timer = window.setTimeout(() => {
-              shown = true;
+            window.clearTimeout(at.timer);
+            at.on = target;
+            const wait = Date.now() - at.gone < 400 ? 0 : 500;
+            at.timer = window.setTimeout(() => {
+              at.shown = true;
               show.run({
                 input: {
                   label: target.getAttribute("data-tip"),
@@ -202,9 +212,9 @@ function TipWatch() {
             const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
             if (!target?.matches(":focus-visible")) return;
 
-            window.clearTimeout(timer);
-            on = target;
-            shown = true;
+            window.clearTimeout(at.timer);
+            at.on = target;
+            at.shown = true;
             show.run({
               input: {
                 label: target.getAttribute("data-tip"),
@@ -225,23 +235,21 @@ function TipWatch() {
                 "relatedTarget" in event && event.relatedTarget instanceof Element
                   ? event.relatedTarget.closest("[data-tip]")
                   : null;
-              if (!on || to === on) return;
+              if (!at.on || to === at.on) return;
 
-              window.clearTimeout(timer);
-              if (shown) gone = Date.now();
+              window.clearTimeout(at.timer);
+              if (at.shown) at.gone = Date.now();
 
-              on = null;
-              shown = false;
+              at.on = null;
+              at.shown = false;
               show.run({ input: null });
             },
             options,
           );
         }
 
-        return () => {
-          window.clearTimeout(timer);
-          quit.abort();
-        };
+        // a tip to come stays set: this runs again at each draw (a run of setTip draws it), and the timer is the watch's
+        return () => quit.abort();
       }}
     />
   );

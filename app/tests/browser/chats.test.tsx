@@ -1005,7 +1005,16 @@ test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the
   await expect
     .poll(() => document.querySelector("[data-slot='tooltip-content']")?.textContent, { timeout: 3000 })
     .toBe("Show or fold the missionsCtrlB");
-  await userEvent.unhover(toggle);
+
+  // the next one at once, and none left behind when the mouse leaves
+  const settings = element.querySelector("nav[aria-label='Places'] [aria-label='Settings']");
+  if (!settings) throw new Error("no settings");
+  await userEvent.hover(settings);
+  await expect
+    .poll(() => document.querySelector("[data-slot='tooltip-content']")?.textContent, { timeout: 3000 })
+    .toBe("SettingsCtrl,");
+  await userEvent.unhover(settings);
+  await expect.poll(() => document.querySelector("[data-slot='tooltip-content']"), { timeout: 3000 }).toBeNull();
 
   localStorage.removeItem(menuKey);
   localStorage.removeItem(briefKey);
