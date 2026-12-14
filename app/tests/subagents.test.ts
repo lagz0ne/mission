@@ -78,6 +78,8 @@ function fakeDaemon(listed: object[]) {
   const watchers = new Set<Parameters<Link["observe"]>[2]>();
   const asked: string[] = [];
   const gate = Promise.withResolvers<void>();
+  // a list is made when it is asked; with `hold`, its answer waits until the test lets it go
+  const lists = { held: Promise.resolve() };
 
   // what the daemon answers, by sub-agent; none: it refuses
   const timelines: Record<string, () => Promise<object>> = {
@@ -95,8 +97,13 @@ function fakeDaemon(listed: object[]) {
     },
   };
   const answers: Record<string, (args: readonly unknown[]) => Promise<object | undefined>> = {
-    listProviderSubagents: async (args) =>
-      args[0] === "a1" ? { parentAgentId: "a1", subagents: listed, error: null } : undefined,
+    listProviderSubagents: async (args) => {
+      const made = JSON.stringify(listed);
+      await lists.held;
+      return args[0] === "a1"
+        ? { parentAgentId: "a1", subagents: JSON.parse(made), error: null }
+        : undefined;
+    },
     fetchProviderSubagentTimeline: async (args) => timelines[String(args[1])]?.(),
   };
 
@@ -124,7 +131,12 @@ function fakeDaemon(listed: object[]) {
     );
   const fail = (error: string) =>
     watchers.forEach((listener) => listener({ kind: "error", error }));
-  return { link: side.link, asked, emit, fail, release: () => gate.resolve() };
+  const hold = () => {
+    const held = Promise.withResolvers<void>();
+    lists.held = held.promise;
+    return () => held.resolve();
+  };
+  return { link: side.link, asked, emit, fail, hold, release: () => gate.resolve() };
 }
 
 const start = (fake: ReturnType<typeof fakeDaemon>) =>
@@ -319,32 +331,60 @@ test("a watch that fails opens again by itself, and reads the list again", async
   await live.close();
 });
 
-test("an older list does not undo a newer change", async () => {
-  const fake = fakeDaemon([described("s1", "running")]);
+test("a list in flight does not undo what the watch told meanwhile; the rest is as the list says", async () => {
+  const listed = [described("s1", "running"), described("s2", "running")];
+  const fake = fakeDaemon(listed);
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
-  const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
-  await expect
-    .poll(() => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length)
-    .toBe(2);
-  await expect.poll(() => one.get()?.status).toBe("running");
+  const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
+  const mine = live.resolve(subagents.where({ agent: "a1" }));
+  await expect.poll(lists).toBe(2);
+  await expect.poll(() => mine.get().length).toBe(2);
 
-  fake.emit({
-    kind: "upsert",
-    subagent: described("s1", "completed", { updatedAt: "2026-12-14T10:05:00Z" }),
-  });
-  await expect.poll(() => one.get()?.status).toBe("completed");
-  // the list still says running, as of 10:01
-  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
-    kind: "read",
-    count: 1,
-  });
-  expect(one.get()).toMatchObject({ status: "completed", updatedAt: "2026-12-14T10:05:00Z" });
+  // the watch is lost and in again: its list is made now, and comes late
+  const late = fake.hold();
+  fake.fail("socket closed");
+  await expect.poll(lists, { timeout: 4000 }).toBe(3);
+  // meanwhile s3 starts, s1 is removed, and s2 ends: each told newer than the list
+  fake.emit({ kind: "upsert", subagent: described("s3", "running") });
+  fake.emit({ kind: "remove", parentAgentId: "a1", subagentId: "s1" });
+  fake.emit({ kind: "upsert", subagent: described("s2", "completed") });
+  late();
+  await new Promise((done) => setTimeout(done, 50));
+  expect([...mine.get()].map((one) => `${one.id} ${one.status}`).sort()).toEqual([
+    "s2 completed",
+    "s3 running",
+  ]);
 
   held();
   await live.close();
 });
 
+test("a list wins over what the chat kept, whatever its time (a daemon that restarted)", async () => {
+  const live = await start(fakeDaemon([described("s1", "running")]));
+  const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
+  await live.run(takeSubagent, {
+    input: {
+      agent: "a1",
+      message: {
+        type: "agent.provider_subagents.update",
+        payload: {
+          kind: "upsert",
+          subagent: described("s1", "completed", { updatedAt: "2026-12-14T10:05:00Z" }),
+        },
+      },
+    },
+  });
+  expect(one.get()?.status).toBe("completed");
+
+  // the list says running, as of 10:01: it is the daemon's word now
+  expect(await live.run(loadSubagents, { input: { agent: "a1" } })).toEqual({
+    kind: "read",
+    count: 1,
+  });
+  expect(one.get()).toMatchObject({ status: "running", updatedAt: "2026-12-14T10:01:00Z" });
+  await live.close();
+});
 test("a card closed while its timeline is read stays closed", async () => {
   const fake = fakeDaemon([described("s3", "running")]);
   const live = await start(fake);

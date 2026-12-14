@@ -118,17 +118,18 @@ export const keptNewer = operation({
   ) => kept !== undefined && Date.parse(kept.updatedAt) > Date.parse(one.updatedAt),
 });
 
-/** Reads a lead's sub-agents whole: one the daemon no longer lists leaves. */
+/**
+ * Reads a lead's sub-agents whole: one the daemon no longer lists leaves, and the rest are as the list says. The ids in
+ * `touched` (the watch told of them while the list was read) are newer than the list: it leaves them as they are.
+ */
 export const loadSubagents = operation({
   label: "paseo.subagents.load",
-  input: z.object({ agent: z.string() }),
-  depends: {
-    call: bridge.api["daemon.call"],
-    entry: subagentEntry,
-    newer: keptNewer,
-    all: subagents.controller,
-  },
-  run: async ({ call, entry, newer, all }, { input: { agent } }) => {
+  input: z.object({
+    agent: z.string(),
+    touched: z.optional(z.custom<ReadonlySet<string>>((one) => one instanceof Set)),
+  }),
+  depends: { call: bridge.api["daemon.call"], entry: subagentEntry, all: subagents.controller },
+  run: async ({ call, entry, all }, { input: { agent, touched = new Set<string>() } }) => {
     const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
     if (answer.kind === "failed") return answer;
 
@@ -142,13 +143,10 @@ export const loadSubagents = operation({
 
     const kept = new Set(read.data.subagents.map((one) => one.id));
     for (const gone of all.where({ agent }).get()) {
-      if (!kept.has(gone.id)) all.delete({ agent, id: gone.id });
+      if (!kept.has(gone.id) && !touched.has(gone.id)) all.delete({ agent, id: gone.id });
     }
-    // a change told since the list was made is newer than the list: it stays
     for (const one of read.data.subagents) {
-      if (!newer.run({ input: { kept: all.of({ agent, id: one.id }).get(), one } })) {
-        all.set(entry.run({ input: one }));
-      }
+      if (!touched.has(one.id)) all.set(entry.run({ input: one }));
     }
     return { kind: "read", count: read.data.subagents.length } as const;
   },
@@ -264,17 +262,27 @@ export const watchSubagents = resource({
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     defer(() => clearTimeout(retry));
-    // the lists, one after another: an older answer never lands after a newer one
+    // the lists, one after another: an older answer never lands after a newer one; and the ids the watch told of since
+    // the list in flight was asked, which it leaves as they are
     let reads = Promise.resolve();
+    let touched = new Set<string>();
 
     const self = {
       read: () => {
-        reads = reads
-          .then(() => load.run({ input: { agent } }))
-          .then(
-            () => undefined,
-            () => undefined,
-          );
+        reads = reads.then(self.list).then(
+          () => undefined,
+          () => undefined,
+        );
+      },
+
+      list: () => {
+        touched = new Set();
+        return load.run({ input: { agent, touched } });
+      },
+
+      took: (message: unknown) => {
+        const answer = take.run({ input: { agent, message } });
+        if ("id" in answer) touched.add(answer.id);
       },
 
       // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
@@ -291,7 +299,7 @@ export const watchSubagents = resource({
               tries = 0;
               self.read();
             }
-            if (one.kind === "update") void take.run({ input: { agent, message: one.message } });
+            if (one.kind === "update") self.took(one.message);
           }
         } finally {
           mine.abort();
