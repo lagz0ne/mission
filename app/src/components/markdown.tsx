@@ -95,10 +95,14 @@ const Block = memo(function Block({ text }: { text: string }) {
 /** The splitter's parse, with the extensions remark-gfm gives the renderer: a table or a footnote is one block. */
 const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
-/** A closed fence: its last line a run of its own mark, at least as long as its opening, then blank lines. */
+/**
+ * A closed fence: its last line a run of its own mark, at least as long as its opening. The opening run is taken whole
+ * ((?!~) stops it giving back a tilde, so "~~~~~" is not closed by "~~~"); a backtick run cannot give one back, as
+ * its info string has no backtick. That the block then ends at a blank line is checked where it is used.
+ */
 const closed = [
   /^ {0,3}(`{3,})[^`\n]*\n(?:[\s\S]*\n)? {0,3}\1`*[ \t]*\s*$/,
-  /^ {0,3}(~{3,})[^\n]*\n(?:[\s\S]*\n)? {0,3}\1~*[ \t]*\s*$/,
+  /^ {0,3}(~{3,})(?!~)[^\n]*\n(?:[\s\S]*\n)? {0,3}\1~*[ \t]*\s*$/,
 ];
 
 /**
