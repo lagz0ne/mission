@@ -294,3 +294,20 @@ test("each word of the daemon on a sub-agent: kept, removed, older than what is 
   });
   await live.close();
 });
+
+test("a watch that fails opens again by itself, and reads the list again", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const count = (method: string) => fake.asked.filter((one) => one.startsWith(method)).length;
+  await expect.poll(() => count("listProviderSubagents")).toBe(2);
+  expect(count("observeEvents")).toBe(1);
+
+  // the server lost the daemon (a sleep, a restart): the watch opens again after a second, then the list is read
+  fake.fail("socket closed");
+  await expect.poll(() => count("observeEvents"), { timeout: 4000 }).toBe(2);
+  await expect.poll(() => count("listProviderSubagents")).toBe(3);
+
+  held();
+  await live.close();
+});

@@ -240,22 +240,56 @@ export const watchSubagents = resource({
   factory: ({ observe, load, take }, { config: { agent }, defer }) => {
     const left = new AbortController();
     defer(left.abort.bind(left));
+    // a watch that ended or failed: how many tries since one last came in, and the next try
+    let tries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    defer(() => clearTimeout(retry));
+    // the lists, one after another: an older answer never lands after a newer one
+    let reads = Promise.resolve();
 
     const self = {
+      read: () => {
+        reads = reads.then(() => load.run({ input: { agent } })).then(
+          () => undefined,
+          () => undefined,
+        );
+      },
+
+      // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
       listen: async () => {
+        const mine = new AbortController();
         const seen = await observe.run({
           input: { method: "observeEvents", args: [["agent.provider_subagents.update"]] },
-          signal: left.signal,
+          signal: AbortSignal.any([left.signal, mine.signal]),
         });
-        for await (const one of seen) {
-          if (one.kind === "snapshot") await load.run({ input: { agent } });
-          if (one.kind === "update") void take.run({ input: { agent, message: one.message } });
+        try {
+          for await (const one of seen) {
+            if (one.kind === "error") return;
+            if (one.kind === "snapshot") (tries = 0), self.read();
+            if (one.kind === "update") void take.run({ input: { agent, message: one.message } });
+          }
+        } finally {
+          mine.abort();
         }
       },
+
+      open: () => void self.listen().catch(() => undefined).then(self.lost),
+
+      // A lost watch (offline, a sleep, a server restart) opens again, at once and then slower, at most every 30 s.
+      lost: () => {
+        if (left.signal.aborted) return;
+
+        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
+        tries += 1;
+        retry = setTimeout(() => {
+          if (!left.signal.aborted) self.open();
+        }, wait);
+      },
     };
-    // the list at once; again once the watch is in, for what came before it. A daemon with no such watch: the list alone
-    void load.run({ input: { agent } }).catch(() => undefined);
-    void self.listen().catch(() => undefined);
+
+    // the list at once, for a daemon with no such watch too; then the watch
+    self.read();
+    self.open();
     return self;
   },
 });
