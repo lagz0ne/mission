@@ -44,7 +44,10 @@ reaches it; a localhost relay with a per-run key, an allowlist of read calls, 40
   lagz0ne/tinkered#137; Steps rows read only their own lines; telemetry about 400 to 205 records a second), 1953.
 - 3170e5c b-recover-shift (the agents cell copies the live list first, then follows it: offline and cold start keep
   the lead layout; recover CLS 0.44 to 0.016), 2004.
-- dfa5500 b-subagent-of (a call's card reads only its own sub-agent), 2019. Sweep fixes 370f0c4, 4211469 (pin the card
+- dfa5500 b-subagent-of (a call's card reads only its own sub-agent), 2019.
+- 7a423b6 b-card-shift (a fold tapped while scrolled up is the held line and opens in place; at the newest line it
+  still grows upward, on purpose), 2030. Run 10: phone card CLS 0.127 to 0.052, 162 records a second, no failures.
+Round 2 closed 20:34. Round 3 waits on ask-r3 (my pick A: sweep the host chats and files mission/app shipped today). Sweep fixes 370f0c4, 4211469 (pin the card
   that has Open; the report records the live build).
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
@@ -57,6 +60,7 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 2. Next round: run the baseline again and read the hosted app's log.
 
 ## Waiting on the human
+- ask-r3 (20:34, by 21:30 UTC, else A): round 3 is A sweep host chats/files, B run-10 leftovers, or C their own list.
 - none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
 - Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
   starts or has an error; a failed menu command shows a line at the menu's foot, not a toast.
