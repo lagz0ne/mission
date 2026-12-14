@@ -192,7 +192,7 @@ const runNew = operation({
       clock.sleep(newMs, late.signal).then(
         () => ({
           kind: "failed" as const,
-          why: `The server gave no answer after ${newMs / 1000} s. mission new may have run all the same: look for the mission in the menu before you start it again.`,
+          why: `The server gave no answer after ${newMs / 1000} s. mission new may have run all the same: the menu shows the mission once its lead writes its first line, which can take a minute, and a second Start says the slug is taken if it ran.`,
         }),
         () => ({ kind: "failed" as const, why: "" }),
       ),
