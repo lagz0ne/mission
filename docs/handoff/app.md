@@ -365,6 +365,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   and prints the screen's text. The server reads that metadata into the agent; the push sends one note per new
   terminal, and the lead's chat and /asks show a link (1d6ff65). mission term is live only when ~/.local/bin/mission
   is rebuilt (Duke's yes; with mission/embed's switch).
+- Hosts (12-14, leg b-hosts-app, mission/embed's pick B): addHost takes ssh://, pairing links and unix:// only
+  (host-rule.ts, ef1df3a). An online host's row in Settings opens /hosts/<serverId> (host-screen.tsx): the server reads
+  its workspaces and agents through its link, createPaseoApi(client).hosts.client(serverId), one route per read
+  (host.read, 47e5558), mapped by workspaceOf and agentOf. Read only; a host's chats: leg host-chats.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
