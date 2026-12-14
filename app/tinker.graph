@@ -21,6 +21,16 @@ board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.maki
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
 board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} calls{paseo.chat.stop} uses{} tree{paseo.chat.stop if} own{1} depth{1} reach{2} weight{1}
 board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{board.newOpen.set} calls{board.makeStep,board.makeWait} uses{} tree{for(board.makeStep board.makeWait switch(case case)) board.makeStep if} own{4} depth{5} reach{2} weight{42}
+connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
+connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: ?:} own{4} depth{1} reach{0} weight{4}
+connection.due exits{value} faults{} reads{connection.status.get} writes{} calls{connection.nextCheck} uses{} tree{if connection.nextCheck} own{1} depth{1} reach{1} weight{2}
+connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick} uses{} tree{connection.mark .filter if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{5} weight{23}
+connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??) ?:(??) ?: ?: ?:} own{5} depth{1} reach{0} weight{5}
+connection.nextCheck exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{?? ?? ?:} own{1} depth{1} reach{0} weight{1}
+connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
+connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?? if if if ?? connection.nextCheck} own{3} depth{1} reach{1} weight{4}
+connection.probe exits{value} faults{?} reads{connection.facts.get} writes{connection.facts.set} calls{slot:connection.asker} uses{} tree{slot:connection.asker} own{0} depth{0} reach{1} weight{0}
+connection.retry exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.nudge.update} calls{} uses{} tree{?? .update} own{0} depth{1} reach{0} weight{0}
 first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: && ?:} own{5} depth{1} reach{2} weight{8}
 gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} uses{} tree{gate.signedIn ?? ?:} own{1} depth{1} reach{1} weight{3}
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
@@ -277,8 +287,9 @@ view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
 view src/paseo/timeline.tsx#SubagentTimeline reads{paseo.subagents.views.of} runs{}
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
+view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{connection.retry}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
-view src/shell/frame.tsx#SignedOut reads{?} runs{}
+view src/shell/frame.tsx#SignedOut reads{?,connection.status.get} runs{}
 view src/shell/key-sheet.tsx#KeySheet reads{shell.keySheet.get} runs{shell.setKeySheet}
 view src/shell/keys.tsx#Keys reads{?,shell.briefOpen.get,shell.keySheet.get} runs{shell.setBrief,shell.setKeySheet,shell.setMenu}
 view src/shell/keys.tsx#TipLayer reads{shell.tip.get} runs{}
@@ -296,6 +307,8 @@ capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule build.live.wire exports{answer=remoteData.answer,build=build.live.wire/build,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule build.server exports{stampBuild=shell.build.stamp} governs{} config{page} hooks{start}
+capsule connection exports{look=connection.look,retry=connection.retry,status=connection.status} governs{} config{probe} hooks{start}
+capsule connection.worker exports{ask=connection.ask} governs{} config{} hooks{}
 capsule first exports{} governs{} config{shell} hooks{}
 capsule gate exports{guard=gate.guard,signedIn=gate.signedIn} governs{} config{env,say} hooks{start}
 capsule inspect exports{api=inspect.api,live=inspect.live} governs{} config{} hooks{}
@@ -323,6 +336,7 @@ capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,s
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,keepChat=shell.keepChat,keepRecent=shell.keepRecent,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptRecents=shell.keptRecents,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panes=shell.panes,pick=shell.pick,project=shell.project,recents=shell.recents,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setTextFace=shell.setTextFace,setTip=shell.setTip,showMission=shell.showMission,switchTypes=shell.switchTypes,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
+hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
@@ -333,5 +347,5 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
-outside scripts files{12} lines{779}
-outside tests files{90} lines{13844}
+outside scripts files{12} lines{849}
+outside tests files{92} lines{14158}
