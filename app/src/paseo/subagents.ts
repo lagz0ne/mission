@@ -67,10 +67,16 @@ const described = z.object({
 /** The daemon's list of a lead's sub-agents. */
 const listed = z.object({ subagents: z.array(described) });
 
-/** A change the daemon tells: a sub-agent that came or changed. Its timeline items are read when a card opens. */
+/**
+ * A change the daemon tells: a sub-agent that came or changed, or one it forgot (a rewind past its Agent call). Its
+ * timeline items (kind "timeline") are read when a card opens.
+ */
 const told = z.object({
   type: z.literal("agent.provider_subagents.update"),
-  payload: z.object({ kind: z.literal("upsert"), subagent: described }),
+  payload: z.union([
+    z.object({ kind: z.literal("upsert"), subagent: described }),
+    z.object({ kind: z.literal("remove"), parentAgentId: z.string(), subagentId: z.string() }),
+  ]),
 });
 
 /** A page of a sub-agent's timeline. */
@@ -101,6 +107,15 @@ export const subagentEntry = operation({
   }),
 });
 
+/** Whether the chat keeps a newer word on this sub-agent than the daemon's `one`: then `one` is older, and stays out. */
+export const keptNewer = operation({
+  label: "paseo.subagents.newer",
+  run: (
+    _,
+    { input: { kept, one } }: Operation.Ctx<{ kept: Subagent | undefined; one: { updatedAt: string } }>,
+  ) => kept !== undefined && Date.parse(kept.updatedAt) > Date.parse(one.updatedAt),
+});
+
 /** Reads a lead's sub-agents whole: one the daemon no longer lists leaves. */
 export const loadSubagents = operation({
   label: "paseo.subagents.load",
@@ -127,19 +142,45 @@ export const loadSubagents = operation({
   },
 });
 
-/** A change the daemon told: a sub-agent of this lead is kept; anything else is not this lead's. */
+/** A sub-agent the daemon forgot: it leaves the store, and its card's timeline goes. */
+export const dropSubagent = operation({
+  label: "paseo.subagents.drop",
+  depends: { all: subagents.controller, views: subagentViews.controller },
+  run: ({ all, views }, { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>) => {
+    all.delete({ agent, id });
+    views.delete({ agent, id });
+  },
+});
+
+/**
+ * A change the daemon told: a sub-agent of this lead is kept, or leaves; a word older than the one kept stays out
+ * (stale); anything else is not this lead's.
+ */
 export const takeSubagent = operation({
   label: "paseo.subagents.take",
   input: z.object({ agent: z.string(), message: z.unknown() }),
-  depends: { entry: subagentEntry, all: subagents.controller },
-  run: ({ entry, all }, { input: { agent, message } }) => {
+  depends: { entry: subagentEntry, newer: keptNewer, drop: dropSubagent, all: subagents.controller },
+  run: ({ entry, newer, drop, all }, { input: { agent, message } }) => {
     const read = told.safeParse(message);
-    if (!read.success || read.data.payload.subagent.parentAgentId !== agent) {
-      return { kind: "other" } as const;
-    }
+    if (!read.success) return { kind: "other" } as const;
 
-    all.set(entry.run({ input: read.data.payload.subagent }));
-    return { kind: "taken", id: read.data.payload.subagent.id } as const;
+    const said = read.data.payload;
+    switch (said.kind) {
+      case "remove":
+        if (said.parentAgentId !== agent) return { kind: "other" } as const;
+        drop.run({ input: { agent, id: said.subagentId } });
+        return { kind: "removed", id: said.subagentId } as const;
+      case "upsert": {
+        const one = said.subagent;
+        if (one.parentAgentId !== agent) return { kind: "other" } as const;
+        if (newer.run({ input: { kept: all.of({ agent, id: one.id }).get(), one } })) {
+          return { kind: "stale", id: one.id } as const;
+        }
+
+        all.set(entry.run({ input: one }));
+        return { kind: "taken", id: one.id } as const;
+      }
+    }
   },
 });
 

@@ -6,6 +6,7 @@ import { helpersOf, lines, order, type Line } from "@/paseo/feed";
 import {
   loadSubagents,
   openSubagent,
+  takeSubagent,
   subagentOf,
   subagents,
   subagentViews,
@@ -69,15 +70,23 @@ const launch = (at: number, id: string, status = "completed") =>
 const shell = (at: number) =>
   call(at, "Bash", `c${at}`, { type: "shell", command: `step ${at}`, output: "" });
 
-/** A daemon whose lead a1 has these sub-agents; `emit` sends a watch what the daemon tells it. */
+/**
+ * A daemon whose lead a1 has these sub-agents; `emit` sends a watch what the daemon tells it, `fail` its error. The
+ * timeline of s3 comes once the test `release`s it.
+ */
 function fakeDaemon(listed: object[]) {
   const watchers = new Set<Parameters<Link["observe"]>[2]>();
   const asked: string[] = [];
+  const gate = Promise.withResolvers<void>();
   const side = fakeLink([], false, {
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
       if (method === "listProviderSubagents" && args[0] === "a1") {
         return JSON.parse(JSON.stringify({ parentAgentId: "a1", subagents: listed, error: null }));
+      }
+      if (method === "fetchProviderSubagentTimeline" && args[1] === "s3") {
+        await gate.promise;
+        return JSON.parse(JSON.stringify({ subagentId: "s3", rows: [], error: null }));
       }
       if (method === "fetchProviderSubagentTimeline" && args[1] === "s1") {
         return JSON.parse(
@@ -107,7 +116,8 @@ function fakeDaemon(listed: object[]) {
         message: JSON.parse(JSON.stringify({ type: "agent.provider_subagents.update", payload })),
       }),
     );
-  return { link: side.link, asked, emit };
+  const fail = (error: string) => watchers.forEach((listener) => listener({ kind: "error", error }));
+  return { link: side.link, asked, emit, fail, release: () => gate.resolve() };
 }
 
 const start = (fake: ReturnType<typeof fakeDaemon>) =>
@@ -230,6 +240,57 @@ test("Open reads the sub-agent's timeline on demand; again, it closes; a refusal
   expect(live.resolve(subagentViews.of({ agent: "a1", id: "s2" })).get()).toMatchObject({
     state: "failed",
     error: "no fetchProviderSubagentTimeline here",
+  });
+  await live.close();
+});
+
+test("a sub-agent the daemon removes leaves the store, and its open card closes", async () => {
+  const listed = [described("s1", "running"), described("s2", "running")];
+  const fake = fakeDaemon(listed);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const mine = live.resolve(subagents.where({ agent: "a1" }));
+  await expect.poll(() => mine.get().length).toBe(2);
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s1" } })).toEqual({
+    kind: "opened",
+    count: 2,
+  });
+
+  // a rewind past its Agent call: the daemon forgets s1; another lead's remove is not this lead's
+  listed.splice(0, 1);
+  fake.emit({ kind: "remove", parentAgentId: "a2", subagentId: "s2" });
+  fake.emit({ kind: "remove", parentAgentId: "a1", subagentId: "s1" });
+  await expect.poll(() => [...mine.get()].map((one) => one.id)).toEqual(["s2"]);
+  expect(live.resolve(subagentViews.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
+
+  held();
+  await live.close();
+});
+
+test("each word of the daemon on a sub-agent: kept, removed, older than what is kept, or not this lead's", async () => {
+  const live = await start(fakeDaemon([]));
+  const said = (payload: object) =>
+    live.run(takeSubagent, {
+      input: { agent: "a1", message: { type: "agent.provider_subagents.update", payload } },
+    });
+  const newer = { updatedAt: "2026-12-14T10:05:00Z" };
+
+  expect(await said({ kind: "upsert", subagent: described("s1", "completed", newer) })).toEqual({
+    kind: "taken",
+    id: "s1",
+  });
+  expect(await said({ kind: "upsert", subagent: described("s1", "running") })).toEqual({
+    kind: "stale",
+    id: "s1",
+  });
+  expect(live.resolve(subagents.of({ agent: "a1", id: "s1" })).get()?.status).toBe("completed");
+  expect(await said({ kind: "remove", parentAgentId: "a1", subagentId: "s1" })).toEqual({
+    kind: "removed",
+    id: "s1",
+  });
+  expect(live.resolve(subagents.of({ agent: "a1", id: "s1" })).get()).toBeUndefined();
+  expect(await said({ kind: "remove", parentAgentId: "a2", subagentId: "s9" })).toEqual({
+    kind: "other",
   });
   await live.close();
 });
