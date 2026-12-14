@@ -124,7 +124,11 @@ const api = board.api({
 });
 
 /** The stand-in server with one mission, and a tab with the New mission button at "/"; its clock is the test's. */
-async function mount(more: ReturnType<typeof preset>[] = []) {
+async function mount(
+  more: ReturnType<typeof preset>[] = [],
+  go: (href: string, history: ReturnType<typeof createMemoryHistory>) => void = (href, history) =>
+    history.push(href),
+) {
   const fake = fakeLink([], false);
   const paseoSide = serverSide(fake.link);
   const server = await createScope({
@@ -146,7 +150,7 @@ async function mount(more: ReturnType<typeof preset>[] = []) {
   });
 
   const history = createMemoryHistory({ initialEntries: ["/"] });
-  const backend = paseo({ store: localStorage, go: (href) => history.push(href) });
+  const backend = paseo({ store: localStorage, go: (href) => go(href, history) });
   const clock = makeTestClock({ now: Date.now() });
   const tab = await createScope({
     clock,
@@ -454,6 +458,42 @@ test("a create that throws after it starts fails its step with what happened, an
   await open(element);
   await expect.poll(steps).toEqual(["new done", "lead failed", "board later"]);
   expect(button("Start")?.disabled).toBe(false);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a create that throws once the mission is ready keeps what happened: opened again, it is shown until put away", async () => {
+  // the app cannot open the new mission's chat
+  const { server, tab, element, page, fake } = await mount([], () => {
+    throw new Error("the router fell");
+  });
+  const why = () => {
+    const said = tab.controller(making).get()?.said;
+    return said?.kind === "failed" ? said.why : "";
+  };
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "late-throw", "a goal");
+  fake.tell({ kind: "upsert", entry: lead("late-throw") });
+  server.controller(missions).set(row("late-throw"));
+
+  // ready, then the throw: kept as a failure
+  await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+  expect(why()).toContain("the router fell");
+  await expect.poll(dialog).toBeNull();
+
+  // opened again: the steps and what happened stay, with Start back, until put away
+  await open(element);
+  await expect.poll(steps).toEqual(["new done", "lead done", "board done"]);
+  expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("the router fell");
+  expect(button("Start")?.disabled).toBe(false);
+  await click(button("Put it away"));
+  await expect.poll(steps).toEqual([]);
 
   await act(async () => page.unmount());
   element.remove();

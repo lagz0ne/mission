@@ -54,7 +54,7 @@ export const newOpen = data({ label: "board.newOpen", initial: false });
 
 /**
  * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
- * failed (put away, it goes).
+ * failed (put away, it goes). A failure after the mission was ready stays too: what happened is kept and shown.
  */
 export const setNewOpen = operation({
   label: "board.setNewOpen",
@@ -62,7 +62,8 @@ export const setNewOpen = operation({
   depends: { open: newOpen.controller, making: making.controller },
   run: ({ open, making }, { input }) => {
     open.set(input);
-    if (input && making.get()?.step === "ready") making.set(null);
+    const now = making.get();
+    if (input && now?.step === "ready" && !now.failed) making.set(null);
     return input;
   },
 });
