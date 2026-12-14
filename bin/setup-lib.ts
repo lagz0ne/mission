@@ -1,6 +1,7 @@
 // What mission-setup does on a machine: it puts two launchers on the PATH, and it puts the lead hooks into the
 // settings of Claude Code. It changes a file only after a copy of it is made, and it leaves alone what is not its own.
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const MARK = "# Written by mission-setup.";
@@ -108,7 +109,32 @@ export interface SetupOptions {
   replaceBash?: boolean;
   remove?: boolean; dryRun?: boolean;
   now?: Date;
+  /** the skill folders the mission pointer skill goes into (a folder "mission" in each); none: no skill */
+  skillDirs?: string[];
 }
+
+/** The mission pointer skill: the way in for a session Mission did not open, or a harness that takes no system prompt
+ *  (docs/research/embed.md, Skill). It only points: the rules and the tools are the command's, at its version. */
+export const SKILL_TEXT = `---
+name: mission
+description: Mission-based work with Paseo. Use when you lead a mission (a key such as shop/checkout), or when asked about a mission's road, ledger, claims, handoff or lead rules.
+---
+
+# Mission
+
+A mission is one piece of work, key \`<project>/<slug>\`, held by one lead. Its road (legs: done, now, next, ask,
+cut), its ledger (streams with checks) and its claims (files it changes) are kept by the \`mission\` command.
+
+- With the \`mission\` MCP server in this session: use its tools (road, leg, open, log, close, note, claim, free, who,
+  rules, send).
+- Else the command line: \`mission rules <project>/<slug>\` prints the lead rules; follow them. \`mission road
+  <project>/<slug>\` shows the road.
+- A lead started by Mission has its rules in its system prompt already.
+`;
+/** The manifest of the skill folder: what mission-setup wrote there, by the hash of each file, so it changes and takes
+ *  out only its own files, and a file the user changed stays. */
+const MANIFEST = ".mission-setup.json";
+const sha = (t: string | Buffer): string => createHash("sha256").update(t).digest("hex");
 const stampOfTime = (d: Date): string => d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 /** A name that no file has yet: the name, or the name with -2, -3 ... */
 const freeName = (name: string): string => { for (let i = 1; ; i++) { const n = i === 1 ? name : `${name}-${i}`; try { lstatSync(n); } catch { return n; } } };
@@ -116,7 +142,7 @@ const freeName = (name: string): string => { for (let i = 1; ; i++) { const n = 
 function put(file: string, text: string, mode: number): void {
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, text, { mode });
-  renameSync(tmp, file);
+  try { renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 
 /** Does the setup. Gives the lines to print, and the exit code: 0, or 1 when a part was refused. */
@@ -139,6 +165,70 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
       }
       if (!dry) { mkdirSync(o.binDir, { recursive: true }); put(file, text, 0o755); }
       did(`wrote the launcher ${file}`);
+    }
+  }
+  for (const root of o.skillDirs ?? []) {
+    const dir = join(root, "mission"), skill = join(dir, "SKILL.md"), man = join(dir, MANIFEST);
+    // a folder that cannot be read or written is said and left; the launchers and the hooks still go on
+    try {
+      let dirStat: ReturnType<typeof lstatSync> | null = null;
+      try { dirStat = lstatSync(dir); } catch { /* not there */ }
+      if (dirStat !== null && !dirStat.isDirectory()) {
+        if (!o.remove) { lines.push(`NOT written: ${dir} is there and is not a folder`); code = 1; }
+        continue;
+      }
+      let mine: Record<string, string> | null = null, foreign = false;
+      try {
+        const v: unknown = JSON.parse(readFileSync(man, "utf8"));
+        // a manifest of this name that another tool wrote: the folder is that tool's
+        if (v !== null && typeof v === "object" && (v as { by?: unknown }).by !== "mission-setup") foreign = true;
+        if (v !== null && typeof v === "object" && (v as { by?: unknown }).by === "mission-setup") {
+          const files = (v as { files?: unknown }).files;
+          if (files !== null && typeof files === "object" && !Array.isArray(files) && typeof (files as Record<string, unknown>)["SKILL.md"] === "string") mine = files as Record<string, string>;
+        }
+      } catch { /* no manifest: not ours */ }
+      let skillStat: ReturnType<typeof lstatSync> | null = null;
+      try { skillStat = lstatSync(skill); } catch { /* none */ }
+      if (skillStat !== null && !skillStat.isFile()) {
+        if (!o.remove) { lines.push(`NOT written: ${skill} is there and is not a plain file (a link or a folder)`); code = 1; }
+        else if (mine !== null) lines.push(`left: ${skill} is not a plain file`);
+        continue;
+      }
+      const have = skillStat === null ? null : readFileSync(skill, "utf8");
+      // the text mission-setup writes is its own, with or without a manifest (a write cut between the two files)
+      const same = have === SKILL_TEXT, ours = !foreign && (same || mine !== null && (have === null || sha(have) === mine["SKILL.md"]));
+      if (o.remove) {
+        if (!ours) { if (mine !== null) lines.push(`left: ${skill} was changed after mission-setup wrote it`); continue; }
+        if (!dry) {
+          rmSync(skill, { force: true }); rmSync(man, { force: true });
+          try { if (readdirSync(dir).length === 0) rmdirSync(dir); } catch { /* gone */ }
+        }
+        did(have === null ? `took out the manifest of the mission skill in ${dir}` : `took out the mission skill ${skill}`);
+        continue;
+      }
+      if (!ours && have !== null) {
+        lines.push(mine === null
+          ? `NOT written: ${skill} is there and is not a skill of mission-setup`
+          : `NOT written: ${skill} was changed after mission-setup wrote it; move it aside to get the new one`);
+        code = 1; continue;
+      }
+      const manText = `${JSON.stringify({ by: "mission-setup", files: { "SKILL.md": sha(SKILL_TEXT) } }, null, 2)}\n`;
+      if (same) {
+        let manHave: string | null = null;
+        try { manHave = readFileSync(man, "utf8"); } catch { /* none */ }
+        if (manHave === manText) { lines.push(`the mission skill ${skill} is up to date`); continue; }
+        if (!dry) put(man, manText, 0o644);
+        did(`wrote the manifest of the mission skill in ${dir}`);
+        continue;
+      }
+      if (!dry) {
+        mkdirSync(dir, { recursive: true });
+        put(skill, SKILL_TEXT, 0o644);
+        put(man, manText, 0o644);
+      }
+      did(`wrote the mission skill ${skill}`);
+    } catch (e) {
+      lines.push(`${o.remove ? "NOT taken out" : "NOT written"}: the mission skill in ${dir} (${(e as Error).message})`); code = 1;
     }
   }
   if (o.hooks !== false) {

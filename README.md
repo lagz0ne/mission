@@ -34,7 +34,10 @@ and bun.
    The setup writes two launchers into `~/.local/bin` (which must be on your PATH), `mission` and `mission-hook`,
    and puts two hooks of Claude Code into `~/.claude/settings.json` after it made a copy of that file: the guard (a
    lead is made only by `mission start`, `new` or `adopt`) and the ledger after a compaction. The hooks run
-   `mission-hook` from the checkout with bun. The `cp` puts the compiled file in place of the `mission` launcher.
+   `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
+   tools and `mission rules`, into `~/.agents/skills/mission` and `~/.claude/skills/mission`, with a manifest of
+   what it wrote: it changes and takes out (`--remove`) only its own files, and leaves a skill you changed or one of
+   another tool. `--no-skill` leaves the skill folders alone. The `cp` puts the compiled file in place of the `mission` launcher.
    On a machine that still has the bash tools, `bun scripts/switch.ts to` does that step and keeps the bash file
    as the way back. Run the setup again later with `--no-launchers`: it does not write over a `mission` that is not
    its own launcher, and says so with exit 1.
