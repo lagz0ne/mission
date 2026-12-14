@@ -164,6 +164,7 @@ export const follow = resource({
       // the watcher makes others, they go at once, in their order; a feed that ended makes none, and says so.
       together: (work: () => void) => {
         if (closed) return false;
+
         if (draining) {
           work();
           return true;
@@ -171,6 +172,7 @@ export const follow = resource({
         jobs.push(work);
         tick += 1;
         ticks.set({ agent, n: tick });
+
         return true;
       },
 
