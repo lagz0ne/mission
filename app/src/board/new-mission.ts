@@ -100,12 +100,18 @@ const stepTo = operation({
 });
 
 /**
- * Waits until the step is seen: the mission's lead in Paseo, or its ledger on the board. After slowMs it says the step
+ * Waits until the step is seen: the mission's lead in Paseo (one not `known`: not in the list when Start was pressed,
+ * so an old lead of the same mission does not pass it), or its ledger on the board. After slowMs it says the step
  * is slow, and waits on. Let go when another mission is being made, or none (Open anyway).
  */
 const waitStep = operation({
   label: "board.makeWait",
-  input: z.object({ project: z.string(), slug: z.string(), step: z.enum(["lead", "board"]) }),
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    step: z.enum(["lead", "board"]),
+    known: z.array(z.string()),
+  }),
   depends: {
     agents: agents.controller,
     rows: board.live.missions.where({}),
@@ -121,7 +127,8 @@ const waitStep = operation({
               (one) =>
                 one.labels.role === "lead" &&
                 one.labels.project === project &&
-                one.labels.mission === slug,
+                one.labels.mission === slug &&
+                !input.known.includes(one.id),
             )
         : rows.get().some((one) => one.project === project && one.slug === slug && !one.retired);
     const mine = () => {
@@ -166,12 +173,15 @@ export const newMission = operation({
     life: board.api["mission.run"],
     open: newOpen.controller,
     making: making.controller,
+    agents: agents.controller,
     stepTo,
     waitStep,
     go,
   },
-  run: async ({ life, open, making, stepTo, waitStep, go }, { input, clock }) => {
+  run: async ({ life, open, making, agents, stepTo, waitStep, go }, { input, clock }) => {
     const { project, slug } = input;
+    // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them
+    const known = agents.get().map((one) => one.id);
     making.set({
       project,
       slug,
@@ -206,7 +216,7 @@ export const newMission = operation({
 
     for (const step of ["lead", "board"] as const) {
       stepTo.run({ input: { project, slug, step, failed: false } });
-      const out = await waitStep.run({ input: { project, slug, step } });
+      const out = await waitStep.run({ input: { project, slug, step, known } });
       switch (out.kind) {
         case "let go":
           return answer;

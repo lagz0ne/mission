@@ -383,3 +383,35 @@ test("mission new with no answer: after the server's time and a margin the step 
   await tab.close();
   await server.close();
 });
+
+test("an old lead of the same mission in Paseo's list does not pass the lead step: only one that comes after Start", async () => {
+  const { server, tab, router, element, page, fake } = await mount();
+  const old = lead("again");
+  old.agent.id = "lead-again-old";
+  old.agent.status = "closed";
+  fake.tell({ kind: "upsert", entry: old });
+
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await fill(form(), "again", "a goal");
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+
+  // the board has it, and the old lead changes: still the new lead it waits for
+  server.controller(missions).set(row("again"));
+  fake.tell({
+    kind: "upsert",
+    entry: { ...old, agent: { ...old.agent, updatedAt: "2026-12-14T11:00:00Z" } },
+  });
+  await expect.poll(() => tab.controller(making).get()?.step).toBe("lead");
+  expect(router.state.location.pathname).toBe("/");
+
+  // the new lead: both steps pass, and the mission opens
+  fake.tell({ kind: "upsert", entry: lead("again") });
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/again");
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
