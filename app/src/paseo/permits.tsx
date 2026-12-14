@@ -5,7 +5,6 @@ import { lazy, Suspense, type MouseEvent } from "react";
 import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
-import { gone } from "@/shell/stale";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
@@ -15,9 +14,7 @@ import type { Permit } from "./contract";
 // will run, a plan shows the plan, a question shows its choices. The answer goes to the daemon through
 // Mission's server; the ask leaves when the daemon says the agent no longer waits on it.
 
-const Markdown = lazy(() =>
-  import("@/components/markdown").catch(gone).then((m) => ({ default: m.Markdown })),
-);
+const Markdown = lazy(() => import("@/components/markdown").then((m) => ({ default: m.Markdown })));
 
 /** A question as the agent asks it (Claude's AskUserQuestion; Paseo passes the input on as it came). */
 const asking = z.object({

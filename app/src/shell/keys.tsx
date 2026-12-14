@@ -6,7 +6,6 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { pagesOf } from "@/chats/pages";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { gone } from "@/shell/stale";
 
 import {
   briefOpen,
@@ -82,9 +81,7 @@ export function KeyCaps({ name }: { name: KeyName }) {
 }
 
 // The sheet is not start code: its file loads on the first ?.
-const KeySheet = lazy(() =>
-  import("./key-sheet").catch(gone).then((m) => ({ default: m.KeySheet })),
-);
+const KeySheet = lazy(() => import("./key-sheet").then((m) => ({ default: m.KeySheet })));
 
 /**
  * Runs the keys: a listener on the window, set again at each render so it reads the screen as it is now. On a

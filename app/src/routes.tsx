@@ -14,64 +14,57 @@ import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
-import { gone } from "@/shell/stale";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
 const SettingsScreen = lazy(() =>
-  import("@/paseo/screens").catch(gone).then((m) => ({ default: m.SettingsScreen })),
+  import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
 );
 
 const PluginSettingsScreen = lazy(() =>
-  import("@/paseo/screens").catch(gone).then((m) => ({ default: m.PluginSettingsScreen })),
+  import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
 );
 
 // "/" goes to a mission (src/chats/start.tsx): the missions menu is the app's one list.
-const Start = lazy(() => import("@/chats/start").catch(gone).then((m) => ({ default: m.Start })));
+const Start = lazy(() => import("@/chats/start").then((m) => ({ default: m.Start })));
 
 // A chat's code loads before its route shows (its loader waits on it), so it draws at once: React.lazy would show
 // it blank for 300 ms on the first open (React shows a part that waited on a file only then).
-const MissionChat = lazyRouteComponent(
-  () => import("@/chats/mission-chat").catch(gone),
-  "MissionChat",
-);
+const MissionChat = lazyRouteComponent(() => import("@/chats/mission-chat"), "MissionChat");
 
 const AgentsScreen = lazy(() =>
-  import("@/paseo/chat-screen").catch(gone).then((m) => ({ default: m.AgentsScreen })),
+  import("@/paseo/chat-screen").then((m) => ({ default: m.AgentsScreen })),
 );
 
-const ChatScreen = lazyRouteComponent(
-  () => import("@/paseo/chat-screen").catch(gone),
-  "ChatScreen",
-);
+const ChatScreen = lazyRouteComponent(() => import("@/paseo/chat-screen"), "ChatScreen");
 
 const WorkspacesScreen = lazy(() =>
-  import("@/paseo/spaces-screen").catch(gone).then((m) => ({ default: m.WorkspacesScreen })),
+  import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
 );
 
 const HostScreen = lazy(() =>
-  import("@/paseo/host-screen").catch(gone).then((m) => ({ default: m.HostScreen })),
+  import("@/paseo/host-screen").then((m) => ({ default: m.HostScreen })),
 );
 
 const HostChat = lazyRouteComponent(() => import("@/paseo/host-chat"), "HostChat");
 
 const TerminalsScreen = lazy(() =>
-  import("@/paseo/terminal-screen").catch(gone).then((m) => ({ default: m.TerminalsScreen })),
+  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalsScreen })),
 );
 
 const TerminalScreen = lazy(() =>
-  import("@/paseo/terminal-screen").catch(gone).then((m) => ({ default: m.TerminalScreen })),
+  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalScreen })),
 );
 
 const ArchivedScreen = lazy(() =>
-  import("@/paseo/resume-screen").catch(gone).then((m) => ({ default: m.ArchivedScreen })),
+  import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
 );
 
 const AsksScreen = lazy(() =>
-  import("@/board/asks-screen").catch(gone).then((m) => ({ default: m.AsksScreen })),
+  import("@/board/asks-screen").then((m) => ({ default: m.AsksScreen })),
 );
 
 const PluginScreen = lazy(() =>
-  import("@/paseo/screens").catch(gone).then((m) => ({ default: m.PluginScreen })),
+  import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
 );
 
 // Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts.
@@ -103,7 +96,6 @@ const missionChat = createRoute({
     void context.scope.run(shell.showMission, { input: { ...params, path: pathname } }),
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
-      .catch(gone)
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
     return MissionChat.preload?.();
@@ -155,7 +147,6 @@ const archived = createRoute({
   path: "/agents/archived",
   loader: ({ context }) => {
     void import("@/paseo/resume")
-      .catch(gone)
       .then((m) => context.scope.run(m.loadArchived, { input: { search: "" } }))
       .catch(() => undefined);
   },
@@ -172,7 +163,6 @@ const chat = createRoute({
   // Pointed at or touched, the chat reads ahead what its box shows (src/paseo/warm.ts).
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
-      .catch(gone)
       .then((m) =>
         context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
       )
@@ -189,7 +179,6 @@ const hostPage = createRoute({
   path: "/hosts/$server",
   loader: ({ context, params }) => {
     void import("@/paseo/hosts")
-      .catch(gone)
       .then((m) =>
         Promise.all([
           context.scope.run(m.loadHosts, { input: {} }),
@@ -228,7 +217,6 @@ const settings = createRoute({
     void context.scope.run(readPush, {}).catch(() => undefined);
     // the hosts, as the daemon has them now (src/paseo/hosts.ts); its code loads with Settings, not at start
     void import("@/paseo/hosts")
-      .catch(gone)
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
   },

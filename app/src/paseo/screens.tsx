@@ -10,7 +10,6 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, pushState, testPush } from "@/push/device";
 import { codeFace, codeFaces, faceNames, setCodeFace, setTextFace, textFace, textFaces } from "@/shell/fonts";
-import { gone } from "@/shell/stale";
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
@@ -22,9 +21,7 @@ import { approve, revoke } from "./plugins";
 import { approved, failures, installed, reach, running, type Of } from "./state";
 
 // A plugin's screens and Settings: each loads with its route.
-const PluginFrame = lazy(() =>
-  import("./runtime").catch(gone).then((m) => ({ default: m.PluginFrame })),
-);
+const PluginFrame = lazy(() => import("./runtime").then((m) => ({ default: m.PluginFrame })));
 
 /** A screen's name in the top bar. */
 export function Heading({ children }: { children: ReactNode }) {

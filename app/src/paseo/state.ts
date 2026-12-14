@@ -19,8 +19,6 @@ import { lazyRouteComponent } from "@tanstack/react-router";
 import { data, tag } from "@tinkered/core";
 import type { ComponentType } from "react";
 
-import { gone } from "@/shell/stale";
-
 import type { TimelinePage } from "./daemon";
 import type { FrameProps } from "./runtime";
 
@@ -190,7 +188,7 @@ export type Running = {
  * A chat's plugin panels (panels.tsx). They load with the first plugin (host.ts), so a chat draws them at once:
  * TanStack's lazyRouteComponent draws at once when it is loaded, where React.lazy waits 300 ms on its first draw.
  */
-export const ChatPanels = lazyRouteComponent(() => import("./panels").catch(gone), "ChatPanels");
+export const ChatPanels = lazyRouteComponent(() => import("./panels"), "ChatPanels");
 
 /** The plugins running in this tab. */
 export const running = data<Readonly<Record<string, Running>>>({

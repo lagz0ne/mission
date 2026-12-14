@@ -28,7 +28,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
-import { gone } from "@/shell/stale";
 
 import {
   adminFailed,
@@ -465,9 +464,7 @@ export function Worktree({
 }
 
 // A new project: its form loads when the dialog opens, not at start.
-const NewProject = lazy(() =>
-  import("./new-project").catch(gone).then((m) => ({ default: m.NewProject })),
-);
+const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.NewProject })));
 
 /**
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in

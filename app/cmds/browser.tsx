@@ -4,7 +4,7 @@ import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { createRoot } from "react-dom/client";
 
-import { TinkerError, TinkerNotFound } from "~/base/fallbacks";
+import { TinkerNotFound } from "~/base/fallbacks";
 import { abortReasons } from "~/components/errors";
 import { telemetry } from "~/components/telemetry";
 
@@ -21,7 +21,8 @@ import "@/style.css";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
 import { connection, workerProbe } from "@/shell/connection";
-import { gone, stale } from "@/shell/stale";
+import { stale } from "@/shell/stale";
+import { AppError } from "@/shell/stale-error";
 import { lastChatKey } from "@/shell/state";
 
 /**
@@ -83,12 +84,13 @@ const app = createScope({
     inspect.api({ remote: ws.client }),
     // The build the server serves: another than this page's, and the frame offers the update (src/shell/build.ts).
     builds.live({ read: ws.client }),
-    // A file of an older build is gone after a deploy: the tab reloads onto the new one, once per build; each lazy
-    // import ends in `.catch(gone)` (src/shell/stale.ts).
+    // A file of an older build is gone after a deploy: the worker takes the new page, then the tab reloads on it, once
+    // per build (src/shell/stale.ts; Vite's advice for `vite:preloadError`).
     stale({
       page: window,
       store: sessionStorage,
       tab: location,
+      online: navigator,
       workers: navigator.serviceWorker ?? null,
     }),
     // Paseo: its chats and its plugins, through the server.
@@ -132,7 +134,7 @@ const router = createRouter({
   scrollRestoration: true,
   // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
   defaultPreload: "intent",
-  defaultErrorComponent: TinkerError,
+  defaultErrorComponent: AppError,
   defaultNotFoundComponent: TinkerNotFound,
   Wrap: ({ children }) => <ScopeProvider scope={app}>{children}</ScopeProvider>,
 });
@@ -149,19 +151,12 @@ createRoot(document.getElementById("app")!).render(<RouterProvider router={route
 // no file. Once; it runs nothing. Then the tab starts to answer the server's inspections.
 window.addEventListener("load", () => {
   setTimeout(
-    () =>
-      void Promise.all([
-        import("@/chats/mission-chat").catch(gone),
-        import("@/paseo/chat-screen").catch(gone),
-      ]),
+    () => void Promise.all([import("@/chats/mission-chat"), import("@/paseo/chat-screen")]),
     1000,
   );
   setTimeout(
     () =>
-      void import("@/inspect/tab")
-        .catch(gone)
-        .then((tab) => app.resolve(tab.answerer))
-        .catch(() => undefined),
+      void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
     2000,
   );
 });

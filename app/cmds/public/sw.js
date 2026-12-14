@@ -99,14 +99,15 @@ const tidy = async () => {
 
 self.addEventListener("activate", (event) => event.waitUntil(tidy().then(() => self.clients.claim())));
 
-// A page on an older build found a file gone: it asks for the new shell before it reloads (cmds/browser.tsx).
+// A page on an older build found a file gone: it asks for the new shell before it reloads (src/shell/stale.ts). It
+// reloads only on "refreshed": a shell not kept would load the old build again.
 self.addEventListener("message", (event) => {
   if (event.data !== "refresh") return;
   event.waitUntil(
     ask()
       .then(keep)
-      .catch(() => undefined)
-      .then(() => event.source?.postMessage("refreshed")),
+      .catch(() => false)
+      .then((kept) => event.source?.postMessage(kept ? "refreshed" : "refresh-failed")),
   );
 });
 

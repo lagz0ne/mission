@@ -22,7 +22,6 @@ import {
 import { lazy, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
-import { gone } from "@/shell/stale";
 
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
@@ -37,9 +36,7 @@ import { feature, loadModels, models, tune, unlisted, type Model } from "./tune"
 // word list commands and files over the box, only while you type them.
 
 // Composer pills: they load with the plugin runtime, when a plugin adds one.
-const ComposerPills = lazy(() =>
-  import("./pills").catch(gone).then((m) => ({ default: m.ComposerPills })),
-);
+const ComposerPills = lazy(() => import("./pills").then((m) => ({ default: m.ComposerPills })));
 
 const noPictures: readonly Picture[] = [];
 const noModels: readonly Model[] = [];
