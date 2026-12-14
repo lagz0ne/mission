@@ -76,6 +76,8 @@ const missionChat = createRoute({
   path: "/m/$project/$slug",
   loader: ({ context, location, params, preload }) => {
     if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+    // the Rail's recent missions: this one to the front (src/shell/rail.tsx)
+    if (!preload) void context.scope.run(shell.keepRecent, { input: params });
     // a mission with a lead opens on its chat, the brief a swipe beside it (with none, the brief alone)
     if (!preload) void context.scope.run(shell.setChat, { input: true });
     void import("@/paseo/warm")

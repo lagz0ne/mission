@@ -1,11 +1,13 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useRun } from "@tinkered/react";
+import { useData, useRun } from "@tinkered/react";
+import { cn } from "cn";
 import { PanelLeft, SlidersHorizontal } from "lucide-react";
 
+import { board } from "@/board";
 import { Logo } from "@/brand/logo";
 import { Tip } from "@/components/tip";
 
-import { setMenu } from "./state";
+import { recents, setMenu, type MissionKey } from "./state";
 
 /** The settings: an icon, its name and key in a tooltip beside it. */
 function SettingsLink() {
@@ -32,51 +34,96 @@ function MissionsToggle() {
   const fold = useRun(setMenu);
   return (
     <Tip label="Show or fold the missions" keys="menu" side="right">
-    <button
-      type="button"
-      aria-label="Missions"
-      className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={() => {
-        const list = document.querySelector("[aria-label='Missions menu']");
-        const folded = !list || getComputedStyle(list).display === "none";
-        fold.run({ input: folded ? "open" : "shut" });
+      <button
+        type="button"
+        aria-label="Missions"
+        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        onClick={() => {
+          const list = document.querySelector("[aria-label='Missions menu']");
+          const folded = !list || getComputedStyle(list).display === "none";
+          fold.run({ input: folded ? "open" : "shut" });
 
-        if (!list) void navigate({ to: "/" });
-      }}
-    >
-      <PanelLeft className="size-4" />
-    </button>
+          if (!list) void navigate({ to: "/" });
+        }}
+      >
+        <PanelLeft className="size-4" />
+      </button>
+    </Tip>
+  );
+}
+
+/** An upright key's look: the mission's name, turned to read along the Rail. */
+const upright =
+  "block max-h-48 overflow-hidden rounded-md px-1.5 py-2 text-xs text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] hover:bg-accent";
+
+/** A mission's name: its project quiet, its slug. */
+function KeyName({ project, slug }: MissionKey) {
+  return (
+    <>
+      <span className="font-normal text-muted-foreground">{project}/</span>
+      {slug}
+    </>
+  );
+}
+
+/**
+ * A recent mission, not the one on screen: its key, upright, a link to it. A mission retired, or one the board no
+ * longer has, is not drawn.
+ */
+function RecentKey({ project, slug }: MissionKey) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  if (!mission || mission.retired) return null;
+
+  return (
+    <Tip label={`${project}/${slug}`} side="right">
+      <Link
+        to="/m/$project/$slug"
+        params={{ project, slug }}
+        data-recent={`${project}/${slug}`}
+        aria-label={`${project}/${slug}`}
+        className={cn(upright, "text-muted-foreground hover:text-foreground")}
+      >
+        <KeyName project={project} slug={slug} />
+      </Link>
     </Tip>
   );
 }
 
 /**
- * The mission on screen, while its menu is folded (the human, 12-14: "its title will be turned to vertical and taking
- * a space on the sidebar, under the mission toggle icon with a splitter"): its key, upright; a tap opens the menu. The
- * menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx): shut, or auto beside a lead's chat when wide.
+ * The recent missions, while the menu is folded (the human, 12-14: the folded mission's title "turned to vertical and
+ * taking a space on the sidebar, under the mission toggle icon with a splitter"; then "we actually should keep up to 3
+ * recents"): the one on screen first, marked, a tap opens the menu; then the others opened last (src/shell/state.ts,
+ * recents), each a link to its mission. The menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx):
+ * shut, or auto beside a lead's chat when wide.
  */
 function RailMission() {
   const { project, slug } = useParams({ strict: false });
   const fold = useRun(setMenu);
+  const kept = useData(recents);
   if (!project || !slug) return null;
 
+  const others = kept.filter((one) => one.project !== project || one.slug !== slug).slice(0, 2);
   return (
     <div
       data-rail-mission
-      className="hidden min-h-0 flex-col items-center gap-2 pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex"
+      className="hidden min-h-0 flex-col items-center gap-1 overflow-hidden pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex"
     >
-      <span aria-hidden="true" className="h-px w-6 bg-border" />
+      <span aria-hidden="true" className="mb-1 h-px w-6 bg-border" />
       <Tip label={`${project}/${slug}`} side="right">
-      <button
-        type="button"
-        aria-label={`${project}/${slug}: show the missions`}
-        onClick={() => fold.run({ input: "open" })}
-        className="max-h-72 overflow-hidden rounded-md px-1.5 py-2 text-xs font-medium text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] hover:bg-accent"
-      >
-        <span className="font-normal text-muted-foreground">{project}/</span>
-        {slug}
-      </button>
+        <button
+          type="button"
+          data-recent={`${project}/${slug}`}
+          aria-current="page"
+          aria-label={`${project}/${slug}: show the missions`}
+          onClick={() => fold.run({ input: "open" })}
+          className={cn(upright, "bg-accent font-medium")}
+        >
+          <KeyName project={project} slug={slug} />
+        </button>
       </Tip>
+      {others.map((one) => (
+        <RecentKey key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
+      ))}
     </div>
   );
 }

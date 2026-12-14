@@ -187,7 +187,10 @@ export const setPane = operation({
   depends: { widths: panes.controller, store: store.optional },
   run: ({ widths, store }, { input }) => {
     const { min, max } = paneLimits[input.pane];
-    const next = { ...widths.get(), [input.pane]: Math.round(Math.min(max, Math.max(min, input.width))) };
+    const next = {
+      ...widths.get(),
+      [input.pane]: Math.round(Math.min(max, Math.max(min, input.width))),
+    };
     widths.set(next);
 
     if (store.present) store.value.setItem(panesKey, `${next.menu} ${next.brief}`);
@@ -300,6 +303,65 @@ export const keepChat = operation({
       store.value.setItem(lastChatKey, input);
     }
     return { kind: "kept", path: input } as const;
+  },
+});
+
+/** A mission by its key. */
+const missionKey = z.object({
+  project: z.string().check(z.minLength(1)),
+  slug: z.string().check(z.minLength(1)),
+});
+
+/** A mission by its key: its project and its slug. */
+export type MissionKey = z.infer<typeof missionKey>;
+
+/**
+ * The missions opened last, the latest first, three at most (the human, 12-14: "on the sidemenu (left), we actually
+ * should keep up to 3 recents"): the Rail shows them. Agents' chats do not count.
+ */
+export const recents = data<MissionKey[]>({ label: "shell.recents", initial: [] });
+
+/** Where the tab keeps the recent missions: a JSON list of keys. */
+export const recentKey = "mission.recent";
+
+/** How many recent missions the Rail keeps. */
+const recentCap = 3;
+
+/** A mission opened goes to the front of the recents, not twice; the fourth drops off. The tab keeps them. */
+export const keepRecent = operation({
+  label: "shell.keepRecent",
+  input: missionKey,
+  depends: { recents: recents.controller, store: store.optional },
+  run: ({ recents, store }, { input }) => {
+    const others = recents
+      .get()
+      .filter((one) => one.project !== input.project || one.slug !== input.slug);
+    const next = [{ project: input.project, slug: input.slug }, ...others].slice(0, recentCap);
+    recents.set(next);
+    if (store.present) store.value.setItem(recentKey, JSON.stringify(next));
+    return next;
+  },
+});
+
+const keptList = z.array(missionKey);
+
+/** The recent missions the tab kept, read at the start; none kept or unreadable: none. */
+export const keptRecents = operation({
+  label: "shell.keptRecents",
+  depends: { recents: recents.controller, store: store.optional },
+  run: ({ recents, store }) => {
+    const raw = store.present ? store.value.getItem(recentKey) : null;
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw ?? "null");
+    } catch {
+      parsed = null;
+    }
+
+    const kept = keptList.safeParse(parsed);
+    const value = kept.success ? kept.data.slice(0, recentCap) : [];
+    recents.set(value);
+    return value;
   },
 });
 
