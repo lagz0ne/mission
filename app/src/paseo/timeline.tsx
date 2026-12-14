@@ -204,7 +204,8 @@ type Sub = Extract<Detail, { type: "sub_agent" }>;
 /** A line of a sub-agent's own timeline: what it was asked, its words, a tool call. */
 function Said({ line }: { line: Line }) {
   const item = line.item;
-  if (item.type === "tool_call") return <Tool line={line} />;
+  // a sub-agent's own Agent call has no card yet: the store is the lead's (the side panel will show those)
+  if (item.type === "tool_call") return <Call line={line} />;
   if (item.type === "user_message") return <Out text={item.text} />;
   return item.type === "assistant_message" ? (
     <div className="text-sm">
@@ -313,19 +314,15 @@ function Launched({ line, call }: { line: Line; call: Call }) {
   return <Card agent={line.agent} call={call} found={found} sub={sub} />;
 }
 
-/**
- * A tool call in one line: its state, its name, its subject. It opens to what the tool did, or its error. A call that
- * launched a sub-agent has the sub-agent's card under it.
- */
-export function Tool({ line }: { line: Line }) {
+/** A tool call in one line: its state, its name, its subject. It opens to what the tool did, or its error. */
+function Call({ line }: { line: Line }) {
   const item = line.item;
   if (item.type !== "tool_call") return null;
 
   const Icon = icons[item.status];
   const View = views[item.detail.type];
   return (
-    <div>
-      <details>
+    <details>
         <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
           <Icon className="size-3.5 shrink-0" />
           <span className="text-foreground">{item.name}</span>
@@ -336,6 +333,17 @@ export function Tool({ line }: { line: Line }) {
           {item.status === "failed" ? <Small text={String(item.error)} /> : null}
         </div>
       </details>
+  );
+}
+
+/** A tool call of the chat; one that launched a sub-agent has the sub-agent's card under it. */
+export function Tool({ line }: { line: Line }) {
+  const item = line.item;
+  if (item.type !== "tool_call") return null;
+
+  return (
+    <div>
+      <Call line={line} />
       <Launched line={line} call={item} />
     </div>
   );

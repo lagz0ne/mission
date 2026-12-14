@@ -64,6 +64,18 @@ test("an Agent call shows its sub-agent's card; Open shows the sub-agent's timel
               timestamp: "t1",
               item: { type: "assistant_message", text: "Found it in app/." },
             },
+            {
+              seq: 2,
+              timestamp: "t2",
+              item: {
+                type: "tool_call",
+                callId: "toolu_inner",
+                name: "Agent",
+                status: "running",
+                detail: { type: "sub_agent", description: "Look deeper" },
+                error: null,
+              },
+            },
           ],
           error: null,
         }),
@@ -100,6 +112,9 @@ test("an Agent call shows its sub-agent's card; Open shows the sub-agent's timel
   if (!open) throw new Error("no Open button");
   await act(async () => open.click());
   await expect.poll(() => card?.textContent ?? "").toContain("Found it in app/.");
+  // a sub-agent's own Agent call shows as a call, with no card of its own yet
+  expect(card?.textContent).toContain("Agent");
+  expect(card?.querySelectorAll("[data-subagent]")).toHaveLength(0);
 
   const close = [...host.querySelectorAll("button")].find((one) => one.textContent === "Close");
   if (!close) throw new Error("no Close button");
