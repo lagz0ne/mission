@@ -84,6 +84,16 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   `dressed`, look.ts `dress`): corners become --radius unless they make a circle, monospace becomes --font-mono, outer
   text gets --font-sans. The theme's surface2 is --background (the ground), not --muted. The bundle stays Paseo's.
   Known: genui's Table is 2px wider than its box (two hairline borders on top), so its right edge is cut; plugin-side.
+- Menu tint (12-14, menu-tint, 334c47e): a project's head in the side menu is primary: name, a faint primary band
+  (bg-primary/5), a 2px primary edge on the left, its count at 60% (`projectHead` in src/chats/menu-groups.tsx).
+- Own daemon (12-14, own-daemon, 0c394cb): with `"daemon": "own"` in the mission config (or MISSION_DAEMON=own) the
+  server links to Mission's own Paseo daemon (`mission daemon`): the listen of `<home>/paseo.pid` (else
+  `unix://<home>/paseo.sock`), with `<home>/local-credential` read at each connect (src/paseo/own.server.ts). Home:
+  MISSION_DAEMON_HOME, the config's daemonHome, else XDG_DATA_HOME's mission-daemon/home, as cmds/mission.ts reads it.
+  Without the word: PASEO_URL as before. This machine has no word yet: the switch is mission/embed's b-switch.
+  Tinker: the client stays one `new DaemonClient` (a transportFactory for the socket): a client built in a ternary
+  makes its subscribe callbacks plain functions. No static `node:` import in bridge.server/own.server: the browser
+  tests import them.
 - Phone feel (258baaa):
   - In a mission's chat, a swipe from the left (the finger goes right) goes back to all missions, and one from the
     right opens the progress panel (`src/chats/swipe.ts`). It moves only the transform, and `style.css` holds
