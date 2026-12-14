@@ -8,6 +8,8 @@ Asked by the human, 2026-12-14: "cleanup mission readme page. The current missio
 but rather another paseo client. So we'll need to show as such. We'll want to also do the research to do embed paseo
 in (so we can go independent from the external paseo), and connect to other paseo by paseo to paseo rather than the
 otherway around. That'll help with the integrity of the work."
+The human, 2026-12-14, later: "how might we instruct the session be opened by mission (via paseo) to have mission as
+the skill to work on (similar to how paseo is introduced to those sessions)".
 The human has not yet agreed to this page.
 
 ## What is there today (checked 2026-12-14)
@@ -32,7 +34,12 @@ The human has not yet agreed to this page.
 3. Research, same file: daemon to daemon. How Paseo's hosts work (pairing link, host:port, ssh), what a remote host's
    agents, workspaces and timelines look like through the local daemon, what is missing, and the trust model (who
    holds which key). Pick, and why it keeps the work's integrity (one source of truth: Mission's own daemon).
-4. The human picks from 2 and 3. Then a plan of legs on this road for the build; the build is its own leg set.
+4. Research, same file: Mission as the skill of the sessions it opens. How Paseo brings its skills (into the skills
+   folders of Claude Code and of other agents) and its MCP tools into each session, and whether a daemon Mission owns
+   can do the same for a mission skill. What Mission does today (the plugin's `agent.open.before` put the lead
+   rules in the system prompt; `mission-hook session-start` brings them back after a compaction; `mission rules`
+   prints them). Compare Claude Code plugins and skills, the AGENTS.md convention, Codex skills. Pick, with trade-offs.
+5. The human picks from 2, 3 and 4. Then a plan of legs on this road for the build; the build is its own leg set.
 
 ## Out
 - Building the embed before the human's pick. A change of the command line output or the ledger format.
