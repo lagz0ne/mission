@@ -68,7 +68,7 @@ function RailMission() {
   return (
     <div
       data-rail-mission
-      className="hidden min-h-0 flex-col items-center gap-2 pt-1 md:group-has-[[data-fold=shut]]/frame:flex xl:group-has-[[data-fold=split]]/frame:flex"
+      className="hidden min-h-0 flex-col items-center gap-2 pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex"
     >
       <span aria-hidden="true" className="h-px w-6 bg-border" />
       <button

@@ -22,7 +22,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { Rail } from "@/shell/rail";
-import { keepChat, lastChatKey, menuKey, setActiveDays } from "@/shell/state";
+import { keepChat, lastChatKey, menuKey, setActiveDays, setMenu } from "@/shell/state";
 
 import "@/style.css";
 
@@ -715,6 +715,52 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
   await expect.poll(() => shows(menu())).toBe(false);
   expect(localStorage.getItem(menuKey)).toBe("auto");
+
+  localStorage.removeItem(menuKey);
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("wide, no pane is squeezed: the chat keeps 30rem, its brief goes under it when both do not fit, and the menu folds or lies over them", async () => {
+  localStorage.removeItem(menuKey);
+  await browser.viewport(1100, 800);
+  const { tab, element, router, close } = await open("/m/mission/app", true);
+  const shows = (node: Element | null | undefined) =>
+    node ? getComputedStyle(node).display !== "none" : false;
+  const menu = () => element.querySelector("[aria-label='Missions menu']");
+  const toggle = () => element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']");
+  const width = (selector: string) => element.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+  const seen = (selector: string) => {
+    const node = element.querySelector(selector);
+    return node ? getComputedStyle(node).visibility !== "hidden" : false;
+  };
+
+  // a lead, 1100 wide: the menu folds by itself, so the chat (30rem at least) and its brief fit side by side
+  await expect.poll(() => shows(element.querySelector("[data-chat-pane]"))).toBe(true);
+  await expect.poll(() => shows(menu())).toBe(false);
+  expect(width("[data-chat-pane]")).toBe(1100 - 48 - 448);
+  expect(width("[data-brief-pane]")).toBe(448);
+  expect(seen("[data-brief-pane]")).toBe(true);
+
+  // the menu opened by hand: the two no longer fit beside it, so the brief lies under the chat, the chat keeps the room
+  await act(async () => toggle()?.click());
+  expect(shows(menu())).toBe(true);
+  expect(width("[data-chat-pane]")).toBe(1100 - 48 - 320);
+  // (it hides after the chat's 200 ms slide: visibility waits its transition)
+  await expect.poll(() => seen("[data-brief-pane]")).toBe(false);
+  expect(element.querySelector("[aria-label='The brief']")?.checkVisibility()).toBe(true);
+
+  // 800 wide, no lead: the menu folds by itself; opened by hand, it lies over the brief instead of squeezing it
+  await browser.viewport(800, 800);
+  await act(async () => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "asks" } }));
+  await act(async () => void tab.run(setMenu, { input: "auto" }));
+  await expect.poll(() => shows(menu())).toBe(false);
+  expect(element.querySelector("[data-rail-mission]")?.checkVisibility()).toBe(true);
+  await act(async () => toggle()?.click());
+  expect(shows(menu())).toBe(true);
+  const over = menu();
+  expect(over ? getComputedStyle(over).position : "").toBe("fixed");
+  expect(width("[data-brief-pane]")).toBe(800 - 48);
 
   localStorage.removeItem(menuKey);
   await close();

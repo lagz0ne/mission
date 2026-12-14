@@ -259,8 +259,9 @@ function ChatPane({ lead }: { lead: string }) {
         "flex min-h-0 min-w-0 flex-1 flex-col",
         // on a phone the chat lies over its brief, and slides aside to rest at the left edge with the brief beside it,
         // as it slides off the menu to the right (swipe.ts slide): transform only, ease-out, 200 ms
-        "max-xl:relative max-xl:z-10 max-xl:bg-background max-xl:transition-transform max-xl:duration-200 max-xl:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-        !shown && "max-xl:-translate-x-[calc(100%-3.5rem)] max-xl:shadow-[1px_0_0_var(--border)]",
+        // (below 58rem of the mission's width: 30rem of chat and the brief's 28rem do not fit side by side)
+        "@max-[58rem]/mission:relative @max-[58rem]/mission:z-10 @max-[58rem]/mission:bg-background @max-[58rem]/mission:transition-transform @max-[58rem]/mission:duration-200 @max-[58rem]/mission:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+        !shown && "@max-[58rem]/mission:-translate-x-[calc(100%-3.5rem)] @max-[58rem]/mission:shadow-[1px_0_0_var(--border)]",
       )}
       onClickCapture={(event) => {
         // aside, a tap on the chat at the edge brings it back, and does nothing else (wide, it is never aside)
@@ -289,10 +290,10 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       aria-label="Brief"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        lead && "xl:w-md xl:flex-none xl:border-l xl:bg-card",
+        lead && "@min-[58rem]/mission:w-md @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card",
         // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
-        lead && "max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:left-14 max-xl:transition-[visibility] max-xl:duration-200",
-        lead && shown && "max-xl:invisible",
+        lead && "@max-[58rem]/mission:absolute @max-[58rem]/mission:inset-y-0 @max-[58rem]/mission:right-0 @max-[58rem]/mission:left-14 @max-[58rem]/mission:transition-[visibility] @max-[58rem]/mission:duration-200",
+        lead && shown && "@max-[58rem]/mission:invisible",
       )}
     >
       <Head project={project} slug={slug} />
@@ -330,7 +331,8 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   return (
     <div
       data-swipe
-      className="relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"
+      // the mission's width, not the window's, says whether the chat and its brief fit side by side (@container)
+      className="@container/mission relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"
       onTouchStart={(event) => {
         // wide, the menu is a column beside the chat: a finger moves nothing aside
         if (!matchMedia("(min-width: 48rem)").matches) swiper.begin(event);
@@ -361,6 +363,19 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
 }
 
 /**
+ * How the menu sits wide, so no pane is squeezed (the human, 12-14: "some min width so even on destkop, the app cannot
+ * be over squeezed"). Shut: folded. Split, a lead's: folded, so its chat and brief fit side by side. Narrow, no lead:
+ * folded below lg, where it would leave the brief less than 30rem. Open by hand: a column from lg; below, it lies over
+ * the screen beside the Rail. The Rail reads `data-fold` to show the mission folded (src/shell/rail.tsx).
+ */
+const folds = {
+  shut: "md:hidden",
+  split: "md:hidden",
+  narrow: "md:max-lg:hidden",
+  open: "md:max-lg:fixed md:max-lg:inset-y-0 md:max-lg:left-12 md:max-lg:z-30 md:max-lg:shadow-lg",
+} as const;
+
+/**
  * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
  * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat (or the bar's
  * menu button) shows it with the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that
@@ -373,6 +388,7 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
   const swiper = useResource(swipe);
   const fold = useData(menu);
   const pick = useRun(setMenu);
+  const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
   const hidden = useData(olderOf({}));
   const wide = useData(older);
 
@@ -383,11 +399,10 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
       data-under
       aria-label="Missions menu"
       // wide, folded when shut, or by itself while a lead's chat and its brief share the width (xl); the Rail reads it
-      data-fold={fold === "auto" ? (lead ? "split" : "open") : fold}
+      data-fold={shape}
       className={cn(
         "invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:static md:w-80 md:shrink-0 md:bg-card",
-        fold === "shut" && "md:hidden",
-        fold === "auto" && lead && "xl:hidden",
+        folds[shape],
       )}
       // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
       // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged). It begins
@@ -518,7 +533,7 @@ export function MissionChat({ project, slug }: Key) {
                   aria-label="The brief"
                   aria-pressed={!shown}
                   title="The brief"
-                  className="xl:hidden"
+                  className="@min-[58rem]/mission:hidden"
                   onClick={() => brief.run({ input: !shown })}
                 >
                   <ScrollText />
