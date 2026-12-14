@@ -78,29 +78,34 @@ function fakeDaemon(listed: object[]) {
   const watchers = new Set<Parameters<Link["observe"]>[2]>();
   const asked: string[] = [];
   const gate = Promise.withResolvers<void>();
+
+  // what the daemon answers, by sub-agent; none: it refuses
+  const timelines: Record<string, () => Promise<object>> = {
+    s1: async () => ({
+      subagentId: "s1",
+      rows: [
+        { seq: 1, timestamp: "t1", item: { type: "user_message", text: "Find the config" } },
+        { seq: 2, timestamp: "t2", item: { type: "assistant_message", text: "Found it." } },
+      ],
+      error: null,
+    }),
+    s3: async () => {
+      await gate.promise;
+      return { subagentId: "s3", rows: [], error: null };
+    },
+  };
+  const answers: Record<string, (args: readonly unknown[]) => Promise<object | undefined>> = {
+    listProviderSubagents: async (args) =>
+      args[0] === "a1" ? { parentAgentId: "a1", subagents: listed, error: null } : undefined,
+    fetchProviderSubagentTimeline: async (args) => timelines[String(args[1])]?.(),
+  };
+
   const side = fakeLink([], false, {
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
-      if (method === "listProviderSubagents" && args[0] === "a1") {
-        return JSON.parse(JSON.stringify({ parentAgentId: "a1", subagents: listed, error: null }));
-      }
-      if (method === "fetchProviderSubagentTimeline" && args[1] === "s3") {
-        await gate.promise;
-        return JSON.parse(JSON.stringify({ subagentId: "s3", rows: [], error: null }));
-      }
-      if (method === "fetchProviderSubagentTimeline" && args[1] === "s1") {
-        return JSON.parse(
-          JSON.stringify({
-            subagentId: "s1",
-            rows: [
-              { seq: 1, timestamp: "t1", item: { type: "user_message", text: "Find the config" } },
-              { seq: 2, timestamp: "t2", item: { type: "assistant_message", text: "Found it." } },
-            ],
-            error: null,
-          }),
-        );
-      }
-      throw new Error(`no ${method} here`);
+      const answer = await answers[method]?.(args);
+      if (answer === undefined) throw new Error(`no ${method} here`);
+      return JSON.parse(JSON.stringify(answer));
     },
     observe: (method, args, listener) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
@@ -109,6 +114,7 @@ function fakeDaemon(listed: object[]) {
       return () => void watchers.delete(listener);
     },
   });
+
   const emit = (payload: object) =>
     watchers.forEach((listener) =>
       listener({
@@ -116,7 +122,8 @@ function fakeDaemon(listed: object[]) {
         message: JSON.parse(JSON.stringify({ type: "agent.provider_subagents.update", payload })),
       }),
     );
-  const fail = (error: string) => watchers.forEach((listener) => listener({ kind: "error", error }));
+  const fail = (error: string) =>
+    watchers.forEach((listener) => listener({ kind: "error", error }));
   return { link: side.link, asked, emit, fail, release: () => gate.resolve() };
 }
 
@@ -317,7 +324,9 @@ test("an older list does not undo a newer change", async () => {
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
-  await expect.poll(() => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length).toBe(2);
+  await expect
+    .poll(() => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length)
+    .toBe(2);
   await expect.poll(() => one.get()?.status).toBe("running");
 
   fake.emit({

@@ -112,7 +112,9 @@ export const keptNewer = operation({
   label: "paseo.subagents.newer",
   run: (
     _,
-    { input: { kept, one } }: Operation.Ctx<{ kept: Subagent | undefined; one: { updatedAt: string } }>,
+    {
+      input: { kept, one },
+    }: Operation.Ctx<{ kept: Subagent | undefined; one: { updatedAt: string } }>,
   ) => kept !== undefined && Date.parse(kept.updatedAt) > Date.parse(one.updatedAt),
 });
 
@@ -169,7 +171,12 @@ export const dropSubagent = operation({
 export const takeSubagent = operation({
   label: "paseo.subagents.take",
   input: z.object({ agent: z.string(), message: z.unknown() }),
-  depends: { entry: subagentEntry, newer: keptNewer, drop: dropSubagent, all: subagents.controller },
+  depends: {
+    entry: subagentEntry,
+    newer: keptNewer,
+    drop: dropSubagent,
+    all: subagents.controller,
+  },
   run: ({ entry, newer, drop, all }, { input: { agent, message } }) => {
     const read = told.safeParse(message);
     if (!read.success) return { kind: "other" } as const;
@@ -262,10 +269,12 @@ export const watchSubagents = resource({
 
     const self = {
       read: () => {
-        reads = reads.then(() => load.run({ input: { agent } })).then(
-          () => undefined,
-          () => undefined,
-        );
+        reads = reads
+          .then(() => load.run({ input: { agent } }))
+          .then(
+            () => undefined,
+            () => undefined,
+          );
       },
 
       // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
@@ -278,7 +287,10 @@ export const watchSubagents = resource({
         try {
           for await (const one of seen) {
             if (one.kind === "error") return;
-            if (one.kind === "snapshot") (tries = 0), self.read();
+            if (one.kind === "snapshot") {
+              tries = 0;
+              self.read();
+            }
             if (one.kind === "update") void take.run({ input: { agent, message: one.message } });
           }
         } finally {
@@ -286,7 +298,11 @@ export const watchSubagents = resource({
         }
       },
 
-      open: () => void self.listen().catch(() => undefined).then(self.lost),
+      open: () =>
+        void self
+          .listen()
+          .catch(() => undefined)
+          .then(self.lost),
 
       // A lost watch (offline, a sleep, a server restart) opens again, at once and then slower, at most every 30 s.
       lost: () => {

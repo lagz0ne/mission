@@ -323,16 +323,16 @@ function Call({ line }: { line: Line }) {
   const View = views[item.detail.type];
   return (
     <details>
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-          <Icon className="size-3.5 shrink-0" />
-          <span className="text-foreground">{item.name}</span>
-          <Subject detail={item.detail} />
-        </summary>
-        <div className="mt-1.5 flex flex-col gap-1.5 pl-5.5">
-          <View detail={item.detail} />
-          {item.status === "failed" ? <Small text={String(item.error)} /> : null}
-        </div>
-      </details>
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <Icon className="size-3.5 shrink-0" />
+        <span className="text-foreground">{item.name}</span>
+        <Subject detail={item.detail} />
+      </summary>
+      <div className="mt-1.5 flex flex-col gap-1.5 pl-5.5">
+        <View detail={item.detail} />
+        {item.status === "failed" ? <Small text={String(item.error)} /> : null}
+      </div>
+    </details>
   );
 }
 

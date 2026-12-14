@@ -101,25 +101,27 @@ test("an Agent call shows its sub-agent's card; Open shows the sub-agent's timel
   );
 
   const card = host.querySelector("[data-subagent=toolu_s1]");
-  expect(card?.textContent).toContain("Config hunt");
-  expect(card?.textContent).toContain("running");
-  expect(card?.textContent).toContain("Explore · Look for the config");
-  expect(card?.textContent).toContain("/wt/config-hunt");
+  if (!card) throw new Error("no card under the call");
+  const text = () => card.textContent;
+  expect(text()).toContain("Config hunt");
+  expect(text()).toContain("running");
+  expect(text()).toContain("Explore · Look for the config");
+  expect(text()).toContain("/wt/config-hunt");
   // the card is not inside the call's folded details: it shows with no tap
-  expect(card?.closest("details")).toBeNull();
+  expect(card.closest("details")).toBeNull();
 
   const open = [...host.querySelectorAll("button")].find((one) => one.textContent === "Open");
   if (!open) throw new Error("no Open button");
   await act(async () => open.click());
-  await expect.poll(() => card?.textContent ?? "").toContain("Found it in app/.");
+  await expect.poll(text).toContain("Found it in app/.");
   // a sub-agent's own Agent call shows as a call, with no card of its own yet
-  expect(card?.textContent).toContain("Agent");
-  expect(card?.querySelectorAll("[data-subagent]")).toHaveLength(0);
+  expect(text()).toContain("Agent");
+  expect(card.querySelectorAll("[data-subagent]")).toHaveLength(0);
 
   const close = [...host.querySelectorAll("button")].find((one) => one.textContent === "Close");
   if (!close) throw new Error("no Close button");
   await act(async () => close.click());
-  await expect.poll(() => card?.textContent ?? "").not.toContain("Found it in app/.");
+  await expect.poll(text).not.toContain("Found it in app/.");
 
   await act(async () => root.unmount());
   host.remove();
