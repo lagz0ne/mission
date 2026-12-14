@@ -8,6 +8,7 @@ import { TopBar } from "@/shell/top-bar";
 
 import { bridge } from "./bridge";
 import { ChangesList } from "./changes-list";
+import { CommitsList } from "./commits-list";
 import type { Workspace } from "./contract";
 import { Heading } from "./screens";
 import { hues, labelSpace } from "./spaces";
@@ -159,6 +160,7 @@ export function MissionSpace({ project, slug }: { project: string; slug: string 
         </p>
         <SpaceFacts space={space} />
         <ChangesList dir={space.dir} />
+        <CommitsList dir={space.dir} />
       </div>
       <FilesLink space={space} />
       <TerminalsLink space={space} />

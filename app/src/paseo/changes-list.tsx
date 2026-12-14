@@ -128,8 +128,8 @@ function FileDiff({ dir, file }: { dir: string; file: ChangedFile }) {
   );
 }
 
-/** A file's diff, line by line; none when Paseo gives none (too large, or not text). */
-function DiffLines({ file }: { file: ChangedFile }) {
+/** A file's diff, line by line; none when Paseo gives none (too large, or not text). A commit's file shows it too. */
+export function DiffLines({ file }: { file: ChangedFile }) {
   if (file.status !== "ok") {
     return (
       <p className="pb-2 text-xs text-muted-foreground">

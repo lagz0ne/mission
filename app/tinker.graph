@@ -93,6 +93,11 @@ paseo.chat.stop exits{done,failed} faults{decode,encode,failed,invalid,link,miss
 paseo.chat.tune exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.unattach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{?? .filter} own{0} depth{1} reach{0} weight{0}
 paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{} tree{.find(|| &&) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{4} depth{3} reach{4} weight{21}
+paseo.commits.file exits{closed,failed,read,refused} faults{} reads{paseo.commits.open.get} writes{paseo.commits.open.set} calls{paseo.commits.file.read} uses{} tree{if(.filter) paseo.commits.file.read} own{1} depth{2} reach{2} weight{4}
+paseo.commits.file.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.commits.diffs.delete,paseo.commits.diffs.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if &&(?? .flatMap)} own{3} depth{1} reach{1} weight{3}
+paseo.commits.fold exits{failed,folded,read,refused} faults{} reads{paseo.commits.shown.get} writes{paseo.commits.shown.set} calls{paseo.commits.read} uses{} tree{.filter ?: if paseo.commits.read} own{2} depth{1} reach{2} weight{4}
+paseo.commits.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.commits.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if .map ??} own{2} depth{1} reach{1} weight{2}
+paseo.commits.toggle exits{closed,opened} faults{} reads{paseo.commits.open.get} writes{paseo.commits.open.set} calls{} uses{} tree{?:(.filter) ?:} own{2} depth{2} reach{0} weight{2}
 paseo.composer.commands exits{commands} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get,paseo.plugins.running.get} writes{paseo.composer.offer.set} calls{paseo.chat.slashes.load} uses{} tree{paseo.chat.slashes.load ?? .map .flatMap(.flatMap(?:)) .filter .sort ??} own{3} depth{3} reach{2} weight{7}
 paseo.composer.files exits{failed,files,stale} faults{} reads{paseo.composer.offer.get,paseo.composer.seen.get} writes{paseo.composer.offer.set} calls{paseo.composer.files.read} uses{} tree{?? paseo.composer.files.read if if} own{2} depth{2} reach{2} weight{6}
 paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.composer.seen.get} writes{paseo.composer.seen.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if .map(?:)} own{4} depth{2} reach{1} weight{4}
@@ -270,6 +275,11 @@ view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/chat-screen.tsx#Steps reads{?} runs{}
 view src/paseo/chat-screen.tsx#SubagentSheet reads{paseo.subagents.panel.get} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
+view src/paseo/commits-list.tsx#CommitDiffShown reads{paseo.commits.diffs.of} runs{}
+view src/paseo/commits-list.tsx#CommitFileRow reads{paseo.commits.open.get} runs{paseo.commits.file}
+view src/paseo/commits-list.tsx#CommitRow reads{paseo.commits.open.get} runs{paseo.commits.toggle}
+view src/paseo/commits-list.tsx#CommitsList reads{paseo.commits.shown.get} runs{paseo.commits.fold}
+view src/paseo/commits-list.tsx#CommitsShown reads{paseo.commits.of} runs{}
 view src/paseo/composer.tsx#Act reads{paseo.agents.get} runs{paseo.chat.stop}
 view src/paseo/composer.tsx#AddPicture reads{} runs{paseo.chat.attach}
 view src/paseo/composer.tsx#AgentSettings reads{paseo.agents.get} runs{paseo.chat.models.load}
@@ -392,4 +402,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{1854}
-outside tests files{104} lines{16816}
+outside tests files{105} lines{16966}
