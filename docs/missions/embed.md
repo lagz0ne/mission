@@ -10,7 +10,7 @@ in (so we can go independent from the external paseo), and connect to other pase
 otherway around. That'll help with the integrity of the work."
 The human, 2026-12-14, later: "how might we instruct the session be opened by mission (via paseo) to have mission as
 the skill to work on (similar to how paseo is introduced to those sessions)".
-The human has not yet agreed to this page.
+Agreed by the human, 2026-12-14: "Page: yes as written."
 
 ## What is there today (checked 2026-12-14)
 - `README.md` and `OVERVIEW.md` still say "as a Paseo plugin": install with `paseo plugin install`, agent tools
