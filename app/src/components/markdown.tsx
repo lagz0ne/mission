@@ -14,7 +14,10 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
+import type { RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 import { memo } from "react";
 import ReactMarkdown, {
   defaultUrlTransform,
@@ -89,18 +92,35 @@ const Block = memo(function Block({ text }: { text: string }) {
   );
 });
 
+/** The splitter's parse, with the extensions remark-gfm gives the renderer: a table or a footnote is one block. */
+const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
+
 /**
  * Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. It draws block by
  * block, as the Vercel AI SDK's memoised markdown does with marked's lexer: the blocks are the parser's own top-level
- * blocks (mdast-util-from-markdown, the parser react-markdown runs), so a fence, a loose list or an html block is one
- * block, and while a reply streams only its last block draws again. A text that defines links or footnotes by name
- * draws whole, since a block alone would lose them.
+ * blocks (mdast-util-from-markdown with GFM, as react-markdown and remark-gfm parse), each from the start of its first
+ * line, so a fence, a loose list or an html block is one block, and while a reply streams only its last block draws
+ * again. A text that defines links or footnotes by name, at any depth, draws whole, since a block alone would lose them.
  */
 export function Markdown({ children }: { children: string }) {
-  const nodes = fromMarkdown(children).children;
-  const whole = nodes.some((node) => node.type === "definition");
-  const starts = whole ? [0] : nodes.map((node) => node.position?.start.offset ?? 0);
-  const blocks = starts.map((start, at) => children.slice(at ? start : 0, starts[at + 1]));
+  const tree = fromMarkdown(children, parse);
+  let level: RootContent[] = tree.children;
+  let named = false;
+  while (level.length) {
+    named ||= level.some(
+      (node) => node.type === "definition" || node.type === "footnoteDefinition",
+    );
+    level = level.flatMap((node): RootContent[] => ("children" in node ? node.children : []));
+  }
+
+  // each block from the start of its first line: a fence indented by a space or three keeps its indent
+  const starts = named
+    ? [0]
+    : tree.children.map(
+        (node) => (node.position?.start.offset ?? 0) - (node.position?.start.column ?? 1) + 1,
+      );
+  starts[0] = 0;
+  const blocks = starts.map((start, at) => children.slice(start, starts[at + 1]));
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
       {blocks.map((text, at) => (

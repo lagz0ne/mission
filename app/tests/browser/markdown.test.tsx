@@ -50,6 +50,38 @@ test("a loose list stays one list, and an ordered one counts on", async () => {
   await ordered.close();
 });
 
+test("a fence indented by two spaces keeps its indent", async () => {
+  const page = await drawn("para\n\n  ```js\n  a\n  ```\n\nend");
+  expect(page.host.querySelector("pre code")?.textContent).toBe("a\n");
+  await page.close();
+});
+
+test("a link defined by name inside a quote still links", async () => {
+  const page = await drawn("> [a]: https://example.com/a\n\nSee [the link][a].");
+  expect(page.host.querySelector("a")?.getAttribute("href")).toBe("https://example.com/a");
+  await page.close();
+});
+
+test("a reply drawn chunk by chunk ends as the whole reply drawn at once", async () => {
+  const text =
+    "# Title\n\nOne **bold** line.\n\n- a\n\n- b\n\n  more of b\n\n1. one\n\n1. two\n\n" +
+    "````md\n```ts\nx\n```\n\ninside\n````\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nThe end.";
+  const once = await drawn(text);
+  const whole = once.host.innerHTML;
+  await once.close();
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  for (let at = 5; at < text.length + 5; at += 5) {
+    await act(async () => root.render(<Markdown>{text.slice(0, at)}</Markdown>));
+  }
+
+  expect(host.innerHTML).toBe(whole);
+  await act(async () => root.unmount());
+  host.remove();
+});
+
 test("paragraphs and a code block draw as written", async () => {
   const page = await drawn("One **bold**.\n\n```ts\nconst b = 2;\n```\n\nTwo.");
   expect([...page.host.querySelectorAll("p")].map((one) => one.textContent)).toEqual([
