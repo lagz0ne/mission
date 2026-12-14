@@ -13,28 +13,29 @@ check and a cross-review, one commit per bug. The human picks the order and says
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
 
 ## In flight
-In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shipped: b-create c935950 (live 2026.12.14-0812;
-dialog shuts and opens the mission). Its CLI first-line commit 7d1da98 is held on branch worktree-agent-a0fe6acc980d04cf8
-(ask-create-line). Worktree subagents, each returns branch commits, unpushed:
-- aca5a566: b-recents, b-switch-anim. Rebased onto main; fixing the cross-review (keepRecent skipped on hover-then-click).
-- a2dc952d: b-detail, b-ask-chat, b-long-entry, b-row-admin. Fixing the cross-review (ask bar re-ask, row-menu retire).
-  Not rebased: mission/app is landing a lead-lost fix in mission-chat.tsx, row-menu.tsx, life.tsx, asks-screen.tsx,
-  lifecycle.test.tsx (freed to it 08:15); rebase onto that, keep its closed-filter change, tell mission/app when
-  b-detail ships (it then fixes docs/handoff/app.md:122,387).
-- a2581c6c: b-subagents (data plus the card under its Agent call; not chat-screen.tsx or mission-chat.tsx).
-hq-ejz closed (unit waits for the bridge; 143 is success).
+In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shipped and live:
+- c935950 b-create (dialog shuts and opens the mission), build 2026.12.14-0812.
+- 558f4a2 b-recents, b-switch-anim, build 2026.12.14-0856.
+- 0b427c2 b-detail, b-ask-chat, b-long-entry, b-row-admin, build 2026.12.14-0905.
+- 6ed5551 b-subagents (data, card under the Agent call, count), build 2026.12.14-0911.
+Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
+Worktree subagents running (each returns branch commits, unpushed):
+- b-create-menu: the create dialog waits until the mission is on the board and shows each real step, then opens it.
+- b-subagents-ui: the list over the composer linking to the cards, a side panel with the live timeline, 3 review nits.
+Next leg: b-detail-follow (review nits: test route mirrors showMission, The brief guards the location, a stale
+comment), after mission/app's menu groups land in mission-chat.tsx, row-menu.tsx and cmds/browser.tsx.
 
 ## Next steps
-1. When a subagent returns: rebase onto main (tinker.graph: merge, then regenerate), one full app check through offload
-   with --write (pull graph and effects back), a fresh Fable cross-review, commit, push, build in the clean worktree
-   (pull app/dist-new), move app/dist to the old-dists folder, rename dist-new to dist, restart, check the build stamp.
-2. Close each b-*.fix stream; its check needs the install and no --host (b-create.fix timed out in the offload line).
-3. b-subagents-ui: the list over the composer, after a2dc952d ships.
-4. Next round: run the baseline again and read the hosted app's log.
+1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
+   of `tinker check --write` plus the build (pull graph, effects and app/dist-new; pin --host vibea2, vibea flakes on
+   browser hook timeouts), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
+   rename dist-new to dist, restart, read the build stamp.
+2. Next round: run the baseline again and read the hosted app's log.
 
 ## Waiting on the human
-- ask-create-line (asked 08:14): a just-made mission on the menu before its lead writes. Pick A (app-only).
-- Small picks taken, the human may overrule: recents only while the menu is folded; a lead's foot says works/waits.
+- none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
+- Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
+  starts or has an error; a failed menu command shows a line at the menu's foot, not a toast.
 
 ## Traps
 - codex has no login here: cross-review with a fresh Fable agent.
@@ -44,6 +45,11 @@ hq-ejz closed (unit waits for the bridge; 143 is success).
 - offload installs only the root bun.lock: app commands need `cd app && bun install --frozen-lockfile && ...`.
 - work/perf (12-14): subagents run only single test files through offload; the lead runs the full check once per
   change. Building from the shared checkout would ship other leads' uncommitted lines: build in a clean worktree.
+- The shared checkout's main may not fast-forward when another lead has uncommitted lines in a file you change:
+  push from the worktree (`git push origin <sha>:main`) and tell that lead.
+- A stream's check is set at open; `mission log --check` refused a check that passes now. Write checks that run fast at
+  close (offload browser checks time out in its line).
+- A dist built before another lead's push rolls back their change: rebuild after every rebase before you deploy.
 - offload has 1 slot on each host; four runs at once wait in line. Do not pin --host for tests: vibea2-only runs queue while vibea sits free.
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
 
