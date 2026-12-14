@@ -19,6 +19,7 @@ import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
 import { Picture } from "@/components/picture";
+import { Fence } from "@/components/road-fence";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -68,7 +69,8 @@ export function Markdown({ children }: { children: string }) {
             ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
             : defaultUrlTransform(url)
         }
-        components={{ img: Picture }}
+        // a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code
+        components={{ img: Picture, pre: Fence }}
       >
         {children}
       </ReactMarkdown>
