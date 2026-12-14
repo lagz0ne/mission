@@ -823,6 +823,48 @@ test("the brief in three groups: Blockers, In progress (now first, then not yet 
   await close();
 });
 
+test("the brief draws legs under a leg on a branch under it: their parent's tally, what a leg waits on; a leg whose parent is in another group names it", async () => {
+  const { element, write, close } = await open("/m/mission/wide");
+  write.set(
+    mission(
+      "wide",
+      [
+        { ...leg("p0", "done"), under: "p" },
+        leg("p", "now"),
+        { ...leg("p1", "now"), under: "p" },
+        { ...leg("p2", "next"), under: "p", waits: ["p1", "q"] },
+        leg("q", "next"),
+      ],
+      "2026-12-11T13:00:00Z",
+      "going",
+    ),
+  );
+  const find = (selector: string) => element.querySelector(`[data-brief] ${selector}`);
+  const rows = (group: string) =>
+    [...element.querySelectorAll(`[data-brief] [data-group='${group}'] [data-leg]`)].map((one) => [
+      one.getAttribute("data-leg"),
+      one.hasAttribute("data-branch"),
+    ]);
+  await expect.poll(() => find("[data-leg='p']")?.textContent, { timeout: 10_000 }).toContain("p text");
+
+  // the legs under p follow it on a branch; the trunk goes on after them
+  expect(rows("progress")).toEqual([
+    ["p", false],
+    ["p1", true],
+    ["p2", true],
+    ["q", false],
+  ]);
+  expect(find("[data-leg='p'] [data-tally]")?.textContent).toBe("1 of 3");
+  expect(find("[data-leg='p2'] [data-waits]")?.textContent).toBe("⊘ p1, q");
+  expect(find("[data-leg='q'] [data-tally]")).toBeNull();
+
+  // done, p0 is with the finished legs, far from p: it names its parent
+  expect(rows("finished")).toEqual([["p0", false]]);
+  expect(find("[data-leg='p0'] [data-under]")?.textContent).toBe("↳ p");
+
+  await close();
+});
+
 test("wide, a lead's brief folds to the right: a strip at the edge, its progress upright, faintly in the primary; a tap opens it", async () => {
   localStorage.removeItem(briefKey);
   await browser.viewport(1440, 900);

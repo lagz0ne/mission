@@ -147,21 +147,41 @@ function Road({ project, slug }: Key) {
   ];
   return (
     <section aria-label="Road" className="flex flex-col gap-5 pt-5">
-      <RoadGroup name="progress" title="In progress" legs={moving} keep={moving.length} />
+      <RoadGroup name="progress" title="In progress" legs={moving} all={legs} keep={moving.length} />
       <RoadGroup
         name="finished"
         title="Finished"
         legs={legs.filter((leg) => leg.state === "done")}
+        all={legs}
         keep={3}
       />
     </section>
   );
 }
 
-/** One group of the road, its name and count over its lines; all but the last `keep` fold into one line. None: no group. */
-function RoadGroup({ name, title, legs, keep }: { name: string; title: string; legs: Leg[]; keep: number }) {
-  if (legs.length === 0) return null;
+/**
+ * One group of the road, its name and count over its lines; all but the last `keep` fold into one line. None: no group.
+ * The legs under a leg (mission/depth, 12-14: `--under`) follow it on a branch, when it is in the same group.
+ */
+function RoadGroup({
+  name,
+  title,
+  legs: group,
+  all,
+  keep,
+}: {
+  name: string;
+  title: string;
+  legs: Leg[];
+  all: Leg[];
+  keep: number;
+}) {
+  if (group.length === 0) return null;
 
+  const here = new Set(group.map((one) => one.leg));
+  const legs = group
+    .filter((one) => !one.under || !here.has(one.under))
+    .flatMap((one) => [one, ...group.filter((under) => under.under === one.leg)]);
   const cut = Math.max(0, legs.length - keep);
   return (
     <div data-group={name}>
@@ -183,36 +203,73 @@ function RoadGroup({ name, title, legs, keep }: { name: string; title: string; l
               </summary>
               <ol>
                 {legs.slice(0, cut).map((leg) => (
-                  <RoadLeg key={leg.leg} leg={leg} />
+                  <RoadLeg key={leg.leg} leg={leg} all={all} branch={here.has(leg.under ?? "")} />
                 ))}
               </ol>
             </details>
           </li>
         ) : null}
         {legs.slice(cut).map((leg) => (
-          <RoadLeg key={leg.leg} leg={leg} />
+          <RoadLeg key={leg.leg} leg={leg} all={all} branch={here.has(leg.under ?? "")} />
         ))}
       </ol>
     </div>
   );
 }
 
-/** One leg in one line: its state, its name, its text cut to the line (whole at a tap), and how long ago. */
-function RoadLeg({ leg }: { leg: Leg }) {
+/**
+ * What a leg's line adds after its text (mission/depth, 12-14, as `mission road` prints it): a parent's tally of its legs
+ * done, what a leg waits on while it is not done, and the parent of a leg drawn away from it (in another group).
+ */
+function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }) {
+  const under = all.filter((one) => one.under === leg.leg);
+  const done = under.filter((one) => one.state === "done").length;
+  const waits = leg.state === "done" ? [] : (leg.waits ?? []);
+  return (
+    <>
+      {leg.under && !branch ? (
+        <span data-under={leg.under} className="shrink-0 font-mono text-xs text-muted-foreground">
+          ↳ {leg.under}
+        </span>
+      ) : null}
+      {under.length ? (
+        <span data-tally className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+          {done} of {under.length}
+        </span>
+      ) : null}
+      {waits.length ? (
+        <span data-waits className="max-w-32 shrink-0 truncate font-mono text-xs text-muted-foreground">
+          ⊘ {waits.join(", ")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * One leg in one line: its state, its name, its text cut to the line (whole at a tap), and how long ago. A leg under the
+ * leg above draws on a branch: a rail down from its parent's icon, its own icon a step in, its text on the same column.
+ */
+function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }) {
   const now = leg.state === "now";
   return (
-    <li data-leg={leg.leg} data-state={leg.state}>
+    <li
+      data-leg={leg.leg}
+      data-state={leg.state}
+      data-branch={branch ? "" : undefined}
+      className="relative data-branch:before:absolute data-branch:before:inset-y-0 data-branch:before:left-[1.9375rem] data-branch:before:w-px data-branch:before:bg-border max-sm:data-branch:before:left-[1.4375rem]"
+    >
       <details className="group/leg">
         <summary
           className={cn(
-            "flex cursor-pointer list-none items-baseline gap-2.5 px-6 py-1.5 hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden",
+            "flex cursor-pointer list-none items-baseline gap-2.5 px-6 py-1.5 hover:bg-muted max-sm:px-4 in-data-branch:pl-11 max-sm:in-data-branch:pl-9 [&::-webkit-details-marker]:hidden",
             now && "bg-muted/60",
           )}
         >
           <LegIcon state={leg.state} className="size-3.5 self-center" />
           <span
             className={cn(
-              "w-24 shrink-0 truncate font-mono text-xs",
+              "w-24 shrink-0 truncate font-mono text-xs in-data-branch:w-19",
               now ? "font-medium text-foreground" : "text-muted-foreground",
             )}
           >
@@ -226,6 +283,7 @@ function RoadLeg({ leg }: { leg: Leg }) {
           >
             {leg.text}
           </span>
+          <LegMarks leg={leg} all={all} branch={branch} />
           {now ? (
             <span className="shrink-0 font-mono text-xs text-leg-now">now</span>
           ) : (

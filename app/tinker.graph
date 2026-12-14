@@ -265,4 +265,4 @@ hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptTheme} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{12} lines{779}
-outside tests files{77} lines{10779}
+outside tests files{77} lines{10815}
