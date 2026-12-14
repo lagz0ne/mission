@@ -111,11 +111,12 @@ export const loadSubagents = operation({
     if (answer.kind === "failed") return answer;
 
     const read = listed.safeParse(answer.value);
-    if (!read.success)
+    if (!read.success) {
       return {
         kind: "failed",
         error: "Paseo listed sub-agents in a shape Mission does not read",
       } as const;
+    }
 
     const kept = new Set(read.data.subagents.map((one) => one.id));
     for (const gone of all.where({ agent }).get()) {
