@@ -17,9 +17,10 @@ import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
+import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { Rail } from "@/shell/rail";
-import { menuKey, recentKey } from "@/shell/state";
+import { lastChatKey, menuKey, recentKey } from "@/shell/state";
 
 import "@/style.css";
 
@@ -36,13 +37,13 @@ const mission = (slug: string, retired = ""): Mission => ({
   retired,
 });
 
-/** A tab on a server with missions a to d, the menu folded (its data-fold), the Rail beside it, on `path`. */
+/** A tab on a server with missions a to g, the menu folded (its data-fold), the Rail beside it, on `path`. */
 const open = async (path: string) => {
   const server = await createScope({
     capsules: [board.live({ serve: true }), memory.server({ services: [board.live] })],
   }).ready;
   const write = server.controller(missions);
-  for (const slug of ["a", "b", "c", "d"]) write.set(mission(slug));
+  for (const slug of ["a", "b", "c", "d", "e", "f", "g"]) write.set(mission(slug));
 
   const frame = shell({ store: localStorage });
   const tab = await createScope({
@@ -103,7 +104,7 @@ const keys = (element: HTMLElement) =>
         `${one.dataset.recent}${one.getAttribute("aria-current") === "page" ? " (here)" : ""}`,
     );
 
-test("the Rail keeps the three missions opened last, the latest first, no twice; after a reload it shows those", async () => {
+test("the Rail shows the three missions opened last, the latest first, no twice; after a reload it shows those", async () => {
   localStorage.removeItem(recentKey);
   localStorage.removeItem(menuKey);
   await browser.viewport(1440, 900);
@@ -114,25 +115,25 @@ test("the Rail keeps the three missions opened last, the latest first, no twice;
   expect(await keep("a")).toEqual([{ project: "demo", slug: "a" }]);
   await keep("b");
   await keep("c");
-  expect(await keep("d")).toEqual([
-    { project: "demo", slug: "d" },
-    { project: "demo", slug: "c" },
-    { project: "demo", slug: "b" },
-  ]);
-  // b again: to the front, not twice, and a stays out
+  // b again: to the front, not twice
+  await keep("d");
   const kept = await keep("b");
-  expect(kept).toEqual([
+  expect(kept.slice(0, 3)).toEqual([
     { project: "demo", slug: "b" },
     { project: "demo", slug: "d" },
     { project: "demo", slug: "c" },
   ]);
   expect(first.tab.resolve(first.frame.recents).get()).toEqual(kept);
+  // the tab keeps a few more than the Rail draws, so a retired one leaves no gap; six at most
+  for (const slug of ["e", "f", "g"]) await keep(slug);
+  expect((await keep("b")).map((one) => one.slug)).toEqual(["b", "g", "f", "e", "d", "c"]);
   await first.close();
 
-  // a reload: the start reads them back, and the Rail draws exactly those, the one on screen marked
+  // a reload: the start reads them back, and the Rail draws the three latest, the one on screen marked
+  localStorage.setItem(recentKey, JSON.stringify(kept));
   const again = await open("/m/demo/b");
-  expect(again.tab.resolve(again.frame.recents).get()).toEqual(kept);
   expect(await again.tab.run(again.frame.keptRecents)).toEqual(kept);
+  expect(again.tab.resolve(again.frame.recents).get()).toEqual(kept);
   await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/d", "demo/c"]);
 
   // each other key goes to its mission; the one on screen opens the menu, as before
@@ -143,11 +144,12 @@ test("the Rail keeps the three missions opened last, the latest first, no twice;
   // the keys stand upright, as the mission's key did
   expect(link instanceof HTMLElement ? getComputedStyle(link).writingMode : "").toBe("vertical-rl");
 
-  // a retired mission drops from the Rail when drawn; so does one the board no longer has
+  // a retired mission drops from the Rail when drawn, and the next one kept takes its place; so for one the board
+  // no longer has
   await act(async () => again.write.set(mission("c", "2026-12-12T00:00:00Z")));
-  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/d"]);
+  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/d", "demo/a"]);
   await act(async () => again.write.delete({ project: "demo", slug: "d" }));
-  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)"]);
+  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/a"]);
   await again.close();
 
   localStorage.removeItem(recentKey);
@@ -160,4 +162,45 @@ test("kept recents the tab cannot read start empty", async () => {
   expect(await tab.run(frame.keptRecents)).toEqual([]);
   await close();
   localStorage.removeItem(recentKey);
+});
+
+test("a mission opened after its link was pointed at counts: the app's routes keep it, and the chat the tab opens on", async () => {
+  localStorage.removeItem(recentKey);
+  localStorage.removeItem(lastChatKey);
+  const frame = shell({ store: localStorage });
+  const starting = createScope({ capsules: [exits({ store: localStorage }), frame] });
+  const tab = await starting.ready;
+  const history = createMemoryHistory({ initialEntries: ["/m/demo/a"] });
+  const router = createRouter({ routeTree, history, context: { scope: starting } });
+  await router.load();
+  await expect
+    .poll(() => tab.resolve(frame.recents).get())
+    .toEqual([{ project: "demo", slug: "a" }]);
+
+  // a link pointed at (the app preloads on intent), then clicked: the preloaded match shows, and still counts
+  await router.preloadRoute({ to: "/m/$project/$slug", params: { project: "demo", slug: "b" } });
+  expect(tab.resolve(frame.recents).get()).toEqual([{ project: "demo", slug: "a" }]);
+  history.push("/m/demo/b");
+  await router.load();
+  await expect
+    .poll(() => tab.resolve(frame.recents).get())
+    .toEqual([
+      { project: "demo", slug: "b" },
+      { project: "demo", slug: "a" },
+    ]);
+  expect(localStorage.getItem(lastChatKey)).toBe("/m/demo/b");
+
+  // an agent's chat the same way: the tab opens on it next, and it is no recent mission
+  await router.preloadRoute({ to: "/agents/$agent", params: { agent: "a1" } });
+  history.push("/agents/a1");
+  await router.load();
+  await expect.poll(() => localStorage.getItem(lastChatKey)).toBe("/agents/a1");
+  expect(tab.resolve(frame.recents).get()).toEqual([
+    { project: "demo", slug: "b" },
+    { project: "demo", slug: "a" },
+  ]);
+
+  await tab.close();
+  localStorage.removeItem(recentKey);
+  localStorage.removeItem(lastChatKey);
 });

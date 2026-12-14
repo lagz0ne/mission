@@ -66,14 +66,8 @@ function KeyName({ project, slug }: MissionKey) {
   );
 }
 
-/**
- * A recent mission, not the one on screen: its key, upright, a link to it. A mission retired, or one the board no
- * longer has, is not drawn.
- */
+/** A recent mission, not the one on screen: its key, upright, a link to it. */
 function RecentKey({ project, slug }: MissionKey) {
-  const mission = useData(board.live.missions.of({ project, slug }));
-  if (!mission || mission.retired) return null;
-
   return (
     <Tip label={`${project}/${slug}`} side="right">
       <Link
@@ -92,17 +86,26 @@ function RecentKey({ project, slug }: MissionKey) {
 /**
  * The recent missions, while the menu is folded (the human, 12-14: the folded mission's title "turned to vertical and
  * taking a space on the sidebar, under the mission toggle icon with a splitter"; then "we actually should keep up to 3
- * recents"): the one on screen first, marked, a tap opens the menu; then the others opened last (src/shell/state.ts,
- * recents), each a link to its mission. The menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx):
+ * recents"): the one on screen first, marked, a tap opens the menu; then the two others opened last (src/shell/state.ts,
+ * recents) that the board has and that are not retired, each a link to its mission. The menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx):
  * shut, or auto beside a lead's chat when wide.
  */
 function RailMission() {
   const { project, slug } = useParams({ strict: false });
   const fold = useRun(setMenu);
   const kept = useData(recents);
+  const live = useData(board.live.missions.where({}));
   if (!project || !slug) return null;
 
-  const others = kept.filter((one) => one.project !== project || one.slug !== slug).slice(0, 2);
+  const shown = new Set(
+    live.filter((one) => !one.retired).map((one) => `${one.project}/${one.slug}`),
+  );
+  const others = kept
+    .filter(
+      (one) =>
+        (one.project !== project || one.slug !== slug) && shown.has(`${one.project}/${one.slug}`),
+    )
+    .slice(0, 2);
   return (
     <div
       data-rail-mission

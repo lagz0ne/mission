@@ -74,12 +74,13 @@ const index = createRoute({
 const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
-  loader: ({ context, location, params, preload }) => {
-    if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
-    // the Rail's recent missions: this one to the front (src/shell/rail.tsx)
-    if (!preload) void context.scope.run(shell.keepRecent, { input: params });
-    // a mission with a lead opens on its chat, the brief a swipe beside it (with none, the brief alone)
-    if (!preload) void context.scope.run(shell.setChat, { input: true });
+  // Shown (entered, or another mission on the same route), not when its loader runs: a link pointed at preloads it,
+  // and the click shows that match without running the loader again (shell.showMission).
+  onEnter: ({ context, params, pathname }) =>
+    void context.scope.run(shell.showMission, { input: { ...params, path: pathname } }),
+  onStay: ({ context, params, pathname }) =>
+    void context.scope.run(shell.showMission, { input: { ...params, path: pathname } }),
+  loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
@@ -125,9 +126,11 @@ const archived = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: "/agents/$agent",
+  // Shown, it is the chat the tab opens on next: kept as it shows, not by its loader (a preloaded match skips it).
+  onEnter: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
+  onStay: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
   // Pointed at or touched, the chat reads ahead what its box shows (src/paseo/warm.ts).
-  loader: ({ context, location, params, preload }) => {
-    if (!preload) void context.scope.run(shell.keepChat, { input: location.pathname });
+  loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) =>
         context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),

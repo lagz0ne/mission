@@ -324,10 +324,10 @@ export const recents = data<MissionKey[]>({ label: "shell.recents", initial: [] 
 /** Where the tab keeps the recent missions: a JSON list of keys. */
 export const recentKey = "mission.recent";
 
-/** How many recent missions the Rail keeps. */
-const recentCap = 3;
+/** How many recent missions the tab keeps: a few more than the Rail draws (3), so a retired one leaves no gap. */
+const recentCap = 6;
 
-/** A mission opened goes to the front of the recents, not twice; the fourth drops off. The tab keeps them. */
+/** A mission opened goes to the front of the recents, not twice; the seventh drops off. The tab keeps them. */
 export const keepRecent = operation({
   label: "shell.keepRecent",
   input: missionKey,
@@ -400,6 +400,26 @@ export const setChat = operation({
   run: ({ chat }, { input }) => {
     chat.set(input);
     return input;
+  },
+});
+
+/**
+ * A mission's screen shown (src/routes.tsx, as its route is entered or moves to another mission): the chat the tab
+ * opens on next, this mission to the front of the recents, and its chat before its brief (with no lead, the brief
+ * alone). Answers the recents.
+ */
+export const showMission = operation({
+  label: "shell.showMission",
+  input: z.object({
+    project: z.string().check(z.minLength(1)),
+    slug: z.string().check(z.minLength(1)),
+    path: z.string(),
+  }),
+  depends: { keepChat, keepRecent, setChat },
+  run: async ({ keepChat, keepRecent, setChat }, { input }) => {
+    await keepChat.run({ input: input.path });
+    await setChat.run({ input: true });
+    return keepRecent.run({ input: { project: input.project, slug: input.slug } });
   },
 });
 
