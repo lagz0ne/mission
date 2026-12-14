@@ -186,18 +186,24 @@ if (!shellText) fails.push("an open of another page with no shell kept no shell"
 if (shellText.includes("data-offline-what")) fails.push("the offline page was kept as the shell");
 
 // With no shell kept, an open whose answer is an error (a 404 here) while "/" is fine keeps the shell all the same.
-// The offline page's timer fetches "/" and reloads, which keeps the shell too: the shell is dropped from the app
-// itself (no timer), once its own open has kept it, and is seen gone right before the open.
+// The offline page's timer fetches "/" and reloads, which keeps the shell too. So a marker page (no script, no timer)
+// stands as the shell; its open shows it, and the worker's revalidate puts the real shell over it. Once the marker is
+// gone (that put is done, so it cannot race the delete), the shell is dropped and seen gone right before the open.
+const marker = "<!doctype html><title>check-sw marker</title>";
+await page.evaluate(
+  `caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.put('/', new Response(${JSON.stringify(marker)}, { headers: { "content-type": "text/html" } }))))))`,
+);
 await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
 
-let keptBefore = false;
+const shellNow = "caches.match('/').then((kept) => (kept ? kept.text() : ''))";
+let keptNew = false;
 
-for (const end = Date.now() + 10000; !keptBefore && Date.now() < end; await Bun.sleep(250)) {
-  keptBefore = await page
-    .evaluate("caches.match('/').then(Boolean)")
-    .then(Boolean)
-    .catch(() => false);
+for (const end = Date.now() + 10000; !keptNew && Date.now() < end; await Bun.sleep(250)) {
+  const text = await page.evaluate(shellNow).then(String).catch(() => "");
+  keptNew = text !== "" && text !== marker;
 }
+
+if (!keptNew) fails.push("the marker's open before the 404 step kept no new shell");
 
 await page.evaluate("caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.delete('/')))))");
 await Bun.sleep(500);
