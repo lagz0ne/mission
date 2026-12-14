@@ -230,7 +230,11 @@ function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean 
   return (
     <>
       {leg.under && !branch ? (
-        <span data-under={leg.under} className="shrink-0 font-mono text-xs text-muted-foreground">
+        <span
+          data-under={leg.under}
+          title={leg.under}
+          className="max-w-24 min-w-8 shrink truncate font-mono text-xs text-muted-foreground"
+        >
           ↳ {leg.under}
         </span>
       ) : null}
@@ -240,7 +244,11 @@ function LegMarks({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean 
         </span>
       ) : null}
       {waits.length ? (
-        <span data-waits className="max-w-32 shrink-0 truncate font-mono text-xs text-muted-foreground">
+        <span
+          data-waits
+          title={waits.join(", ")}
+          className="max-w-32 min-w-8 shrink truncate font-mono text-xs text-muted-foreground"
+        >
           ⊘ {waits.join(", ")}
         </span>
       ) : null}
@@ -270,6 +278,7 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
         >
           <LegIcon state={leg.state} className="size-3.5 self-center" />
           <span
+            title={leg.leg}
             className={cn(
               "w-24 shrink-0 truncate font-mono text-xs in-data-branch:w-19",
               now ? "font-medium text-foreground" : "text-muted-foreground",
@@ -278,8 +287,9 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
             {leg.leg}
           </span>
           <span
+            data-leg-text
             className={cn(
-              "min-w-0 flex-1 truncate text-sm group-open/leg:whitespace-normal",
+              "min-w-16 flex-1 truncate text-sm group-open/leg:whitespace-normal group-open/leg:wrap-anywhere",
               leg.state === "next" && "text-muted-foreground",
             )}
           >

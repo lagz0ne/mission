@@ -91,3 +91,46 @@ test("a lead: the foot is Stop and Retire; Stop stops a running turn, and is off
 
   await close();
 });
+
+test("a long leg breaks no line: its marks cut short, its text keeps room, opened it wraps; the brief never scrolls sideways", async () => {
+  const parent = "parent-leg-with-a-name-far-too-long-to-fit-the-line";
+  const path =
+    "/srv/work/a-very-long-folder-name/another-very-long-folder-name/and/a/file-with-a-long-name.tsx";
+  const { element, close } = await openMission("/m/mission/long", {
+    missions: [
+      mission("long", [
+        leg(parent, "now"),
+        leg("child", "done", "a leg far from its parent", { under: parent }),
+        leg("waiter", "next", "waits on many legs", {
+          waits: [
+            "first-very-long-leg-name",
+            "second-very-long-leg-name",
+            "third-very-long-leg-name",
+          ],
+        }),
+        leg("path", "next", `reads ${path}`),
+      ]),
+    ],
+  });
+  const brief = () => element.querySelector<HTMLElement>("[data-brief]") ?? document.body;
+  const text = (name: string) =>
+    brief().querySelector<HTMLElement>(`[data-leg='${name}'] [data-leg-text]`) ?? document.body;
+  await expect
+    .poll(() => brief().querySelector("[data-leg='path']"), { timeout: 10_000 })
+    .not.toBeNull();
+
+  // at a phone's width, nothing runs off the side: the brief does not scroll sideways
+  expect(brief().scrollWidth).toBeLessThanOrEqual(brief().clientWidth);
+  // a long parent and a long list of waits are cut; the text beside them keeps room to read
+  expect(text("child").getBoundingClientRect().width).toBeGreaterThanOrEqual(64);
+  expect(text("waiter").getBoundingClientRect().width).toBeGreaterThanOrEqual(64);
+  // the name cut to its column says itself whole on a hover
+  expect(brief().querySelector(`[data-leg='${parent}'] [title='${parent}']`)).not.toBeNull();
+
+  // opened, a long path wraps where it must: nothing of it is clipped
+  await click(brief().querySelector<HTMLElement>("[data-leg='path'] summary"));
+  expect(text("path").scrollWidth).toBeLessThanOrEqual(text("path").clientWidth);
+  expect(brief().scrollWidth).toBeLessThanOrEqual(brief().clientWidth);
+
+  await close();
+});
