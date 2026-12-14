@@ -95,11 +95,18 @@ const Block = memo(function Block({ text }: { text: string }) {
 /** The splitter's parse, with the extensions remark-gfm gives the renderer: a table or a footnote is one block. */
 const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
+/** A closed fence: its last line a run of its own mark, at least as long as its opening, then blank lines. */
+const closed = [
+  /^ {0,3}(`{3,})[^`\n]*\n(?:[\s\S]*\n)? {0,3}\1`*[ \t]*\s*$/,
+  /^ {0,3}(~{3,})[^\n]*\n(?:[\s\S]*\n)? {0,3}\1~*[ \t]*\s*$/,
+];
+
 /**
  * The text the last draw split, where its blocks start, and after which blocks a parse may start again. A text that
  * grows from it parses again only from its second-to-last block on, and only when the block before that ended at a
- * blank line and is no code: a block that runs on to the next line, or code, can change what the lines after it are
- * (a fuzz of the split found "    c\n-\n  - y\n" and ">\n\tt\n    c\n"); else the text parses whole. The draw
+ * blank line and is no code but a closed fence: a block that runs on to the next line, indented code, or a fence still
+ * open can change what the lines after it are (a fuzz of the split found "    c\n-\n  - y\n" and ">\n\tt\n    c\n");
+ * else the text parses whole. The draw
  * writes it, which is safe: what it holds is keyed by the text itself, so two replies drawn in turn, or a text that
  * changes other than at its end, only parse whole, and a draw that runs twice writes the same.
  */
@@ -137,7 +144,11 @@ export function Markdown({ children }: { children: string }) {
   const starts = named ? [0] : [...last.starts.slice(0, keep), ...fresh.map((one) => one.start)];
   starts[0] = 0;
   const blocks = starts.map((start, at) => children.slice(start, starts[at + 1]));
-  const safe = fresh.map((one, at) => !one.code && /\n[ \t]*\n$/.test(blocks[keep + at] ?? ""));
+  const safe = fresh.map((one, at) => {
+    const text = blocks[keep + at] ?? "";
+    const shut = closed.some((fence) => fence.test(text));
+    return (!one.code || shut) && /\n[ \t]*\n$/.test(text);
+  });
   last.text = children;
   last.starts = starts;
   last.safe = named ? [false] : [...last.safe.slice(0, keep), ...safe];

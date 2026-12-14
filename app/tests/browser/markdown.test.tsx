@@ -101,6 +101,30 @@ test("a text that grows after indented code or a tab-indented line splits as it 
   }
 });
 
+test("a reply streams past a closed fence, and into a fence still open, as it draws whole", async () => {
+  const texts = [
+    "Intro.\n\n```ts\nconst a = 1;\n```\n\nAfter the fence.\n\nAnd more.",
+    "Intro.\n\n````md\n```ts\nx\n```\n\nstill inside\n````\n\n- a\n\n- b",
+    "Intro.\n\n```ts\nconst a = 1;\n\nconst b = 2;\n\n- not a list\n\nmore",
+  ];
+  for (const text of texts) {
+    const once = await drawn(text);
+    const whole = once.host.innerHTML;
+    await once.close();
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    for (let at = 1; at <= text.length; at++) {
+      await act(async () => root.render(<Markdown>{text.slice(0, at)}</Markdown>));
+    }
+
+    expect(host.innerHTML).toBe(whole);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("two replies drawn in turn, and a text changed in its middle, draw as they do whole", async () => {
   const first = "One.\n\n- a\n\n- b\n\nTwo.\n\n```ts\nconst a = 1;\n```\n\nThree.";
   const second = "> quote\n\n1. one\n\n1. two\n\n    code\n\nEnd.";
