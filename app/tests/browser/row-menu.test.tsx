@@ -121,3 +121,25 @@ test("a lead Paseo let go after an hour idle is still the lead: its menu has no 
 
   await close();
 });
+
+test("The brief on another mission goes there and shows its brief, after the route opens its chat", async () => {
+  const { element, router, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("other", [leg("build", "now")])],
+    leads: { calm: "idle", other: "idle" },
+  });
+  await expect
+    .poll(
+      () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/other']"),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+
+  const other = await hold(element, "other");
+  await click(named(other(), "The brief"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/other");
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane]")?.hasAttribute("data-aside"))
+    .toBe(true);
+
+  await close();
+});

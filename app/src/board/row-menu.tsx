@@ -53,68 +53,70 @@ export function RowMenu({
 
   return (
     <>
-    <ContextMenu.Root>
-      <ContextMenu.Trigger render={row}>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner className="z-50 outline-none">
-          <ContextMenu.Popup
-            aria-label={`${project}/${slug}`}
-            className="min-w-48 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 duration-150 ease-out outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95"
-            onClick={() => swiper.shut(document.querySelector("[data-swipe]"))}
-          >
-            <ContextMenu.Item
-              className={item}
-              onClick={() => {
-                chat.run({ input: true });
-                void navigate({ to: "/m/$project/$slug", params });
-              }}
+      <ContextMenu.Root>
+        <ContextMenu.Trigger render={row}>{children}</ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner className="z-50 outline-none">
+            <ContextMenu.Popup
+              aria-label={`${project}/${slug}`}
+              className="min-w-48 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 duration-150 ease-out outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95"
+              onClick={() => swiper.shut(document.querySelector("[data-swipe]"))}
             >
-              <MessageSquare />
-              The chat
-            </ContextMenu.Item>
-            {lead ? (
               <ContextMenu.Item
                 className={item}
                 onClick={() => {
                   chat.run({ input: true });
-                  if (!finding) find.run({ input: { agent: lead } });
                   void navigate({ to: "/m/$project/$slug", params });
                 }}
               >
-                <Search />
-                Find in chat
+                <MessageSquare />
+                The chat
               </ContextMenu.Item>
-            ) : null}
-            <ContextMenu.Item
-              className={item}
-              onClick={() => {
-                chat.run({ input: false });
-                void navigate({ to: "/m/$project/$slug", params });
-              }}
-            >
-              <ScrollText />
-              The brief
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              className={item}
-              onClick={() => void navigator.clipboard?.writeText(`${project}/${slug}`)}
-            >
-              <ClipboardCopy />
-              Copy {project}/{slug}
-            </ContextMenu.Item>
-            {/* what to do with its lead, as the brief's foot: start one, or stop its turn; retire */}
-            <ContextMenu.Separator className="-mx-1 my-1 h-px bg-border" />
-            <LeadControls
-              project={project}
-              slug={slug}
-              look={{ kind: "menu", Item: ContextMenu.Item, className: item }}
-            />
-          </ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
-    {/* Retire's question, outside the menu: the menu shuts as it opens (src/board/admin.ts) */}
-    <RetireAsk project={project} slug={slug} />
+              {lead ? (
+                <ContextMenu.Item
+                  className={item}
+                  onClick={() => {
+                    chat.run({ input: true });
+                    if (!finding) find.run({ input: { agent: lead } });
+                    void navigate({ to: "/m/$project/$slug", params });
+                  }}
+                >
+                  <Search />
+                  Find in chat
+                </ContextMenu.Item>
+              ) : null}
+              <ContextMenu.Item
+                className={item}
+                onClick={() =>
+                  // the route opens the chat as it enters (src/routes.tsx), so the brief goes after it
+                  void navigate({ to: "/m/$project/$slug", params }).then(() =>
+                    chat.run({ input: false }),
+                  )
+                }
+              >
+                <ScrollText />
+                The brief
+              </ContextMenu.Item>
+              <ContextMenu.Item
+                className={item}
+                onClick={() => void navigator.clipboard?.writeText(`${project}/${slug}`)}
+              >
+                <ClipboardCopy />
+                Copy {project}/{slug}
+              </ContextMenu.Item>
+              {/* what to do with its lead, as the brief's foot: start one, or stop its turn; retire */}
+              <ContextMenu.Separator className="-mx-1 my-1 h-px bg-border" />
+              <LeadControls
+                project={project}
+                slug={slug}
+                look={{ kind: "menu", Item: ContextMenu.Item, className: item }}
+              />
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+      {/* Retire's question, outside the menu: the menu shuts as it opens (src/board/admin.ts) */}
+      <RetireAsk project={project} slug={slug} />
     </>
   );
 }
