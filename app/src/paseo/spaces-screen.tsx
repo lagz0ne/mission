@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
-import { Check, Tag } from "lucide-react";
+import { Check, SquareTerminal, Tag } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -80,6 +80,7 @@ export function WorkspacesScreen() {
                       <SpaceName space={one} />
                       <SpaceFacts space={one} />
                     </div>
+                    <TerminalsLink space={one} />
                     <LabelMenu space={one} />
                   </li>
                 ))}
@@ -88,6 +89,21 @@ export function WorkspacesScreen() {
         ))}
       </div>
     </>
+  );
+}
+
+/** The way to a workspace's terminals (terminal-screen.tsx). */
+function TerminalsLink({ space }: { space: Workspace }) {
+  return (
+    <Link
+      to="/workspaces/$space/terminals"
+      params={{ space: space.id }}
+      aria-label={`Terminals of ${space.name}`}
+      data-tip="Terminals"
+      className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      <SquareTerminal className="size-4" />
+    </Link>
   );
 }
 
@@ -127,6 +143,7 @@ export function MissionSpace({ project, slug }: { project: string; slug: string 
         <SpaceFacts space={space} />
         <ChangesList dir={space.dir} />
       </div>
+      <TerminalsLink space={space} />
       <LabelMenu space={space} />
     </section>
   );

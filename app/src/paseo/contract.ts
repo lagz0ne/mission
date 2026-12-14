@@ -143,6 +143,26 @@ export type Observed =
   | { kind: "error"; error: string };
 
 /**
+ * What a terminal's stream says, in order: the replay of its screen (its size first, then its bytes, then `ready`), each
+ * output after, and its end (`error`: the watch failed, as when the terminal is gone; null: the terminal exited). The
+ * bytes go as base64: a chunk may end inside a character.
+ */
+export type TermSeen =
+  | { kind: "begin"; rows: number | null; cols: number | null }
+  | { kind: "data"; data: string }
+  | { kind: "ready" }
+  | { kind: "end"; error: string | null };
+
+/** What a tab sends a terminal: keys as text, or its new size. */
+export const termInput = z.union([
+  z.object({ type: z.literal("input"), data: z.string() }),
+  z.object({ type: z.literal("resize"), rows: z.number(), cols: z.number() }),
+]);
+
+/** Keys or a new size, as a terminal takes them. */
+export type TermInput = z.infer<typeof termInput>;
+
+/**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
  * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
  * The daemon's own messages pass as they are; the daemon checked them.
@@ -171,5 +191,11 @@ export const paseoApi = rpc({
     output: sent,
   },
   "daemon.call": { input: daemonCall, output: z.custom<Called>() },
+  "terminal.follow": {
+    input: z.object({ terminal: z.string() }),
+    output: z.custom<TermSeen>(),
+    mode: "stream" as const,
+  },
+  "terminal.input": { input: z.object({ terminal: z.string(), message: termInput }), output: sent },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

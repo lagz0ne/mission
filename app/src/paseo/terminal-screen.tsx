@@ -1,0 +1,226 @@
+import "@xterm/xterm/css/xterm.css";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { Plus, SquareTerminal, Trash2 } from "lucide-react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { TopBar } from "@/shell/top-bar";
+
+import { bridge } from "./bridge";
+import { Heading } from "./screens";
+import {
+  killTerminal,
+  newTerminal,
+  terminalKit,
+  terminalList,
+  terminalState,
+  typeTerminal,
+  type Term,
+} from "./terminals";
+
+// A workspace's terminals and one terminal whole on the screen, as Paseo's app has them (terminals.ts). The page loads
+// with the route: xterm.js and its style come only here.
+
+/** The keys a phone's keyboard lacks, as a terminal reads them. */
+const keys: readonly { label: string; name: string; data: string }[] = [
+  { label: "Esc", name: "Escape", data: "\u001b" },
+  { label: "Tab", name: "Tab", data: "\t" },
+  { label: "^C", name: "Control C", data: "\u0003" },
+  { label: "^D", name: "Control D", data: "\u0004" },
+  { label: "↑", name: "Up", data: "\u001b[A" },
+  { label: "↓", name: "Down", data: "\u001b[B" },
+  { label: "←", name: "Left", data: "\u001b[D" },
+  { label: "→", name: "Right", data: "\u001b[C" },
+];
+
+/** A workspace's terminals: each opens whole; a new one opens at once. */
+export function TerminalsScreen({ space }: { space: string }) {
+  const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
+  const list = useData(terminalList);
+  const kit = useResource(terminalKit);
+  const make = useRun(newTerminal);
+  const navigate = useNavigate();
+
+  const terms = list.terms[space] ?? [];
+  const dir = workspace?.dir ?? "";
+  const made = make.data?.kind === "failed" ? make.data.error : "";
+  const onMake = () =>
+    void make
+      .runAsync({ input: { workspace: space, dir, name: `Terminal ${terms.length + 1}` } })
+      .then((done) =>
+        done.kind === "made"
+          ? navigate({
+              to: "/terminals/$terminal",
+              params: { terminal: done.id },
+              search: { space },
+            })
+          : undefined,
+      );
+
+  return (
+    <>
+      <TopBar
+        actions={<NewTerminal dir={dir} pending={make.status === "pending"} onMake={onMake} />}
+      >
+        <Heading>Terminals{workspace ? ` · ${workspace.name}` : ""}</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto pb-6" ref={kit.list(space, dir)}>
+        <TerminalRows space={space} terms={terms} problem={made || list.error} />
+      </div>
+    </>
+  );
+}
+
+/** Opens a new terminal in the workspace's folder; it waits for the folder and for the one it opens. */
+function NewTerminal({
+  dir,
+  pending,
+  onMake,
+}: {
+  dir: string;
+  pending: boolean;
+  onMake: () => void;
+}) {
+  return (
+    <Button size="sm" variant="plain" disabled={dir === "" || pending} onClick={onMake}>
+      <Plus /> New terminal
+    </Button>
+  );
+}
+
+/** The list itself: what went wrong, that there are none, or each terminal as a link. */
+function TerminalRows({
+  space,
+  terms,
+  problem,
+}: {
+  space: string;
+  terms: readonly Term[];
+  problem: string;
+}) {
+  return (
+    <>
+      {problem ? (
+        <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      ) : null}
+      {terms.length ? null : (
+        <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">
+          No terminals in this workspace.
+        </p>
+      )}
+      <ul className="divide-y border-y bg-card">
+        {terms.map((one) => (
+          <li key={one.id} data-terminal={one.id}>
+            <Link
+              to="/terminals/$terminal"
+              params={{ terminal: one.id }}
+              search={{ space }}
+              className="flex items-center gap-3 px-6 py-2.5 hover:bg-muted max-sm:px-4"
+            >
+              <SquareTerminal className="size-4 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.name}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** One terminal, whole: its screen live, the keys a phone lacks, and a way to end it. */
+export function TerminalScreen({ terminal, space }: { terminal: string; space: string }) {
+  const kit = useResource(terminalKit);
+  const state = useData(terminalState, (all) => all[terminal] ?? "opening");
+  const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
+  const name = useData(terminalList, (list) =>
+    list.terms[space]?.find((one) => one.id === terminal),
+  );
+  const type = useRun(typeTerminal);
+  const kill = useRun(killTerminal);
+  const navigate = useNavigate();
+
+  // the daemon's words when it cannot end it, or why the terminal ended (an exit of its own says nothing)
+  const problem =
+    kill.data?.kind === "failed"
+      ? kill.data.error
+      : ["opening", "live", "exited"].includes(state)
+        ? ""
+        : state;
+  return (
+    <>
+      <TopBar
+        actions={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="End this terminal"
+            disabled={!workspace || kill.status === "pending"}
+            onClick={() =>
+              void kill
+                .runAsync({ input: { workspace: space, dir: workspace?.dir ?? "", terminal } })
+                .then((done) =>
+                  done.kind === "killed"
+                    ? navigate({ to: "/workspaces/$space/terminals", params: { space } })
+                    : undefined,
+                )
+            }
+          >
+            <Trash2 />
+          </Button>
+        }
+      >
+        <Heading>
+          <Link
+            to="/workspaces/$space/terminals"
+            params={{ space }}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Terminals
+          </Link>
+          <span className="text-muted-foreground">/</span>
+          {name ? name.title || name.name : terminal}
+          <span data-terminal-state={state} className="font-mono text-xs text-muted-foreground">
+            {state}
+          </span>
+        </Heading>
+      </TopBar>
+      {problem ? (
+        <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div
+        data-terminal-screen={terminal}
+        className="min-h-0 flex-1 bg-terminal p-2 font-mono text-terminal-foreground"
+        ref={kit.screen(terminal)}
+      />
+      <div
+        role="toolbar"
+        aria-label="Keys"
+        className="flex shrink-0 gap-1 overflow-x-auto border-t bg-card px-2 py-1.5"
+      >
+        {keys.map((key) => (
+          <Button
+            key={key.name}
+            size="sm"
+            variant="plain"
+            aria-label={key.name}
+            className="font-mono"
+            disabled={state !== "live"}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() =>
+              void type.runAsync({
+                input: { terminal, message: { type: "input", data: key.data } },
+              })
+            }
+          >
+            {key.label}
+          </Button>
+        ))}
+      </div>
+    </>
+  );
+}

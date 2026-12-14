@@ -25,7 +25,9 @@ type Spaces = Extract<SpaceTold, { kind: "spaces" }>["entries"];
 export function fakeLink(
   entries: Entries,
   down = false,
-  more: Partial<Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe">> = {},
+  more: Partial<
+    Pick<Link, "timeline" | "follow" | "permit" | "call" | "observe" | "term" | "input">
+  > = {},
   spaces: Spaces = [],
 ) {
   const listeners = new Set<(told: Told) => void>();
@@ -70,6 +72,13 @@ export function fakeLink(
     },
     call: () => Promise.reject(new Error("no calls in this test")),
     observe: () => () => undefined,
+    term: (terminal, listener) => {
+      listener({ kind: "end", error: `no terminal ${terminal} in this test` });
+      return () => undefined;
+    },
+    input: () => {
+      throw new Error("no terminals in this test");
+    },
     ...more,
   };
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
@@ -104,6 +113,8 @@ export function serverSide(fake: Link) {
           "agent.permit": side.permit,
           "daemon.call": side.call,
           "daemon.observe": side.observe,
+          "terminal.follow": side.termFollow,
+          "terminal.input": side.termInput,
         },
       }),
       bridge.live({ serve: true }),

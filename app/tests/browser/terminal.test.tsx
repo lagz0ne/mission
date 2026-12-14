@@ -1,0 +1,249 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
+
+import { paseo } from "@/paseo";
+import type { TermInput, TermSeen } from "@/paseo/contract";
+import type { Daemon } from "@/paseo/daemon";
+import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
+
+import { fakeLink, joined } from "./paseo-side";
+
+import "@/style.css";
+
+// A workspace's terminals, as Paseo's app has them: the list, one open whole and live (its screen replayed, keys typed
+// and from the key bar, its end), a new one, and one ended. Only the daemon is fake.
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+const workspace = JSON.parse(
+  JSON.stringify({
+    id: "w1",
+    projectId: "mission",
+    projectDisplayName: "mission",
+    projectRootPath: "/mission",
+    workspaceDirectory: "/mission/w1",
+    projectKind: "git",
+    workspaceKind: "worktree",
+    name: "w1",
+    status: "idle",
+    createdAt: "2026-12-14T08:00:00Z",
+  }),
+);
+
+/** `fails`: the daemon calls (and "input") that fail, as when Paseo is down. */
+async function setUp(first: string, fails: string[] = []) {
+  const calls: string[] = [];
+  const typed: string[] = [];
+  const screens = new Map<string, (seen: TermSeen) => void>();
+  const terms = [{ id: "t1", name: "Terminal 1" }];
+
+  const fake = fakeLink(
+    [],
+    false,
+    {
+      call: async (method, args) => {
+        calls.push(`${method} ${JSON.stringify(args)}`);
+        if (fails.includes(method)) throw new Error("Paseo is down");
+        if (method === "createTerminal") terms.push({ id: "t2", name: "Terminal 2" });
+        if (method === "killTerminal") terms.splice(0, 1);
+
+        const answers: Record<string, unknown> = {
+          listTerminals: { terminals: [...terms], requestId: "r" },
+          createTerminal: {
+            terminal: { id: "t2", name: "Terminal 2", cwd: "/mission/w1" },
+            error: null,
+            requestId: "r",
+          },
+          killTerminal: { success: true },
+        };
+        return answers[method];
+      },
+      term: (terminal, listener) => {
+        screens.set(terminal, listener);
+        listener({ kind: "begin", rows: 24, cols: 80 });
+        listener({ kind: "data", data: btoa(`hello from ${terminal}\r\n$ `) });
+        listener({ kind: "ready" });
+
+        return () => void screens.delete(terminal);
+      },
+      input: (terminal: string, message: TermInput) => {
+        typed.push(`${terminal} ${JSON.stringify(message)}`);
+        if (fails.includes("input")) throw new Error("Paseo is down");
+
+        if (message.type === "input") {
+          screens.get(terminal)?.({ kind: "data", data: btoa(message.data) });
+        }
+      },
+    },
+    [workspace],
+  );
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const root = createRootRoute();
+  const terminal = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    validateSearch: (search: Record<string, unknown>) => ({
+      space: typeof search.space === "string" ? search.space : "",
+    }),
+    component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
+  });
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: "/workspaces/$space/terminals",
+    component: () => <TerminalsScreen {...list.useParams()} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([list, terminal]),
+    history: createMemoryHistory({ initialEntries: [first] }),
+  });
+  const host = document.createElement("div");
+  host.style.cssText = "display:flex;flex-direction:column;width:640px;height:480px";
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  return {
+    calls,
+    typed,
+    screens,
+    host,
+    router,
+    close: async () => {
+      await act(async () => page.unmount());
+      host.remove();
+      await live.close();
+    },
+  };
+}
+
+/** What a terminal's screen shows, as text. */
+const shown = (host: HTMLElement) => host.querySelector(".xterm-rows")?.textContent ?? "";
+
+test("a workspace's terminals: one opens live, takes keys and the key bar's, ends; a new one opens; one is ended", async () => {
+  const { calls, typed, screens, host, router, close } = await setUp("/workspaces/w1/terminals");
+
+  // the list, read by the workspace's id and folder
+  await expect.poll(() => host.querySelector("[data-terminal=t1]")?.textContent).toBe("Terminal 1");
+  expect(calls[0]).toBe('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
+
+  // one opens whole: its screen as the daemon replays it, then live at this box's size
+  await userEvent.click(host.querySelector("[data-terminal=t1] a") ?? host);
+  await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent).toBe("live");
+  await expect.poll(() => shown(host)).toContain("hello from t1");
+  expect(typed.find((one) => one.startsWith('t1 {"type":"resize"'))).toBeDefined();
+
+  // keys typed go to it, and it echoes them; the key bar sends what a phone lacks
+  await userEvent.click(host.querySelector(".xterm") ?? host);
+  await userEvent.keyboard("ls");
+  await expect.poll(() => shown(host)).toContain("$ ls");
+  await userEvent.click(host.querySelector("[aria-label=Escape]") ?? host);
+  await userEvent.click(host.querySelector("[aria-label='Control C']") ?? host);
+  expect(typed.filter((one) => one.includes('"type":"input"'))).toEqual([
+    't1 {"type":"input","data":"l"}',
+    't1 {"type":"input","data":"s"}',
+    't1 {"type":"input","data":"\\u001b"}',
+    't1 {"type":"input","data":"\\u0003"}',
+  ]);
+
+  // it ends: the screen says so, and the key bar stops
+  await act(async () => screens.get("t1")?.({ kind: "end", error: null }));
+  await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent).toBe("exited");
+  expect(host.querySelector<HTMLButtonElement>("[aria-label=Escape]")?.disabled).toBe(true);
+
+  // ended by the human: the daemon kills it, and the list comes back without it
+  await userEvent.click(host.querySelector("[aria-label='End this terminal']") ?? host);
+  await expect.poll(() => router.state.location.pathname).toBe("/workspaces/w1/terminals");
+  expect(calls).toContain('killTerminal ["t1"]');
+  await expect.poll(() => host.querySelector("[data-terminal=t1]")).toBeNull();
+
+  // a new one, in the workspace's folder, opens at once
+  await userEvent.click(
+    [...host.querySelectorAll("button")].find(
+      (one) => one.textContent?.trim() === "New terminal",
+    ) ?? host,
+  );
+  await expect.poll(() => router.state.location.pathname).toBe("/terminals/t2");
+  expect(calls).toContain('createTerminal ["/mission/w1","Terminal 1",null,{"workspaceId":"w1"}]');
+  await expect.poll(() => shown(host)).toContain("hello from t2");
+
+  await close();
+});
+
+test("a terminal that is gone says why; a list Paseo cannot give says why", async () => {
+  const gone = await setUp("/terminals/t9?space=w1");
+  await act(async () => gone.screens.get("t9")?.({ kind: "end", error: "Terminal t9 not found" }));
+  await expect
+    .poll(() => gone.host.querySelector("[role=alert]")?.textContent)
+    .toBe("Terminal t9 not found");
+  await gone.close();
+
+  const down = await setUp("/workspaces/w1/terminals", ["listTerminals"]);
+  await expect
+    .poll(() => down.host.querySelector("[role=alert]")?.textContent)
+    .toBe("Paseo is down");
+  expect(down.host.textContent).toContain("No terminals in this workspace.");
+  await down.close();
+});
+
+test("Paseo cannot make one, take its keys or end it: each says why, and the page stays", async () => {
+  const { typed, host, router, close } = await setUp("/workspaces/w1/terminals", [
+    "createTerminal",
+    "killTerminal",
+    "input",
+  ]);
+
+  // no new one: the list says why
+  await expect.poll(() => host.querySelector("[data-terminal=t1]")).not.toBeNull();
+  await userEvent.click(
+    [...host.querySelectorAll("button")].find(
+      (one) => one.textContent?.trim() === "New terminal",
+    ) ?? host,
+  );
+  await expect.poll(() => host.querySelector("[role=alert]")?.textContent).toBe("Paseo is down");
+  expect(router.state.location.pathname).toBe("/workspaces/w1/terminals");
+
+  // a key that does not reach it is gone; the screen stays live
+  await userEvent.click(host.querySelector("[data-terminal=t1] a") ?? host);
+  await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent).toBe("live");
+  await userEvent.click(host.querySelector("[aria-label=Tab]") ?? host);
+  await expect.poll(() => typed).toContain('t1 {"type":"input","data":"\\t"}');
+  expect(host.querySelector("[data-terminal-state]")?.textContent).toBe("live");
+
+  // not ended: it says why, and stays open
+  await userEvent.click(host.querySelector("[aria-label='End this terminal']") ?? host);
+  await expect.poll(() => host.querySelector("[role=alert]")?.textContent).toBe("Paseo is down");
+  expect(router.state.location.pathname).toBe("/terminals/t1");
+
+  await close();
+});

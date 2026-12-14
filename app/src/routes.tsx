@@ -41,6 +41,14 @@ const WorkspacesScreen = lazy(() =>
   import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
 );
 
+const TerminalsScreen = lazy(() =>
+  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalsScreen })),
+);
+
+const TerminalScreen = lazy(() =>
+  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalScreen })),
+);
+
 const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
 );
@@ -108,6 +116,23 @@ const spaces = createRoute({
   getParentRoute: () => root,
   path: "/workspaces",
   component: () => <WorkspacesScreen />,
+});
+
+// A workspace's terminals, and one terminal whole (src/paseo/terminal-screen.tsx): its workspace in the search, for the
+// way back and its end.
+const spaceTerminals = createRoute({
+  getParentRoute: () => root,
+  path: "/workspaces/$space/terminals",
+  component: () => <TerminalsScreen {...spaceTerminals.useParams()} />,
+});
+
+const terminal = createRoute({
+  getParentRoute: () => root,
+  path: "/terminals/$terminal",
+  validateSearch: (search: Record<string, unknown>) => ({
+    space: typeof search.space === "string" ? search.space : "",
+  }),
+  component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
 });
 
 // The archived agents: each visit reads them again; the page shows at once and the list fills in.
@@ -188,6 +213,8 @@ export const routeTree = root.addChildren([
   asks,
   agents,
   spaces,
+  spaceTerminals,
+  terminal,
   archived,
   chat,
   settings,

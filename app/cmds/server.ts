@@ -177,6 +177,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "agent.permit": daemonSide.permit,
           "daemon.call": daemonSide.call,
           "daemon.observe": daemonSide.observe,
+          "terminal.follow": daemonSide.termFollow,
+          "terminal.input": daemonSide.termInput,
         },
         onStart,
       }),

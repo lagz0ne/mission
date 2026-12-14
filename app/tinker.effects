@@ -90,6 +90,9 @@ paseo.server.permit failed writes{}
 paseo.server.permit sent writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
+paseo.server.terminal.follow value writes{}
+paseo.server.terminal.input failed writes{}
+paseo.server.terminal.input sent writes{}
 paseo.server.timeline value writes{}
 paseo.server.usage value writes{}
 paseo.server.workspace value writes{}

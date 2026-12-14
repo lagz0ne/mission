@@ -11,6 +11,8 @@ import {
   type Observed,
   paseoApi,
   type PermitAnswer,
+  type TermInput,
+  type TermSeen,
   type Update,
   type Workspace,
   workspaces,
@@ -75,6 +77,10 @@ export type Link = {
   call(method: string, args: readonly unknown[]): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
   observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
+  /** Follows a terminal: the replay of its screen, then its output, then its end. The call it gives stops it. */
+  term(terminal: string, listener: (seen: TermSeen) => void): () => void;
+  /** Keys or a new size for a terminal. */
+  input(terminal: string, message: TermInput): void;
 };
 
 /**
@@ -88,9 +94,11 @@ const calls = new Set([
   "archiveWorkspace",
   "buildAgentForkContext",
   "cancelAgent",
+  "captureTerminal",
   "cloneGithubProject",
   "createAgent",
   "createProjectDirectory",
+  "createTerminal",
   "createWorkspace",
   "detachAgent",
   "fetchAgent",
@@ -110,6 +118,7 @@ const calls = new Set([
   "getProvidersSnapshot",
   "importAgent",
   "invokePluginRpc",
+  "killTerminal",
   "listAgentBackgroundWork",
   "listAgentQueue",
   "listAvailableProviders",
@@ -123,6 +132,7 @@ const calls = new Set([
   "listProviderModes",
   "listProviderSubagents",
   "listProviderUsage",
+  "listTerminals",
   "listWorkspaceLabels",
   "openProject",
   "patchDaemonConfig",
@@ -130,6 +140,7 @@ const calls = new Set([
   "refreshAgent",
   "refreshProvidersSnapshot",
   "removeHost",
+  "renameTerminal",
   "respondToPermission",
   "rewindAgent",
   "searchAgentTimeline",
@@ -159,6 +170,7 @@ const watches = new Set([
   "observeEvents",
   "observeAgentBackgroundWork",
   "observePluginRpc",
+  "observeTerminals",
 ]);
 
 /** The daemon's socket, as this machine runs it. */
@@ -350,6 +362,39 @@ export const link = resource({
       tell: (listener: (seen: Observed) => void, seen: Observed) => {
         if (!closing.aborted) listener(seen);
       },
+      term: (terminal: string, listener: (seen: TermSeen) => void) => {
+        // bytes go on the wire as base64; a replay begins with the screen's size and ends when the screen is live
+        const owned = client.observeTerminal(terminal, (event) => {
+          const replay =
+            event.type === "output" ? { type: "data" as const, data: event.data } : event.replay;
+          if (replay.type === "data") {
+            listener({ kind: "data", data: Buffer.from(replay.data).toString("base64") });
+          } else if (replay.type === "begin") {
+            listener({ kind: "begin", rows: replay.rows ?? null, cols: replay.cols ?? null });
+          } else {
+            listener({ kind: "ready" });
+          }
+        });
+        // a terminal that is not there says so in the first answer; one that exits, in its last
+        owned.ready.then(
+          (first) => {
+            if (first.error !== null) {
+              listener({ kind: "end", error: first.error });
+            }
+          },
+          (failed: unknown) => listener({ kind: "end", error: String(failed) }),
+        );
+        owned.subscribe({
+          snapshot: () => undefined,
+          update: (message) => {
+            if (message.type === "terminal_stream_exit") {
+              listener({ kind: "end", error: message.payload.error ?? null });
+            }
+          },
+        });
+        return () => void owned.release().catch(() => undefined);
+      },
+      input: (terminal: string, message: TermInput) => client.sendTerminalInput(terminal, message),
     };
     return self;
   },
@@ -567,6 +612,38 @@ export const permitOf = operation({
   },
 });
 
+/** A terminal for a tab, live: the replay of its screen, its output, its end; until the tab lets it go. */
+export const termFollowOf = operation({
+  label: "paseo.server.terminal.follow",
+  input: paseoApi["terminal.follow"].input,
+  depends: { link, channel },
+  run: async ({ link, channel }, { input }) => {
+    const stop = link.term(input.terminal, (seen) => channel.send(seen));
+    if (!channel.closed.aborted) {
+      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    }
+    stop();
+  },
+});
+
+/** A tab's keys or new size, to a terminal. The daemon takes input with no answer: a gone link fails here. */
+export const termInputOf = operation({
+  label: "paseo.server.terminal.input",
+  input: paseoApi["terminal.input"].input,
+  depends: { link },
+  run: async ({ link }, { input }) => {
+    try {
+      link.input(input.terminal, input.message);
+      return { kind: "sent" } as const;
+    } catch (failed) {
+      return {
+        kind: "failed",
+        error: failed instanceof Error ? failed.message : String(failed),
+      } as const;
+    }
+  },
+});
+
 /** A call of the daemon's client for a tab: what the daemon gave, or why not. */
 export const callOf = operation({
   label: "paseo.server.call",
@@ -622,6 +699,8 @@ export const paseoServer = capsule({
     permit: permitOf,
     call: callOf,
     observe: observeOf,
+    termFollow: termFollowOf,
+    termInput: termInputOf,
     mirror,
     spaceMirror,
     link,

@@ -118,7 +118,9 @@ test("workspaces list by project with their facts and labels; the label menu giv
     .toContain("bg-sky-500");
   expect(host.querySelector("[data-space=w2]")?.textContent).toBe("w2main");
   // on a phone the bar's first thing is the way back to the missions
-  expect(host.querySelector("header a[aria-label='Back to the missions'][href='/']")).not.toBeNull();
+  expect(
+    host.querySelector("header a[aria-label='Back to the missions'][href='/']"),
+  ).not.toBeNull();
 
   // its menu: a tap on a label it has takes it off
   const menu = host.querySelector<HTMLButtonElement>("[aria-label='Labels of m: mission/app']");
@@ -175,7 +177,15 @@ const diff = {
         },
       ],
     },
-    { path: "logo.png", isNew: true, isDeleted: false, additions: 0, deletions: 0, hunks: [], status: "binary" },
+    {
+      path: "logo.png",
+      isNew: true,
+      isDeleted: false,
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      status: "binary",
+    },
   ],
   error: null,
 };
@@ -184,32 +194,50 @@ test("a mission's brief shows the workspace its lead works in: branch, lines, pu
   // what Paseo was asked, and what it answers next: a value, or a throw
   const asked: string[] = [];
   let answer: unknown = diff;
-  const fake = fakeLink([], false, {
-    call: async (method, args) => {
-      asked.push(`${method} ${JSON.stringify(args)}`);
-      if (answer instanceof Error) throw answer;
+  const fake = fakeLink(
+    [],
+    false,
+    {
+      call: async (method, args) => {
+        asked.push(`${method} ${JSON.stringify(args)}`);
+        if (answer instanceof Error) throw answer;
 
-      return answer;
-    },
-  }, [
-    space("w1", "mission", {
-      title: "m: mission/app",
-      status: "running",
-      gitRuntime: { currentBranch: "feat", isDirty: true },
-      diffStat: { additions: 12, deletions: 3 },
-      githubRuntime: {
-        pullRequest: { number: 9, title: "Brief", url: "https://example.com/9", state: "open" },
+        return answer;
       },
-      labels: ["ui"],
-      metadata: { mission: { key: "mission/app" } },
-      updatedAt: "2026-12-13T09:00:00Z",
-    }),
-  ]);
+    },
+    [
+      space("w1", "mission", {
+        title: "m: mission/app",
+        status: "running",
+        gitRuntime: { currentBranch: "feat", isDirty: true },
+        diffStat: { additions: 12, deletions: 3 },
+        githubRuntime: {
+          pullRequest: { number: 9, title: "Brief", url: "https://example.com/9", state: "open" },
+        },
+        labels: ["ui"],
+        metadata: { mission: { key: "mission/app" } },
+        updatedAt: "2026-12-13T09:00:00Z",
+      }),
+    ],
+  );
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
+  });
+  // in a router, as in the brief: its terminals are a link
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <MissionSpace project="mission" slug="app" />
+        <MissionSpace project="mission" slug="other" />
+      </>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -217,8 +245,7 @@ test("a mission's brief shows the workspace its lead works in: branch, lines, pu
   await act(async () =>
     page.render(
       <ScopeProvider scope={live}>
-        <MissionSpace project="mission" slug="app" />
-        <MissionSpace project="mission" slug="other" />
+        <RouterProvider router={router} />
       </ScopeProvider>,
     ),
   );
@@ -228,18 +255,23 @@ test("a mission's brief shows the workspace its lead works in: branch, lines, pu
   await expect.poll(() => shown()?.textContent).toBe("Workspace#9feat+12 −3uiChanges");
   expect(host.querySelectorAll("[data-mission-space]").length).toBe(1);
   expect(shown()?.querySelector("[aria-label='Labels of m: mission/app']")).not.toBeNull();
+  expect(
+    shown()?.querySelector("[aria-label='Terminals of m: mission/app']")?.getAttribute("href"),
+  ).toBe("/workspaces/w1/terminals");
   expect(asked).toEqual([]);
 
   // Changes, opened: Paseo reads what is not committed; each file with its lines
   const at = (selector: string) => shown()?.querySelector<HTMLElement>(selector) ?? document.body;
   const tap = (selector: string) => act(async () => at(selector).click());
-  const files = () => [...(shown()?.querySelectorAll("[data-file]") ?? [])].map((one) => one.textContent);
+  const files = () =>
+    [...(shown()?.querySelectorAll("[data-file]") ?? [])].map((one) => one.textContent);
   await tap("summary");
   await expect.poll(files).toEqual(["src/a.ts+1−1", "logo.pngnew+0−0"]);
   expect(asked).toEqual(['getCheckoutDiff ["/mission/w1",{"mode":"uncommitted"}]']);
 
   // a tap on a file shows its diff as git prints it, another hides it; a picture has no lines
-  const lines = () => [...(shown()?.querySelectorAll("[data-line]") ?? [])].map((one) => one.textContent);
+  const lines = () =>
+    [...(shown()?.querySelectorAll("[data-line]") ?? [])].map((one) => one.textContent);
   await tap("[data-file='src/a.ts'] button");
   expect(lines()).toEqual(["@@ -1,2 +1,2 @@", " keep", "-old", "+new"]);
   await tap("[data-file='src/a.ts'] button");
