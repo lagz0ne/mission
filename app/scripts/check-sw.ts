@@ -190,9 +190,11 @@ if (shellText.includes("data-offline-what")) fails.push("the offline page was ke
 // stands as the shell; its open shows it, and the worker's revalidate puts the real shell over it. Once the marker is
 // gone (that put is done, so it cannot race the delete), the shell is dropped and seen gone right before the open.
 const marker = "<!doctype html><title>check-sw marker</title>";
+
 await page.evaluate(
   `caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.put('/', new Response(${JSON.stringify(marker)}, { headers: { "content-type": "text/html" } }))))))`,
 );
+
 await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
 
 const shellNow = "caches.match('/').then((kept) => (kept ? kept.text() : ''))";
