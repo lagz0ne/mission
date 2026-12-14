@@ -25,7 +25,7 @@ import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // A mission's screen on a stand-in server, for the tests of the brief, its foot, the ask bar and a row's menu: the
 // missions and the leads given, the board's calls kept as they were asked (`<command> <project>/<slug>`), a stop
-// kept as the lead it stopped. Only the daemon and the command line are fake.
+// kept as the lead it stopped; a command on mission/stuck fails. Only the daemon and the command line are fake.
 
 /** A leg, at a made-up time. */
 export const leg = (
@@ -136,6 +136,10 @@ export async function openMission(
         input: boardApi["mission.run"].input,
         run: (_, { input }) => {
           asked.push(`${input.command} ${input.project}/${input.slug}`);
+          if (input.slug === "stuck") {
+            return { kind: "failed", why: "mission/stuck is locked" } as const;
+          }
+
           return { kind: "ran", code: 0, out: `${input.command} done\n`, err: "" } as const;
         },
       }),

@@ -9,7 +9,7 @@ import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
 import { setChat } from "@/shell/state";
 
-import { LeadControls } from "./life";
+import { LeadControls, RetireAsk } from "./life";
 
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
 // (the human, 12-13: "holding should pop the menu to quickly access"). Base UI's ContextMenu opens on both and keeps
@@ -52,6 +52,7 @@ export function RowMenu({
   const params = { project, slug };
 
   return (
+    <>
     <ContextMenu.Root>
       <ContextMenu.Trigger render={row}>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -112,5 +113,8 @@ export function RowMenu({
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+    {/* Retire's question, outside the menu: the menu shuts as it opens (src/board/admin.ts) */}
+    <RetireAsk project={project} slug={slug} />
+    </>
   );
 }

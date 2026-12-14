@@ -11,19 +11,20 @@ import { click, leg, mission, named, openMission } from "./mission-screen";
  * first use: the hold goes again until it opens.
  */
 const hold = async (element: HTMLElement, slug: string) => {
-  const menu = () =>
-    document.querySelector<HTMLElement>(`[role='menu'][aria-label='mission/${slug}']`) ??
-    document.body;
+  const found = () =>
+    document.querySelector<HTMLElement>(`[role='menu'][aria-label='mission/${slug}']`);
+  const menu = () => found() ?? document.body;
   const open = () => {
     const line = element.querySelector(
       `[aria-label='Missions menu'] li[data-mission='mission/${slug}']`,
     );
-    if (!menu().querySelector("[role='menuitem']")) {
+    // this mission's own menu, not one still shutting
+    if (!found()) {
       line?.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }),
       );
     }
-    return menu().querySelector("[role='menuitem']");
+    return found()?.querySelector("[role='menuitem']") ?? null;
   };
   await expect.poll(open, { timeout: 10_000, interval: 250 }).not.toBeNull();
 
@@ -32,6 +33,9 @@ const hold = async (element: HTMLElement, slug: string) => {
 
 const items = (menu: HTMLElement) =>
   [...menu.querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
+
+/** No menu is open (one shutting may still be on its way out). */
+const shut = () => document.querySelector("[role='menu']:not([data-closed])") === null;
 
 const sure = () =>
   document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
@@ -42,6 +46,7 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
       mission("busy", [leg("build", "now")]),
       mission("calm", [leg("build", "now")]),
       mission("alone", [leg("build", "done")]),
+      mission("stuck", [leg("build", "done")]),
     ],
     leads: { busy: "running", calm: "idle" },
   });
@@ -59,20 +64,22 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   await expect.poll(() => items(busy()).slice(-2)).toEqual(["Stop", "Stop and retire"]);
   await click(named(busy(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
-  await expect.poll(() => document.querySelector("[role='menu']")).toBeNull();
+  await expect.poll(shut).toBe(true);
 
   // a lead that waits: Stop is there, and off
   const calm = await hold(element, "calm");
   await expect.poll(() => items(calm()).slice(-2)).toEqual(["Stop", "Retire"]);
   expect(named(calm(), "Stop")?.getAttribute("aria-disabled")).toBe("true");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await expect.poll(() => document.querySelector("[role='menu']")).toBeNull();
+  await expect.poll(shut).toBe(true);
 
   // no lead: start one; retire, after a yes
   const alone = await hold(element, "alone");
   await expect.poll(() => items(alone()).slice(-2)).toEqual(["Start a lead", "Retire"]);
   await click(named(alone(), "Retire"));
   await expect.poll(() => named(sure(), "Retire")).toBeDefined();
+  // the menu has shut; the question stands on its own
+  await expect.poll(shut).toBe(true);
   expect(sure().textContent).toContain("Retire mission/alone?");
   await click(named(sure(), "Retire"));
   await expect.poll(() => asked).toContain("retire mission/alone");
@@ -80,6 +87,17 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   const again = await hold(element, "alone");
   await click(named(again(), "Start a lead"));
   await expect.poll(() => asked).toContain("start mission/alone");
+
+  // a command that fails says why where it outlives the menu, until it is put away
+  const stuck = await hold(element, "stuck");
+  await click(named(stuck(), "Start a lead"));
+  const failed = () => element.querySelector<HTMLElement>("[data-admin-failed]");
+  await expect
+    .poll(() => failed()?.textContent)
+    .toContain("mission/stuck: mission/stuck is locked");
+  expect(shut()).toBe(true);
+  await click(failed()?.querySelector("button"));
+  await expect.poll(failed).toBeNull();
 
   await close();
 });

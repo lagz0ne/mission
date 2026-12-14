@@ -16,7 +16,7 @@ import { answered } from "@/board/answer";
 import { Answer, AskText } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { Age, MissionRow } from "@/board/mission-row";
-import { NewMission } from "@/board/life";
+import { AdminFailed, NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
@@ -643,6 +643,8 @@ function Menu({ pages, lead }: { pages: Key[]; lead: string }) {
           <MissionRow key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
         ))}
       </ul>
+      {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
+      <AdminFailed />
       {/* the foot: only the settings (the human, 12-13: "the footer of mission list, remove those are not needed"); wide, the Rail has them */}
       <footer
         aria-label="Places"

@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Archive, Play, Plus, Square } from "lucide-react";
-import { lazy, Suspense, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Archive, Play, Plus, Square, X } from "lucide-react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -30,6 +30,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
 
+import {
+  adminFailed,
+  askRetire,
+  failAdmin,
+  retireAsked,
+  startFromMenu,
+  stopFromMenu,
+} from "./admin";
 import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
@@ -57,6 +65,31 @@ export function Said({ ran }: { ran: Ran }) {
   );
 }
 
+/** Retire's question: what it does, Keep or the label again; the label says a working lead stops first. */
+function RetireQuestion(props: { project: string; slug: string; working: boolean; onYes: () => void }) {
+  const label = props.working ? "Stop and retire" : "Retire";
+  return (
+    <AlertDialogContent size="sm">
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {label} {props.project}/{props.slug}?
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {props.working ? "Its lead stops its turn first. " : ""}Its lead is archived, its open
+          streams are parked and its claims are freed. A new lead can start again any time; it
+          reads the handoff.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Keep</AlertDialogCancel>
+        <AlertDialogCancel variant="danger" onClick={props.onYes}>
+          {label}
+        </AlertDialogCancel>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  );
+}
+
 /**
  * Retire, after a yes: its leads archived, its streams parked, its claims freed. With a lead at work it says so, and
  * the lead stops its turn first (retire.ts).
@@ -67,37 +100,78 @@ export function Retire(props: {
   working: boolean;
   disabled: boolean;
   onYes: () => void;
-  /** What opens the question: a small button, or a held menu's item. */
-  trigger?: ReactElement;
 }) {
-  const label = props.working ? "Stop and retire" : "Retire";
   return (
     <AlertDialog>
-      <AlertDialogTrigger
-        render={props.trigger ?? <Button size="sm" variant="plain" disabled={props.disabled} />}
-      >
+      <AlertDialogTrigger render={<Button size="sm" variant="plain" disabled={props.disabled} />}>
         <Archive />
-        {label}
+        {props.working ? "Stop and retire" : "Retire"}
       </AlertDialogTrigger>
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {label} {props.project}/{props.slug}?
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {props.working ? "Its lead stops its turn first. " : ""}Its lead is archived, its open
-            streams are parked and its claims are freed. A new lead can start again any time; it
-            reads the handoff.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep</AlertDialogCancel>
-          <AlertDialogCancel variant="danger" onClick={props.onYes}>
-            {label}
-          </AlertDialogCancel>
-        </AlertDialogFooter>
-      </AlertDialogContent>
+      <RetireQuestion {...props} />
     </AlertDialog>
+  );
+}
+
+/**
+ * Retire's question for a mission's held menu: outside the menu, open while its mission is the one asked (admin.ts),
+ * so the menu shuts as it opens. A retire that did not go says why at the menu's foot.
+ */
+export function RetireAsk({ project, slug }: { project: string; slug: string }) {
+  const key = `${project}/${slug}`;
+  const shown = useData(retireAsked, (asked) => asked === key);
+  const working = useData(agents, (list) =>
+    list.some(
+      (agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug &&
+        agent.status === "running",
+    ),
+  );
+
+  const ask = useRun(askRetire);
+  const fail = useRun(failAdmin);
+  const retire = useRun(retireMission, {
+    onSuccess: (ran) => {
+      const why = ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
+      if (why) fail.run({ input: `${key}: ${why}` });
+    },
+  });
+
+  return (
+    <AlertDialog open={shown} onOpenChange={(open) => (open ? undefined : ask.run({ input: "" }))}>
+      <RetireQuestion
+        project={project}
+        slug={slug}
+        working={working}
+        onYes={() => retire.run({ input: { project, slug } })}
+      />
+    </AlertDialog>
+  );
+}
+
+/** Why an admin command from a held menu failed, at the menu's foot, until it is put away; none, nothing. */
+export function AdminFailed() {
+  const failed = useData(adminFailed);
+  const away = useRun(failAdmin);
+  if (!failed) return null;
+
+  return (
+    <p
+      role="alert"
+      data-admin-failed
+      className="flex shrink-0 items-start gap-2 border-t px-4 py-2 text-xs break-words text-destructive"
+    >
+      <span className="min-w-0 flex-1">{failed}</span>
+      <button
+        type="button"
+        aria-label="Put it away"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+        onClick={() => away.run({ input: "" })}
+      >
+        <X className="size-3.5" />
+      </button>
+    </p>
   );
 }
 
@@ -127,14 +201,14 @@ function LeadWord({ status }: { status: string }) {
 type MenuItem = ComponentType<{
   className: string;
   disabled: boolean;
-  closeOnClick?: boolean;
   onClick?: () => void;
   children?: ReactNode;
 }>;
 
 /**
  * Where the lead's admin shows: the brief's foot (buttons), or a mission's held menu, with its item and the item's
- * class (src/board/row-menu.tsx: the menu loads on first use, so its parts come from it).
+ * class (src/board/row-menu.tsx: the menu loads on first use, so its parts come from it). The menu shuts as an item
+ * runs, so there its commands keep why they failed (admin.ts).
  */
 export type Look = { kind: "foot" } | { kind: "menu"; Item: MenuItem; className: string };
 
@@ -167,14 +241,21 @@ function Control(props: {
 }
 
 /** Stops the lead's running turn, as the composer's stop does; off while it is idle. */
-function StopLead({ agent, working, look }: { agent: string; working: boolean; look: Look }) {
+function StopLead(props: { mission: string; agent: string; working: boolean; look: Look }) {
+  const { agent, working, look } = props;
   const halt = useRun(stop);
+  // in the menu, which shuts as it runs, a stop that failed says why at the menu's foot (admin.ts)
+  const fromMenu = useRun(stopFromMenu);
   return (
     <>
       <Control
         look={look}
         disabled={!working || halt.status === "pending"}
-        onClick={() => halt.run({ input: { agent } })}
+        onClick={() =>
+          look.kind === "menu"
+            ? fromMenu.run({ input: { mission: props.mission, agent } })
+            : halt.run({ input: { agent } })
+        }
       >
         <Square className="fill-current" />
         Stop
@@ -210,7 +291,11 @@ export function LeadControls({ project, slug, look }: { project: string; slug: s
         agent.status !== "closed",
     ),
   );
+  const key = `${project}/${slug}`;
+  const ask = useRun(askRetire);
   const life = useRun(board.api["mission.run"]);
+  // in the menu, which shuts as it runs, a start that failed says why at the menu's foot (admin.ts)
+  const fromMenu = useRun(startFromMenu);
   const retire = useRun(retireMission);
 
   const working = lead?.status === "running";
@@ -218,31 +303,37 @@ export function LeadControls({ project, slug, look }: { project: string; slug: s
   return (
     <>
       {lead ? (
-        <StopLead agent={lead.id} working={working} look={look} />
+        <StopLead mission={key} agent={lead.id} working={working} look={look} />
       ) : (
         <Control
           look={look}
           primary
           disabled={busy}
-          onClick={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
+          onClick={() =>
+            look.kind === "menu"
+              ? fromMenu.run({ input: { project, slug } })
+              : life.run({ input: { project, slug, goal: "", command: "start" } })
+          }
         >
           {life.status === "pending" ? <Spinner /> : <Play />}
           Start a lead
         </Control>
       )}
-      <Retire
-        project={project}
-        slug={slug}
-        working={working}
-        disabled={busy}
-        // in the menu the item stays open under its question, so the question is not shut with it
-        trigger={
-          look.kind === "menu" ? (
-            <look.Item closeOnClick={false} className={look.className} disabled={busy} />
-          ) : undefined
-        }
-        onYes={() => retire.run({ input: { project, slug } })}
-      />
+      {look.kind === "menu" ? (
+        // the question stands outside the menu (RetireAsk), so the menu shuts as it opens
+        <Control look={look} disabled={busy} onClick={() => ask.run({ input: key })}>
+          <Archive />
+          {working ? "Stop and retire" : "Retire"}
+        </Control>
+      ) : (
+        <Retire
+          project={project}
+          slug={slug}
+          working={working}
+          disabled={busy}
+          onYes={() => retire.run({ input: { project, slug } })}
+        />
+      )}
       <SaidLine ran={retire.data ?? life.data} look={look} />
     </>
   );

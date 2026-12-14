@@ -1,0 +1,68 @@
+import { data, operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { stop } from "@/paseo/feed";
+
+import { board } from "./index";
+
+// A mission's admin from its held menu (src/board/row-menu.tsx): the menu shuts as an item runs, so what must outlive
+// it lives here. Retire's question opens from the menu's item and stands on its own, as Base UI opens a dialog from a
+// menu (a dialog held open by state outside the menu); a command that failed says why at the menu's foot.
+
+/** The mission whose retire question is open, as `<project>/<slug>`; "" for none. */
+export const retireAsked = data<string>({ label: "board.retireAsked", initial: "" });
+
+/** Opens the retire question of a mission (`<project>/<slug>`), or shuts it (""). */
+export const askRetire = operation({
+  label: "board.askRetire",
+  input: z.string(),
+  depends: { asked: retireAsked.controller },
+  run: ({ asked }, { input }) => {
+    asked.set(input);
+    return input;
+  },
+});
+
+/** What the last admin command from a held menu said when it failed, `<project>/<slug>: <why>`; "" for none. */
+export const adminFailed = data<string>({ label: "board.adminFailed", initial: "" });
+
+/** Keeps why an admin command failed, to show at the menu's foot; "" puts it away. */
+export const failAdmin = operation({
+  label: "board.failAdmin",
+  input: z.string(),
+  depends: { failed: adminFailed.controller },
+  run: ({ failed }, { input }) => {
+    failed.set(input);
+    return input;
+  },
+});
+
+/**
+ * Starts a mission's lead from its held menu (`mission start`, as the brief's foot does); the menu has shut by the
+ * time it ends, so a start that did not go keeps why (adminFailed). What the command said is in `ran`.
+ */
+export const startFromMenu = operation({
+  label: "board.startFromMenu",
+  input: z.object({ project: z.string(), slug: z.string() }),
+  depends: { run: board.api["mission.run"], failed: adminFailed.controller },
+  run: async ({ run, failed }, { input }) => {
+    const ran = await run.run({ input: { ...input, goal: "", command: "start" } });
+    const why = ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
+    if (why) failed.set(`${input.project}/${input.slug}: ${why}`);
+
+    return { kind: "ran", ran } as const;
+  },
+});
+
+/** Stops a lead's running turn from its mission's held menu (the composer's stop); a stop that failed keeps why. */
+export const stopFromMenu = operation({
+  label: "board.stopFromMenu",
+  input: z.object({ mission: z.string(), agent: z.string().check(z.minLength(1)) }),
+  depends: { halt: stop, failed: adminFailed.controller },
+  run: async ({ halt, failed }, { input }) => {
+    const said = await halt.run({ input: { agent: input.agent } });
+    if (said.kind === "failed") failed.set(`${input.mission}: Not stopped: ${said.error}`);
+
+    return { kind: "asked", said } as const;
+  },
+});
