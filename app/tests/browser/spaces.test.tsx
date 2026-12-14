@@ -155,8 +155,43 @@ test("workspaces list by project with their facts and labels; the label menu giv
   await live.close();
 });
 
+/** Paseo's diff of a workspace: a changed file with each kind of line, a picture, and one too large to show. */
+const diff = {
+  files: [
+    {
+      path: "src/a.ts",
+      isNew: false,
+      isDeleted: false,
+      additions: 1,
+      deletions: 1,
+      hunks: [
+        {
+          lines: [
+            { type: "header", content: "@@ -1,2 +1,2 @@" },
+            { type: "context", content: "keep" },
+            { type: "remove", content: "old" },
+            { type: "add", content: "new" },
+          ],
+        },
+      ],
+    },
+    { path: "logo.png", isNew: true, isDeleted: false, additions: 0, deletions: 0, hunks: [], status: "binary" },
+  ],
+  error: null,
+};
+
 test("a mission's brief shows the workspace its lead works in: branch, lines, pull request, labels, the label menu", async () => {
-  const fake = fakeLink([], false, { call: async () => ({}) }, [
+  // what Paseo was asked, and what it answers next: a value, or a throw
+  const asked: string[] = [];
+  let answer: unknown = diff;
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      asked.push(`${method} ${JSON.stringify(args)}`);
+      if (answer instanceof Error) throw answer;
+
+      return answer;
+    },
+  }, [
     space("w1", "mission", {
       title: "m: mission/app",
       status: "running",
@@ -190,9 +225,49 @@ test("a mission's brief shows the workspace its lead works in: branch, lines, pu
 
   // the lead's workspace, in one line to skim; a mission whose lead works in none shows nothing
   const shown = () => host.querySelector("[data-mission-space='mission/app']");
-  await expect.poll(() => shown()?.textContent).toBe("Workspace#9feat+12 −3ui");
+  await expect.poll(() => shown()?.textContent).toBe("Workspace#9feat+12 −3uiChanges");
   expect(host.querySelectorAll("[data-mission-space]").length).toBe(1);
   expect(shown()?.querySelector("[aria-label='Labels of m: mission/app']")).not.toBeNull();
+  expect(asked).toEqual([]);
+
+  // Changes, opened: Paseo reads what is not committed; each file with its lines
+  const at = (selector: string) => shown()?.querySelector<HTMLElement>(selector) ?? document.body;
+  const tap = (selector: string) => act(async () => at(selector).click());
+  const files = () => [...(shown()?.querySelectorAll("[data-file]") ?? [])].map((one) => one.textContent);
+  await tap("summary");
+  await expect.poll(files).toEqual(["src/a.ts+1−1", "logo.pngnew+0−0"]);
+  expect(asked).toEqual(['getCheckoutDiff ["/mission/w1",{"mode":"uncommitted"}]']);
+
+  // a tap on a file shows its diff as git prints it, another hides it; a picture has no lines
+  const lines = () => [...(shown()?.querySelectorAll("[data-line]") ?? [])].map((one) => one.textContent);
+  await tap("[data-file='src/a.ts'] button");
+  expect(lines()).toEqual(["@@ -1,2 +1,2 @@", " keep", "-old", "+new"]);
+  await tap("[data-file='src/a.ts'] button");
+  expect(lines()).toEqual([]);
+  await tap("[data-file='logo.png'] button");
+  expect(at("[data-file='logo.png']").textContent).toContain("Not text");
+
+  // the branch against its base: Paseo says why it cannot; Paseo down: the list says so
+  answer = { files: [], error: { message: "no base branch" } };
+  await tap("[aria-label='Which changes'] button:last-child");
+  await expect.poll(() => at("[role=alert]").textContent).toBe("Not read: no base branch");
+  expect(asked[1]).toBe('getCheckoutDiff ["/mission/w1",{"mode":"base"}]');
+  answer = new Error("Paseo is down");
+  await tap("[aria-label='Which changes'] button:first-child");
+  await expect.poll(() => at("[role=alert]").textContent).toContain("Paseo is down");
+
+  // folded again: no lines drawn, nothing read; opened while Paseo is down, or says no, the list says why
+  await tap("summary");
+  await expect.poll(files).toEqual([]);
+  expect(asked).toHaveLength(3);
+  expect(shown()?.querySelector("[role=alert]")).toBeNull();
+  await tap("summary");
+  await expect.poll(() => at("[role=alert]").textContent).toContain("Paseo is down");
+  await tap("summary");
+  answer = { files: [], error: { message: "not a git folder" } };
+  await tap("summary");
+  await expect.poll(() => at("[role=alert]").textContent).toBe("Not read: not a git folder");
+  expect(asked).toHaveLength(5);
 
   await act(async () => page.unmount());
   host.remove();

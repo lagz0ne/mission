@@ -99,6 +99,7 @@ const calls = new Set([
   "fetchRecentProviderSessions",
   "fetchWorkspaces",
   "findWorkspace",
+  "getCheckoutDiff",
   "getDaemonConfig",
   "getDirectorySuggestions",
   "getLastServerInfoMessage",

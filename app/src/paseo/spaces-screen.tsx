@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TopBar } from "@/shell/top-bar";
 
 import { bridge } from "./bridge";
+import { ChangesList } from "./changes-list";
 import type { Workspace } from "./contract";
 import { Heading } from "./screens";
 import { hues, labelSpace } from "./spaces";
@@ -106,7 +107,7 @@ export function MissionSpace({ project, slug }: { project: string; slug: string 
     <section
       aria-label="Workspace"
       data-mission-space={key}
-      className="mx-6 mt-4 flex items-center gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 max-sm:mx-4"
+      className="mx-6 mt-4 flex items-start gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 max-sm:mx-4"
     >
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-2 text-xs text-muted-foreground">
@@ -124,6 +125,7 @@ export function MissionSpace({ project, slug }: { project: string; slug: string 
           ) : null}
         </p>
         <SpaceFacts space={space} />
+        <ChangesList dir={space.dir} />
       </div>
       <LabelMenu space={space} />
     </section>
