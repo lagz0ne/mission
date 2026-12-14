@@ -46,6 +46,16 @@ async function joined(cli: Partial<Cli>) {
             input: boardApi["ask.answer"].input,
             run: () => ({ kind: "noted" }) as const,
           }),
+          "projects.read": operation({
+            label: "test.lifeserver.projects",
+            input: boardApi["projects.read"].input,
+            run: () => ({ projects: [], parent: "" }),
+          }),
+          "project.add": operation({
+            label: "test.lifeserver.addProject",
+            input: boardApi["project.add"].input,
+            run: () => ({ kind: "failed", why: "not here" }) as const,
+          }),
           "mission.page": operation({
             label: "test.life.page",
             input: boardApi["mission.page"].input,

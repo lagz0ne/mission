@@ -149,6 +149,21 @@ export type Lifecycle = (typeof lifecycle)[number];
 /** A project or a slug as the command line takes it: no slash, and no dash first (it would read as an option). */
 const word = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}$/));
 
+/**
+ * The projects of the mission config file, each with its folder, and the folder most of them sit in: where a new one
+ * goes unless you say otherwise.
+ */
+export const projectList = z.object({
+  projects: z.array(z.object({ name: z.string(), dir: z.string() })),
+  parent: z.string(),
+});
+
+/** A project put in the mission config file, or why not. */
+export const projectAdded = z.union([
+  z.object({ kind: z.literal("added"), name: z.string(), dir: z.string() }),
+  z.object({ kind: z.literal("failed"), why: z.string() }),
+]);
+
 /** A goal: `mission new` takes one line of words. */
 export const goalMax = 400;
 
@@ -208,4 +223,9 @@ export const boardApi = rpc({
     output: ran,
   },
   "mission.page": { input: z.object({ project: word, slug: word }), output: page },
+  "projects.read": { input: z.object({}), output: projectList },
+  "project.add": {
+    input: z.object({ name: word, dir: z.string().check(z.minLength(1)) }),
+    output: projectAdded,
+  },
 });

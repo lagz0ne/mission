@@ -104,6 +104,16 @@ const api = board.api({
       input: boardApi["mission.run"].input,
       run: () => ({ kind: "failed", why: "not here" }) as const,
     }),
+    "projects.read": operation({
+      label: "test.chats.projects",
+      input: boardApi["projects.read"].input,
+      run: () => ({ projects: [], parent: "" }),
+    }),
+    "project.add": operation({
+      label: "test.chats.addProject",
+      input: boardApi["project.add"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
     "mission.page": operation({
       label: "test.chats.page",
       input: boardApi["mission.page"].input,

@@ -111,6 +111,16 @@ const api = board.api({
         return { kind: "noted" } as const;
       },
     }),
+    "projects.read": operation({
+      label: "test.asks.projects",
+      input: boardApi["projects.read"].input,
+      run: () => ({ projects: [], parent: "" }),
+    }),
+    "project.add": operation({
+      label: "test.asks.addProject",
+      input: boardApi["project.add"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
     "mission.page": operation({
       label: "test.asks.page",
       input: boardApi["mission.page"].input,

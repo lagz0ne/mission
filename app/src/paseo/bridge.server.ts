@@ -81,11 +81,14 @@ export type Link = {
  */
 const calls = new Set([
   "addHost",
+  "addProject",
   "archiveAgent",
   "archiveWorkspace",
   "buildAgentForkContext",
   "cancelAgent",
+  "cloneGithubProject",
   "createAgent",
+  "createProjectDirectory",
   "createWorkspace",
   "detachAgent",
   "fetchAgent",

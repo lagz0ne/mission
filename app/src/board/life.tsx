@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import {
   AlertDialog,
@@ -31,6 +32,7 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
 import { newMission } from "./new-mission";
+import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
 // A mission's lifecycle in the app: a new mission, a new lead, a retire. Each runs the command line on the server
@@ -197,15 +199,48 @@ export function Worktree({
   );
 }
 
-/** A new mission: its project, a short slug and its goal. A lead starts on it, and its chat is a tap away. */
-export function NewMission() {
+// A new project: its form loads when the dialog opens, not at start.
+const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.NewProject })));
+
+/**
+ * The project of a new mission: each one of the mission config file and each one with missions; one just made in
+ * the dialog is picked.
+ */
+function ProjectField() {
   const lines = useData(order({ project: "all" }));
-  const projects = (lines.split("\n")[1] ?? "").split(" ").filter((one) => one !== "");
+  const list = useData(projectList);
+  const withMissions = (lines.split("\n")[1] ?? "").split(" ");
+  const projects = [...new Set([...withMissions, ...list.names])].filter((one) => one !== "").sort();
+
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      Project
+      <select
+        key={list.made}
+        name="project"
+        required
+        defaultValue={list.made || undefined}
+        className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
+      >
+        {projects.map((one) => (
+          <option key={one}>{one}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it, and its chat
+ * is a tap away.
+ */
+export function NewMission() {
   const life = useRun(newMission);
+  const read = useRun(readProjects);
   const made = life.data?.kind === "ran" && life.data.code === 0 ? life.data : null;
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => open && read.run({ input: {} })}>
       <DialogTrigger
         render={
           <Button size="icon-sm" variant="ghost" aria-label="New mission" title="New mission" />
@@ -220,6 +255,9 @@ export function NewMission() {
             A lead starts on it, writes the mission page and asks you to agree.
           </DialogDescription>
         </DialogHeader>
+        <Suspense fallback={null}>
+          <NewProject />
+        </Suspense>
         <form
           className="flex flex-col gap-3"
           onSubmit={(event) => {
@@ -231,18 +269,7 @@ export function NewMission() {
             life.run({ input: { project, slug, goal } });
           }}
         >
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Project
-            <select
-              name="project"
-              required
-              className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
-            >
-              {projects.map((one) => (
-                <option key={one}>{one}</option>
-              ))}
-            </select>
-          </label>
+          <ProjectField />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Slug
             <Input

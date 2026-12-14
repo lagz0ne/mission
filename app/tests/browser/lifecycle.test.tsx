@@ -12,10 +12,12 @@ import { ScopeProvider } from "@tinkered/react";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { LeadActions, NewMission } from "@/board/life";
+import { readProjects } from "@/board/project-list";
 import { Progress } from "@/chats/progress";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
@@ -58,11 +60,41 @@ const went: string[] = [];
 // mission/app has a lead that waits; mission/busy one that works; mission/alone none. A lead stopped ends its turn.
 const stopped: string[] = [];
 
+/**
+ * Paseo's projects, as its daemon answers: a new folder in a parent (one named "nope" is there already), a clone into
+ * a parent, a folder already here ("/gone" is not; "/empty" gives no folder back).
+ */
+const places: Record<string, (given: unknown) => unknown> = {
+  createProjectDirectory: (given) => {
+    const { parentPath, name } = z.object({ parentPath: z.string(), name: z.string() }).parse(given);
+    if (name === "nope") return { directoryPath: null, project: null, error: "nope is there already" };
+    return { directoryPath: `${parentPath}/${name}`, project: { projectRootPath: `${parentPath}/${name}` }, error: null };
+  },
+  cloneGithubProject: (given) => {
+    const { repo, targetDirectory } = z.object({ repo: z.string(), targetDirectory: z.string() }).parse(given);
+    return { repo, checkoutPath: `${targetDirectory}/${repo.split("/").at(-1) ?? ""}`, project: null, error: null };
+  },
+  addProject: (given) => {
+    if (given === "/gone") throw new Error("directory not found");
+    if (given === "/empty") return { project: null, error: null };
+    return { project: { projectRootPath: String(given) }, error: null };
+  },
+};
+
+/** What Paseo was asked of its projects, in order. */
+const placedAsks: string[] = [];
+
 const leads = fakeLink(
   JSON.parse(JSON.stringify([agent("lead-1", "app", "idle"), agent("lead-2", "busy", "running")])),
   false,
   {
     call: async (method, args) => {
+      const place = places[method];
+      if (place) {
+        placedAsks.push(`${method} ${JSON.stringify(args[0])}`);
+        return place(args[0]);
+      }
+
       if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
       stopped.push(String(args[0]));
       leads.tell({
@@ -86,6 +118,10 @@ const daemon: Daemon = {
 };
 
 const asked: string[] = [];
+
+/** The projects put in the config file; while configDown holds a word, the config cannot be read. */
+const added: string[] = [];
+const configDown: string[] = [];
 
 const api = board.api({
   implement: {
@@ -122,6 +158,24 @@ const api = board.api({
           return { page: "", path, worktree: "made", branch: "m-busy" } as const;
         }
         return { page: "", path, worktree: "off", branch: "" } as const;
+      },
+    }),
+    // the config file's projects: mission and tools, in /dev; one named taken is there already
+    "projects.read": operation({
+      label: "test.life.projects",
+      input: boardApi["projects.read"].input,
+      run: () => {
+        if (configDown.length > 0) throw new Error("the config is away");
+        return { projects: [{ name: "tools", dir: "/dev/tools" }, { name: "mission", dir: "/dev/mission" }], parent: "/dev" };
+      },
+    }),
+    "project.add": operation({
+      label: "test.life.addProject",
+      input: boardApi["project.add"].input,
+      run: (_, { input }) => {
+        if (input.name === "taken") return { kind: "failed", why: "taken is a project already" } as const;
+        added.push(`${input.name} ${input.dir}`);
+        return { kind: "added", name: input.name, dir: input.dir } as const;
       },
     }),
     // as the command line answers: a start names the lead, a retire with a running lead says why, a slug taken fails
@@ -346,6 +400,86 @@ test("the panel shows a mission's page when it opens, and makes a worktree where
   expect(at("app").querySelector("[data-page]")?.textContent).toContain("What it is for.");
   // open stays open, for every mission's panel
   await expect.poll(() => at("alone").textContent).toContain("No docs/missions/alone.md yet.");
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+
+test("New project in the New mission dialog: Paseo makes or finds its folder, the config takes it, the mission's project picks it", async () => {
+  const { server, tab, element, page } = await mount(() => <NewMission />);
+
+  await click(element.querySelector<HTMLElement>('[aria-label="New mission"]'));
+  const dialog = () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+  const select = () => dialog()?.querySelector<HTMLSelectElement>('select[name="project"]');
+  // the config's projects, a project with no mission yet too, with the ones with missions
+  await expect.poll(() => [...(select()?.options ?? [])].map((one) => one.value)).toEqual(["mission", "tools"]);
+
+  const form = () => document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
+  // its form loads with the dialog, not at start
+  const fold = () => dialog()?.querySelector<HTMLElement>("[data-new-project] summary");
+  await expect.poll(fold, { timeout: 10_000 }).toBeTruthy();
+  await click(fold());
+  await expect.poll(() => form()).not.toBeNull();
+  // a new folder goes where most projects are
+  await expect.poll(() => form()?.querySelector<HTMLInputElement>('[name="where"]')?.value).toBe("/dev");
+
+  const make = async (fields: { name: string; how?: string; where?: string; repo?: string }) => {
+    const box = form();
+    if (!box) throw new Error("no new project form");
+
+    const set = (name: string, value: string | undefined) => {
+      const one = box.querySelector<HTMLInputElement>(`[name="${name}"]`);
+      if (one && value !== undefined) one.value = value;
+    };
+    set("name", fields.name);
+    set("where", fields.where);
+    set("repo", fields.repo);
+    box.querySelector<HTMLInputElement>(`[name="how"][value="${fields.how ?? "folder"}"]`)?.click();
+
+    await act(async () => box.requestSubmit());
+  };
+  const said = () => form()?.querySelector("[role=status], [role=alert]")?.textContent;
+
+  // a new folder: Paseo makes it, the config takes it, and the mission's project is the new one
+  await make({ name: "fresh-app" });
+  await expect.poll(said).toBe("fresh-app is a project, in /dev/fresh-app.");
+  await expect.poll(() => select()?.value).toBe("fresh-app");
+  expect(added).toEqual(["fresh-app /dev/fresh-app"]);
+  expect(placedAsks.at(-1)).toBe('createProjectDirectory {"parentPath":"/dev","name":"fresh-app"}');
+
+  // one Paseo will not make says why
+  await make({ name: "nope" });
+  await expect.poll(said).toBe("nope is there already");
+
+  // a clone goes into the parent, in a folder of the repo's name
+  await make({ name: "cloned", how: "clone", repo: " owner/kit ", where: "/dev" });
+  await expect.poll(said).toBe("cloned is a project, in /dev/kit.");
+  expect(placedAsks.at(-1)).toBe('cloneGithubProject {"repo":"owner/kit","targetDirectory":"/dev"}');
+
+  // a folder already here: one that is not there, one Paseo gives nothing for, one whose name the config has
+  await make({ name: "here", how: "existing", where: "/gone" });
+  await expect.poll(said).toBe("directory not found");
+  await make({ name: "here", how: "existing", where: "/empty" });
+  await expect.poll(said).toBe("Paseo gave no folder");
+  await make({ name: "taken", how: "existing", where: "/srv/taken" });
+  await expect
+    .poll(said)
+    .toBe("Paseo has it in /srv/taken, but Mission did not take it: taken is a project already");
+  expect(added).toEqual(["fresh-app /dev/fresh-app", "cloned /dev/kit"]);
+
+  // a config that cannot be read: the list says so, and keeps what it had
+  configDown.push("away");
+  const read = await tab.run(readProjects, { input: {} });
+  expect(read.kind).toBe("failed");
+  await expect.poll(() => [...(select()?.options ?? [])].map((one) => one.value)).toEqual([
+    "cloned",
+    "fresh-app",
+    "mission",
+    "tools",
+  ]);
 
   await act(async () => page.unmount());
   element.remove();

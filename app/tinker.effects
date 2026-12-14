@@ -24,6 +24,10 @@ ledgers.stateOf value writes{}
 lifecycle.program value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
+page.addProject added writes{}
+page.addProject failed writes{}
+page.config value writes{}
+page.projects value writes{}
 page.read value writes{}
 page.step value writes{}
 page.stepText value writes{}

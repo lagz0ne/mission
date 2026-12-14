@@ -27,12 +27,15 @@ const configFile = z.object({
 /** A ledger line that may name a worktree: a step of the whole mission. */
 const stepLine = z.object({ kind: z.literal("step"), stream: z.literal("-"), text: z.string() });
 
+/** A JSON object, as the config file's top is: any other value is no config. */
+const object = z.record(z.string(), z.unknown());
+
 /**
- * The config file: each project's folder ("~" for the home folder) and the projects with worktrees (a list of names,
- * or { <project>: { "setup": ... } } with false for off).
+ * The config file, where `mission` reads it (MISSION_CONFIG, else XDG_CONFIG_HOME's or HOME's .config): its path, and
+ * what it holds ({} when there is no file; null when it is no JSON object, so nothing writes over it).
  */
-export const whereOf = operation({
-  label: "page.where",
+export const configOf = operation({
+  label: "page.config",
   depends: { env, host: host.required },
   run: ({ env, host }) => {
     const home = env.HOME ?? "";
@@ -40,15 +43,30 @@ export const whereOf = operation({
       env.MISSION_CONFIG || `${env.XDG_CONFIG_HOME || `${home}/.config`}/mission/config.json`;
     const text = host.get().read(file) ?? "{}";
 
-    let raw: unknown = {};
+    let raw: unknown = null;
     try {
       raw = JSON.parse(text);
     } catch {
-      raw = {};
+      raw = null;
     }
 
-    const got = configFile.safeParse(raw);
+    const got = object.safeParse(raw);
+    return { file, home, raw: got.success ? got.data : null };
+  },
+});
+
+/**
+ * The config file: each project's folder ("~" for the home folder) and the projects with worktrees (a list of names,
+ * or { <project>: { "setup": ... } } with false for off).
+ */
+export const whereOf = operation({
+  label: "page.where",
+  depends: { configOf },
+  run: ({ configOf }) => {
+    const { home, raw } = configOf.run();
+    const got = configFile.safeParse(raw ?? {});
     const cfg = got.success ? got.data : { projects: {}, worktrees: [] };
+
     const projects = Object.fromEntries(
       Object.entries(cfg.projects).map(([name, dir]) => [name, dir.replace(/^~(?=\/|$)/, home)]),
     );
@@ -139,11 +157,70 @@ export const pageOf = operation({
 });
 
 /**
+ * The projects of the config file, by name, each with its folder; and the folder most of them sit in (the home
+ * folder when none do), where a new project goes unless you say otherwise.
+ */
+export const projectsOf = operation({
+  label: "page.projects",
+  input: boardApi["projects.read"].input,
+  depends: { whereOf, configOf },
+  run: ({ whereOf, configOf }) => {
+    const { projects } = whereOf.run();
+
+    const dirs = Object.values(projects).map((dir) => dir.slice(0, Math.max(dir.lastIndexOf("/"), 0)));
+    // the parent named most often; the first of a tie
+    const counted = dirs.map((dir) => [dir, dirs.filter((one) => one === dir).length] as const);
+    const most = counted.reduce<readonly [string, number]>((best, one) => (one[1] > best[1] ? one : best), [
+      configOf.run().home,
+      0,
+    ]);
+
+    return {
+      projects: Object.entries(projects)
+        .map(([name, dir]) => ({ name, dir }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      parent: most[0],
+    };
+  },
+});
+
+/**
+ * Puts a project in the config file (the human, 12-13: "We'll need to be able to create new project ... Make use of
+ * what's provided by paseo already"): Paseo made or found its folder, and from now on `mission` knows it by its name.
+ * Only the projects change; the rest of the file stays as it was. A name the file has, a folder that is not there, or
+ * a file that is no JSON object: nothing is written, and the answer says why.
+ */
+export const addProjectOf = operation({
+  label: "page.addProject",
+  input: boardApi["project.add"].input,
+  depends: { host: host.required, configOf, whereOf },
+  run: ({ host, configOf, whereOf }, { input: { name, dir } }) => {
+    if (Object.hasOwn(whereOf.run().projects, name)) {
+      return { kind: "failed", why: `${name} is a project already` } as const;
+    }
+
+    const disk = host.get();
+    if (!dir.startsWith("/") || !disk.isDir(dir)) {
+      return { kind: "failed", why: `${dir} is no folder on this machine` } as const;
+    }
+
+    const { file, raw } = configOf.run();
+    if (!raw) return { kind: "failed", why: `${file} is no JSON object; it is left as it is` } as const;
+
+    const had = object.safeParse(raw.projects);
+    const projects = { ...(had.success ? had.data : {}), [name]: dir };
+    disk.replace(file, `${JSON.stringify({ ...raw, projects }, null, 2)}\n`);
+    return { kind: "added", name, dir } as const;
+  },
+});
+
+/**
  * The page on the server. The cmd gives the env, the ledgers and the host of the mission tools, and fills the board's
- * call: `board.api({ implement: { "mission.page": missionPage.read } })`.
+ * call: `board.api({ implement: { "mission.page": missionPage.read } })`; and the projects of the config file:
+ * `"projects.read": missionPage.projects`, `"project.add": missionPage.add`.
  */
 export const missionPage = capsule({
   label: "page",
   config: { env: env.required, ledgers: ledgers.required, host: host.required },
-  exports: { read: pageOf },
+  exports: { read: pageOf, projects: projectsOf, add: addProjectOf },
 });
