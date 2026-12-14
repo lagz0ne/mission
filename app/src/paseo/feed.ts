@@ -888,16 +888,16 @@ export const deliver = operation({
     homes,
   },
   run: async ({ send, call, pictures, agents, homes }, { input: { agent, text, queue } }) => {
-
+    // an agent on another host (`homes`): each way goes to it, routed; it is never running here, so it never steers
+    const server = homes[agent];
     const images = pictures.get()[agent] ?? [];
     const running = agents.some((one) => one.id === agent && one.status === "running");
     const behavior = queue ? "queue" : running ? "steer" : undefined;
-    // an agent on another host (`homes`): plain text, routed to it; it is never running here, so it never steers
-    if (!images.length && !behavior) return send.run({ input: { agent, text, server: homes[agent] } });
+    if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
 
     const options = { images, activeTurnBehavior: behavior };
     const answer = await call.run({
-      input: { method: "sendAgentMessage", args: [agent, text, options] },
+      input: { method: "sendAgentMessage", args: [agent, text, options], server },
     });
     switch (answer.kind) {
       case "failed":

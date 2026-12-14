@@ -127,7 +127,12 @@ export const sent = z.union([
 ]);
 
 /** A daemon call by its client's method name, with its arguments as the page gave them. */
-const daemonCall = z.object({ method: z.string(), args: z.array(z.unknown()) });
+const daemonCall = z.object({
+  method: z.string(),
+  args: z.array(z.unknown()),
+  // a call to a host's daemon, through its route; none: this daemon
+  server: z.optional(z.string()),
+});
 
 /** A daemon call's answer: what the daemon gave, or its error. The server makes it; the wire has no schema here. */
 export type Called = { kind: "done"; value: unknown } | { kind: "failed"; error: string };

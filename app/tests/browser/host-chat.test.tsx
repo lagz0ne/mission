@@ -16,7 +16,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
-import { say } from "@/paseo/feed";
+import { attach, say } from "@/paseo/feed";
 import { HostChat } from "@/paseo/host-chat";
 import { HostScreen } from "@/paseo/host-screen";
 import { chatOnHost, loadHosts, readHost } from "@/paseo/hosts";
@@ -130,7 +130,12 @@ const setUp = async () => {
   // the host's watch, while a page of it shows
   const watching: ((told: Told) => void)[] = [];
   const fake = fakeLink([], false, {
-    call: async (method) => {
+    call: async (method, args, server) => {
+      if (server !== undefined) {
+        calls.push(`${method} ${server} ${args.length}`);
+        return undefined;
+      }
+
       calls.push(method);
       return {
         self: { serverId: "srv-self", label: "home" },
@@ -232,6 +237,13 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   // the human's message goes to the host
   expect(await live.run(say, { input: { agent: "ra1", text: "Ship it" } })).toEqual({ kind: "sent" });
   expect(calls).toContain("send ra1 srv-h1: Ship it");
+
+  // with a picture, Paseo's own call takes it: that call goes to the host too
+  await live.run(attach, {
+    input: { agent: "ra1", files: [new File([new Uint8Array([1, 2])], "a.png", { type: "image/png" })] },
+  });
+  expect(await live.run(say, { input: { agent: "ra1", text: "This one" } })).toEqual({ kind: "sent" });
+  expect(calls).toContain("sendAgentMessage srv-h1 3");
 
   await close();
 });

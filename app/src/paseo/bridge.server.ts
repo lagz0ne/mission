@@ -79,8 +79,8 @@ export type Link = {
   follow(agent: string, listener: (message: TimelineMessage) => void, server?: string): () => void;
   /** The human's answer to a permission an agent waits on. */
   permit(agent: string, request: string, answer: PermitAnswer, server?: string): Promise<unknown>;
-  /** Any call of the daemon's client, by its method name. */
-  call(method: string, args: readonly unknown[]): Promise<unknown>;
+  /** Any call of the daemon's client, by its method name; with `server`, of that host's, through its route. */
+  call(method: string, args: readonly unknown[], server?: string): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
   observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
   /** Follows a terminal: the replay of its screen, then its output, then its end. The call it gives stops it. */
@@ -460,8 +460,10 @@ export const link = resource({
       permit: async (agent: string, request: string, answer: PermitAnswer, server?: string) =>
         (await self.via(server)).respondToPermission(agent, request, answer),
       // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
-      call: async (method: string, args: readonly unknown[]) =>
-        Reflect.apply(Reflect.get(client, method), client, args),
+      call: async (method: string, args: readonly unknown[], server?: string) => {
+        const on = await self.via(server);
+        return Reflect.apply(Reflect.get(on, method), on, args);
+      },
       observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) => {
         const owned: Owned = Reflect.apply(Reflect.get(client, method), client, args);
         const observer = self.observer(listener);
@@ -876,7 +878,7 @@ export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
   depends: { link, hostRefusal },
-  run: async ({ link, hostRefusal }, { input: { method, args } }) => {
+  run: async ({ link, hostRefusal }, { input: { method, args, server } }) => {
     if (!calls.has(method)) {
       return { kind: "failed", error: `Mission does not pass ${method} to Paseo` } as const;
     }
@@ -885,7 +887,7 @@ export const callOf = operation({
     const refused = method === "addHost" ? hostRefusal.run({ input: args }) : "";
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
-    return link.call(method, args).then(
+    return link.call(method, args, server).then(
       (value: unknown) => ({ kind: "done", value }) as const,
       (failed: unknown) =>
         ({
