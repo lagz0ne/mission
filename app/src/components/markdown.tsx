@@ -96,6 +96,12 @@ const Block = memo(function Block({ text }: { text: string }) {
 const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
 /**
+ * The text the last draw split, and where its blocks start: a text that grows from it parses again only from its
+ * second-to-last block on, since a block before that is shut by the blocks after it.
+ */
+const last: { text: string; starts: number[] } = { text: "", starts: [] };
+
+/**
  * Markdown as Mission draws it, its code fences coloured. No raw HTML: react-markdown leaves it out. It draws block by
  * block, as the Vercel AI SDK's memoised markdown does with marked's lexer: the blocks are the parser's own top-level
  * blocks (mdast-util-from-markdown with GFM, as react-markdown and remark-gfm parse), each from the start of its first
@@ -103,7 +109,9 @@ const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
  * again. A text that defines links or footnotes by name, at any depth, draws whole, since a block alone would lose them.
  */
 export function Markdown({ children }: { children: string }) {
-  const tree = fromMarkdown(children, parse);
+  const kept = last.text && children.startsWith(last.text) ? last.starts.slice(0, -2) : [];
+  const from = last.starts[kept.length] ?? 0;
+  const tree = fromMarkdown(children.slice(from), parse);
   let level: RootContent[] = tree.children;
   let named = false;
   while (level.length) {
@@ -113,13 +121,18 @@ export function Markdown({ children }: { children: string }) {
     level = level.flatMap((node): RootContent[] => ("children" in node ? node.children : []));
   }
 
-  // each block from the start of its first line: a fence indented by a space or three keeps its indent
   const starts = named
     ? [0]
-    : tree.children.map(
-        (node) => (node.position?.start.offset ?? 0) - (node.position?.start.column ?? 1) + 1,
-      );
+    : [
+        ...kept,
+        ...tree.children.map(
+          (node) =>
+            from + (node.position?.start.offset ?? 0) - (node.position?.start.column ?? 1) + 1,
+        ),
+      ];
   starts[0] = 0;
+  last.text = children;
+  last.starts = starts;
   const blocks = starts.map((start, at) => children.slice(start, starts[at + 1]));
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
