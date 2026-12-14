@@ -93,8 +93,10 @@ export function SubagentList({ agent }: { agent: string }) {
                   .find((each) => each.id === "flash")
                   ?.cancel();
                 card.setAttribute("data-flash", "");
-                const lit = card.animate([], { duration: 1500, id: "flash" });
-                lit.onfinish = () => card.removeAttribute("data-flash");
+                void card.animate([], { duration: 1500, id: "flash" }).finished.then(
+                  () => card.removeAttribute("data-flash"),
+                  () => undefined,
+                );
               }}
             >
               <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`} />
