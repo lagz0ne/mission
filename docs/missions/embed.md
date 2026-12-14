@@ -39,6 +39,11 @@ The human has not yet agreed to this page.
    can do the same for a mission skill. What Mission does today (the plugin's `agent.open.before` put the lead
    rules in the system prompt; `mission-hook session-start` brings them back after a compaction; `mission rules`
    prints them). Compare Claude Code plugins and skills, the AGENTS.md convention, Codex skills. Pick, with trade-offs.
+   A constraint, the human, 2026-12-14: "to make it works with most of harnesses, we'll need to follow the way of paseo
+   works". The mission skill reaches sessions the way Paseo's skills and MCP tools do, so it works in every harness
+   Paseo drives (Claude Code, Codex, OpenCode ...). The research names the step that writes Paseo's skills, which
+   harness reads which folder, how they are updated, and how MCP tools reach each provider; the plan follows that path
+   and says where the lead rules go. Harness hooks (`mission-hook`, Claude Code only) are extras, not the base.
 5. The human picks from 2, 3 and 4. Then a plan of legs on this road for the build; the build is its own leg set.
 
 ## Out
