@@ -163,6 +163,8 @@ export function ChatActions({ agent }: { agent: string }) {
   );
 }
 
+const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
+
 /**
  * Scrolled up at all, what the human reads stays where it is while lines grow or come: CSS scroll anchoring, by hand for
  * a browser with none (Safari). The chat's line in the middle of the view is held, with its place from the scroller's
@@ -170,8 +172,6 @@ export function ChatActions({ agent }: { agent: string }) {
  * keyboard, the window), the place is taken again. A scroll marks it once a frame. One callback for the page's life, so
  * a draw of the chat never lets go of the line.
  */
-const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
-
 const reading = resource({
   label: "paseo.chat.reading",
   config: { agent: readingOf.required },
@@ -183,15 +183,32 @@ const reading = resource({
       place: (line: Element) =>
         line.getBoundingClientRect().top - (held.scroller?.getBoundingClientRect().top ?? 0),
 
-      // the chat's line in the middle of the held scroller, when it is scrolled up at all
+      // the chat's line in the middle of the held scroller, when it is scrolled up at all; a middle that falls in a gap
+      // between lines, or in the padding, holds the line nearest to it
       pick: () => {
         const scroller = held.scroller;
         if (!scroller || scroller.scrollTop >= -1) return null;
 
         const box = scroller.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const middle = box.top + box.height / 2;
+        const hit = document.elementFromPoint(box.left + box.width / 2, middle);
         const line = hit?.closest("[data-at], [data-steps]");
-        return line && scroller.contains(line) ? line : null;
+        return line && scroller.contains(line) ? line : self.nearest(middle);
+      },
+
+      // the column's line nearest to a height in the view
+      nearest: (middle: number) => {
+        const lines = held.scroller?.firstElementChild?.children ?? [];
+        return [...lines]
+          .filter((one) => one.matches("[data-at], [data-steps]"))
+          .reduce<{ line: Element | null; far: number }>(
+            (best, line) => {
+              const box = line.getBoundingClientRect();
+              const far = Math.max(box.top - middle, middle - box.bottom, 0);
+              return far < best.far ? { line, far } : best;
+            },
+            { line: null, far: Number.POSITIVE_INFINITY },
+          ).line;
       },
 
       mark: () => {
@@ -217,6 +234,8 @@ const reading = resource({
         const grew = changed.some((one) => one.target !== scroller);
         const moved = scroller && grew && line?.isConnected ? self.place(line) - held.top : 0;
         if (scroller && Math.abs(moved) >= 1) scroller.scrollTop += moved;
+
+        cancelAnimationFrame(held.frame);
         self.mark();
       },
 
@@ -227,10 +246,13 @@ const reading = resource({
         const watch = new ResizeObserver(self.keep);
         watch.observe(scroller);
         if (scroller.firstElementChild) watch.observe(scroller.firstElementChild);
+
         scroller.addEventListener("scroll", self.soon, { passive: true });
         return () => {
           scroller.removeEventListener("scroll", self.soon);
           cancelAnimationFrame(held.frame);
+          held.frame = 0;
+
           watch.disconnect();
           held.scroller = null;
           held.line = null;

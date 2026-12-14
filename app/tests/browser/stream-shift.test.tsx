@@ -225,6 +225,30 @@ function topOf(one: Element | null) {
   return one ? one.getBoundingClientRect().top : 0;
 }
 
+/** The middle of the chat's view. */
+function middle(scroller: HTMLElement) {
+  const box = scroller.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+/** Scrolls up until the middle of the view falls in a gap between the chat's lines. */
+async function toGap(scroller: HTMLElement, column: HTMLElement) {
+  for (let step = 0; step < 80; step++) {
+    const { x, y } = middle(scroller);
+    if (document.elementFromPoint(x, y) === column) return true;
+    scroller.scrollTop -= 7;
+    await frames();
+  }
+
+  return false;
+}
+
+/** The chat's line just over the middle of the view. */
+function lineOver(scroller: HTMLElement, column: HTMLElement) {
+  const { y } = middle(scroller);
+  return [...column.children].findLast((one) => one.getBoundingClientRect().bottom <= y) ?? null;
+}
+
 /** The text of a chunk of the reply: words, a paragraph's end now and then, a code block once. */
 function chunk(at: number) {
   if (at === 12) return "\n\n```ts\nconst a = 1;\n```\n\n";
@@ -269,8 +293,9 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   await side.emit({ type: "assistant_message", text: long });
   const before = { ...chat.drawn };
   const chunks = 24;
-  for (let at = 0; at < chunks; at++)
+  for (let at = 0; at < chunks; at++) {
     await side.emit({ type: "assistant_message", text: chunk(at) });
+  }
   const perChunk = (chat.drawn.commits - before.commits) / chunks;
   const msPerChunk = (chat.drawn.ms - before.ms) / chunks;
 
@@ -292,7 +317,9 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   await side.emit(call("c4", "Bash", "running"));
   await side.emit(call("c4", "Bash", "completed", "out"));
   await side.emit(call("c5", "Grep", "running"));
-  for (let at = 0; at < 12; at++) await side.emit({ type: "assistant_message", text: chunk(at) });
+  for (let at = 0; at < 12; at++) {
+    await side.emit({ type: "assistant_message", text: chunk(at) });
+  }
   await side.turn("idle");
   await frames();
   const scrolledUp = shift.seen.total;
@@ -310,5 +337,31 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
     scrolledUp: scrolledUp < 0.01,
     moved: moved < 1,
   }).toEqual({ same: true, open: true, atBottom: true, scrolledUp: true, moved: true });
+  await chat.close();
+});
+
+test("scrolled up with the view's middle in a gap between lines, what the human reads stays", async () => {
+  const side = streaming();
+  const chat = await mount(side);
+  chat.scroller.style.overflowAnchor = "none";
+  // wide gaps between the lines, so the middle of the view can fall between two of them
+  chat.column.style.gap = "120px";
+  chat.scroller.scrollTop = -600;
+  await frames();
+  expect(await toGap(chat.scroller, chat.column)).toBe(true);
+
+  const read = lineOver(chat.scroller, chat.column);
+  const top = topOf(read);
+  await side.turn("running");
+  await side.emit({ type: "user_message", text: "More", messageId: "u2" });
+  await side.emit(call("c4", "Bash", "running"));
+  for (let at = 0; at < 8; at++) {
+    await side.emit({ type: "assistant_message", text: chunk(at) });
+  }
+  await side.turn("idle");
+  await frames();
+
+  expect(read).not.toBeNull();
+  expect(Math.abs(topOf(read) - top)).toBeLessThan(1);
   await chat.close();
 });
