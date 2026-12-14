@@ -16,8 +16,8 @@ workspaces and their chats, and keeps the ledgers itself. It comes in two parts:
 - **the Mission app** (`app/`): the board, each mission's road and ledger, what waits on you, and the agents' chats.
   It starts from missions, not from chats; Paseo is its backend.
 
-Today the daemon is one you install and run yourself. Next (mission `embed`, `docs/missions/embed.md`): Mission
-carries its own daemon and reaches other machines daemon to daemon.
+By default the daemon is one you install and run yourself. Mission can also run its own and reach other machines
+daemon to daemon through it: see "Mission's own daemon" below.
 
 ## Set up a new machine
 
@@ -82,11 +82,51 @@ and bun.
 |---|---|---|
 | `mission <command>` | `dist/mission`, built from `cmds/` and `src/mission/` | Every command. It reads the ledgers and the config itself, and the agent records in the Paseo home (`paseoHome`, or `PASEO_HOME`), so it runs on the daemon's machine as its user; a command that needs agents or schedules opens one connection to the Paseo daemon, as the `paseo` command line does. |
 | the Mission app | `app/`: a server and a web page (a PWA) | The board, the road and ledger of each mission, the asks, and the agents' chats. It reads the ledgers itself; its server talks to the Paseo daemon for the agents and their chats, reads and writes. |
-| rules of a lead | `mission start`, `new` | A lead gets its rules in its first prompt; after a compaction the hook gives them again. `mission adopt` gives none: the lead runs `mission rules`. |
+| rules of a lead | `mission start`, `new` | A lead gets its rules in its first prompt (on Mission's own daemon: as its system prompt, see below); after a compaction the hook gives them again. `mission adopt` gives none: the lead runs `mission rules`. |
 | lead guard | Claude Code (`mission-hook guard`) | `paseo run` or `paseo agent update` with `role=lead` is refused. |
 | ledger after a compaction | Claude Code (`mission-hook session-start`) | A lead gets its road, its open streams and its rules again. |
 | road nudge | none yet | The plugin sent one message to a lead whose `WAITING` report had no road; the client has no such hook yet. |
-| Paseo daemon | installed beside Mission | Agents, workspaces, chats, other machines (its hosts). |
+| Paseo daemon | installed beside Mission, or Mission's own (`mission daemon`) | Agents, workspaces, chats, other machines (its hosts). |
+
+## Mission's own daemon
+
+Mission can run a Paseo daemon of its own (`docs/research/embed.md`), so it needs no Paseo installed beside it. It is
+not the default yet: without the config word below, the command line and the app talk to the daemon you run yourself,
+as above. `mission daemon` starts it as a child process in a home of its own, with a socket in that home, no relay,
+no web UI, and Paseo's skill sync off. A home `mission daemon` did not make, or Paseo's own `~/.paseo`, is refused.
+
+1. **Install the server**, pinned to the version of the client the command line is built with. It needs Node 22.16
+   or later (Paseo's floor).
+   ```sh
+   npm install --prefix ~/.local/share/mission-daemon/server @getpaseo/server@0.21.0
+   ```
+2. **Point Mission at it** in the config file. Only `"daemon": "own"` is needed; the other lines show the defaults
+   (`"self"` has none: give the installed path of the command line, so a lead's MCP server outlives a new build).
+   ```json
+   {
+     "daemon": "own",
+     "daemonHome": "~/.local/share/mission-daemon/home",
+     "daemonServer": "~/.local/share/mission-daemon/server",
+     "daemonNode": "node",
+     "self": "~/.local/bin/mission"
+   }
+   ```
+   `MISSION_DAEMON=own` does the same for one run. `daemonHome` then takes the place of `paseoHome` (unless
+   `PASEO_HOME` is set). With `XDG_DATA_HOME` set, the defaults are under it: keep the `daemonServer` line then.
+3. **Start it**, and check it. A first start makes Paseo's database and can take a minute or two on a slow disk.
+   ```sh
+   mission daemon start
+   mission daemon status   # exit 0 running, 3 not running, 150 starting, 4 error
+   mission doctor
+   ```
+   `mission daemon stop` stops it (`--force` when it does not stop by itself). The app's server reads `daemon`
+   and `daemonHome` too (`app/README.md`); restart it after you change them.
+
+On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
+`mission mcp` server in its session (tools road, leg, open, log, close, note, claim, free, who, rules, send). A
+harness Paseo drives with no system prompt (the ACP ones) still gets the rules in its first prompt. `mission adopt`
+gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mission's daemon, as Paseo's hosts
+are (`scripts/hosts-smoke.ts` shows it).
 
 ## Speed
 

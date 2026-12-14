@@ -13,7 +13,7 @@ import pkg from "../package.json" with { type: "json" };
  *  paseo CLI pins them so (npm view @getpaseo/cli dependencies). */
 export const PIN = pkg.dependencies["@getpaseo/client"];
 /** Paseo's own floor (the engines of @getpaseo/server). */
-const NODE_MIN = [22, 16];
+export const NODE_MIN = [22, 16];
 /** A first start makes the database; on a slow disk that took 92s (12-14), so the wait is longer than Paseo's 60s. */
 const READY_MS = 300_000;
 const STOP_MS = 60_000;
