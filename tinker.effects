@@ -89,6 +89,9 @@ lead.wsOld value writes{}
 ledger.add value writes{}
 ledger.addResult value writes{}
 ledger.append value writes{}
+ledger.checkRoute local writes{}
+ledger.checkRoute notRun writes{}
+ledger.checkRoute remote writes{}
 ledger.hasData value writes{}
 ledger.homeOf value writes{}
 ledger.humanWord value writes{}
@@ -108,6 +111,10 @@ mcp.answer value writes{}
 mcp.argv value writes{}
 mcp.handle value writes{}
 mcp.line value writes{}
+mcp.refusal badMission writes{}
+mcp.refusal notOwn writes{}
+mcp.refusal ok writes{}
+mcp.refusal toolLine writes{}
 mcp.serve value writes{}
 mcp.wrong value writes{}
 mission.main value writes{mission.caller}

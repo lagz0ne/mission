@@ -11,9 +11,9 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { halfWrite } from "../server/both-port.ts";
 import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, hostMembers } from "../server/host-start.ts";
+import { hostLeads, hostMembers, linkWithin } from "../server/host-start.ts";
 import { manyPort } from "../server/many-port.ts";
-import { routedChecks } from "../server/remote-check.ts";
+import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
@@ -170,7 +170,8 @@ const daemon = resource({
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
       const half = halfWrite(process.argv[2] ?? "", slow ? otherHome : "", d.double);
       if (half !== "") { await d.close(); process.stderr.write(`mission: ${half}\n`); process.exit(1); }
-      // the hosts with a lead now (all of the config's for a start), through the home's host link (server/host-start.ts)
+      // the hosts with a lead now (or one a retire could not archive), and the host a start goes to, through the home's
+      // host link (server/host-start.ts)
       const hm = await hostMembers(cfg, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2) });
       for (const n of hm.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
       if (hm.members.length === 0) return { port: d.port, close: d.close };
@@ -185,13 +186,15 @@ if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves
-  const remote = env.MISSION_LEAD && env.MISSION_LEAD_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
-  // the checks of a mission whose lead is on another host run there, whoever asks (server/remote-check.ts); the tokens
-  // file says where that lead is
+  const remote = env.MISSION_FAR_MISSION && env.MISSION_FAR_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
+  // the checks of a mission whose lead is on another host run there, whoever asks (ledger.checkRoute says where, from
+  // the tokens file; server/remote-check.ts runs them); a host's link opens in 8 s or not at all, and one that did not
+  // answer lately is not asked again for a minute (server/host-start.ts linkWithin)
+  const within = linkWithin(cfg, env, cfg.ledgerDir);
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(routedChecks(b, async (m) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m), (sid) => hostLink({ ...cfg, socket: "" }, sid, env)), cfg.ledgerDir, cfg.configFile ?? "", (sid) => hostLink({ ...cfg, socket: "" }, sid, env).then(async (l) => { await l.close(); return true; }, () => false)),
+    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none

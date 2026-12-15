@@ -57,11 +57,14 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
-    const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+    // a scope for each command, as the command line has (paseoLink keeps its reads for one command)
+    const scopeOf = () => createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
     const run = async (...argv: string[]): Promise<{ code: number; out: string }> => {
       said = "";
       let code = 0;
+      const live = await scopeOf();
       try { code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
+      await live.close();
       return { code, out: said };
     };
     const tokens = (): { mission: string; agentId: string }[] => { try { return Object.values(JSON.parse(readFileSync(leadTokensFile(led), "utf8")).leads); } catch { return []; } };
@@ -126,7 +129,7 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(rF.out);
     expect(rF.code).not.toBe(0);
     expect(rF.out).toContain("could not archive the lead on host hostb");
-    expect(rF.out).toContain("archive it on hostb");
+    expect(rF.out).toContain("Mission keeps it: run retire again");
     expect(tokens()).toEqual([]);
     const stH = loadState(bState); for (const a of stH.agents) a.archivedAt = "2026-12-15T09:58:00Z"; stH.fail = {}; writeFileSync(bState, JSON.stringify(stH));
     const rF2 = await run("retire", "gamma/far");
@@ -162,6 +165,19 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(tokens()).toEqual([]);
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"retired: ');
 
+    // the lead there is kept (parked): start refuses until a retire archives it there
+    const sP = await run("start", "gamma/far", "--host", "here");
+    said_all.push(sP.out);
+    expect(sP.code).not.toBe(0);
+    expect(sP.out).toContain("that a retire could not archive");
+    // B is back: retire again archives it there, and lets it go
+    const lastB = loadState(bState).calls.filter((c) => c.op === "run").at(-1)?.session?.agentId;
+    const st3 = loadState(bState); st3.fail = {}; for (const a of st3.agents) a.status = "idle"; writeFileSync(bState, JSON.stringify(st3));
+    const r2 = await run("retire", "gamma/far");
+    said_all.push(r2.out);
+    expect(r2.code).toBe(0);
+    expect(loadState(bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toContain(lastB);
+
     // back to this machine
     const s4 = await run("start", "gamma/far", "--host", "here");
     said_all.push(s4.out);
@@ -173,6 +189,5 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     const token = auth.slice("Bearer ".length);
     for (const o of said_all) expect(o).not.toContain(token);
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).not.toContain(token);
-    await live.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);

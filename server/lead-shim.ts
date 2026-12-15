@@ -23,7 +23,7 @@ export type SshRun = (dest: string, command: string, input: string) => { code: n
 
 /** ssh as the tunnel runs it (server/lead-tunnel.ts): no prompt, no shared connection, a short wait for a host that is down. */
 export const sshRun: SshRun = (dest, command, input) => {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "LogLevel=ERROR", "--", dest, command], { input, encoding: "utf8", timeout: 30_000 });
+  const r = spawnSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "LogLevel=ERROR", "--", dest, command], { input, encoding: "utf8", timeout: 15_000 });
   return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`.trim() };
 };
 

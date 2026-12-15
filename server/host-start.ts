@@ -2,7 +2,7 @@
 // per lead through the ssh tunnel; the human clones each repo once per host). What mission start needs for it: the
 // host's serverId and its clone of the project (the config file), the tunnel's port there (the running lead MCP's state
 // file), and a token for the new lead. The lead's session has the mission tools as an HTTP MCP server at that port.
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/types.ts";
 import { hostLink } from "./daemon-port.ts";
@@ -46,32 +46,76 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   };
 }
 
-/** The serverIds of hosts with a lead now (a token), for the many port: a command opens a route only to those. */
+/** The serverIds of hosts with a lead now (a token), or one a retire could not archive (parked), for the many port: a
+ *  command opens a route only to those. */
 export function hostsWithLeads(ledgerDir: string): string[] {
-  const ids = new Set<string>();
-  tokenStore(leadTokensFile(ledgerDir)).has((l) => { ids.add(l.serverId); return false; });
+  const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
+  store.has((l) => { ids.add(l.serverId); return false; });
+  for (const l of store.parked(() => true)) ids.add(l.serverId);
   return [...ids];
+}
+
+/** How long a host that did not answer is taken as offline without asking again: each command would else wait for it. */
+const OFFLINE_MS = 60_000;
+/** The hosts that did not answer lately, beside the ledgers (serverId: until when, ms). */
+const offlineFile = (ledgerDir: string): string => `${ledgerDir}/.hosts-offline.json`;
+function offlineMarks(ledgerDir: string): { down: (sid: string) => boolean; mark: (sid: string) => void; clear: (sid: string) => void } {
+  const read = (): Record<string, number> => {
+    try { const v: unknown = JSON.parse(readFileSync(offlineFile(ledgerDir), "utf8")); return v !== null && typeof v === "object" ? (v as Record<string, number>) : {}; } catch { return {}; }
+  };
+  const save = (x: Record<string, number>): void => {
+    try { const tmp = `${offlineFile(ledgerDir)}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(x), { mode: 0o600 }); renameSync(tmp, offlineFile(ledgerDir)); } catch { /* a hint only */ }
+  };
+  return {
+    down: (sid) => (read()[sid] ?? 0) > Date.now(),
+    mark: (sid) => { const x = read(); x[sid] = Date.now() + OFFLINE_MS; save(x); },
+    clear: (sid) => { const x = read(); if (sid in x) { delete x[sid]; save(x); } },
+  };
+}
+
+/** A link to a host's daemon through the home's (hostLink) that opens within LINK_MS, else fails, and a host that did not
+ *  answer lately fails at once (fresh: ask it anyway, as a start to that host and a retire do: the human said it is back). */
+export function linkWithin(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string, o: { fresh?: (serverId: string) => boolean } = {}): (serverId: string) => Promise<Awaited<ReturnType<typeof hostLink>>> {
+  const marks = offlineMarks(ledgerDir);
+  return async (sid) => {
+    if (!(o.fresh?.(sid) ?? false) && marks.down(sid)) throw new Error(`host ${sid} did not answer in the last minute`);
+    const link = hostLink({ ...cfg, socket: "" }, sid, env);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), LINK_MS); });
+    const l = await Promise.race([link, late]).catch(() => null);
+    clearTimeout(timer);
+    if (l === null) { marks.mark(sid); void link.then((x) => x.close(), () => {}); throw new Error(`host ${sid} does not answer`); }
+    marks.clear(sid);
+    return l;
+  };
 }
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
 export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
+  const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
     ...base,
     farLeadOf: (mission): FarLeadInfo | null => {
       const l = store().has((x) => x.mission === mission);
-      return l ? { agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) } : null;
+      return l ? info(l) : null;
     },
+    parkedOf: (mission) => store().parked((x) => x.mission === mission).map(info),
+    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
+    unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
     // 401 and the mission command there removes it
     revokeLeads: (mission) => {
       const gone: Lead[] = [];
       store().has((x) => { if (x.mission === mission) gone.push(x); return false; });
       const n = store().revoke((x) => x.mission === mission);
+      const marks = offlineMarks(ledgerDir);
       for (const h of hostsOf(configFile)) {
         const ids = gone.filter((x) => x.serverId === h.serverId).map((x) => x.agentId);
-        if (ids.length > 0) removeLeadFiles(ssh, h.ssh, ids);
+        // a host whose daemon did not answer lately: no ssh wait; its file gets 401 later. An ssh failure marks nothing:
+        // the marks are of the daemon link, another way in (Fable 12-15)
+        if (ids.length > 0 && !marks.down(h.serverId)) removeLeadFiles(ssh, h.ssh, ids);
       }
       return n;
     },
@@ -103,19 +147,19 @@ const LINK_MS = 8000;
  *  whose link does not open in time is left out and named. A command with none of these opens no route. */
 export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
   const conf = hostsOf(o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
+  // a retire asks each host again: it is how the human archives a lead on a host that is back
+  let fresh = (_sid: string): boolean => o.argv[0] === "retire";
   if (o.argv[0] === "start" && o.argv[1]) {
     const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
     const h = conf.find((x) => x.name === named && named !== "here");
-    if (h) want.add(h.serverId);
+    if (h) { want.add(h.serverId); fresh = (sid) => sid === h.serverId; }
   }
   const members: Member[] = [], offline: string[] = [], closers: (() => Promise<void>)[] = [];
+  const open = linkWithin(cfg, env, o.ledgerDir, { fresh });
   await Promise.all([...want].map(async (sid) => {
     const name = conf.find((h) => h.serverId === sid)?.name ?? sid.slice(0, 12);
-    const link = hostLink({ ...cfg, socket: "" }, sid, env);
-    const late = new Promise<null>((done) => { setTimeout(() => done(null), LINK_MS); });
     try {
-      const l = await Promise.race([link, late]);
-      if (l === null) { offline.push(name); void link.then((x) => x.close(), () => {}); return; }
+      const l = await open(sid);
       members.push({ name: `host ${name}`, port: l.port, strict: false, serverId: sid });
       closers.push(l.close);
     } catch { offline.push(name); }

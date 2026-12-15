@@ -12,7 +12,7 @@ import { append, missionPage } from "./ledger-cmds.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
-import type { Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
+import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -125,6 +125,12 @@ export const taken = operation({
     if (far !== null && far.agentId !== me) {
       h.say(`${m.p}/${m.s} has a lead on host ${far.name}: ${far.agentId.slice(0, 7)}. Its lead may be live there, also when that host is offline.`);
       h.say(`Talk to it: mission send ${m.p}/${m.s} "...". Or retire it: mission retire ${m.p}/${m.s}. Do not start a second lead.`);
+      return true;
+    }
+    // one that a retire could not archive (its host did not answer) may still run there
+    for (const x of h.parkedOf?.(`${m.p}/${m.s}`) ?? []) {
+      h.say(`${m.p}/${m.s} has a lead on host ${x.name} that a retire could not archive: ${x.agentId.slice(0, 7)}.`);
+      h.say(`Run mission retire ${m.p}/${m.s} when host ${x.name} answers: it archives it there. Do not start a second lead.`);
       return true;
     }
     const P = await d.paseo.get().open();
@@ -686,6 +692,8 @@ export const cmdRetire = operation({
     // counts as live here and holds its claims for good
     const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
     if (far !== null) h.revokeLeads?.(`${m.p}/${m.s}`);
+    // and the leads there that a retire before could not archive (their host did not answer): this one tries again
+    const parked = h.parkedOf?.(`${m.p}/${m.s}`) ?? [], aways = [...(far !== null ? [far] : []), ...parked.filter((x) => x.agentId !== far?.agentId)];
     const f = d.lfile.run({ input: m }), by = d.actor.run();
     // a retire run again after an archive failed half way: paseo ls no longer lists the leads it archived, but their
     // edits are this generation's too. Add every lead record of the mission made after the last retired line (one
@@ -694,18 +702,20 @@ export const cmdRetire = operation({
     const gone = d.agentIndex.run().filter((x) => !x.bad && x.project === m.p && x.mission === m.s && (x.role === "lead" || x.role === "retired") && x.id7 !== ""
       && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
     // a lead on another host has no agent record here, and its edits are in its own checkout there
-    const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => i !== far?.agentId), ...new Set(gone)] } });
+    const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => !aways.some((x) => x.agentId === i)), ...new Set(gone)] } });
     const held = d.hasData.run({ input: f }) ? (d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? []).join(" ") : "";
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
       let at = "";
       try { at = await P.archiveAgent(id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-        // the lead on another host: its token is taken back already, so a retire run again does not see it
-        if (far !== null && id === far.agentId) throw new Die(`could not archive the lead on host ${far.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here, and a retire run again does not see it: archive it on ${far.name} from the Paseo app (Settings > Hosts lists it), then run retire again.`);
+        // the lead on another host: its token is taken back already; Mission keeps it, so a retire run again sees it
+        const away = aways.find((x) => x.agentId === id);
+        if (away) { h.park?.(`${m.p}/${m.s}`, away); throw new Die(`could not archive the lead on host ${away.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here. Mission keeps it: run retire again to archive it (start refuses until then).`); }
         throw new Die(`could not archive lead ${id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
+      if (parked.some((x) => x.agentId === id)) h.unpark?.(id);
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
@@ -743,8 +753,13 @@ export const cmdRetire = operation({
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
     // a lead on a host that did not answer: not archived; say so, and how, and end as a retire that did not finish. One
     // that host does not have (archived there already): nothing to archive
-    if (far !== null && !ids.includes(far.agentId) && (await h.reachable?.(far.serverId).catch(() => false))) h.say(`the lead on host ${far.name} (${far.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`);
-    else if (far !== null && !ids.includes(far.agentId)) throw new Die(`the lead on host ${far.name} (${far.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Archive it on ${far.name} when the host is back, from the Paseo app (Settings > Hosts lists it).`);
+    // one not archived is kept (parked): its host stays in the reads, start refuses, and the next retire archives it
+    const left: FarLeadInfo[] = [];
+    for (const x of aways.filter((y) => !ids.includes(y.agentId))) {
+      if (await h.reachable?.(x.serverId).catch(() => false)) { h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId); }
+      else { h.park?.(`${m.p}/${m.s}`, x); left.push(x); }
+    }
+    if (left.length > 0) throw new Die(left.map((x) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
   },
 });
 
