@@ -203,27 +203,73 @@ const heapSaid = z.object({
 /** What `measureUserAgentSpecificMemory` answers: every byte of the tab's pages and workers. */
 const measureSaid = z.object({ bytes: z.number() });
 
+/** How long the measure may take: less than the server's wait for an answer (2 s). */
+const measureWait = 1500;
+
+/**
+ * The whole tab's bytes, by `measureUserAgentSpecificMemory` (`measure`): only in a cross-origin isolated tab
+ * (`isolated`) whose browser has it. The measure waits for the next collection, up to 20 s, so it gets `wait` ms; no
+ * answer in time, or a failure, is null with a note that says which.
+ */
+export const measureOf = operation({
+  label: "inspect.memory.measure",
+  input: z.object({ isolated: z.boolean(), measure: z.unknown(), wait: z.number() }),
+  run: async (_, { input: { isolated, measure, wait } }) => {
+    const name = "measureUserAgentSpecificMemory";
+    if (!isolated) {
+      return { measured: null, note: name + " needs a cross-origin isolated tab; this one is not" };
+    }
+    if (typeof measure !== "function") {
+      return { measured: null, note: "this browser has no " + name };
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((done) => {
+      timer = setTimeout(() => done("late"), wait);
+    });
+    const said = await Promise.race([
+      Promise.resolve(Reflect.apply(measure, performance, [])),
+      late,
+    ]).then(
+      (value: unknown) => value,
+      (error: unknown) => ({ failed: error instanceof Error ? error.message : String(error) }),
+    );
+    clearTimeout(timer);
+
+    if (said === "late") {
+      return { measured: null, note: name + " gave no answer in " + wait + " ms" };
+    }
+    const bytes = measureSaid.safeParse(said);
+    if (bytes.success) return { measured: { bytes: bytes.data.bytes }, note: "" };
+    return {
+      measured: null,
+      note: name + " failed: " + String(Reflect.get(Object(said), "failed")),
+    };
+  },
+});
+
 /**
  * How much the tab holds: Chromium's JS heap (null in another browser), its elements, the chat's rows ([data-at]), and
- * the whole tab's bytes when the tab is cross-origin isolated (else null, and the note says so): the measure waits for
- * the next collection, up to 20 s.
+ * the whole tab's bytes when it can be measured (else null, and the note says why).
  */
 export const memoryOf = operation({
   label: "inspect.memory",
   input: narrow,
-  run: async () => {
+  depends: { measureOf },
+  run: async ({ measureOf }) => {
     const heap = heapSaid.safeParse(Reflect.get(performance, "memory"));
-    const measure: unknown = Reflect.get(performance, "measureUserAgentSpecificMemory");
-    const can = crossOriginIsolated && typeof measure === "function";
-    const said = can ? measureSaid.safeParse(await Reflect.apply(measure, performance, [])) : null;
+    const measured = await measureOf.run({
+      input: {
+        isolated: Reflect.get(globalThis, "crossOriginIsolated") === true,
+        measure: Reflect.get(performance, "measureUserAgentSpecificMemory"),
+        wait: measureWait,
+      },
+    });
     return {
       heap: heap.success ? heap.data : null,
       elements: document.getElementsByTagName("*").length,
       rows: document.querySelectorAll("[data-at]").length,
-      measured: said?.success ? { bytes: said.data.bytes } : null,
-      note: can
-        ? ""
-        : "measureUserAgentSpecificMemory needs a cross-origin isolated tab; this one is not",
+      ...measured,
     };
   },
 });
@@ -253,7 +299,12 @@ export const answerer = resource({
         if (done.has(one.id) || (one.tab !== tab && one.tab !== "*")) continue;
 
         done.add(one.id);
-        void Promise.resolve(collectors[one.what].run({ input: { filter: one.filter } }))
+        // an ask this tab's build does not know (a newer server): said so, not thrown
+        const collector = Object.hasOwn(collectors, one.what) ? collectors[one.what] : null;
+        const found = collector
+          ? collector.run({ input: { filter: one.filter } })
+          : { unknown: "this tab cannot answer " + String(one.what) };
+        void Promise.resolve(found)
           .then((body) => answer.run({ input: { tab, id: one.id, body } }))
           .catch(() => undefined);
       }

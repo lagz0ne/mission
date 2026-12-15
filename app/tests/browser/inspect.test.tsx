@@ -10,6 +10,7 @@ import { inspectBook } from "@/inspect/book";
 import { asks } from "@/inspect/contract";
 import {
   answerer,
+  measureOf,
   memoryOf,
   reactOf,
   scopeOf,
@@ -106,6 +107,35 @@ test("each collector reads the tab: storage, worker, scope, React, where, memory
   root.unmount();
   host.remove();
   localStorage.removeItem("inspect-test.kept");
+  await tab.close();
+});
+
+test("the memory measure: only in an isolated tab with the API, in time, and a failure said", async () => {
+  const tab = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const bytes = () => Promise.resolve({ bytes: 5 });
+  const never = () => new Promise(() => undefined);
+  const fails = () => Promise.reject(new Error("SecurityError"));
+  const run = (isolated: boolean, measure: unknown) =>
+    tab.run(measureOf, { input: { isolated, measure, wait: 50 } });
+
+  expect(await run(false, bytes)).toEqual({
+    measured: null,
+    note: "measureUserAgentSpecificMemory needs a cross-origin isolated tab; this one is not",
+  });
+  expect(await run(true, undefined)).toEqual({
+    measured: null,
+    note: "this browser has no measureUserAgentSpecificMemory",
+  });
+  expect(await run(true, bytes)).toEqual({ measured: { bytes: 5 }, note: "" });
+  expect(await run(true, never)).toEqual({
+    measured: null,
+    note: "measureUserAgentSpecificMemory gave no answer in 50 ms",
+  });
+  expect(await run(true, fails)).toEqual({
+    measured: null,
+    note: "measureUserAgentSpecificMemory failed: SecurityError",
+  });
+
   await tab.close();
 });
 
