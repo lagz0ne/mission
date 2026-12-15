@@ -97,6 +97,8 @@ export async function openMission(
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
+    /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
+    subagents?: object[];
   },
 ) {
   const pageFails = { left: given.pageFails ?? 0 };
@@ -111,10 +113,25 @@ export async function openMission(
     );
   const fake = fakeLink(listed(given.leads ?? {}), false, {
     call: async (method, args) => {
+      if (method === "listProviderSubagents") {
+        return JSON.parse(
+          JSON.stringify({
+            parentAgentId: args[0],
+            subagents: (given.subagents ?? []).filter(
+              (one) => "parentAgentId" in one && one.parentAgentId === args[0],
+            ),
+            error: null,
+          }),
+        );
+      }
       if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
       if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
       stopped.push(String(args[0]));
       return true;
+    },
+    observe: (_method, _args, listener) => {
+      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      return () => undefined;
     },
   });
   const api = board.api({
