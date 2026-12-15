@@ -5,9 +5,11 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, transport } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
+import { routes } from "~/components/requests/index.server";
+
 import { board } from "@/board";
 import { order } from "@/board/order";
-import { firstData, firstPage } from "@/first.server";
+import { firstData, firstPage, screens } from "@/first.server";
 import { gate } from "@/gate.server";
 import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
@@ -87,6 +89,7 @@ async function server(timeline: Link["timeline"], password: string | null = null
       board.live({ serve: true }),
       firstData({ shell }),
       gate({ env: password === null ? {} : { NODE_ENV: "production", APP_PASSWORD_FILE: file } }),
+      routes({ stop: new AbortController().signal, table: screens }),
     ],
     presets: side.presets,
   }).ready;
@@ -183,5 +186,25 @@ test("with Paseo out of reach the page carries no workspaces: the tab reads them
 
   expect(first.reach).not.toBe("on");
   expect(first).not.toHaveProperty("workspaces");
+  await scope.close();
+});
+
+test("the Archived page is no chat: the server reads no timeline for an agent named archived", async () => {
+  const asked: string[] = [];
+  const scope = await server(async (agent) => {
+    asked.push(agent);
+    return page;
+  });
+  const fetch = scope.resolve(routes).fetch;
+
+  const archived = await fetch(new Request("https://mission.test/agents/archived"), scope);
+  const chat = await fetch(new Request("https://mission.test/agents/a1"), scope);
+  if (!archived || !chat) throw new Error("a screen did not answer");
+
+  const board = (await read(archived)).first;
+  expect(board).toMatchObject({ agents: [{ id: "a1" }], reach: "on" });
+  expect(board.chat).toBeUndefined();
+  expect((await read(chat)).first).toMatchObject({ chat: { agent: "a1" } });
+  expect(asked).toEqual(["a1"]);
   await scope.close();
 });

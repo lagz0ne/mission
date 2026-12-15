@@ -81,6 +81,8 @@ export const screens = {
   "GET /m/{project}/{slug}": firstPage,
   "GET /asks": firstPage,
   "GET /agents": firstPage,
+  // before {agent}: the archived agents' page is no chat, and the daemon has no agent named "archived"
+  "GET /agents/archived": firstPage,
   "GET /agents/{agent}": firstPage,
   "GET /settings": firstPage,
   "GET /settings/plugins/{plugin}/{screen}": firstPage,
@@ -94,6 +96,7 @@ export const screenPaths = [
   "/m/:project/:slug",
   "/asks",
   "/agents",
+  "/agents/archived",
   "/agents/:agent",
   "/settings",
   "/settings/plugins/:plugin/:screen",
