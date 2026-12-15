@@ -1,0 +1,120 @@
+// The HTTP MCP of remote leads (server/lead-mcp.ts): a token names the lead, the lead writes only its own mission,
+// a check is refused until it runs on the lead's host, and only local requests with a known token get in. The runner of
+// mission mcp is swapped: the test sees the words and the environment each tool would run with.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createScope } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+
+import { mcpTool, type Run } from "../cmds/mcp.ts";
+import { type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "lead-mcp-"));
+const tokens = tokenStore(join(dir, "tokens.json"));
+const ran: { argv: string[]; env: Record<string, string | undefined> }[] = [];
+const run: Run = async (argv, _signal, env) => { ran.push({ argv, env: env ?? {} }); return { code: 0, out: `ran ${argv.join(" ")}`, err: "" }; };
+let srv: LeadMcp, token = "", url = "";
+const scope = createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
+
+beforeAll(async () => {
+  srv = await serveLeadMcp({ tokens, scope: await scope });
+  url = `http://127.0.0.1:${srv.port}/mcp`;
+  token = tokens.mint({ mission: "proj/remote", agentId: "agent-on-b", serverId: "srv_b" });
+});
+afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(dir, { recursive: true }); });
+
+const post = (body: unknown, head: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...head }, body: JSON.stringify(body) });
+const call = async (name: string, args: Record<string, unknown>) => {
+  const r = await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  return (await r.json()) as { result: { content: { text: string }[]; isError: boolean } };
+};
+
+describe("who gets in", () => {
+  test("no token, a wrong token, a revoked token: 401", async () => {
+    expect((await fetch(url, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await post({}, { authorization: "Bearer nope" })).status).toBe(401);
+    const old = tokens.mint({ mission: "proj/old", agentId: "agent-old", serverId: "srv_b" });
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${old}` })).status).toBe(200);
+    expect(tokens.revoke((l) => l.agentId === "agent-old")).toBe(1);
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${old}` })).status).toBe(401);
+  });
+  test("another origin or host: 403; GET: 405; another path: 404", async () => {
+    expect((await post({}, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post({}, { host: "evil.example" })).status).toBe(403);
+    expect((await fetch(url, { headers: { authorization: `Bearer ${token}` } })).status).toBe(405);
+    expect((await fetch(url.replace("/mcp", "/x"), { method: "POST", headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
+  });
+  test("the file keeps the hash of a token, not the token, mode 0600", async () => {
+    const text = await Bun.file(join(dir, "tokens.json")).text();
+    expect(text.includes(token)).toBe(false);
+    expect(statSync(join(dir, "tokens.json")).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("the runner of mission mcp (cmds/mcp.ts), as mission/embed asked", () => {
+  test("the env of a call wins over the server's own PASEO_AGENT_ID, and MISSION_VIA stays mcp whatever the caller sets", async () => {
+    // the runner runs this program again: here a script that prints what it got
+    const script = join(dir, "print-env.ts");
+    writeFileSync(script, 'console.log(`${process.env.PASEO_AGENT_ID} ${process.env.MISSION_VIA}`);\n');
+    const argv1 = process.argv[1], had = process.env.PASEO_AGENT_ID;
+    process.argv[1] = script;
+    process.env.PASEO_AGENT_ID = "the-servers-own";
+    const real = await createScope({ capsules: [mcpTool] }).ready;
+    try {
+      const runner = await real.resolve(mcpTool.runner);
+      const r = await runner(["x"], undefined, { PASEO_AGENT_ID: "agent-x", MISSION_VIA: "caller" });
+      expect(r.out.trim()).toBe("agent-x mcp");
+    } finally {
+      process.argv[1] = argv1 ?? "";
+      if (had === undefined) delete process.env.PASEO_AGENT_ID; else process.env.PASEO_AGENT_ID = had;
+      await real.close();
+    }
+  });
+});
+
+describe("what a lead may do", () => {
+  test("initialize and tools/list as mission mcp gives them", async () => {
+    const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json() as { result: { serverInfo: { name: string } } };
+    expect(init.result.serverInfo.name).toBe("mission");
+    const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json() as { result: { tools: { name: string }[] } };
+    expect(list.result.tools.map((t) => t.name)).toContain("open");
+  });
+  test("a write to its own mission runs as the token's agent, whatever the caller says", async () => {
+    ran.length = 0;
+    const r = await call("log", { mission: "proj/remote", stream: "s1", text: "started" });
+    expect(r.result.isError).toBe(false);
+    expect(ran[0]?.argv).toEqual(["log", "proj/remote", "s1", "started"]);
+    expect(ran[0]?.env.PASEO_AGENT_ID).toBe("agent-on-b");
+    expect(ran[0]?.env.MISSION_LEAD_HOST).toBe("srv_b");
+  });
+  test("a write to another mission is refused and runs nothing", async () => {
+    ran.length = 0;
+    for (const [name, args] of [["log", { mission: "proj/other", stream: "s", text: "x" }], ["claim", { mission: "proj/other", paths: ["a.ts"] }], ["leg", { mission: "proj/other", leg: "l", state: "done" }], ["note", { mission: "proj/other", leg: "l", text: "found: x" }]] as const) {
+      const r = await call(name, args);
+      expect(r.result.isError).toBe(true);
+      expect(r.result.content[0]?.text).toContain("writes only its own mission, proj/remote");
+    }
+    expect(ran).toEqual([]);
+  });
+  test("send goes to another lead; a read of another mission is fine", async () => {
+    ran.length = 0;
+    expect((await call("send", { mission: "proj/other", text: "hello" })).result.isError).toBe(false);
+    expect((await call("road", { mission: "proj/other" })).result.isError).toBe(false);
+    expect(ran.map((r) => r.argv[0])).toEqual(["send", "road"]);
+  });
+  test("a call that runs a check is refused until checks run on the lead's host; open with no check runs", async () => {
+    ran.length = 0;
+    expect((await call("open", { mission: "proj/remote", stream: "s2", text: "t", check: "true" })).result.content[0]?.text).toContain("leg b-checks");
+    expect((await call("close", { mission: "proj/remote", stream: "s2", text: "done" })).result.isError).toBe(true);
+    expect((await call("open", { mission: "proj/remote", stream: "s3", text: "t" })).result.isError).toBe(false);
+    expect(ran.map((r) => r.argv[0])).toEqual(["open"]);
+  });
+  test("a notification gets 202; a batch gets its answers", async () => {
+    expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    const b = await (await post([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json() as unknown[];
+    expect(b.length).toBe(1);
+  });
+});
