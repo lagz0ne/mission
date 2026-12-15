@@ -8,7 +8,7 @@
 // It never writes: no mission made, no message sent, no lead started or stopped, no ask or permit answered, no command.
 // The click script alone does not hold that: the relay below lets through only reads (see "Read only").
 // Per step it records console errors and warnings, page errors, failed and 4xx/5xx requests, the layout shift (summed),
-// long tasks over 100 ms, and a screenshot; it writes one JSON report, and exits 1 when a step failed or a frame was
+// the largest move a reader sees in a chat (visibleMove), long tasks over 100 ms, and a screenshot; it writes one JSON report, and exits 1 when a step failed or a frame was
 // dropped.
 // The app's address is a machine fact: SWEEP_URL, else the "mission" target's origin in the bench's config file.
 // Reached at the server's own address (behind the sign-in proxy), the page goes through a relay on 127.0.0.1 that gives
@@ -490,9 +490,72 @@ const slotsNow = () => {
 await mkdir(out, { recursive: true });
 
 // Runs in the page before its own code: the layout shift and the long tasks, read and cleared per step.
+// visibleMove: Chrome's layout shift misreads a chat's reversed scroller (a line that grows or shrinks above the view
+// reads as 0.14-0.40 while no line a reader sees moves; b-card-cls, b-scroll-row). So, each frame while a step runs, the
+// lines inside each chat's view are measured; between two frames with the same scroll top (a scroll is not a move), the
+// largest move of a line's top or bottom edge that is in the view both times is kept, with the line and the frames seen.
 const probe = String.raw`(() => {
-  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [] };
+  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { px: 0, row: "", frames: 0, inputPx: 0 }, on: true };
   window.__sweep = s;
+  // a move within 500 ms of a tap or a key is the reader's own (a fold they open), as Chrome's hadRecentInput: kept apart
+  let input = -1e9;
+  for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => { input = performance.now(); }, { capture: true, passive: true });
+  let last = new WeakMap();
+  // the column's line an element is in, or null
+  const lineOf = (el, column) => {
+    let one = el;
+    while (one && one.parentElement !== column) one = one.parentElement;
+    return one;
+  };
+  const label = (line) => line.getAttribute("data-at") || "steps:" + (line.querySelector("[data-at]")?.getAttribute("data-at") || "");
+  // only the lines in the view: one found by a hit down the view's middle, then its neighbours while they show
+  const inView = (column, x, top, bottom) => {
+    let start = null;
+    for (let y = top + 1; y < bottom && !start; y += 12) {
+      const hit = document.elementFromPoint(x, y);
+      start = hit && column.contains(hit) ? lineOf(hit, column) : null;
+    }
+    if (!start) return [];
+    const lines = [start];
+    for (let one = start.previousElementSibling; one && one.getBoundingClientRect().bottom > top; one = one.previousElementSibling) lines.push(one);
+    for (let one = start.nextElementSibling; one && one.getBoundingClientRect().top < bottom; one = one.nextElementSibling) lines.push(one);
+    return lines;
+  };
+  const tick = () => {
+    requestAnimationFrame(tick);
+    // off (between steps) or hidden, the last frame is let go: a move is only seen between two frames of one step
+    if (!s.on || document.hidden) { last = new WeakMap(); return; }
+    for (const scroller of document.querySelectorAll("[data-scroller]")) {
+      const column = scroller.firstElementChild;
+      const box = scroller.getBoundingClientRect();
+      const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, innerHeight);
+      if (!column || bottom - top < 1 || box.width < 1) { last.delete(scroller); continue; }
+      const lines = new Map();
+      // a chat's lines only (not the spinner, the alerts, the older-page button)
+      for (const line of inView(column, box.left + box.width / 2, top, bottom)) {
+        if (!line.matches("[data-at], [data-steps]")) continue;
+        const b = line.getBoundingClientRect();
+        lines.set(line, [b.top, b.bottom]);
+      }
+      const was = last.get(scroller);
+      last.set(scroller, { at: scroller.scrollTop, lines });
+      if (!was || was.at !== scroller.scrollTop) continue;
+      s.move.frames++;
+      const own = performance.now() - input < 500;
+      for (const [line, edges] of lines) {
+        const before = was.lines.get(line);
+        if (!before) continue;
+        for (const at of [0, 1]) {
+          const a = before[at], b = edges[at];
+          if (a < top || a > bottom || b < top || b > bottom) continue;
+          const px = Math.round(Math.abs(b - a) * 10) / 10;
+          if (own) s.move.inputPx = Math.max(s.move.inputPx, px);
+          else if (px > s.move.px) { s.move.px = px; s.move.row = label(line); }
+        }
+      }
+    }
+  };
+  requestAnimationFrame(tick);
   const name = (n) => {
     if (!n || !n.tagName) return String(n && n.nodeName);
     const marks = [...n.attributes].filter((a) => a.name.startsWith("data-") || a.name === "aria-label").map((a) => "[" + a.name + (a.value ? "=" + a.value.slice(0, 24) : "") + "]").join("");
@@ -549,6 +612,7 @@ const Probe = z.object({
   // each long task (duration, start, its attribution) and each long frame with its scripts
   tasks: z.array(z.object({ d: z.number(), start: z.number(), attr: z.string() })),
   frames: z.array(z.unknown()),
+  move: z.object({ px: z.number(), row: z.string(), frames: z.number(), inputPx: z.number() }),
 });
 
 const empty = {
@@ -559,6 +623,7 @@ const empty = {
   sources: [],
   tasks: [],
   frames: [],
+  move: { px: 0, row: "", frames: 0, inputPx: 0 },
 };
 
 type Event = { kind: string; text: string };
@@ -579,6 +644,9 @@ type Step = {
   frames: unknown[];
   load: { before: string; after: string; slots: string };
   shiftSources: z.infer<typeof Source>[];
+  /** The largest move a reader sees in a chat (see the probe): px, the line (its data-at), how many frames were seen;
+   * inputPx, the largest within 500 ms of a tap or key (the reader's own, as a fold opening), not in px. */
+  visibleMove: z.infer<typeof Probe>["move"];
   events: Event[];
   /** The page's telemetry the relay took during the step (a tab sends every 5 s, so some of it lands in the next). */
   telemetry: { records: number; top: ReturnType<typeof topOf> };
@@ -678,11 +746,17 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     Probe.parse(
       (await page
         .evaluate(
-          "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources], tasks: [...s.tasks], frames: [...s.frames] }; " +
-            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [] }); return now; })()",
+          "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources], tasks: [...s.tasks], frames: [...s.frames], move: { ...s.move } }; " +
+            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { px: 0, row: '', frames: 0, inputPx: 0 } }); return now; })()",
         )
         .catch(() => null)) ?? empty,
     );
+
+  // the probe's frames run only while a step does
+  const watch = (on: boolean) =>
+    page
+      .evaluate("window.__sweep && (window.__sweep.on = " + String(on) + ")")
+      .catch(() => undefined);
 
   // --profile: a CPU profile of each step, written beside its picture
   const profileStart = async () => {
@@ -705,6 +779,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     await read();
+    await watch(true);
     const loadBefore = await loadNow();
     const profiled = await profileStart();
     events = [];
@@ -723,6 +798,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForTimeout(500);
     await profileStop(profiled, name);
     const perf = await read();
+    await watch(false);
     const load = { before: loadBefore, after: await loadNow(), slots: slotsNow() };
     const shot =
       out + "/" + view + "-" + String(steps.length + 1).padStart(2, "0") + "-" + name + ".png";
@@ -752,13 +828,30 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
         )
         .sort((a, b) => b.value - a.value)
         .slice(0, 16),
+      visibleMove: perf.move,
       events,
       telemetry: {
         records: recordsOf(tallies.step),
         top: topOf(tallies.step, (Date.now() - started) / 1000),
       },
     });
-    console.error(view, name, ok ? "ok" : "FAILED", note);
+    console.error(
+      view,
+      name,
+      ok ? "ok" : "FAILED",
+      note,
+      perf.move.frames
+        ? "| visibleMove " +
+            perf.move.px +
+            "px " +
+            (perf.move.row || "-") +
+            " (" +
+            perf.move.frames +
+            " frames; after input " +
+            perf.move.inputPx +
+            "px)"
+        : "",
+    );
   };
 
   /** The missions menu in sight: a phone's under the chat, a desktop's column (folded beside a lead's chat). */
