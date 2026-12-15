@@ -81,8 +81,29 @@ Then, each with a test red before the fix:
 - b-swipe-stuck and b-foot-backing, b89afa2..bd36031 (live 2026.12.15-1227, 207bcbe): the phone menu opened over
   the brief no longer has the chat aside on top (an old bug the new mission create/dub-flow exposed in the sweep);
   the working line is a solid full-width band, chat foot pb-6, newest button bottom-8.
-Open: b-mem-leak (measure the human's tab over 30+ min while active), b-switch-shift (desktop 0.22 switching to
-  create/system in 2 of 3 runs; watch the sweep's rects), b-watch (sweep after each mission/app ship).
+- b-ws-shift and b-row-guess c70e5ce..23f3d5a (live 1353): workspace rows 56 px and mission rows 64 px both before and
+  after they draw (contain-intrinsic-size equal to the drawn content box), no "No workspaces yet." flash, a fault keeps rows.
+- b-first-dollar ac20764..2cb0e2c (live 1413): an outage. first.server.ts put the first data in with String.replace and a
+  string, so a chat line ending in $' pasted the page's tail into the JSON; every screen with first data hung on the
+  splash. Now a replacer function. b-hint-dollar dfe4513..cd71d0a (live 1456): the same bug in the worktree hint.
+- b-brief-shift (live 1548, b673636): the first page carries the workspaces (left out while Paseo is out of reach), the
+  part is held for the tab's life, Where it works is keyed per mission; phone brief 0.084 to 0.
+- e77309a (live 1710): b-recover-shift (the first page carries the menu's kept order, so an offline reload draws rows in
+  place), b-tele-refused (telemetry status write in a caught microtask; inspect book made at start), b-feed-slow ours
+  (feed.replace finds twins through an index: 521 to ~100 ms at 2000 rows).
+- ask-ws-order: the human said Ok to A (16:30): the workspaces screen sorts once per visit and holds the order.
+  b-ws-freeze shipped 96a6a89 (live 1812): sort once per visit, hold project and row order, a fault or empty answer keeps it.
+- Sweep 2b36138 + 1988483 (in 71700b3, live 1819): link.ping on the relay's read list; long tasks with their frames'
+  scripts, box load per step, --steps, --scroll-chat, --profile (CPU profile of a step).
+- Flaky under full-check load, each passed 3 of 3 alone: mission-row-shift desktop (held -1: no row found yet; poll for
+  the rows before measuring), menu-back (orders 2; see b-row-remount), chat-scroll-shift desktop (once).
+Open: b-feed-slow (Tinker keyed put is O(n^2); Duke picked a bulk setMany, ADR 0211, Core card core/set-many: on that
+  release replace the loop of lines.set in feed.replace with one setMany(rows) and add a timing guard), b-feed-same
+  (skip unchanged lines on a re-read: 21.5 to 0.7 ms; changes one test's meaning, needs a yes), b-row-remount (menu rows
+  remount in place on reconnect, no shift), b-mem-leak (measure the human's tab over 30+ min while active; inspect
+  where said silent at 16:00), b-switch-shift (desktop 0.22, not seen since run 24), b-watch (sweep after each ship).
+Upstream (tinkered/issues-zero): the export-in-read Core fix (reset the reading marker before the build span closes) is
+  in a patch release to come: then drop the microtask in telemetry/queue.ts and keep tests/telemetry-read.test.ts.
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
@@ -92,6 +113,8 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
    rename dist-new to dist, restart, read the build stamp.
 2. Next round: run the baseline again and read the hosted app's log.
+3. Moving to Mission's daemon (the human's yes, 12-15, via mission/embed): this lead stops here; no heartbeat or cron.
+   The next lead starts in its own worktree from origin/main.
 
 ## Waiting on the human
 - none (ask-r4 answered: A). Small pick, the human may overrule: the sub-agent tap jumps, no glide.
@@ -132,6 +155,13 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - Never scan /home or ~/.paseo/worktrees with find (it stalled the live apps, 12-15); use known paths.
 - Awaiting a promise made by an earlier REPL script counts as script time; await the offload call in the same script.
 - After a rebase onto another lead's app ship, re-run the full check and rebuild: a dist built before it removes their feature.
+- String.replace with a string replacement expands $' $` $& $$: pass a function whenever the replacement holds data.
+- tinker/plain refuses an exported plain helper (worktreeHint): test through a component or an operation instead.
+- A cherry-pick of a commit that only changes tinker.graph can go empty after the graph conflict is resolved; the pick
+  helper's --continue then leaves the pick open. Drop graph-only commits from a bundle; the full check regenerates it.
+- The sweep relays only the calls it knows: a new read (mission/app's link.ping) is dropped and the app resets its socket
+  in a loop. Add each new read to the sweep's read list before you trust a run.
+- A sweep failure is not always the build's: live data changes (a new mission without a workspace, a chat line with $').
 - mission/app's 1146 deploy dropped bugee's fe4ba0d (built before it); their ship.sh and deploy.sh now refuse a build
   without all of origin/main. Still check the live dist for a string your change added after every deploy.
 - A sweep failure that starts on a build is not always that build's: live data changes too (a new mission without a
