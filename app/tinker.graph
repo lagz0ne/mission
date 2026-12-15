@@ -38,7 +38,7 @@ connection.online exits{value} faults{} reads{connection.facts.get} writes{conne
 connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?? if if if ?? connection.nextCheck} own{3} depth{1} reach{1} weight{4}
 connection.probe exits{value} faults{?} reads{connection.facts.get} writes{connection.facts.set} calls{slot:connection.asker} uses{} tree{slot:connection.asker} own{0} depth{0} reach{1} weight{0}
 connection.retry exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.nudge.update} calls{} uses{} tree{?? .update} own{0} depth{1} reach{0} weight{0}
-first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: && ?: .replace} own{5} depth{1} reach{2} weight{8}
+first.page exits{value} faults{} reads{board.missions.where,paseo.live.agents.where,paseo.live.reach.get,paseo.live.workspaces.where} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: fn(?:) && ?: .replace} own{7} depth{2} reach{2} weight{10}
 gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} uses{} tree{gate.signedIn ?? ?:} own{1} depth{1} reach{1} weight{3}
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
 gate.page exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password} tree{gate.signedIn ?? || if ?:} own{3} depth{1} reach{1} weight{5}
@@ -270,6 +270,7 @@ view src/chats/brief-more.tsx#HowItRuns reads{board.missions.of} runs{}
 view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
+view src/chats/brief-more.tsx#WhereItWorks reads{?} runs{}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
 view src/chats/chats-screen.tsx#ChatsMenu reads{?} runs{}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
@@ -439,7 +440,7 @@ hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.server#start reads{} writes{} runs{} wraps{} uses{inspect.listener}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
-hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
+hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy,paseo.spaces.held}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
@@ -447,4 +448,4 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2649}
-outside tests files{126} lines{21659}
+outside tests files{127} lines{22012}
