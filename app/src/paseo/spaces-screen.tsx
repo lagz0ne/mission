@@ -11,7 +11,7 @@ import { ChangesList } from "./changes-list";
 import { CommitsList } from "./commits-list";
 import type { Workspace } from "./contract";
 import { Heading } from "./screens";
-import { hues, labelSpace } from "./spaces";
+import { hues, labelSpace, spacesShown } from "./spaces";
 
 // The Workspaces screen, as Paseo's sidebar lists them: by project, each with its state, branch, changes, pull request
 // and labels; a lead's workspace opens its mission. A label menu gives and takes labels, and makes new ones.
@@ -40,7 +40,9 @@ const tones: Readonly<Record<string, string>> = {
 
 /** Paseo's workspaces, by project, the newest change first. */
 export function WorkspacesScreen() {
-  const list = [...useData(bridge.live.workspaces.where({}))].sort((a, b) =>
+  // nothing until the answer is in: an answer not read yet is no empty list
+  const shown = useData(spacesShown({}));
+  const list = [...(shown.kind === "ready" ? shown.rows : [])].sort((a, b) =>
     a.updatedAt < b.updatedAt ? 1 : -1,
   );
   const out = useData(bridge.live.reach, (state) => state === "out");
@@ -56,7 +58,7 @@ export function WorkspacesScreen() {
             <AlertDescription>Paseo is out of reach.</AlertDescription>
           </Alert>
         ) : null}
-        {list.length ? null : (
+        {shown.kind !== "ready" || list.length ? null : (
           <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No workspaces yet.</p>
         )}
         {projects.map((project) => (

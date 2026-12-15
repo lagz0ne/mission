@@ -1,4 +1,4 @@
-import { operation } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
@@ -21,6 +21,25 @@ export const hues = [
   "amber",
   "blue",
 ] as const;
+
+const all = bridge.live.workspaces.where({});
+
+/**
+ * What the Workspaces screen lists: `loading` until the server's answer is in (as it opens, and again after Back: the
+ * last reader let the part go), `fault` when it cannot answer, else `ready` with every workspace. Only a `ready` with
+ * none is "No workspaces yet."
+ */
+export const spacesShown = resource({
+  label: "paseo.spaces.shown",
+  config: {},
+  depends: { rows: all, state: bridge.live.status(all) },
+  factory: ({ rows, state }) => {
+    const now = state.get()?.status;
+    if (now === "fault") return { kind: "fault" } as const;
+    if (now !== "ready") return { kind: "loading" } as const;
+    return { kind: "ready", rows: rows.get() } as const;
+  },
+});
 
 /** Gives a workspace a label (a new name makes the label, in `color`), or takes it off. */
 export const labelSpace = operation({
