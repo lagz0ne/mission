@@ -4,7 +4,7 @@
 // row's held menu (shut with Escape, no command), offline and back, and tooltips hovered and left fast; then the brief's
 // Commits (one commit's files and a diff, shut), a workspace's files (a folder, a subfolder, a file), a host's page, a
 // host agent's chat (scrolled, a fold opened and shut) and a host workspace's files; then the agents (one chat), the
-// archived agents and the workspaces (one's files).
+// archived agents and the workspaces (one's files); Settings and each plugin settings screen, with no secret in clear.
 // It never writes: no mission made, no message sent, no lead started or stopped, no ask or permit answered, no command.
 // The click script alone does not hold that: the relay below lets through only reads (see "Read only").
 // Per step it records console errors and warnings, page errors, failed and 4xx/5xx requests, the layout shift (summed),
@@ -961,11 +961,17 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   await step("row-held-menu", async () => {
     await openMenu();
-    const row = page
-      .locator("nav[aria-label='Missions menu'] li[data-mission]")
-      .filter({ visible: true })
-      .first();
-    const box = await row.boundingBox();
+    // the first row whose middle is its own on screen: a row scrolled under the menu's sticky head is not held
+    const rows = page.locator("nav[aria-label='Missions menu'] li[data-mission]");
+    const at = await rows.evaluateAll((all) =>
+      all.findIndex((one) => {
+        const box = one.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width * 0.6, box.y + box.height / 2);
+        return box.height > 0 && hit !== null && one.contains(hit);
+      }),
+    );
+    const row = rows.nth(at);
+    const box = at < 0 ? null : await row.boundingBox();
     if (!box) throw new Error("no row in sight");
     const [x, y] = [box.x + box.width * 0.6, box.y + box.height / 2];
 
@@ -1517,6 +1523,63 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await rows.first().waitFor({ state: "visible", timeout: 10000 });
     const opened = "the first's files: " + entries + " entries";
     return count + " workspaces (scrolled to " + far + "); " + opened + "; back";
+  });
+
+  // Round 4: eb4db5c hides each provider's env in the daemon's config. Settings and each plugin's settings screen, read
+  // only: no switch, select or button is touched. The page's text must show no secret in clear.
+
+  /** Secrets as they would show in clear: a key or token value, not its name or a hidden marker. */
+  const secretShown = async () => {
+    const text = await page.locator("body").innerText();
+    const found = text.match(
+      /sk-ant-[\w-]{8,}|(?:token|secret|api[_-]?key|password)["']?\s*[=:]\s*["']?[\w./+-]{12,}/i,
+    );
+    return found ? found[0].slice(0, 12) + "…" : "";
+  };
+
+  /** The plugin settings screens Settings links to (only those of a plugin that runs in this tab). */
+  let pluginScreens: string[] = [];
+
+  await step("settings", async () => {
+    await page.goto(app + "/settings", { waitUntil: "load", timeout: 30000 });
+    await page.locator("[data-version]").waitFor({ state: "visible", timeout: 15000 });
+    // the plugins' rows come with the daemon's list
+    await page.waitForTimeout(2000);
+    await scrollDownUp("[data-version]");
+
+    const plugins = await page.locator("[aria-label^='Run '][aria-label$=' in Mission']").count();
+    pluginScreens = await page
+      .locator("a[href^='/settings/plugins/']")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("href") ?? ""));
+    const secret = await secretShown();
+    if (secret) throw new Error("a secret shows in clear: " + secret);
+
+    const screens = pluginScreens.length + " settings screens";
+    return plugins + " plugins that may run here; " + screens + "; no secret in clear";
+  });
+
+  await step("plugin-settings", async () => {
+    if (!pluginScreens.length) {
+      // a plugin runs in a tab only once its switch is on, a write in the tab the sweep never makes
+      return "skipped: no plugin runs in this tab, so Settings links no plugin screen";
+    }
+
+    const seen: string[] = [];
+    for (const href of pluginScreens) {
+      const link = page.locator("a[href=" + JSON.stringify(href) + "]");
+      await link.first().click();
+      await page.waitForURL((url) => url.pathname === href, { timeout: 10000 });
+      await page.waitForTimeout(2000);
+
+      const secret = await secretShown();
+      if (secret) throw new Error(href + ": a secret shows in clear: " + secret);
+      const alerts = await page.locator("[role='alert']").count();
+      seen.push(href + (alerts ? " (an alert)" : ""));
+      await page.goBack();
+      await page.locator("[data-version]").waitFor({ state: "visible", timeout: 10000 });
+    }
+
+    return seen.length + " screens read: " + seen.join(", ") + "; no secret in clear";
   });
 
   await page.close();
