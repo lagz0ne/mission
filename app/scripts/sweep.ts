@@ -1111,13 +1111,16 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForTimeout(400);
   };
 
-  /** Waits while a part says "Reading…" (up to 15 s); then a refusal in it fails the step. */
+  /** Waits while a part says "Reading…" (15 s at most, else the step fails); then a refusal in it fails the step. */
   const readIn = async (part: ReturnType<Page["locator"]>, what: string) => {
-    for (let at = 0; at < 75; at++) {
-      const text = await part.innerText().catch(() => "");
-      if (!text.includes("Reading…")) break;
-      await page.waitForTimeout(200);
+    let reading = true;
+    for (let at = 0; at < 75 && reading; at++) {
+      // a part that is gone throws here: no pass for what is not on the page
+      reading = (await part.innerText({ timeout: 5000 })).includes("Reading…");
+      if (reading) await page.waitForTimeout(200);
     }
+
+    if (reading) throw new Error(what + " still reading after 15 s");
 
     const refused = part.locator("[role='alert']");
     if (await refused.count()) {
@@ -1160,12 +1163,27 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return path + " (" + entries + " entries)";
   };
 
-  /** The folder's first file, whole, then back. */
-  const oneFile = async () => {
-    const link = folderAt("").locator("li[data-entry] a[href*='/file?']").first();
-    if (!(await link.count())) return "none";
+  /** A file of the folder that is safe to show in a report: a README, a .md, package.json; never a dotfile (.env). */
+  const fileToShow = async () => {
+    const paths = await folderAt("")
+      .locator("li[data-entry]:has(a[href*='/file?'])")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("data-entry") ?? ""));
+    const named = paths.filter((one) => !(one.split("/").at(-1) ?? "").startsWith("."));
+    const name = (one: string) => one.split("/").at(-1) ?? "";
+    return (
+      named.find((one) => /^readme/i.test(name(one))) ??
+      named.find((one) => name(one).endsWith(".md")) ??
+      named.find((one) => name(one) === "package.json") ??
+      ""
+    );
+  };
 
-    const path = (await link.locator("..").getAttribute("data-entry")) ?? "";
+  /** One file of the folder (fileToShow), whole, then back. */
+  const oneFile = async () => {
+    const path = await fileToShow();
+    if (!path) return "none to show (no README, .md or package.json)";
+
+    const link = folderAt("").locator("li[data-entry=" + JSON.stringify(path) + "] a");
     await link.click();
     const whole = page.locator("[data-file=" + JSON.stringify(path) + "]");
     await whole.locator("pre, p").first().waitFor({ state: "visible", timeout: 15000 });
@@ -1195,8 +1213,11 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   /** A commit's first changed file: its diff shown, then shut. */
   const commitDiff = async (row: ReturnType<Page["locator"]>) => {
+    // the commit's files show in a list under it once it opens (an empty one has no height: attached)
+    await row.locator("> ul").waitFor({ state: "attached", timeout: 10000 });
+    const files = await row.locator("li[data-commit-file]").count();
     const changed = row.locator("li[data-commit-file]").first();
-    if (!(await changed.count())) return "no files";
+    if (!files) return "no files";
 
     const line = changed.locator("> button");
     await line.click();
@@ -1205,7 +1226,6 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     const lines = await changed.locator("[data-line]").count();
     await line.click();
-    const files = await row.locator("li[data-commit-file]").count();
     return files + " files, the first with " + lines + " diff lines";
   };
 
@@ -1224,7 +1244,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const commits = space.locator("details[data-commits]");
     const head = commits.locator("> summary");
     await head.scrollIntoViewIfNeeded();
-    await head.click();
+    // open already (a tab that left it open): not shut by the click meant to open it
+    if ((await commits.getAttribute("open")) === null) await head.click();
     await commits.locator("ul, p").first().waitFor({ state: "visible", timeout: 10000 });
     await readIn(commits, "Commits");
 
@@ -1234,7 +1255,6 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     if (count) {
       const line = row.locator("> button");
       await line.click();
-      await page.waitForTimeout(600);
 
       const sha = await row.getAttribute("data-commit");
       opened = "; commit " + sha + ": " + (await commitDiff(row));
@@ -1256,13 +1276,33 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   let host = "";
 
+  /** Waits for a host's page to be read: its spinner (in the top bar) gone, a head over 0, or why not; 15 s at most. */
+  const hostRead = async (shownHost: ReturnType<Page["locator"]>) => {
+    for (let at = 0; at < 75; at++) {
+      const refused = shownHost.locator("[role='alert']");
+      if (await refused.count()) {
+        throw new Error("the host not read: " + (await refused.innerText()));
+      }
+
+      const heads = (await shownHost.locator("h2").allInnerTexts()).join(" ");
+      const spinning = await page
+        .locator("[data-slot='spinner']")
+        .filter({ visible: true })
+        .count();
+      if (!spinning || /· [1-9]/.test(heads)) return;
+      await page.waitForTimeout(200);
+    }
+
+    throw new Error("the host still loading after 15 s");
+  };
+
   /** The counts on a host's page once it is read: its heads ("Workspaces · 2"), and whether it lists any. */
   const readHostPage = async () => {
     const shownHost = page.locator("[data-host-page]");
     await shownHost.waitFor({ state: "visible", timeout: 10000 });
-    // read: the heads count what the host has once it answers
-    await page.waitForTimeout(3000);
-    await readIn(shownHost, "the host");
+    await hostRead(shownHost);
+    // the second list may come a moment after the first
+    await page.waitForTimeout(500);
 
     const heads = await shownHost.locator("h2").allInnerTexts();
     const some = (await shownHost.locator("li").count()) > 0;
@@ -1284,15 +1324,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     if (!hosts) return "skipped: Settings lists no host";
 
     // each host in turn, until one lists a workspace or an agent; Settings again between them
-    const states = await page
-      .locator("[data-host-status]")
-      .evaluateAll((all) => all.map((one) => one.getAttribute("data-host-status")));
     const seen: string[] = [];
     for (let at = 0; at < hosts && !host; at++) {
+      // the host's status, from its own row in Settings
+      const state = await open
+        .nth(at)
+        .locator("xpath=ancestor::*[@data-host][1]")
+        .locator("[data-host-status]")
+        .getAttribute("data-host-status");
+
       await open.nth(at).scrollIntoViewIfNeeded();
       await open.nth(at).click();
       const read = await readHostPage();
-      seen.push("host " + (at + 1) + " (" + (states[at] ?? "?") + "): " + read.heads.join(", "));
+      seen.push("host " + (at + 1) + " (" + (state ?? "?") + "): " + read.heads.join(", "));
       if (read.some) host = read.server;
       else if (at < hosts - 1) await page.goBack();
     }
@@ -1318,8 +1362,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await scrollBy(chat, -1200, 8);
     const up = await readScroll(page, chat);
 
+    // a run of steps, as the mission chat's step: never a bare details (a menu's Fork is one)
     const fold = page
-      .locator(chat + " details > summary")
+      .locator(chat + " details[data-steps] > summary")
       .filter({ visible: true })
       .first();
     const folds = await fold.count();
@@ -1339,6 +1384,14 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   await step("files-host", async () => {
     if (!host) return "skipped: no host page";
+    if (!(await page.locator("[data-host-page]").isVisible())) {
+      await page.goto(app + "/hosts/" + encodeURIComponent(host), {
+        waitUntil: "load",
+        timeout: 30000,
+      });
+      await readHostPage();
+    }
+
     const link = page.locator("[data-host-workspaces] a[aria-label^='Files of ']").first();
     if (!(await link.count())) return "skipped: the host lists no workspace";
     return browse(() => link.click());
