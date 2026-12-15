@@ -1154,7 +1154,11 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await folder.click();
     await page.waitForURL((url) => url.searchParams.get("path") === path, { timeout: 10000 });
     const inner = folderAt(path);
-    await inner.locator("ul, [role='alert']").first().waitFor({ state: "visible", timeout: 15000 });
+    // a list, "This folder is empty.", or why it was not read
+    await inner
+      .locator("ul, p, [role='alert']")
+      .first()
+      .waitFor({ state: "visible", timeout: 15000 });
     await readIn(inner, path);
 
     const entries = await inner.locator("li[data-entry]").count();
@@ -1202,7 +1206,10 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   const browse = async (open: () => Promise<void>) => {
     await open();
     const top = folderAt("");
-    await top.locator("ul, [role='alert']").first().waitFor({ state: "visible", timeout: 15000 });
+    await top
+      .locator("ul, p, [role='alert']")
+      .first()
+      .waitFor({ state: "visible", timeout: 15000 });
     await readIn(top, "the folder");
 
     const entries = await top.locator("li[data-entry]").count();
@@ -1310,7 +1317,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     const heads = refused
       ? ["not read: " + refused]
-      : await shownHost.locator("h2").allInnerTexts();
+      : // the heads, and what an empty list says ("No agents on this host.")
+        await shownHost.locator("h2, p").allInnerTexts();
     const some = !refused && (await shownHost.locator("li").count()) > 0;
     return { server: (await shownHost.getAttribute("data-host-page")) ?? "", heads, some };
   };
