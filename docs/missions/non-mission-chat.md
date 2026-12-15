@@ -6,7 +6,8 @@ reporter, research, a helper for the hub ...) without being a mission.
 
 Asked by the human, 2026-12-15: "enabling the rest of chat threads for agents from paseo so they can have a place, we
 can also make use of those for different purposes. Distinguise by meta setting via paseo."
-The human has not yet agreed to this page.
+Agreed by the human, 2026-12-15, with one change: "there should be a new item on the sidebar, that'll be for those
+chats, still be able to group by projects. The rest, render and everything, I guess they are the same".
 
 ## What is there today (checked 2026-12-15)
 - The missions menu (`app/src/chats/menu-groups.tsx`, `app/src/shell/rail.tsx`) lists only missions, one row per
@@ -27,11 +28,15 @@ The human has not yet agreed to this page.
 ## Done when
 1. One reader of the purpose: a chat is an agent that is not archived, not a lead (`role=lead`) and not a sub-agent
    (`paseo.parent-agent-id`). Its purpose is its label `purpose` (a short word); none: no purpose. Tests cover each case.
-2. The missions menu has a Chats area under the projects: one group per purpose, then the chats with none. A row:
-   the chat's name, a state dot, a mark when it waits on the human; a tap opens `/agents/$agent`. Live as labels change.
-3. From the app: a chat's menu sets or clears its purpose (writes the label through the daemon, as
+2. A new item on the Rail, Chats, beside the missions toggle. It opens a chats menu built like the missions menu:
+   one group per Paseo project (the agent's `project`), each row the chat's name, its purpose as a tag, a state dot
+   and a mark when it waits on the human. A tap opens the chat. A phone (no Rail) switches between Missions and Chats
+   at the head of the menu. Live as agents and labels change.
+3. A chat draws as a mission's chat does (the same timeline, composer, sub-agents and asks), only with no progress
+   line: the human, "render and everything ... the same".
+4. From the app: a chat's menu sets or clears its purpose (writes the label through the daemon, as
    `paseo agent update --label` does). A new chat can be started in a purpose.
-4. Checks pass (`tinker check: OK`, style, the browser tests through offload), a cross-review of each diff, shipped
+5. Checks pass (`tinker check: OK`, style, the browser tests through offload), a cross-review of each diff, shipped
    and live in the app.
 
 ## Out
