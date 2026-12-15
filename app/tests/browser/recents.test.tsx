@@ -156,6 +156,110 @@ test("the Rail shows the three missions opened last, the latest first, no twice;
   await browser.viewport(414, 896);
 });
 
+/** A colour as the page paints it: its sRGB channels and alpha (a canvas reads any CSS colour the same way). */
+const paint = (layers: { color: string; alpha: number }[]) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  if (!pen) throw new Error("no 2d canvas");
+
+  for (const { color, alpha } of layers) {
+    pen.globalAlpha = alpha;
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, 1, 1);
+  }
+
+  const [r = 0, g = 0, b = 0, a = 0] = pen.getImageData(0, 0, 1, 1).data;
+  return { rgb: [r, g, b], alpha: a / 255 };
+};
+
+/** WCAG 2's contrast ratio of two sRGB colours. */
+const contrast = (one: number[], two: number[]) => {
+  const light = (rgb: number[]) => {
+    const [r = 0, g = 0, b = 0] = rgb.map((c) => {
+      const s = c / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [high, low] = [light(one), light(two)].sort((x, y) => y - x);
+  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
+};
+
+/**
+ * Each key on the Rail: how strong its project part and its slug are drawn (colour alpha times opacity), and their
+ * contrast with the key's own background (the Rail's card, then the key's own fill).
+ */
+const strength = (element: HTMLElement) =>
+  [...element.querySelectorAll<HTMLElement>("nav[aria-label='Places'] [data-recent]")]
+    .filter((one) => one.checkVisibility())
+    .map((one) => {
+      const project = one.querySelector("span");
+      const rail = one.closest("nav");
+      if (!project || !rail) throw new Error(`no project part in ${one.dataset.recent}`);
+
+      const key = getComputedStyle(one);
+      const part = getComputedStyle(project);
+      const ground = [
+        { color: getComputedStyle(rail).backgroundColor, alpha: 1 },
+        { color: key.backgroundColor, alpha: 1 },
+      ];
+
+      const back = paint(ground).rgb;
+      const slug = paint([{ color: key.color, alpha: 1 }]).alpha;
+      const faded = paint([{ color: part.color, alpha: 1 }]).alpha * Number(part.opacity);
+
+      return {
+        key: one.dataset.recent,
+        fainter: faded < slug,
+        project: contrast(
+          paint([...ground, { color: part.color, alpha: Number(part.opacity) }]).rgb,
+          back,
+        ),
+        slug: contrast(paint([...ground, { color: key.color, alpha: 1 }]).rgb, back),
+      };
+    });
+
+test("folded, each of the Rail's three keys draws its project fainter than its slug, still readable, in both looks", async () => {
+  // the human, 12-14: "when the sidebar collapse, and we have 3 entries on the left. Let's make the project name to
+  // be in primitive faded"
+  localStorage.setItem(
+    recentKey,
+    JSON.stringify(["b", "d", "c"].map((slug) => ({ project: "demo", slug }))),
+  );
+  await browser.viewport(1440, 900);
+  const { element, close } = await open("/m/demo/b");
+  await expect.poll(() => keys(element)).toEqual(["demo/b (here)", "demo/d", "demo/c"]);
+  const rail = element.querySelector<HTMLElement>("nav[aria-label='Places']");
+  if (!rail) throw new Error("no Rail");
+
+  for (const look of ["light", "dark"] as const) {
+    document.documentElement.classList.toggle("dark", look === "dark");
+    await browser.screenshot({ path: `../../.shots/rail-${look}.png`, element: rail });
+
+    const seen = strength(element);
+    console.log(look, JSON.stringify(seen));
+
+    expect(seen.map((one) => `${one.key} ${one.fainter ? "faded" : "not faded"}`)).toEqual([
+      "demo/b faded",
+      "demo/d faded",
+      "demo/c faded",
+    ]);
+    // the slug as body text (WCAG AA, 4.5:1); the faded project at least as a large text or a part (3:1)
+    for (const one of seen) {
+      expect(one.slug).toBeGreaterThanOrEqual(4.5);
+      expect(one.project).toBeGreaterThanOrEqual(3);
+    }
+  }
+
+  document.documentElement.classList.remove("dark");
+  await close();
+  localStorage.removeItem(recentKey);
+  await browser.viewport(414, 896);
+});
+
 test("kept recents the tab cannot read start empty", async () => {
   localStorage.setItem(recentKey, "not a list");
   const { tab, frame, close } = await open("/m/demo/a");
