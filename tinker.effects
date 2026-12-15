@@ -69,6 +69,8 @@ doctor.audit value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
 lead.dirtyOf value writes{}
+lead.hostNote value writes{}
+lead.hostStart value writes{}
 lead.leadsOf value writes{}
 lead.leadsOrNone value writes{}
 lead.lock value writes{}
