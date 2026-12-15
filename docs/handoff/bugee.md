@@ -58,7 +58,8 @@ Round 3 (leg r3, the human picked A at 21:25: sweep what mission/app shipped tod
   stay; the tap jumps, no glide), live 2026.12.15-0150.
 - f00928c (live 0204): the sweep counts an empty folder's text as read. Run 12 on live 0150: phone card CLS 0.625
   (run 11) to 0.065, host page and host files 0, 130 records a second, no failures. Main 6a5ff15 green: 555 pass, tsc ok.
-Round 3 closed 02:04. Round 4 waits on ask-r4.
+Round 3 closed 02:04. Round 4 (leg r4, the human picked A): after each mission/app ship (it sends the live sha), a
+  sweep run on live (b-watch), then a leg per bug. Last swept: live 0150 (run 12); nothing new shipped since a292a55.
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
@@ -70,8 +71,7 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 2. Next round: run the baseline again and read the hosted app's log.
 
 ## Waiting on the human
-- ask-r4 (02:04, by 09:00 UTC, else A): A a sweep after each mission/app ship, B run-12 leftovers (card CLS 0.065,
-  long tasks about 420 ms), C their own list. Small pick, the human may overrule: the sub-agent tap jumps, no glide.
+- none (ask-r4 answered: A). Small pick, the human may overrule: the sub-agent tap jumps, no glide.
 - none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
 - Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
   starts or has an error; a failed menu command shows a line at the menu's foot, not a toast.
