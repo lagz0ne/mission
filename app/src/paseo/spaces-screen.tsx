@@ -11,7 +11,7 @@ import { ChangesList } from "./changes-list";
 import { CommitsList } from "./commits-list";
 import type { Workspace } from "./contract";
 import { Heading } from "./screens";
-import { hues, labelSpace, spacesShown } from "./spaces";
+import { hues, labelSpace, spacesListed } from "./spaces";
 
 // The Workspaces screen, as Paseo's sidebar lists them: by project, each with its state, branch, changes, pull request
 // and labels; a lead's workspace opens its mission. A label menu gives and takes labels, and makes new ones.
@@ -38,15 +38,12 @@ const tones: Readonly<Record<string, string>> = {
   failed: "bg-destructive",
 };
 
-/** Paseo's workspaces, by project, the newest change first. */
+/** Paseo's workspaces, by project, the newest change first as the screen opens; that order held while it stays open. */
 export function WorkspacesScreen() {
   // nothing until the answer is in: an answer not read yet is no empty list; a fault keeps the rows it had
-  const shown = useData(spacesShown({}));
-  const list = [...(shown.kind === "loading" ? [] : shown.rows)].sort((a, b) =>
-    a.updatedAt < b.updatedAt ? 1 : -1,
-  );
+  const shown = useData(spacesListed({}));
+  const projects = shown.kind === "loading" ? [] : shown.projects;
   const out = useData(bridge.live.reach, (state) => state === "out");
-  const projects = [...new Set(list.map((one) => one.project))];
   return (
     <>
       <TopBar>
@@ -58,43 +55,41 @@ export function WorkspacesScreen() {
             <AlertDescription>Paseo is out of reach.</AlertDescription>
           </Alert>
         ) : null}
-        {shown.kind === "ready" && !list.length ? (
+        {shown.kind === "ready" && !projects.length ? (
           <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No workspaces yet.</p>
         ) : null}
-        {shown.kind === "fault" && !list.length ? (
+        {shown.kind === "fault" && !projects.length ? (
           <p className="px-6 py-8 text-sm text-destructive max-sm:px-4">
             The workspaces did not load.
           </p>
         ) : null}
-        {projects.map((project) => (
+        {projects.map(({ name: project, rows }) => (
           <section key={project} aria-label={project}>
             <h2 className="px-6 pt-5 pb-1.5 text-xs font-medium text-muted-foreground max-sm:px-4">
               {project}
             </h2>
             <ul className="divide-y border-y bg-card">
-              {list
-                .filter((one) => one.project === project)
-                .map((one) => (
-                  // drawn only near the view; until then it holds its content's height (a name and a line of facts,
-                  // 2.25rem), not the row's: its padding comes on top
-                  <li
-                    key={one.id}
-                    data-space={one.id}
-                    className="flex items-center gap-3 px-6 py-2.5 [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] max-sm:px-4"
-                  >
-                    <span
-                      aria-label={one.status}
-                      className={`size-2 shrink-0 rounded-full ${tones[one.status] ?? "bg-muted-foreground/40"}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <SpaceName space={one} />
-                      <SpaceFacts space={one} line />
-                    </div>
-                    <FilesLink space={one} />
-                    <TerminalsLink space={one} />
-                    <LabelMenu space={one} />
-                  </li>
-                ))}
+              {rows.map((one) => (
+                // drawn only near the view; until then it holds its content's height (a name and a line of facts,
+                // 2.25rem), not the row's: its padding comes on top
+                <li
+                  key={one.id}
+                  data-space={one.id}
+                  className="flex items-center gap-3 px-6 py-2.5 [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] max-sm:px-4"
+                >
+                  <span
+                    aria-label={one.status}
+                    className={`size-2 shrink-0 rounded-full ${tones[one.status] ?? "bg-muted-foreground/40"}`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <SpaceName space={one} />
+                    <SpaceFacts space={one} line />
+                  </div>
+                  <FilesLink space={one} />
+                  <TerminalsLink space={one} />
+                  <LabelMenu space={one} />
+                </li>
+              ))}
             </ul>
           </section>
         ))}

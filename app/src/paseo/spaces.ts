@@ -42,6 +42,48 @@ export const spacesShown = resource({
 });
 
 /**
+ * The order one visit of the Workspaces screen holds: each workspace's id, in the order drawn. It lives while the screen
+ * reads `spacesListed` and goes with it, so the next visit starts empty and sorts again.
+ */
+const spacesVisit = resource({
+  label: "paseo.spaces.visit",
+  config: {},
+  factory: () => ({ ids: new Array<string>() }),
+});
+
+/**
+ * What the Workspaces screen draws, by project: sorted newest-first once, as it opens (a project by its newest
+ * workspace), then held while it stays open, so no section and no row jumps while the human looks (the human, 12-15).
+ * A workspace or project that comes while open goes last (its project's last, or the list's); one that goes leaves, and
+ * a project with none left goes. `loading` and `fault` as `spacesShown`.
+ */
+export const spacesListed = resource({
+  label: "paseo.spaces.listed",
+  config: {},
+  depends: { shown: spacesShown({}), visit: spacesVisit({}) },
+  factory: ({ shown, visit }) => {
+    const now = shown.get();
+    if (now.kind === "loading") return now;
+
+    const held = visit.get();
+    const byId = new Map(now.rows.map((one) => [one.id, one]));
+    const kept = held.ids.filter((id) => byId.has(id));
+    const known = new Set(kept);
+    const fresh = now.rows
+      .filter((one) => !known.has(one.id))
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+      .map((one) => one.id);
+    held.ids = [...kept, ...fresh];
+    const rows = held.ids.flatMap((id) => byId.get(id) ?? []);
+    const projects = [...new Set(rows.map((one) => one.project))].map((name) => ({
+      name,
+      rows: rows.filter((one) => one.project === name),
+    }));
+    return { kind: now.kind, projects } as const;
+  },
+});
+
+/**
  * Holds the workspaces from the tab's start to its end, so every screen that reads them finds them `ready`: a brief
  * draws its workspace over its road at once, from the page's first data or the last answer, also after another screen
  * (Tinker: hold a remote part before the page reads it). Unheld, the part went with its last reader and came back
