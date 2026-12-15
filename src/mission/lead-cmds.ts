@@ -686,7 +686,8 @@ export const cmdRetire = operation({
     const lastRet = d.hasData.run({ input: f }) ? Date.parse(t.S(t.last(d.readLedger.run({ input: f }).filter((l) => l.kind === "step" && l.stream === "-" && t.S(l.text).startsWith("retired: ")))?.t ?? "")) : Number.NaN;
     const gone = d.agentIndex.run().filter((x) => !x.bad && x.project === m.p && x.mission === m.s && (x.role === "lead" || x.role === "retired") && x.id7 !== ""
       && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
-    const dirty = d.dirtyOf.run({ input: { m, ids: [...ids, ...new Set(gone)] } });
+    // a lead on another host has no agent record here, and its edits are in its own checkout there
+    const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => i !== far?.agentId), ...new Set(gone)] } });
     const held = d.hasData.run({ input: f }) ? (d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? []).join(" ") : "";
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
