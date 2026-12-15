@@ -100,9 +100,11 @@ export async function openMission(
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
-    spaces?: object[];
+    spaces?: Parameters<typeof fakeLink>[3];
     /** How long the tab waits for each answer on the workspaces, in ms, as a tab over a slow link (none: at once). */
     spacesLate?: number;
+    /** The server refuses the tab's read of the workspaces, as one that cannot answer it: a fault. */
+    spacesRefused?: boolean;
     /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
     fill?: boolean;
   },
@@ -225,7 +227,12 @@ export async function openMission(
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
-      memory.client({ peer: given.spacesLate ? late(server, given.spacesLate) : server }),
+      memory.client({
+        peer:
+          given.spacesLate || given.spacesRefused
+            ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
+            : server,
+      }),
       board.live({ read: memory.client }),
       board.api({ remote: memory.client }),
       ...tabSide(),
@@ -298,14 +305,21 @@ const bound = (target: object, key: string | symbol) => {
 
 /**
  * The server as a tab over a slow link sees it: each answer on the workspaces (their stream and its state) comes `ms`
- * late; the rest at once. The memory wire runs a stream in a session of the peer, its answers given to `push`.
+ * late, or none comes (`refused`); the rest at once. The memory wire runs a stream in a session of the peer, its
+ * answers given to `push`.
  */
-function late<Peer extends object>(server: Peer, ms: number): Peer {
+function late<Peer extends object>(
+  server: Peer,
+  { ms, refused }: { ms: number; refused: boolean },
+): Peer {
   const slowed = (run: (...args: unknown[]) => unknown) => (op: unknown, call: unknown) => {
     const input: unknown = Reflect.get(Object(call), "input");
     const push: unknown = Reflect.get(Object(input), "push");
     const said = `${String(Reflect.get(Object(input), "address"))} ${String(Reflect.get(Object(input), "text"))}`;
+
     if (typeof push !== "function" || !/workspace/i.test(said)) return run(op, call);
+    // refused: the stream is not served (the wire reads it as missing)
+    if (refused) return Promise.resolve(false);
     return run(op, {
       ...Object(call),
       input: {

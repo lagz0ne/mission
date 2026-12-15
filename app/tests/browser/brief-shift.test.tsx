@@ -106,8 +106,8 @@ test.each([
     requestAnimationFrame(each);
 
     const slug = "system";
-    const { element, close } = await openMission(`/m/mission/${slug}`, {
-      missions: [mission(slug, legs)],
+    const { element, router, close } = await openMission(`/m/mission/${slug}`, {
+      missions: [mission(slug, legs), mission("other", legs)],
       spaces: withSpace ? [space(slug)] : [],
       // the workspaces' answer comes after the brief's first frames, as over a phone's link
       spacesLate: 300,
@@ -144,5 +144,36 @@ test.each([
       seen: [],
       drawn: [...settled].sort(),
     });
+
+    // the workspaces' answer in, another mission's brief draws on its first frame: no wait for them again
+    await act(async () =>
+      router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "other" } }),
+    );
+    await frames();
+    expect(sections()).toEqual(["Road", "Where it works"]);
+    // and this one again, its workspace with it
+    await act(async () =>
+      router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
+    );
+    await frames();
+    expect(sections().slice(0, 2)).toEqual(
+      withSpace ? ["Workspace", "Road"] : ["Road", "Where it works"],
+    );
   },
 );
+
+test("a brief whose workspaces cannot be read still draws: no blank brief", async () => {
+  await browser.viewport(390, 844);
+  const { element, close } = await openMission("/m/mission/system", {
+    missions: [mission("system", legs)],
+    spaces: [space("system")],
+    spacesRefused: true,
+    fill: true,
+  });
+  onTestFinished(close);
+  const sections = () =>
+    [...element.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
+      (one) => one.getAttribute("aria-label") ?? "",
+    );
+  await expect.poll(sections, { timeout: 10_000 }).toEqual(["Road", "Where it works"]);
+});
