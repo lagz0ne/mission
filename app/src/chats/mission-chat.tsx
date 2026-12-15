@@ -38,6 +38,7 @@ import {
   setOlder,
 } from "@/shell/state";
 import { MissionSpace } from "@/paseo/spaces-screen";
+import { keys } from "@/shell/keys";
 import { TopBar } from "@/shell/top-bar";
 
 import { Admin } from "./admin";
@@ -382,6 +383,8 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
   const brief = useRun(setChat);
   const mark = useResource(marks);
   const toggle = useRun(toggleFind);
+  const all = useResource(keys);
+
   return (
     <section
       // ⌘F (Ctrl+F): the chat's find, out of sight until asked for (the human, 12-13: "Bring find-in-chat back
@@ -389,10 +392,13 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
       ref={(node) => {
         if (!node) return;
 
+        // the keys' one rule (src/shell/keys.tsx): ⌘ on a Mac, Ctrl elsewhere; none in a terminal
         const onKey = (event: KeyboardEvent) => {
-          if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
+          if (!all.pressed(event, ["find"])) return;
 
           event.preventDefault();
+          if (event.repeat) return;
+
           const field = node.querySelector<HTMLInputElement>("[data-find] input");
           if (field) return field.select();
 

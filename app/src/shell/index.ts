@@ -88,7 +88,7 @@ export const shell = capsule({
     keptFaces,
   },
   hooks: {
-    async start({ next, run, closing }) {
+    async start({ next, run }) {
       await next();
 
       // the look the tab kept: the page has its class already (cmds/index.html), the cell follows
@@ -101,16 +101,7 @@ export const shell = capsule({
 
       // the faces the tab kept: the page names them already (cmds/index.html), the cells follow
       await run(keptFaces, {}, { role: "handler", explain: "The kept faces" });
-      // ⌘K (Ctrl+K off a Mac) anywhere in the tab. The listener goes when the scope closes.
-      globalThis.document?.addEventListener(
-        "keydown",
-        (event) => {
-          if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
-          event.preventDefault();
-          void run(flipPalette, {}, { role: "handler", explain: "The palette key" });
-        },
-        { signal: closing },
-      );
+      // ⌘K is the desktop's keys' (src/shell/keys.tsx, Keys): one rule for every key, a terminal's kept
     },
   },
 });

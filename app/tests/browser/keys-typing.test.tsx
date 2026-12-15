@@ -215,14 +215,37 @@ test("in the chat's box, Ctrl+B still shows and folds the missions; c and ? are 
   await userEvent.keyboard("{Control>},{/Control}");
   expect(router.state.location.pathname).toBe("/m/mission/app");
 
-  // a held key's repeats are not presses: the missions stay as they are
-  await act(
-    async () =>
-      void field.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "b", ctrlKey: true, repeat: true, bubbles: true }),
-      ),
-  );
+  // a held key's repeats are not presses: the missions stay as they are, and the browser's own Ctrl+B
+  // (Firefox's bookmarks) is held off on each one too
+  const held = new KeyboardEvent("keydown", {
+    key: "b",
+    ctrlKey: true,
+    repeat: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => void field.dispatchEvent(held));
+  expect(held.defaultPrevented).toBe(true);
   expect(shows("[aria-label='Missions menu']")).toBe(false);
+
+  // off a Mac, mod is Ctrl alone: Ctrl+Meta+B, Meta+B and Meta+C (the Windows key) are none of the keys
+  field.blur();
+  for (const more of [
+    { key: "b", ctrlKey: true, metaKey: true },
+    { key: "b", metaKey: true },
+    { key: "c", metaKey: true },
+  ]) {
+    await act(
+      async () =>
+        void document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...more }),
+        ),
+    );
+  }
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+  expect(
+    [...document.querySelectorAll("[role='dialog']")].filter((one) => one.checkVisibility()),
+  ).toEqual([]);
 
   // a terminal keeps every key: Ctrl+B in xterm's textarea folds nothing
   const term = document.createElement("div");

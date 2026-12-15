@@ -9,6 +9,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 
 import {
   briefOpen,
+  flipPalette,
   keySheet,
   setBrief,
   setKeySheet,
@@ -24,8 +25,9 @@ import {
 // and ⌘. still run: they type nothing, and VS Code's, Slack's and Linear's run from a text field too (the
 // human, 12-15: "in the main chat box ... ctrl - B, I expect it to work"). The rest is the text's there:
 // c, ?, Esc, Alt and an arrow type or move the caret, and ⌘, would leave a draft. "mod" is ⌘ on a Mac only
-// (Ctrl+B is the caret's key there), Ctrl elsewhere. A terminal (xterm) keeps every key. ⌘K is the
-// palette's own, src/shell/index.ts; ⌘F the chat's.
+// (Ctrl+B is the caret's key there), Ctrl elsewhere, and a key wants no other: ⌃C on a Mac is not C. A
+// terminal (xterm) keeps every key. Held, only Alt and an arrow go on (mission after mission); a toggle
+// runs once. ⌘K runs here too; ⌘F is the chat's (src/chats/mission-chat.tsx), through pressed().
 
 /** Every key: what it is called, and its keys ("mod" is ⌘ on a Mac, Ctrl elsewhere). */
 export const keymap = {
@@ -44,7 +46,10 @@ export const keymap = {
 export type KeyName = keyof typeof keymap;
 
 /** The keys that run from a text field too: they type nothing, and lose nothing typed. */
-const whileTyping: readonly KeyName[] = ["menu", "brief"];
+const whileTyping: readonly KeyName[] = ["palette", "find", "menu", "brief"];
+
+/** The keys that go on while held: the next mission, and the next. */
+export const repeating: readonly KeyName[] = ["previous", "next"];
 
 /** Reads the table: a key's caps as this machine shows them, and whether a key press is it. */
 export const keys = resource({
@@ -58,20 +63,35 @@ export const keys = resource({
       ["ArrowDown", "↓"],
       ["Escape", "Esc"],
     ]);
+    const is = (event: KeyboardEvent, name: KeyName): boolean => {
+      const parts: readonly string[] = keymap[name].keys;
+      const key = parts.at(-1) ?? "";
+      const mod = parts.includes("mod");
+      // this machine's mod, and never the other one: ⌃ on a Mac, the Windows key elsewhere
+      const [own, other] = mac ? [event.metaKey, event.ctrlKey] : [event.ctrlKey, event.metaKey];
+      return (
+        own === mod &&
+        !other &&
+        !(mod && event.shiftKey) &&
+        event.altKey === parts.includes("alt") &&
+        event.key.toLowerCase() === key.toLowerCase()
+      );
+    };
     return {
       /** The names in the table's order. */
       names: Object.keys(keymap).filter((name): name is KeyName => name in keymap),
       caps: (name: KeyName): string[] => keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
-      is: (event: KeyboardEvent, name: KeyName): boolean => {
-        const parts: readonly string[] = keymap[name].keys;
-        const key = parts.at(-1) ?? "";
-        const mod = parts.includes("mod");
-        return (
-          (mac ? event.metaKey : event.ctrlKey) === mod &&
-          !(mod && event.shiftKey) &&
-          event.altKey === parts.includes("alt") &&
-          event.key.toLowerCase() === key.toLowerCase()
-        );
+      is,
+      /**
+       * Which of `among` a key press is, if any: none in an IME's composition or in a terminal (xterm keeps every
+       * key); in a text field, only the keys that type nothing and lose nothing (whileTyping).
+       */
+      pressed: (event: KeyboardEvent, among: readonly KeyName[]): KeyName | undefined => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (event.isComposing || target?.closest(".xterm")) return undefined;
+
+        const typing = target?.closest("input, textarea, select, [contenteditable='true']");
+        return among.find((one) => (!typing || whileTyping.includes(one)) && is(event, one));
       },
     };
   },
@@ -106,10 +126,12 @@ function Keys() {
   const fold = useRun(setMenu);
   const brief = useRun(setBrief);
   const help = useRun(setKeySheet);
+  const flip = useRun(flipPalette);
 
   const at = pages.findIndex((one) => one.project === here.project && one.slug === here.slug);
   const [above, below] = at < 0 ? [] : [pages[at - 1], pages[at + 1]];
   const actions: Partial<Record<KeyName, () => void>> = {
+    palette: () => flip.run(),
     menu: () => {
       const list = document.querySelector("[aria-label='Missions menu']");
       const folded = !list || getComputedStyle(list).display === "none";
@@ -129,24 +151,19 @@ function Keys() {
     settings: () => void navigate({ to: "/settings" }),
     help: () => help.run({ input: true }),
   };
+  const live = all.names.filter((one) => actions[one]);
   return (
     <>
       <span
         hidden
         ref={() => {
           const onKey = (event: KeyboardEvent) => {
-            if (event.isComposing || event.repeat) return;
-            const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest(".xterm")) return;
-
-            const typing = target?.closest("input, textarea, select, [contenteditable='true']");
-            const name = all.names.find(
-              (one) =>
-                actions[one] && (!typing || whileTyping.includes(one)) && all.is(event, one),
-            );
+            const name = all.pressed(event, live);
             if (!name) return;
 
+            // the browser's own key goes on a held key's repeats too (Firefox's bookmarks on Ctrl+B)
             event.preventDefault();
+            if (event.repeat && !repeating.includes(name)) return;
             actions[name]?.();
           };
           window.addEventListener("keydown", onKey);

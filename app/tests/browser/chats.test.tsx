@@ -532,7 +532,12 @@ test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes
   expect(bar()).toBeNull();
 
   // ⌘F (Ctrl+F elsewhere) opens the chat's find bar instead of the browser's
-  const key = new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true });
+  const key = new KeyboardEvent("keydown", {
+    key: "f",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
   await act(async () => void window.dispatchEvent(key));
   expect(key.defaultPrevented).toBe(true);
   await expect.poll(bar).not.toBeNull();
@@ -982,10 +987,10 @@ test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the
   expect(document.querySelector("[role='dialog'][aria-label='Keys']")).toBeNull();
 
   // Alt+Down and Alt+Up: the next mission in the menu's order (its groups, each mission at its place), and back; at
-  // the top, Up stays
+  // the top, Up stays. Held, they go on: a repeat walks too
   await press("ArrowDown", { altKey: true });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/asks");
-  await press("ArrowUp", { altKey: true });
+  await press("ArrowUp", { altKey: true, repeat: true });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
   await press("ArrowUp", { altKey: true });
   expect(router.state.location.pathname).toBe("/m/mission/app");
