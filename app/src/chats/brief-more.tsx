@@ -1,4 +1,5 @@
 import { useData, useRun } from "@tinkered/react";
+import { GitCommitVertical, Repeat } from "lucide-react";
 import { Suspense, use, useDeferredValue } from "react";
 
 import { board } from "@/board";
@@ -98,7 +99,30 @@ function MissionPage(key: Key) {
   );
 }
 
-/** The worktree and the page, under the road. */
+/**
+ * How it runs, in one quiet line (the human, 12-15, new-new: "very subtle"): until done or a long run, and the main
+ * checkout when it works there (a worktree has its own row under it).
+ */
+export function HowItRuns({ project, slug }: { project: string; slug: string }) {
+  const one = useData(board.live.missions.of({ project, slug }));
+  const long = one?.long === true, main = one?.main === true;
+  return (
+    <p data-how className="flex items-center gap-3 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1">
+        {long ? <Repeat aria-hidden="true" className="size-3" /> : null}
+        {long ? "Long run" : "Until done"}
+      </span>
+      {main ? (
+        <span className="flex items-center gap-1">
+          <GitCommitVertical aria-hidden="true" className="size-3" />
+          Main checkout
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
+/** How it runs, the worktree and the page, under the road. */
 export function BriefMore({ project, slug }: { project: string; slug: string }) {
   const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
   const rounds = useData(linkRounds);
@@ -111,6 +135,7 @@ export function BriefMore({ project, slug }: { project: string; slug: string }) 
       aria-label="Where it works"
       className="flex flex-col gap-4 px-6 pt-6 text-sm max-sm:px-4"
     >
+      <HowItRuns project={project} slug={slug} />
       <Suspense fallback={null}>
         <WorktreeRow {...key} />
       </Suspense>

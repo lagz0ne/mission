@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
+import { GitCommitVertical, type LucideIcon, Repeat } from "lucide-react";
 import { cloneElement, lazy, memo, Suspense } from "react";
 
+import { Tip } from "@/components/tip";
 import { WorkingRing } from "@/components/working-ring";
 import { agents } from "@/paseo/chat";
 
@@ -127,6 +129,31 @@ export function LeadDot({ status }: { status: string }) {
   );
 }
 
+/**
+ * How a mission runs, where it is not the default (the human, 12-15, new-new: "an indicator onto the sidebar, onto menu
+ * detail and onto the header ... very subtle"): a long run's loop, the main checkout's line through a dot. Icon size,
+ * muted, no colour, no motion; nothing for one until done in a worktree. Each says what it is, to a reader and in its
+ * tip. quiet: no tip and no pointer, for a line whose link covers it (a tap still takes the line).
+ */
+function Mark({ on, name, label, icon: Icon, quiet }: { on: boolean; name: string; label: string; icon: LucideIcon; quiet: boolean }) {
+  if (!on) return null;
+
+  const icon = <Icon role="img" aria-label={label} data-mark={name} className="size-3" />;
+  return quiet ? icon : <Tip label={label}>{icon}</Tip>;
+}
+
+export function Marks({ project, slug, quiet = false }: { project: string; slug: string; quiet?: boolean }) {
+  const one = useData(board.live.missions.of({ project, slug }));
+  if (!one?.long && !one?.main) return null;
+
+  return (
+    <span data-marks className={cn("flex shrink-0 items-center gap-1 text-muted-foreground/70", quiet && "pointer-events-none")}>
+      <Mark on={one.long === true} name="long" label="Long run" icon={Repeat} quiet={quiet} />
+      <Mark on={one.main === true} name="main" label="Main checkout" icon={GitCommitVertical} quiet={quiet} />
+    </span>
+  );
+}
+
 /** A key's link covers its whole line, so a tap anywhere on the line takes it (the human, 12-13: "the hit from mission item goes to the whole line"). */
 const whole = "truncate after:absolute after:inset-0 hover:underline";
 
@@ -169,6 +196,7 @@ function Key({
       <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
         {name}
       </Link>
+      <Marks project={project} slug={slug} quiet />
     </span>
   );
 }

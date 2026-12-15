@@ -158,6 +158,9 @@ export const missionOf = operation({
       )
       .map((l) => d.text.txt(l.text))
       .findLast((t) => t !== "");
+    // how it runs, as its ledger says (new-new): a long run; the main checkout, when that is the last word on where
+    const steps = lines.filter((l) => l.kind === "step" && l.stream === "-").map((l) => d.text.S(l.text));
+    const main = steps.findLast((s) => s === "checkout: main" || /^worktree( made| gone)?: /.test(s)) === "checkout: main";
 
     return {
       project: input.project,
@@ -168,6 +171,8 @@ export const missionOf = operation({
       focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),
       landed: d.landedOf.run({ input: lines }),
       retired: d.retiredOf.run({ input: lines }),
+      ...(steps.includes("run: long") ? { long: true } : {}),
+      ...(main ? { main: true } : {}),
     };
   },
 });

@@ -16,7 +16,7 @@ import { board } from "@/board";
 import { answered } from "@/board/answer";
 import { Answer, AskText } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
-import { Age, MissionRow } from "@/board/mission-row";
+import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { groupsOf } from "@/board/order";
 import { AdminFailed, NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
@@ -786,6 +786,8 @@ export function MissionChat({ project, slug }: Key) {
               <span className="font-normal text-muted-foreground">{project}/</span>
               {slug}
             </span>
+            {/* a long run, the main checkout: quiet marks beside the name (new-new) */}
+            <Marks project={project} slug={slug} />
           </h1>
         </TopBar>
         <div className="relative flex min-h-0 flex-1">

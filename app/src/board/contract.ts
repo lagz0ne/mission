@@ -61,6 +61,11 @@ export const mission = z.object({
   landed: z.optional(z.array(landed)),
   /** When it was retired, while it is (no lead has written since); "" when not. */
   retired: z.optional(z.string()),
+  /** A long run: its ledger says "run: long" (mission new --long, new-new). Left out for one until done. */
+  long: z.optional(z.boolean()),
+  /** Works in the main checkout: its ledger says "checkout: main" last (mission new --main, new-new). Left out for a
+   *  worktree, and for a mission from before that says neither. */
+  main: z.optional(z.boolean()),
 });
 
 export type Mission = z.infer<typeof mission>;

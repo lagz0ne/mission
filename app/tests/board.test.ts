@@ -453,3 +453,23 @@ test("the live board follows the ledgers: a leg that changes, a ledger that goes
   await server.close();
   rmSync(dir, { recursive: true });
 });
+
+test("how a mission runs, as its ledger says (new-new): a long run, the main checkout; nothing for one from before", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/runs-`);
+  mkdirSync(`${dir}/p`);
+  const step = (text: string, t = "2026-12-15T05:00:00Z") =>
+    JSON.stringify({ t, by: "human", stream: "-", kind: "step", text });
+  const leg = JSON.stringify({ t: "2026-12-15T05:01:00Z", by: "paseo-1", kind: "leg", leg: "r1", state: "now", text: "round 1" });
+  writeFileSync(`${dir}/p/long.jsonl`, [step("checkout: main"), step("run: long"), leg].join("\n") + "\n");
+  // a worktree made after main: it works there now
+  writeFileSync(`${dir}/p/moved.jsonl`, [step("checkout: main"), step("worktree made: /w on m-moved; the next lead starts there", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
+  writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
+  const { server, tab } = await joined(dir);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+  const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, [m.long, m.main]]));
+  expect(by).toEqual({ long: [true, true], moved: [undefined, undefined], old: [undefined, undefined] });
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
