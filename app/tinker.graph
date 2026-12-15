@@ -1,8 +1,11 @@
 # tinker.graph 4
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.answered.get} writes{board.answered.set} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer if if paseo.chat.say if} own{3} depth{3} reach{5} weight{20}
+board.askFoot exits{value} faults{} reads{} writes{board.footAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askRetire exits{value} faults{} reads{} writes{board.retireAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+board.askStop exits{value} faults{} reads{} writes{board.stopAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.failAdmin exits{value} faults{} reads{} writes{board.adminFailed.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.failWords exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
+board.forgetFoot exits{value} faults{} reads{board.footAsked.get} writes{board.footAsked.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{|| if ?: ?: ??} own{4} depth{1} reach{0} weight{4}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(&& ?:(.some(&&) .some(&&)) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{26} depth{4} reach{0} weight{26}
@@ -41,6 +44,8 @@ gate.page exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.
 gate.signedIn exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{if ?? &&} own{2} depth{1} reach{0} weight{2}
 inspect.answer.take exits{late,taken} faults{} reads{} writes{} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.ask exits{answered,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
+inspect.memory exits{value} faults{} reads{} writes{} calls{inspect.memory.measure} uses{} tree{inspect.memory.measure ?:} own{1} depth{2} reach{1} weight{7}
+inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if Promise(setTimeout) .then .then(?:) if if} own{6} depth{2} reach{0} weight{6}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
 inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name} uses{} tree{inspect.react.name && ?:(?:(inspect.react.hooks))} own{4} depth{3} reach{2} weight{13}
 inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for} own{2} depth{1} reach{0} weight{2}
@@ -60,8 +65,10 @@ ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} u
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{10} weight{72}
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
-lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program} uses{} tree{?: lifecycle.program if catch(?:)} own{5} depth{2} reach{1} weight{7}
+lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program,lifecycle.watch} uses{} tree{?: lifecycle.program .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{3} weight{36}
+lifecycle.watch exits{value} faults{} reads{} writes{} calls{lifecycle.goesOn} uses{} tree{while(lifecycle.goesOn && if ?:) catch(if)} own{9} depth{3} reach{1} weight{20}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config,page.where} uses{?} tree{page.where if || if page.config if ?:} own{5} depth{3} reach{2} weight{14}
 page.config exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? ||(||) ?? catch ?:} own{4} depth{1} reach{0} weight{4}
 page.projects exits{value} faults{} reads{} writes{} calls{page.config,page.where} uses{} tree{page.where .map .map(.filter) .reduce(?:) page.config .map .sort} own{2} depth{3} reach{2} weight{11}
@@ -93,7 +100,7 @@ paseo.chat.slashes.load exits{failed,kept,read} faults{decode,encode,failed,inva
 paseo.chat.stop exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.tune exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.chat.unattach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{?? .filter} own{0} depth{1} reach{0} weight{0}
-paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{} tree{.find(|| &&) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{4} depth{3} reach{4} weight{21}
+paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{paseo.chat.forget} tree{.find(|| &&) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{4} depth{3} reach{4} weight{21}
 paseo.commits.file exits{closed,failed,read,refused} faults{} reads{paseo.commits.open.get} writes{paseo.commits.open.set} calls{paseo.commits.file.read} uses{} tree{if(.filter) paseo.commits.file.read} own{1} depth{2} reach{2} weight{4}
 paseo.commits.file.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.commits.diffs.delete,paseo.commits.diffs.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if &&(?? .flatMap)} own{3} depth{1} reach{1} weight{3}
 paseo.commits.fold exits{failed,folded,read,refused} faults{} reads{paseo.commits.shown.get} writes{paseo.commits.shown.set} calls{paseo.commits.read} uses{} tree{.filter ?: if paseo.commits.read} own{2} depth{1} reach{2} weight{4}
@@ -205,7 +212,7 @@ shell.keepRecent exits{value} faults{} reads{shell.recents.get} writes{shell.rec
 shell.keptActiveDays exits{value} faults{} reads{} writes{shell.activeDays.set} calls{} uses{} tree{?: && ?:} own{3} depth{1} reach{0} weight{3}
 shell.keptBrief exits{value} faults{} reads{} writes{shell.briefOpen.set} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 shell.keptFaces exits{value} faults{} reads{} writes{} calls{shell.setCodeFace,shell.setTextFace} uses{} tree{?: .find .find if(shell.setTextFace) if(shell.setCodeFace) ?? ??} own{3} depth{2} reach{2} weight{9}
-shell.keptMenu exits{value} faults{} reads{} writes{shell.menu.set} calls{} uses{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
+shell.keptMenu exits{value} faults{} reads{} writes{shell.menu.set} calls{} uses{} tree{?: || ?:} own{3} depth{1} reach{0} weight{3}
 shell.keptPanes exits{value} faults{} reads{} writes{shell.panes.set} calls{} uses{} tree{?: ?? ?:} own{2} depth{1} reach{0} weight{2}
 shell.keptRecents exits{value} faults{} reads{} writes{shell.recents.set} calls{} uses{} tree{?: ?? catch ?:} own{3} depth{1} reach{0} weight{3}
 shell.keptTheme exits{value} faults{} reads{} writes{shell.dark.set} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
@@ -215,13 +222,13 @@ shell.setBrief exits{value} faults{} reads{} writes{shell.briefOpen.set} calls{}
 shell.setChat exits{value} faults{} reads{} writes{shell.chat.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setCodeFace exits{value} faults{} reads{} writes{shell.codeFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
 shell.setKeySheet exits{value} faults{} reads{} writes{shell.keySheet.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-shell.setMenu exits{value} faults{} reads{} writes{shell.menu.set} calls{} uses{} tree{if(?:)} own{3} depth{2} reach{0} weight{3}
+shell.setMenu exits{value} faults{} reads{} writes{shell.menu.set} calls{} uses{} tree{?: && if} own{3} depth{1} reach{0} weight{3}
 shell.setOlder exits{value} faults{} reads{} writes{shell.older.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPalette exits{value} faults{} reads{} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.setPane exits{value} faults{} reads{shell.panes.get} writes{shell.panes.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 shell.setTextFace exits{value} faults{} reads{} writes{shell.textFace.set} calls{} uses{shell.faceSheet} tree{?? if} own{1} depth{1} reach{0} weight{1}
 shell.setTip exits{value} faults{} reads{} writes{shell.tip.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-shell.showMission exits{value} faults{} reads{shell.recents.get} writes{} calls{shell.keepChat,shell.keepRecent,shell.setChat} uses{} tree{shell.keepChat && if shell.setChat shell.keepRecent} own{2} depth{1} reach{3} weight{6}
+shell.showMission exits{value} faults{} reads{shell.menu.get,shell.recents.get} writes{shell.menu.set} calls{shell.keepChat,shell.keepRecent,shell.setChat} uses{} tree{shell.keepChat && if if shell.setChat shell.keepRecent} own{3} depth{1} reach{3} weight{7}
 shell.stale.check exits{not-kept,offline,reload,reloading,spent,unstored} faults{} reads{shell.stale.reloading.get} writes{shell.stale.reloading.set} calls{shell.stale.refresh} uses{shell.build.own} tree{if if if shell.stale.refresh if catch} own{5} depth{3} reach{1} weight{12}
 shell.stale.refresh exits{kept,none,not-kept} faults{} reads{} writes{} calls{} uses{} tree{|| if Promise(setTimeout .addEventListener(|| if)) .finally ?:} own{7} depth{3} reach{0} weight{7}
 shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& && ?:} own{3} depth{1} reach{0} weight{3}
@@ -233,15 +240,16 @@ view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
 view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.failAdmin}
-view src/board/life.tsx#LeadAdmin reads{paseo.agents.get} runs{}
-view src/board/life.tsx#LeadControls reads{paseo.agents.get} runs{board.api/mission.run,board.askRetire,board.retire,board.startFromMenu}
+view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
+view src/board/life.tsx#LeadAdmin reads{paseo.agents.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
+view src/board/life.tsx#LeadControls reads{paseo.agents.get} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
 view src/board/life.tsx#NewMission reads{board.making.get,board.newOpen.get} runs{board.newMission,board.projects.read,board.setNewOpen}
 view src/board/life.tsx#ProjectField reads{?,board.projects.get} runs{}
 view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get} runs{board.askRetire,board.failAdmin,board.retire}
 view src/board/life.tsx#SlowWait reads{} runs{board.openAnyway}
-view src/board/life.tsx#StopLead reads{} runs{board.stopFromMenu,paseo.chat.stop}
+view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get} runs{board.askStop,board.stopFromMenu}
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
@@ -362,7 +370,7 @@ view src/shell/connection-bar.tsx#Pill reads{} runs{connection.retry}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
 view src/shell/frame.tsx#SignedOut reads{?,connection.status.get} runs{}
 view src/shell/key-sheet.tsx#KeySheet reads{shell.keySheet.get} runs{shell.setKeySheet}
-view src/shell/keys.tsx#Keys reads{?,shell.briefOpen.get,shell.keySheet.get} runs{shell.setBrief,shell.setKeySheet,shell.setMenu}
+view src/shell/keys.tsx#Keys reads{?,shell.briefOpen.get,shell.keySheet.get} runs{shell.flipPalette,shell.setBrief,shell.setKeySheet,shell.setMenu}
 view src/shell/keys.tsx#TipLayer reads{shell.tip.get} runs{}
 view src/shell/keys.tsx#TipWatch reads{} runs{shell.setTip}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeySheet,shell.setPalette,shell.toggleTheme}
@@ -418,8 +426,8 @@ hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
-hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
+hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
-outside . files{1} lines{153}
-outside scripts files{14} lines{2257}
-outside tests files{116} lines{18988}
+outside . files{1} lines{155}
+outside scripts files{14} lines{2592}
+outside tests files{119} lines{20232}
