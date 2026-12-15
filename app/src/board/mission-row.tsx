@@ -92,7 +92,13 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
     <>
       {/* a line's height with no line said, so every row is one height */}
       <span className={cn("flex min-h-5 min-w-0 items-baseline gap-2", quiet && "text-muted-foreground")}>
-        <span className="max-w-[35%] shrink-0 truncate font-mono text-xs text-muted-foreground">
+        {/* alone, a line's height, so it sits as its age does; beside its line, on that line's baseline */}
+        <span
+          className={cn(
+            "max-w-[35%] shrink-0 truncate font-mono text-xs text-muted-foreground",
+            text === "" && "leading-5",
+          )}
+        >
           {leg}
         </span>
         <span className="truncate">{text}</span>

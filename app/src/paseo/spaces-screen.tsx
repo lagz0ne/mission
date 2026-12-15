@@ -234,12 +234,19 @@ function SpaceFacts({ space, line = false }: { space: Workspace; line?: boolean 
   );
 }
 
-/** Its branch, shortened on one line but never under six characters; its whole name in its tip. None: nothing. */
+/**
+ * Its branch, shortened on one line but never under six characters (a shorter name, its own width); its whole name in its
+ * tip. None: nothing.
+ */
 function Branch({ name }: { name: string | null }) {
   if (!name) return null;
 
   return (
-    <span title={name} className="min-w-[6ch] truncate font-mono">
+    <span
+      title={name}
+      style={{ minWidth: `${Math.min(6, name.length)}ch` }}
+      className="truncate font-mono"
+    >
       {name}
     </span>
   );
