@@ -10,6 +10,9 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 
 ## Done
 - Research (docs/research/hosts.md) and the probe of routed calls (scripts/hosts-probe.ts, PASS 12-15).
+- The human said yes to the four picks (12-15). Build legs on the road under build.
+- b-nport: server/many-port.ts (manyPort; bothPort is its case of two), server/daemon-port.ts portOn + hostPort.
+- b-mcp: server/lead-mcp.ts, the mission tools over HTTP for remote leads; tokens by hash; checks refused until b-checks.
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
