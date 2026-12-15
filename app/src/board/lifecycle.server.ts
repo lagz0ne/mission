@@ -131,7 +131,7 @@ export const watchRun = operation({
 });
 
 /**
- * Runs `mission <command> <project>/<slug> [goal]` as the human: with no agent id, so the ledger says `by: human`.
+ * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`.
  * It reads what the command says as it says it: each line is an item done, so a command that works through long items
  * (a worktree's setup) runs on, and one that goes quiet for the item time is stopped (goesOn). It ran (any exit code,
  * with what it said), or it could not run, or it was stopped, with the line it said last.
@@ -141,7 +141,15 @@ export const runMission = operation({
   input: boardApi["mission.run"].input,
   depends: { cli, programOf, watchRun },
   run: async ({ cli, programOf, watchRun }, { input, clock }) => {
-    const words = input.command === "new" ? [input.goal] : [];
+    const flags = (
+      [
+        ["--long", input.long],
+        ["--main", input.main],
+      ] as const
+    )
+      .filter(([, on]) => on === true)
+      .map(([flag]) => flag);
+    const words = input.command === "new" ? [input.goal, ...flags] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it

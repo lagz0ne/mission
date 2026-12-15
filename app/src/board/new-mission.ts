@@ -6,8 +6,9 @@ import { go } from "@/paseo/state";
 
 import { ran, runCapSeconds, type Ran } from "./contract";
 import { board } from "./index";
+import { newFor } from "./new-for";
 
-// A new mission from the app: `mission new <project>/<slug> "<goal>"` on the server. Made, its dialog shuts and the
+// A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
 // app opens the new mission's chat (bug b-create, the human 12-14: the dialog stayed open, and nothing led to it).
 // Not at once (bug b-create-menu, the human 12-14: "wait till the state is ready, can show the loading state, and
 // exposing the underneath logic to make the progress, so user knows what to expect"): the dialog shows the steps the
@@ -57,14 +58,16 @@ export const newOpen = data({ label: "board.newOpen", initial: false });
 
 /**
  * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
- * failed (put away, it goes). A failure after the mission was ready stays too: what happened is kept and shown.
+ * failed (put away, it goes). A failure after the mission was ready stays too: what happened is kept and shown. Shut,
+ * the project a + on a project's head picked goes (newFor).
  */
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
-  depends: { open: newOpen.controller, making: making.controller },
-  run: ({ open, making }, { input }) => {
+  depends: { open: newOpen.controller, making: making.controller, newFor: newFor.controller },
+  run: ({ open, making, newFor }, { input }) => {
     open.set(input);
+    if (!input) newFor.set("");
     const now = making.get();
     if (input && now?.step === "ready" && !now.failed) making.set(null);
     return input;
@@ -72,6 +75,15 @@ export const setNewOpen = operation({
 });
 
 const mission = z.object({ project: z.string(), slug: z.string() });
+
+/** What the dialog asks for: the mission, its goal, and how it runs (new-new): a long run, in the main checkout. */
+const asked = z.object({
+  project: z.string(),
+  slug: z.string(),
+  goal: z.string(),
+  long: z.optional(z.boolean()),
+  main: z.optional(z.boolean()),
+});
 
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
 const stepTo = operation({
@@ -184,7 +196,7 @@ export const waitStep = operation({
  */
 const runNew = operation({
   label: "board.runNew",
-  input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
+  input: asked,
   depends: { life: board.api["mission.run"] },
   run: async ({ life }, { input, clock }): Promise<Ran> => {
     const late = new AbortController();
@@ -267,7 +279,7 @@ export const failWords = operation({
  */
 export const newMission = operation({
   label: "board.newMission",
-  input: z.object({ project: z.string(), slug: z.string(), goal: z.string() }),
+  input: asked,
   depends: {
     making: making.controller,
     agents: agents.controller,

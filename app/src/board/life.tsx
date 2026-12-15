@@ -64,6 +64,7 @@ import {
   type MakeStep,
   type Making,
 } from "./new-mission";
+import { newFor } from "./new-for";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -694,13 +695,15 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
 
 /**
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in
- * the dialog is picked.
+ * the dialog is picked, else the one a + on a project's head picked (newFor).
  */
 function ProjectField() {
   const lines = useData(order({ project: "all" }));
   const list = useData(projectList);
+  const picked = useData(newFor);
   const withMissions = (lines.split("\n")[1] ?? "").split(" ");
-  const projects = [...new Set([...withMissions, ...list.names])]
+  // the + of a project picks one the menu lists: it is there before the board reaches this tab
+  const projects = [...new Set([...withMissions, ...list.names, picked])]
     .filter((one) => one !== "")
     .sort();
 
@@ -708,10 +711,10 @@ function ProjectField() {
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       Project
       <select
-        key={list.made}
+        key={`${list.made}:${picked}`}
         name="project"
         required
-        defaultValue={list.made || undefined}
+        defaultValue={list.made || picked || undefined}
         className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
       >
         {projects.map((one) => (
@@ -719,6 +722,43 @@ function ProjectField() {
         ))}
       </select>
     </label>
+  );
+}
+
+/** How a new mission runs and where it works (new-new); the first of each is picked: until done, in a worktree. */
+const choices = [
+  {
+    name: "runs",
+    label: "Runs",
+    options: [
+      ["done", "Until done"],
+      ["long", "Long run"],
+    ],
+  },
+  {
+    name: "where",
+    label: "Where",
+    options: [
+      ["worktree", "Worktree"],
+      ["main", "Main checkout"],
+    ],
+  },
+] as const;
+
+/** One choice of a new mission: its options, side by side. */
+function Choice({ name, label, options }: (typeof choices)[number]) {
+  return (
+    <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <legend className="mb-1">{label}</legend>
+      <div className="flex flex-wrap gap-3 text-sm text-foreground">
+        {options.map(([value, words], at) => (
+          <label key={value} className="flex items-center gap-1.5">
+            <input type="radio" name={name} value={value} defaultChecked={at === 0} className="accent-primary" />
+            {words}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -925,10 +965,18 @@ export function NewMission() {
             const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) =>
               String(form.get(name) ?? "").trim(),
             );
-            life.run({ input: { project, slug, goal } });
+
+            const long = form.get("runs") === "long";
+            const main = form.get("where") === "main";
+            life.run({ input: { project, slug, goal, long, main } });
           }}
         >
           <ProjectField />
+          <div className="flex flex-wrap gap-6">
+            {choices.map((one) => (
+              <Choice key={one.name} {...one} />
+            ))}
+          </div>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Slug
             <Input

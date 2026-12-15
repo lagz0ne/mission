@@ -16,7 +16,8 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { failWords, making, newMission, waitStep } from "@/board/new-mission";
+import { newFor, pickNewFor } from "@/board/new-for";
+import { failWords, making, newMission, setNewOpen, waitStep } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -113,7 +114,9 @@ const api = board.api({
       label: "test.create.run",
       input: boardApi["mission.run"].input,
       run: async (_, { input }) => {
-        asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}`);
+        const flags = `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
+        asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}`);
+
         if (input.slug === "boom") throw new Error("the server fell over");
         const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
         if (!input.slug.startsWith("held-")) return answer;
@@ -262,6 +265,52 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
   expect(form()?.querySelector("[data-said]")).toBeNull();
   expect(steps()).toEqual([]);
   expect(button("Start")?.disabled).toBe(false);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+/** The options picked in the mission's form: how it runs, where it works. */
+const picked = () =>
+  [...(form()?.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked') ?? [])].map((one) => one.value);
+
+// new-new (the human, 12-15): "the sidebar menu of the mission, per project should instead have a + button, and that one
+// will trigger the new mission for the corresponding project; ... mission can be long run ... and mission can be onto
+// main or onto worktree, by default wt."
+test("a + on a project's head opens the dialog on that project; until done in a worktree is picked; a long run in the main checkout says so to mission new; shut, the pick goes", async () => {
+  const { server, tab, element, page } = await mount();
+  server.controller(missions).set({ ...row("other"), project: "zeta" });
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+
+  // what the + does: it picks its project, then opens the dialog
+  await act(async () => expect(await tab.run(pickNewFor, { input: "zeta" })).toBe("zeta"));
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
+  expect(picked()).toEqual(["done", "worktree"]);
+  expect(form()?.textContent).toContain("RunsUntil doneLong run");
+  expect(form()?.textContent).toContain("WhereWorktreeMain checkout");
+
+  for (const value of ["long", "main"]) {
+    const one = form()?.querySelector<HTMLInputElement>(`input[value="${value}"]`);
+    if (!one) throw new Error(`no ${value} option`);
+    one.checked = true;
+  }
+  expect(picked()).toEqual(["long", "main"]);
+  await fill(form(), "held-long", "a goal");
+  await expect.poll(() => asked.at(-1)).toBe('new zeta/held-long "a goal" --long --main');
+
+  // shut: the pick goes; opened again, the first project, until done, in a worktree
+  await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
+  expect(tab.controller(newFor).get()).toBe("");
+  await expect.poll(dialog).toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  expect(picked()).toEqual(["done", "worktree"]);
+
+  held.get("held-long")?.({ kind: "ran", code: 1, out: "", err: "taken\n" });
+  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
 
   await act(async () => page.unmount());
   element.remove();

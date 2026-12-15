@@ -237,6 +237,9 @@ export const boardApi = rpc({
       project: word,
       slug: word,
       goal: z.string().check(z.trim(), z.maxLength(goalMax)),
+      // new only (new-new): a long run (--long), in the main checkout (--main)
+      long: z.optional(z.boolean()),
+      main: z.optional(z.boolean()),
     }),
     output: ran,
   },

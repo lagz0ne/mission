@@ -103,6 +103,24 @@ test("a new mission runs `mission new` with its goal, as the human, and says wha
   await server.close();
 });
 
+test("a new mission that runs long, in the main checkout, says so to `mission new`: --long, --main (new-new)", async () => {
+  const { server, tab } = await joined({});
+
+  const both = await tab.run(board.api["mission.run"], {
+    input: { ...call, command: "new", goal: "a goal", long: true, main: true },
+  });
+  expect(both).toMatchObject({ kind: "ran", code: 0, out: 'new mission/app ["a goal","--long","--main"] by human\n' });
+
+  // until done, in a worktree: no flag
+  const plain = await tab.run(board.api["mission.run"], {
+    input: { ...call, command: "new", goal: "a goal", long: false, main: false },
+  });
+  expect(plain).toMatchObject({ kind: "ran", code: 0, out: 'new mission/app ["a goal"] by human\n' });
+
+  await tab.close();
+  await server.close();
+});
+
 test("with no words of its own it finds `mission` where the user installs it, or names it in APP_MISSION_BIN", async () => {
   const home = mkdtempSync(`${tmpdir()}/life-`);
   const bin = `${home}/.local/bin`;
