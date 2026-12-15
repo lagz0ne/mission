@@ -3,7 +3,8 @@
 // steps fold and a sub-agent card (and its side panel), the brief, the New mission dialog (shut, never started), a
 // row's held menu (shut with Escape, no command), offline and back, and tooltips hovered and left fast; then the brief's
 // Commits (one commit's files and a diff, shut), a workspace's files (a folder, a subfolder, a file), a host's page, a
-// host agent's chat (scrolled, a fold opened and shut) and a host workspace's files.
+// host agent's chat (scrolled, a fold opened and shut) and a host workspace's files; then the agents (one chat), the
+// archived agents and the workspaces (one's files).
 // It never writes: no mission made, no message sent, no lead started or stopped, no ask or permit answered, no command.
 // The click script alone does not hold that: the relay below lets through only reads (see "Read only").
 // Per step it records console errors and warnings, page errors, failed and 4xx/5xx requests, the layout shift (summed),
@@ -1411,6 +1412,111 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await link.waitFor({ state: "attached", timeout: 10000 }).catch(() => undefined);
     if (!(await link.count())) return "skipped: the host lists no workspace";
     return browse(() => link.click());
+  });
+
+  // Round 4: the lists 1644cf4 touches (the daemon link can merge two daemons): the agents, the archived agents, an
+  // agent's chat and the workspaces. Read only: Resume and the label menu are never pressed.
+
+  /** Scrolls the list that holds `selector` (its nearest scrolling box) down by `dy`; its scrollTop after, or -1. */
+  const scrollList = (selector: string, dy: number) =>
+    page.evaluate(
+      "(() => { let s = document.querySelector(" +
+        JSON.stringify(selector) +
+        "); while (s && !(s.scrollHeight > s.clientHeight && getComputedStyle(s).overflowY !== 'visible')) " +
+        "s = s.parentElement; if (!s) return -1; s.scrollBy(0, " +
+        dy +
+        "); return s.scrollTop; })()",
+    );
+
+  /** Down a list and back to its top. */
+  const scrollDownUp = async (selector: string) => {
+    let far = -1;
+    for (let at = 0; at < 4; at++) {
+      far = Number(await scrollList(selector, 1500));
+      await page.waitForTimeout(200);
+    }
+
+    await scrollList(selector, -100000);
+    await page.waitForTimeout(200);
+    return far;
+  };
+
+  await step("agents-list", async () => {
+    await page.goto(app + "/agents", { waitUntil: "load", timeout: 30000 });
+    const rows = page.locator("li > a[href^='/agents/']");
+    await rows.first().waitFor({ state: "visible", timeout: 15000 });
+    const count = await rows.count();
+    const far = await scrollDownUp("li > a[href^='/agents/']");
+
+    // one agent's chat: its lines, a run of steps opened and shut, then back
+    await rows.first().click();
+    await page.waitForURL((url) => /^\/agents\/[^/]+$/.test(url.pathname), { timeout: 10000 });
+    const chat = "[data-scroller]";
+    await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
+    await page
+      .locator(chat + " [data-at], " + chat + " [data-steps]")
+      .first()
+      .waitFor({ state: "attached", timeout: 15000 });
+
+    const fold = page
+      .locator(chat + " details[data-steps] > summary")
+      .filter({ visible: true })
+      .first();
+    const folds = await fold.count();
+    if (folds) {
+      await fold.click();
+      await page.waitForTimeout(400);
+      await fold.click();
+    }
+
+    await page.goBack();
+    await rows.first().waitFor({ state: "visible", timeout: 10000 });
+    const folded = folds ? "a run of steps opened and shut" : "no run of steps in sight";
+    return count + " agents (scrolled to " + far + "); a chat opened, " + folded + "; back";
+  });
+
+  await step("agents-archived", async () => {
+    await page.locator("a[aria-label='Archived agents']").first().click();
+    await page.waitForURL((url) => url.pathname === "/agents/archived", { timeout: 10000 });
+    const list = page.locator("form[role='search']").locator("..");
+    await list.locator("ul, p").first().waitFor({ state: "visible", timeout: 15000 });
+    await readIn(list, "the archived agents");
+
+    const count = await list.locator("li").count();
+    const far = count ? await scrollDownUp("form[role='search'] ~ ul li") : -1;
+    const said = count ? "" : " (" + (await list.locator("p").first().innerText()) + ")";
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/agents", { timeout: 10000 });
+    // each row's one button is Resume, a write: none is opened
+    return count + " archived" + said + " (scrolled to " + far + "); none opened; back";
+  });
+
+  await step("workspaces-list", async () => {
+    await page.goto(app + "/workspaces", { waitUntil: "load", timeout: 30000 });
+    const rows = page.locator("li[data-space]");
+    // none: the page says "No workspaces yet."
+    await rows
+      .first()
+      .waitFor({ state: "visible", timeout: 15000 })
+      .catch(() => undefined);
+    const count = await rows.count();
+    if (!count) return "no workspaces listed";
+
+    const far = await scrollDownUp("li[data-space]");
+    const files = rows.first().locator("a[aria-label^='Files of ']");
+    await files.click();
+    const top = folderAt("");
+    await top
+      .locator("ul, p, [role='alert']")
+      .first()
+      .waitFor({ state: "visible", timeout: 15000 });
+    await readIn(top, "the folder");
+
+    const entries = await top.locator("li[data-entry]").count();
+    await page.goBack();
+    await rows.first().waitFor({ state: "visible", timeout: 10000 });
+    const opened = "the first's files: " + entries + " entries";
+    return count + " workspaces (scrolled to " + far + "); " + opened + "; back";
   });
 
   await page.close();
