@@ -402,4 +402,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2119}
-outside tests files{107} lines{17502}
+outside tests files{108} lines{17683}
