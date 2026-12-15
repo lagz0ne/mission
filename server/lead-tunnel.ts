@@ -46,7 +46,6 @@ export function stopChild(p: ChildProcess): void {
   if (p.exitCode !== null || p.signalCode !== null) return;
   p.kill("SIGTERM");
   const t = setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill("SIGKILL"); }, 3000);
-  t.unref?.();
   p.once("exit", () => clearTimeout(t));
 }
 
