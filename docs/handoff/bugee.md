@@ -72,8 +72,17 @@ Round 4 shipped 08aa471..c0da92f (live 2026.12.15-1040), all with a test red bef
 - b-flaky-create 8307c41, bebc051, 410fcfe, 8a4ac73 (explicit timeouts; browser testTimeout 45 s; maxWorkers from
   OFFLOAD_CPUS). b-term-oom: not the terminal test; the full check peaks 4.9 GB on vibea2 with sized workers.
 - Sweep: soak mode, Profiles/Chats steps, write guards for profiles.add/signin, updateAgent, createAgent; inspect memory ask.
-Held: b-chat-cls (chat pictures with no reserved size grew rows by up to ~412 px): fix on branch
-  bugee-bundle-with-pictures and the subagent's branch; its new test failed once under load (rows went to height 0).
+Then, each with a test red before the fix:
+- b-chat-cls f4e6063..c011811 (live 1109): a chat picture's box takes its natural size from a probe on mount; phone
+  shift 0.445 to 0.0001.
+- b-card-cls: no bug; the 0.5 was the sweep's own scroll-up, and Chrome misreports layout shift in a column-reverse
+  scroller when rows above the view shrink (rows move 0 px). Repro kept outside the repo.
+- b-bar-overlap 6f457fb..fe4ba0d (live 1145, then 1148): the ask bar keeps pb-6 for the working line.
+- b-swipe-stuck and b-foot-backing, b89afa2..bd36031 (live 2026.12.15-1227, 207bcbe): the phone menu opened over
+  the brief no longer has the chat aside on top (an old bug the new mission create/dub-flow exposed in the sweep);
+  the working line is a solid full-width band, chat foot pb-6, newest button bottom-8.
+Open: b-mem-leak (measure the human's tab over 30+ min while active), b-switch-shift (desktop 0.22 switching to
+  create/system in 2 of 3 runs; watch the sweep's rects), b-watch (sweep after each mission/app ship).
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
@@ -123,6 +132,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - Never scan /home or ~/.paseo/worktrees with find (it stalled the live apps, 12-15); use known paths.
 - Awaiting a promise made by an earlier REPL script counts as script time; await the offload call in the same script.
 - After a rebase onto another lead's app ship, re-run the full check and rebuild: a dist built before it removes their feature.
+- mission/app's 1146 deploy dropped bugee's fe4ba0d (built before it); their ship.sh and deploy.sh now refuse a build
+  without all of origin/main. Still check the live dist for a string your change added after every deploy.
+- A sweep failure that starts on a build is not always that build's: live data changes too (a new mission without a
+  workspace sent the sweep down an old broken path). Bisect with a test before you blame a lead's commits.
+- Count hosts in the sweep by Settings' [data-host] rows, not Open links.
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
