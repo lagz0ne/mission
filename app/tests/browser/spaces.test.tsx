@@ -157,6 +157,113 @@ test("workspaces list by project with their facts and labels; the label menu giv
   await live.close();
 });
 
+test("the workspaces list holds its order while it is open: a change or a new workspace moves no section and no row; a new project comes last, one with none left goes; the next visit sorts again", async () => {
+  const fake = fakeLink(
+    [],
+    false,
+    {},
+    [
+      space("a1", "alpha", { updatedAt: "2026-12-13T09:10:00Z" }),
+      space("a2", "alpha", { updatedAt: "2026-12-13T09:05:00Z" }),
+      space("b1", "beta", { updatedAt: "2026-12-13T09:20:00Z" }),
+    ],
+  );
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/workspaces", component: WorkspacesScreen }),
+      createRoute({ getParentRoute: () => root, path: "/away", component: () => <p>Away</p> }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  // each section with its rows, in the order drawn, and where each row sits
+  const drawn = () =>
+    [...host.querySelectorAll("section")].map(
+      (one) =>
+        `${one.getAttribute("aria-label")}: ${[...one.querySelectorAll("li[data-space]")]
+          .map((row) => row.getAttribute("data-space"))
+          .join(" ")}`,
+    );
+  const tops = () =>
+    [...host.querySelectorAll("li[data-space]")].map(
+      (row) => `${row.getAttribute("data-space")} ${Math.round(row.getBoundingClientRect().top)}`,
+    );
+
+  // as it opens: the newest project first, the newest row first
+  await expect.poll(drawn).toEqual(["beta: b1", "alpha: a1 a2"]);
+  const before = tops();
+
+  // a row of alpha changes, newer than beta: no section moves, no row moves
+  const moved: number[] = [];
+  const watch = new PerformanceObserver((list) =>
+    list.getEntries().forEach((one) => moved.push(Number(Reflect.get(one, "value")))),
+  );
+  watch.observe({ type: "layout-shift" });
+  await act(async () =>
+    fake.tellSpaces({
+      kind: "space",
+      entry: space("a2", "alpha", { status: "running", updatedAt: "2026-12-13T09:30:00Z" }),
+    }),
+  );
+  await expect
+    .poll(() => host.querySelector("[data-space=a2] [aria-label=running]"))
+    .not.toBeNull();
+  await new Promise<void>((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+  );
+  watch.disconnect();
+  expect({ drawn: drawn(), tops: tops(), moved }).toEqual({
+    drawn: ["beta: b1", "alpha: a1 a2"],
+    tops: before,
+    moved: [],
+  });
+
+  // a new workspace in alpha comes last in alpha; a new project comes last
+  await act(async () =>
+    fake.tellSpaces({
+      kind: "space",
+      entry: space("a3", "alpha", { updatedAt: "2026-12-13T09:40:00Z" }),
+    }),
+  );
+  await act(async () =>
+    fake.tellSpaces({
+      kind: "space",
+      entry: space("c1", "gamma", { updatedAt: "2026-12-13T09:35:00Z" }),
+    }),
+  );
+  await expect.poll(drawn).toEqual(["beta: b1", "alpha: a1 a2 a3", "gamma: c1"]);
+
+  // away and back: sorted again, the newest first
+  await act(async () => router.history.push("/away"));
+  await expect.poll(() => host.textContent).toBe("Away");
+  await act(async () => router.history.back());
+  await expect.poll(drawn).toEqual(["alpha: a3 a2 a1", "gamma: c1", "beta: b1"]);
+
+  // a project whose workspaces all go: its section goes
+  await act(async () => fake.tellSpaces({ kind: "space-gone", id: "c1" }));
+  await expect.poll(drawn).toEqual(["alpha: a3 a2 a1", "beta: b1"]);
+
+  await act(async () => page.unmount());
+  host.remove();
+  await live.close();
+});
+
 /** Paseo's diff of a workspace: a changed file with each kind of line, a picture, and one too large to show. */
 const diff = {
   files: [
