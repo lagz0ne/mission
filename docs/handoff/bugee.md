@@ -60,13 +60,27 @@ Round 3 (leg r3, the human picked A at 21:25: sweep what mission/app shipped tod
   (run 11) to 0.065, host page and host files 0, 130 records a second, no failures. Main 6a5ff15 green: 555 pass, tsc ok.
 Round 3 closed 02:04. Round 4 (leg r4, the human picked A): after each mission/app ship (it sends the live sha), a
   sweep run on live (b-watch), then a leg per bug. Last swept: live 0150 (run 12); nothing new shipped since a292a55.
+Round 4 shipped 08aa471..c0da92f (live 2026.12.15-1040), all with a test red before the fix:
+- b-rail-faded 6fd208a..5f6e4b8 (folded Rail project part at opacity 0.75; contrast read in the test).
+- b-keys-typing 2ff385c..f38a17d (Ctrl/Cmd keys while typing, own mod only, Cmd on a Mac; Cmd+K in Keys) and
+  c2a764b (routes.tsx: a route hook on a closed scope is no unhandled Disposed).
+- b-foot-menu ca31f5e..ce7fe7a (one Actions menu in the brief foot, Stop asks first).
+- b-menu-stays d02433b..7ccac8b (a menu opened by hand stays open; overlay only below lg).
+- b-new-timeout 57a28dd..32ef693 (mission new: 120 s with no new line stops it, cap 900 s, kill after a grace).
+- b-tinker-048 6f3581d, 60ae34a (Tinker 0.48, feed writes in batch()); b-mem-leak 855528b, a44e1d6 (a chat no view
+  reads is forgotten after 5 min; still to measure on the human's tab with the inspect memory ask).
+- b-flaky-create 8307c41, bebc051, 410fcfe, 8a4ac73 (explicit timeouts; browser testTimeout 45 s; maxWorkers from
+  OFFLOAD_CPUS). b-term-oom: not the terminal test; the full check peaks 4.9 GB on vibea2 with sized workers.
+- Sweep: soak mode, Profiles/Chats steps, write guards for profiles.add/signin, updateAgent, createAgent; inspect memory ask.
+Held: b-chat-cls (chat pictures with no reserved size grew rows by up to ~412 px): fix on branch
+  bugee-bundle-with-pictures and the subagent's branch; its new test failed once under load (rows went to height 0).
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
 ## Next steps
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
-   of `tinker check --write` plus the build (pull graph, effects and app/dist-new; pin --host vibea2, vibea flakes on
-   browser hook timeouts; pin nothing else, see Traps), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
+   of `tinker check --write` plus the build (pull graph, effects and app/dist-new; always --host vibea2: work/perf
+   12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
    rename dist-new to dist, restart, read the build stamp.
 2. Next round: run the baseline again and read the hosted app's log.
 
@@ -103,6 +117,12 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - Core's watch fires on change only, never with the current value: copy the value once, then watch.
 - A full check run while a subagent still edits the worktree checks a mix: run it again once the subagent has committed.
 - The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
+- vibea2 runs at load ~33 on 8 cores; a full check gets ~2 CPUs (OFFLOAD_CPUS). With Vitest's default workers each
+  full check failed on a different starved test (6 of 7, 12-15); vite.config.ts now sizes maxWorkers to OFFLOAD_CPUS.
+  A test that fails only in the full check: time it alone on main and on the branch (3 runs) before you call it a bug.
+- Never scan /home or ~/.paseo/worktrees with find (it stalled the live apps, 12-15); use known paths.
+- Awaiting a promise made by an earlier REPL script counts as script time; await the offload call in the same script.
+- After a rebase onto another lead's app ship, re-run the full check and rebuild: a dist built before it removes their feature.
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
