@@ -26,6 +26,8 @@ export interface Config {
   /** the projects whose missions each work in their own git worktree (create's spec T1502), with the command that
    *  readies a new one ("" for none) */
   worktrees: Record<string, { setup: string }>;
+  /** the projects set to false in "worktrees": a new mission there works in the project folder (new-new) */
+  mainOnly?: string[];
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
@@ -43,6 +45,11 @@ export function worktreesOf(v: unknown): Record<string, { setup: string }> {
     out[p] = { setup: typeof s === "string" ? s : "" };
   }
   return out;
+}
+
+/** The projects set to false in "worktrees": each mission there works in the project folder. */
+export function mainOnlyOf(v: unknown): string[] {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).filter(([, x]) => x === false).map(([p]) => p) : [];
 }
 
 /** Reads the config file. The MISSION_* variables of the bash CLI still win, so old habits and tests keep working. */
@@ -72,5 +79,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     claudeHome: tilde(str("claudeHome", "~/.claude"), home),
     socket: tilde(env.MISSION_SOCKET || str("socket", join(paseoHome, "mission.sock")), home),
     worktrees: worktreesOf(raw.worktrees),
+    mainOnly: mainOnlyOf(raw.worktrees),
   };
 }

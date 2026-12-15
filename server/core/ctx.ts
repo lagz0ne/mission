@@ -66,11 +66,11 @@ export function split(c: Ctx, key: string | undefined): Mission {
 }
 
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
- *  step came after it, and its branch. dir "" for none. Only a project with worktrees in the config is read (create's
- *  spec T1502, MT1). */
+ *  step came after it, and its branch. dir "" for none (create's spec T1502, MT1). Read in every project: mission new
+ *  makes a worktree in any git project, not only in one with worktrees in the config (new-new). */
 export function worktreeOf(c: Ctx, m: { p: string; s: string }): { dir: string; br: string } {
   const none = { dir: "", br: "" };
-  if (!c.cfg.worktrees?.[m.p] || m.s === "reporter") return none;
+  if (m.s === "reporter") return none;
   let text = "";
   try { text = readFileSync(lfile(c, m), "utf8"); } catch { return none; }
   const lines = text.split("\n");
@@ -89,7 +89,7 @@ export function worktreeOf(c: Ctx, m: { p: string; s: string }): { dir: string; 
 /** The worktree mission worktree made for the next lead of a mission (MT7): the dir of the last "worktree made: <dir> on
  *  <branch>; ..." step. "" for none. The mission works there only once a start takes it. */
 export function worktreeMade(c: Ctx, m: { p: string; s: string }): string {
-  if (!c.cfg.worktrees?.[m.p] || m.s === "reporter") return "";
+  if (m.s === "reporter") return "";
   let text = "";
   try { text = readFileSync(lfile(c, m), "utf8"); } catch { return ""; }
   const lines = text.split("\n");
@@ -99,6 +99,31 @@ export function worktreeMade(c: Ctx, m: { p: string; s: string }): string {
     try { const x = JSON.parse(l); const hit = x.kind === "step" && x.stream === "-" && typeof x.text === "string" ? /^worktree made: (.+) on \S+; /.exec(x.text) : null; if (hit) return hit[1] ?? ""; } catch { /* not JSON */ }
   }
   return "";
+}
+/** Where a mission's ledger says it works: "main" after a "checkout: main" step (mission new --main), "worktree" after a
+ *  worktree step (made, taken or gone); the last one wins. "" when it says neither, as each mission before new-new. */
+export function checkoutOf(c: Ctx, m: { p: string; s: string }): "main" | "worktree" | "" {
+  let text = "";
+  try { text = readFileSync(lfile(c, m), "utf8"); } catch { return ""; }
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i] ?? "";
+    if (!l.includes('"checkout: main"') && !l.includes('"worktree')) continue;
+    let x: Record<string, unknown>;
+    try { x = JSON.parse(l); } catch { continue; }
+    if (x.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
+    if (x.text === "checkout: main") return "main";
+    if (/^worktree( made| gone)?: /.test(x.text)) return "worktree";
+  }
+  return "";
+}
+/** The setup of a mission's worktree, or null when it works in the project folder. Its ledger decides first (a mission
+ *  stays where it started), then the config. The reporter works in its own folder. */
+export function worktreeSetup(c: Ctx, m: { p: string; s: string }): { setup: string } | null {
+  if (m.s === "reporter") return null;
+  const at = checkoutOf(c, m);
+  if (at === "main") return null;
+  return c.cfg.worktrees?.[m.p] ?? (at === "worktree" ? { setup: "" } : null);
 }
 /** The mission as it works now: in its worktree while that is there (its own page and handoff too: MT3). */
 function inWorktree(c: Ctx, m: Mission): Mission {

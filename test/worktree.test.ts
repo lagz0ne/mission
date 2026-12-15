@@ -563,3 +563,72 @@ describe("worktrees: a squash ship counts as landed (MT2, Fable 12-11)", () => {
     });
   }
 });
+
+describe("new: a worktree by default, or the main checkout (new-new)", () => {
+  /** The world's config with gamma's worktrees as given; undefined: none. */
+  const cfgWith = (worktrees?: unknown): Record<string, string> => {
+    const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8")), f = join(ROOT, "config-new.json");
+    writeFileSync(f, JSON.stringify(worktrees === undefined ? cfg : { ...cfg, worktrees }));
+    return { MISSION_CONFIG: f };
+  };
+  const lead = () => JSON.parse(readFileSync(STATE, "utf8")).agents.find((a: any) => a.labels?.mission === "wtm");
+  const homes = [["the plugin core", core]] as const;
+  for (const [name, run] of homes) {
+    test(`${name}: a git project with no worktrees in the config: new makes a worktree with no setup`, async () => {
+      world(false);
+      const r = await run(cfgWith(), ["new", K, "a goal"]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/main`);
+      expect(r.stderr).not.toContain("Setup (");
+      expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT} on m-wtm"`);
+      expect(lead().cwd).toBe(WT);
+    });
+
+    test(`${name}: new --main works in the project folder of a project with worktrees, and the ledger keeps it there`, async () => {
+      const env = world(false);
+      const r = await run(env, ["new", K, "--main", "a goal"]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(`Works in the main checkout: ${G}`);
+      expect(existsSync(WT)).toBe(false);
+      expect(readFileSync(LEDGER, "utf8")).toContain('"text":"checkout: main"');
+      expect(lead().cwd).toBe(G);
+      // a later start reads the handoff in the folder and stays there
+      writeFileSync(join(G, "docs", "handoff", "wtm.md"), "# Handoff: wtm\n");
+      idle();
+      expect((await run(env, ["retire", K])).code).toBe(0);
+      const s = await run(env, ["start", K]);
+      expect(s.code).toBe(0);
+      expect(s.stderr).not.toContain("Made worktree");
+      expect(existsSync(WT)).toBe(false);
+    });
+
+    test(`${name}: a project set to false in the config: new works in the project folder`, async () => {
+      world(false);
+      const r = await run(cfgWith({ gamma: false }), ["new", K, "a goal"]);
+      expect(r.code).toBe(0);
+      expect(existsSync(WT)).toBe(false);
+      expect(readFileSync(LEDGER, "utf8")).toContain('"text":"checkout: main"');
+    });
+
+    test(`${name}: a mission from before, with no worktree in its ledger, starts in the folder of a project not in the config`, async () => {
+      world(true);
+      const s = await run(cfgWith(), ["start", K]);
+      expect(s.code).toBe(0);
+      expect(s.stderr).not.toContain("Made worktree");
+      expect(lead().cwd).toBe(G);
+    });
+
+    test(`${name}: a worktree made by new in a project not in the config is found again after it is gone, at the next start`, async () => {
+      world(false);
+      const env = cfgWith();
+      expect((await run(env, ["new", K, "a goal"])).code).toBe(0);
+      writeFileSync(join(WT, "docs", "handoff", "wtm.md"), "# Handoff: wtm\n");
+      git(WT, "add", "docs/handoff/wtm.md"); git(WT, "commit", "-q", "-m", "handoff"); git(WT, "push", "-q", "origin", "HEAD:main");
+      idle();
+      expect((await run(env, ["retire", K])).stdout).toContain(`worktree removed: ${WT}`);
+      const s = await run(env, ["start", K]);
+      expect(s.code).toBe(0);
+      expect(s.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/main`);
+    });
+  }
+});

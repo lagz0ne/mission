@@ -57,9 +57,9 @@ export const changesAt = (files: [string, string][], x: string, skip: string): M
 
 /** For each live mission of the project that works in a worktree: the files it changes and origin/main lacks: changed
  *  since its merge base and still not as on origin/main (a squash ship of them counts as shipped), and new files. A
- *  rename counts as both paths. failed: the slugs whose worktree git could not read. Nothing without worktrees. */
+ *  rename counts as both paths. failed: the slugs whose worktree git could not read. Nothing without worktrees: a mission in any project may have
+ *  one (new-new), so each live one is looked at. */
 export async function changedIn(c: Ctx, p: string, live: Map<string, string>): Promise<Changed> {
-  if (!c.cfg.worktrees?.[p]) return { files: [], failed: [] };
   const mb = ["diff", "--name-only", "-z", "--no-renames", "--merge-base", "origin/main"], tip = ["diff", "--name-only", "-z", "--no-renames", "origin/main"], news = ["ls-files", "-z", "--others", "--exclude-standard"];
   // a hook's GIT_DIR or GIT_INDEX_FILE would win over -C dir
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GIT_DIR" && k !== "GIT_WORK_TREE" && k !== "GIT_INDEX_FILE"));

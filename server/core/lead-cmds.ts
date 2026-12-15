@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
-import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, worktreeMade } from "./ctx.ts";
+import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
@@ -154,9 +154,10 @@ export function unlanded(c: Ctx, dir: string): string {
 /** A mission of a project with worktrees works in its own (create's spec T1502, MT1): Paseo makes it from origin/main on
  *  branch m-<slug>, or checks out m-<slug> again when that branch is there. A worktree on m-<slug> that git knows and the
  *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
- *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. */
-async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
-  const w = c.cfg.worktrees?.[m.p];
+ *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. given: the
+ *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
+async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: string }): Promise<Mission> {
+  const w = given ?? worktreeSetup(c, m);
   if (!w || m.s === "reporter" || m.wt) return m;
   gitOut(m.dir, ["worktree", "prune"]);
   const W = await P.workspaces("all"), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
@@ -202,7 +203,7 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission): Promise<Mission> {
 }
 /** The handoff a new lead reads: in its worktree, or, before the worktree is made, on the ref it is made from. "" when it is there. */
 function noHandoff(c: Ctx, m: Mission): string {
-  if (c.cfg.worktrees?.[m.p] && m.s !== "reporter" && !m.wt) {
+  if (worktreeSetup(c, m) && !m.wt) {
     const branch = `m-${m.s}`, mine = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) ?? "").trim() !== "";
     const no = mine ? "" : freshMain(c, m.dir);
     if (no !== "") return no;
@@ -281,16 +282,23 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     return 0;
   } finally { await free(); }
 }
-/** new <project/slug> "<goal>": a mission with no handoff file yet */
+/** new <project/slug> "<goal>" [--main]: a mission with no handoff file yet. It works in a worktree of its own in any
+ *  git project with origin/main (the setup from the config, or none), unless --main or the config sets the project to
+ *  false: then in the project folder, and the ledger says so, so a later start keeps it there (new-new). */
 export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
   let m = split(c, a[0]);
+  const rest = a.slice(1).filter((x) => x !== "--main"), main = rest.length !== a.length - 1;
   const free = await lock(c, m);
   try {
     const P = await c.paseo();
     if (await taken(c, P, m)) return 1;
-    if (!a[1]) die("give the goal");
-    m = await worktree(c, P, m);
-    await spawn(c, P, m, "1", "", `${m.s}: ${a[1]}.
+    if (!rest[0]) die("give the goal");
+    const w = c.cfg.worktrees?.[m.p] ?? null;
+    const git = m.s !== "reporter" && !m.wt && gitOut(m.dir, ["rev-parse", "--verify", "--quiet", "origin/main"]) !== null;
+    if (main || (c.cfg.mainOnly ?? []).includes(m.p)) {
+      if ((w || git) && !m.wt) { append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: "checkout: main" }); c.e(`Works in the main checkout: ${m.dir}`); }
+    } else if (w || git) m = await worktree(c, P, m, w ?? { setup: "" });
+    await spawn(c, P, m, "1", "", `${m.s}: ${rest[0]}.
 Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
 ${rules(m)}`);
     return 0;
