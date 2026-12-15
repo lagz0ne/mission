@@ -22,7 +22,17 @@ function Size({ size }: { size: number }) {
 }
 
 /** The workspace's name, then each folder on the way to `path`, each a link; the last one plain. */
-function Crumbs({ host, space, name, path }: { host: string; space: string; name: string; path: string }) {
+function Crumbs({
+  host,
+  space,
+  name,
+  path,
+}: {
+  host: string;
+  space: string;
+  name: string;
+  path: string;
+}) {
   const parts = path ? path.split("/") : [];
   return (
     <Heading>
@@ -66,22 +76,46 @@ export function FilesScreen({ space, path, host }: { space: string; path: string
         <Crumbs host={host} space={space} name={workspace?.name ?? ""} path={path} />
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto pb-6" data-files={path}>
-        {workspace ? <FolderRows host={host} space={space} dir={workspace.dir} path={path} /> : null}
+        {workspace ? (
+          <FolderRows host={host} space={space} dir={workspace.dir} path={path} />
+        ) : null}
       </div>
     </>
   );
 }
 
 /** The folder's entries, read as it shows. */
-function FolderRows({ host, space, dir, path }: { host: string; space: string; dir: string; path: string }) {
+function FolderRows({
+  host,
+  space,
+  dir,
+  path,
+}: {
+  host: string;
+  space: string;
+  dir: string;
+  path: string;
+}) {
   const kit = useResource(filesKit);
   const folder = useData(folders.of({ host, dir, path }));
-  return <div ref={kit.folder(host, dir, path)}>{folder ? <Listed space={space} folder={folder} /> : null}</div>;
+  return (
+    <div ref={kit.folder(host, dir, path)}>
+      {folder ? <Listed space={space} folder={folder} /> : null}
+    </div>
+  );
 }
 
-/** The folder as read: a spinner while it reads, why it was not read, or its entries. */
+/** The folder as read: a spinner while it reads the first time, why it was not read, its entries, or that it has none. */
 function Listed({ space, folder }: { space: string; folder: Folder }) {
-  if (folder.state === "reading") return <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />;
+  if (folder.state === "reading" && !folder.entries.length) {
+    return <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />;
+  }
+
+  if (folder.state === "read" && !folder.entries.length) {
+    return (
+      <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">This folder is empty.</p>
+    );
+  }
 
   return folder.state === "failed" ? (
     <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">

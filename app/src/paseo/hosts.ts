@@ -115,9 +115,14 @@ export const dropHost = operation({
   },
 });
 
-/** A host's workspaces and agents, as last read through the daemon; `state` says if a read runs or failed. */
+/**
+ * A host's workspaces and agents, as last read through the daemon. `state` says if a read runs or failed; `read`, that
+ * one has landed (till then the page has nothing to count); `out`, that its agents' watch lost the host.
+ */
 export type HostView = {
   state: "loading" | "done" | "failed";
+  read: boolean;
+  out: boolean;
   workspaces: readonly Workspace[];
   agents: readonly Agent[];
   error: string;
@@ -135,16 +140,21 @@ export const readHost = operation({
   input: z.object({ server: z.string() }),
   depends: { read: bridge.api["host.read"], views: hostViews.controller },
   run: async ({ read, views }, { input: { server } }) => {
-    const before = { workspaces: [], agents: [], ...views.get()[server] };
+    const before = { read: false, out: false, workspaces: [], agents: [], ...views.get()[server] };
     views.set({ ...views.get(), [server]: { ...before, state: "loading", error: "" } });
     const answer = await read.run({ input: { server } });
+    // what the watch said while it read stays
+    const now = { ...before, ...views.get()[server] };
     if (answer.kind === "failed") {
-      views.set({ ...views.get(), [server]: { ...before, state: "failed", error: answer.error } });
+      views.set({ ...views.get(), [server]: { ...now, state: "failed", error: answer.error } });
       return answer;
     }
 
     const { workspaces, agents } = answer;
-    views.set({ ...views.get(), [server]: { state: "done", workspaces, agents, error: "" } });
+    views.set({
+      ...views.get(),
+      [server]: { ...now, state: "done", read: true, workspaces, agents, error: "" },
+    });
     return { kind: "read", workspaces: workspaces.length, agents: agents.length } as const;
   },
 });
@@ -159,14 +169,19 @@ export const chatOnHost = operation({
   },
 });
 
-/** What a host's watch said, put in its view: its agents, one changed, one gone; out of reach, the agents stay. */
+/**
+ * What a host's watch said, put in its view: its agents, one changed, one gone; out of reach, the agents stay. The read
+ * alone says the page is read: the watch can answer first, before the workspaces come.
+ */
 export const hostSaw = operation({
   label: "paseo.hosts.saw",
   input: z.object({ server: z.string(), seen: z.custom<HostSeen>() }),
   depends: { views: hostViews.controller },
   run: ({ views }, { input: { server, seen } }) => {
     const before: HostView = {
-      state: "done",
+      state: "loading",
+      read: false,
+      out: false,
       workspaces: [],
       agents: [],
       error: "",
@@ -175,7 +190,7 @@ export const hostSaw = operation({
     const { agents } = before;
     switch (seen.kind) {
       case "all":
-        views.set({ ...views.get(), [server]: { ...before, state: "done", error: "", agents: seen.agents } });
+        views.set({ ...views.get(), [server]: { ...before, out: false, agents: seen.agents } });
         return { kind: "all", agents: seen.agents.length } as const;
       case "agent":
         views.set({
@@ -189,13 +204,13 @@ export const hostSaw = operation({
         });
         return { kind: "agent", id: seen.agent.id } as const;
       case "gone":
-        views.set({ ...views.get(), [server]: { ...before, agents: agents.filter((one) => one.id !== seen.id) } });
-        return { kind: "gone", id: seen.id } as const;
-      case "out":
         views.set({
           ...views.get(),
-          [server]: { ...before, state: "failed", error: "The host is out of reach. This is what it said last." },
+          [server]: { ...before, agents: agents.filter((one) => one.id !== seen.id) },
         });
+        return { kind: "gone", id: seen.id } as const;
+      case "out":
+        views.set({ ...views.get(), [server]: { ...before, out: true } });
         return { kind: "out" } as const;
     }
   },

@@ -17,7 +17,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { plainRefused } from "@/paseo/host-rule";
 import { HostScreen } from "@/paseo/host-screen";
-import { loadHosts, readHost } from "@/paseo/hosts";
+import { hostSaw, loadHosts, readHost } from "@/paseo/hosts";
 import { HostsSection } from "@/paseo/hosts-screen";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -282,6 +282,13 @@ test("an online host opens whole: its workspaces and agents, read through the da
   await userEvent.click(element.querySelector("[aria-label='Open studio']") ?? element);
   await expect.poll(() => router.state.location.pathname).toBe("/hosts/srv-h1");
 
+  // not read yet: a spinner, and no list counts 0; the agents' watch may answer first: still not read
+  expect(element.querySelector("[data-host-page] [data-slot=spinner]")).not.toBeNull();
+  expect(
+    await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
+  ).toEqual({ kind: "all", agents: 0 });
+  expect(element.querySelector("[data-host-workspaces], [data-host-agents]")).toBeNull();
+
   // the route reads it (its loader, src/routes.tsx); here the test does
   expect(await live.run(readHost, { input: { server: "srv-h1" } })).toEqual({
     kind: "read",
@@ -305,6 +312,31 @@ test("an online host opens whole: its workspaces and agents, read through the da
     .poll(() => element.querySelector("[role=alert]")?.textContent)
     .toBe("Host srv-h1 is offline");
   expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
+
+  // read again: a host with no agents says so in words; out of reach it says so, and in reach again it does not
+  down.delete("host");
+  expect(await live.run(readHost, { input: { server: "srv-h1" } })).toEqual({
+    kind: "read",
+    workspaces: 1,
+    agents: 1,
+  });
+  expect(
+    await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
+  ).toEqual({ kind: "all", agents: 0 });
+  await expect
+    .poll(() => element.querySelector("[data-host-agents] p")?.textContent)
+    .toBe("No agents on this host.");
+  expect(element.querySelector("[data-host-agents] ul")?.checkVisibility()).toBe(false);
+  expect(await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "out" } } })).toEqual({
+    kind: "out",
+  });
+  await expect
+    .poll(() => element.querySelector("[role=alert]")?.textContent)
+    .toBe("The host is out of reach. This is what it said last.");
+  expect(
+    await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
+  ).toEqual({ kind: "all", agents: 0 });
+  await expect.poll(() => element.querySelector("[role=alert]")).toBeNull();
 
   await close();
 });

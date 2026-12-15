@@ -39,7 +39,9 @@ export const shownFiles = data({
 
 /** What Paseo lists. */
 const listed = z.object({
-  entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.string(), size: z.number() })),
+  entries: z.array(
+    z.object({ name: z.string(), path: z.string(), kind: z.string(), size: z.number() }),
+  ),
 });
 
 /** Reads a folder: its folders first, then its files, each by name. */
@@ -48,7 +50,9 @@ export const readFolder = operation({
   input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
   depends: { call: bridge.api["daemon.call"], folders: folders.controller },
   run: async ({ call, folders }, { input: { host, dir, path } }) => {
-    folders.set({ host, dir, path, state: "reading", entries: [], error: "" });
+    // read before, its entries stay while it reads again: Back shows the list at once, nothing grows
+    const kept = folders.of({ host, dir, path }).get()?.entries ?? [];
+    folders.set({ host, dir, path, state: "reading", entries: kept, error: "" });
 
     const answer = await call.run({
       input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
@@ -67,7 +71,8 @@ export const readFolder = operation({
 
     const entries = [...read.data.entries].sort(
       (a, b) =>
-        Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name),
+        Number(b.kind === "directory") - Number(a.kind === "directory") ||
+        a.name.localeCompare(b.name),
     );
     folders.set({ host, dir, path, state: "read", entries, error: "" });
     return { kind: "read", entries: entries.length } as const;
@@ -97,9 +102,13 @@ export const filesKit = resource({
     const refs = new Map<string, (box: HTMLElement | null) => undefined>();
     const self = {
       folder: (host: string, dir: string, path: string) =>
-        self.ref(`folder ${host}\n${dir}\n${path}`, () => readFolder.run({ input: { host, dir, path } })),
+        self.ref(`folder ${host}\n${dir}\n${path}`, () =>
+          readFolder.run({ input: { host, dir, path } }),
+        ),
       file: (host: string, dir: string, path: string) =>
-        self.ref(`file ${host}\n${dir}\n${path}`, () => readShown.run({ input: { host, dir, path } })),
+        self.ref(`file ${host}\n${dir}\n${path}`, () =>
+          readShown.run({ input: { host, dir, path } }),
+        ),
       ref: (key: string, read: () => Promise<unknown>) => {
         const known = refs.get(key);
         if (known) return known;
