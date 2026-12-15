@@ -37,6 +37,7 @@ import {
   setMenu,
   setOlder,
 } from "@/shell/state";
+import { spacesShown } from "@/paseo/spaces";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { keys } from "@/shell/keys";
 import { TopBar } from "@/shell/top-bar";
@@ -518,18 +519,31 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       <BriefEdge lead={lead} />
       <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-2xl pb-6">
-          <MissionSpace project={project} slug={slug} />
-          <Waits project={project} slug={slug} lead={lead} />
-          <Road project={project} slug={slug} />
-          <BriefMore project={project} slug={slug} />
-        </div>
+        <BriefBody project={project} slug={slug} lead={lead} />
       </div>
       <footer data-brief-foot className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
         {/* what to do with the mission: start or stop its lead, retire it */}
         <Admin project={project} slug={slug} />
       </footer>
     </section>
+  );
+}
+
+/**
+ * What scrolls in the brief, drawn once the workspaces' answer is in (or cannot come): the workspace box sits over the
+ * road, so drawn as it came it pushed the road and all under it down (the sweep, run 26, a phone: 224 px, 0.15).
+ */
+function BriefBody({ project, slug, lead }: Key & { lead: string }) {
+  const spaces = useData(spacesShown({}));
+  if (spaces.kind === "loading") return null;
+
+  return (
+    <div className="mx-auto w-full max-w-2xl pb-6">
+      <MissionSpace project={project} slug={slug} />
+      <Waits project={project} slug={slug} lead={lead} />
+      <Road project={project} slug={slug} />
+      <BriefMore project={project} slug={slug} />
+    </div>
   );
 }
 

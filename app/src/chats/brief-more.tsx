@@ -122,7 +122,10 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
   );
 }
 
-/** How it runs, the worktree and the page, under the road. */
+/**
+ * How it runs, the worktree and the page, under the road, drawn whole once the page is read: the worktree's row came in
+ * over the Mission page fold as the read came, and moved it 72 px down.
+ */
 export function BriefMore({ project, slug }: { project: string; slug: string }) {
   const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
   const rounds = useData(linkRounds);
@@ -131,11 +134,21 @@ export function BriefMore({ project, slug }: { project: string; slug: string }) 
 
   const key = { project, slug, last, round: rounds + tries };
   return (
+    <Suspense fallback={null}>
+      <WhereItWorks {...key} />
+    </Suspense>
+  );
+}
+
+/** The section under the road, once its page is read; a read again keeps it as it was until the answer is in. */
+function WhereItWorks(key: Key) {
+  use(useDeferredValue(useData(missionPageOf(key))));
+  return (
     <section
       aria-label="Where it works"
       className="flex flex-col gap-4 px-6 pt-6 text-sm max-sm:px-4"
     >
-      <HowItRuns project={project} slug={slug} />
+      <HowItRuns project={key.project} slug={key.slug} />
       <Suspense fallback={null}>
         <WorktreeRow {...key} />
       </Suspense>
