@@ -337,13 +337,15 @@ describe("mission daemon", () => {
     expect(go({ daemon: "own" }).err).toContain(join(d, "dh", "paseo.pid"));
     expect(go({}).err).toContain(join(d, ".paseo", "paseo.pid"));
     expect(go({ paseoHome: join(d, "ph") }).err).toContain(join(d, "ph", "paseo.pid"));
-    // PASEO_HOME still wins, as for the paseo CLI
-    expect(go({ daemon: "own" }, { PASEO_HOME: join(d, "env") }).err).toContain(join(d, "env", "paseo.pid"));
+    // without the word, PASEO_HOME wins, as for the paseo CLI; with it, the word wins (a lead's env carries the PASEO_HOME
+    // of the daemon it runs on, and new missions must start on Mission's daemon)
+    expect(go({}, { PASEO_HOME: join(d, "env") }).err).toContain(join(d, "env", "paseo.pid"));
+    expect(go({ daemon: "own" }, { PASEO_HOME: join(d, "env") }).err).toContain(join(d, "dh", "paseo.pid"));
     const bad = go({ daemon: "mine" });
     expect(bad.code).toBe(1);
     expect(bad.err).toContain('"daemon" is "own" or left out, not "mine"');
-    // five runs of the command line from its source: over 5s on a busy offload host
-  }, 30000);
+    // six runs of the command line from its source: over 30s on a busy offload host (vibea, 12-15)
+  }, 120000);
   test("the runner, in a real Node, against a made-up daemon-control", async () => {
     const w = world(), root = join(w.server, "node_modules", "@getpaseo", "server");
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN, type: "module", exports: { "./daemon-control": "./dc.js", "./configuration": "./cfg.js" } }));

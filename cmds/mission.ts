@@ -63,7 +63,8 @@ const [selfArgv, selfWhy]: [string[], string] =
 // daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
 const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
 const daemonHome = (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "home"))).replace(tilde, home);
-// "daemon": "own" points the command line at that daemon; without it, paseoHome names the daemon (Paseo's own, as before)
+// "daemon": "own" points the command line at that daemon, also inside a lead whose env carries the PASEO_HOME of the
+// daemon it runs on, so new missions start there; without it, PASEO_HOME, else paseoHome names the daemon (as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
 if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
@@ -79,7 +80,7 @@ const base: Config = {
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),
   checkTimeoutRun: String(env.MISSION_CHECK_TIMEOUT_RUN || raw.checkTimeoutRun || 90),
   home,
-  paseoHome: env.PASEO_HOME || (daemonWord === "own" ? daemonHome : (words.paseoHome ?? "~/.paseo").replace(tilde, home)),
+  paseoHome: daemonWord === "own" ? daemonHome : env.PASEO_HOME || liveHome,
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,

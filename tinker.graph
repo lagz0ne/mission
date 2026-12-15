@@ -127,10 +127,10 @@ copy .filter(&&(ledger.proven)) board.row ledger.road
 copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 outside . files{3} lines{24}
-outside app files{335} lines{44604}
+outside app files{339} lines{45064}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
-outside scripts files{17} lines{1308}
+outside scripts files{18} lines{1425}
 outside server files{31} lines{2760}
 outside shared files{1} lines{21}
-outside test files{45} lines{5017}
+outside test files{45} lines{5018}
