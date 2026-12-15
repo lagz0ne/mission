@@ -117,18 +117,24 @@ export function AgentsScreen() {
   );
 }
 
-/** One agent's chat: its name over its lines and the composer. */
-export function ChatScreen({ agent }: { agent: string }) {
+/** One agent's chat: its name over its lines and the composer. In the chats on no mission, its ways back go there. */
+export function ChatScreen({
+  agent,
+  home = "missions",
+}: {
+  agent: string;
+  home?: "missions" | "chats";
+}) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
   return (
     <>
-      <TopBar actions={<ChatActions agent={agent} />}>
+      <TopBar home={home} actions={<ChatActions agent={agent} />}>
         <Heading>
           <Link
-            to="/"
+            to={home === "chats" ? "/chats" : "/"}
             className="font-normal text-muted-foreground hover:text-foreground max-sm:hidden"
           >
-            Missions
+            {home === "chats" ? "Chats" : "Missions"}
           </Link>
           <ChevronRight className="size-3.5 text-muted-foreground max-sm:hidden" />
           <span className="truncate">{title || "Agent"}</span>

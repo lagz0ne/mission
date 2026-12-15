@@ -11,17 +11,20 @@ export function TopBar({
   children,
   actions,
   back = true,
+  home = "missions",
 }: {
   children: ReactNode;
   actions?: ReactNode;
   back?: boolean;
+  /** Where the way back goes on a phone: the missions, or the chats on no mission (src/chats/chats-screen.tsx). */
+  home?: "missions" | "chats";
 }) {
   return (
     <header className="flex h-11 shrink-0 items-stretch gap-4 border-b bg-card px-6 max-sm:h-10 max-sm:gap-2 max-sm:px-3">
       {back ? (
         <Link
-          to="/"
-          aria-label="Back to the missions"
+          to={home === "chats" ? "/chats" : "/"}
+          aria-label={`Back to the ${home}`}
           className="-ml-1.5 grid w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground sm:hidden"
         >
           <ChevronLeft className="size-5" />

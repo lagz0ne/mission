@@ -446,7 +446,7 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
-test("the missions menu: a new mission at its head, only the settings at its foot; the bar's button opens it", async () => {
+test("the missions menu: a new mission at its head, the settings and the chats at its foot; the bar's button opens it", async () => {
   const { element, close } = await open("/m/mission/app");
   const menu = element.querySelector("[aria-label='Missions menu']");
   if (!menu) throw new Error("no menu");
@@ -455,7 +455,7 @@ test("the missions menu: a new mission at its head, only the settings at its foo
   const foot = [...menu.querySelectorAll("footer[aria-label='Places'] a")].map((one) =>
     one.getAttribute("href"),
   );
-  expect(foot).toEqual(["/settings"]);
+  expect(foot).toEqual(["/settings", "/chats"]);
 
   // no Home: the bar's button opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
@@ -688,12 +688,12 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   expect(wide("[data-chat-column]")).toBe(768);
   expect(wide("[data-composer-column]")).toBe(768);
 
-  // the Rail: the mark, the missions' toggle, the mission's key, the settings; no plugin places, no theme
+  // the Rail: the mark, the missions' toggle, the chats, the mission's key, the settings; no plugin places, no theme
   expect(
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
       .filter((one) => shows(one.closest("[data-rail-mission]") ?? one))
       .map((one) => one.getAttribute("aria-label")),
-  ).toEqual(["Mission", "Missions", "mission/app: show the missions", "Settings"]);
+  ).toEqual(["Mission", "Missions", "Chats", "mission/app: show the missions", "Settings"]);
 
   // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());

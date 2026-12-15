@@ -7,6 +7,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
+  MessagesSquare,
   SlidersHorizontal,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -655,6 +656,14 @@ function Menu({ lead }: { lead: string }) {
         >
           <SlidersHorizontal className="size-4" />
           Settings
+        </Link>
+        {/* the chats on no mission: wide, the Rail has them (src/chats/chats-screen.tsx) */}
+        <Link
+          to="/chats"
+          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <MessagesSquare className="size-4" />
+          Chats
         </Link>
       </footer>
       <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />

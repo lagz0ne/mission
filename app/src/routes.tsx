@@ -37,6 +37,9 @@ const AgentsScreen = lazy(() =>
 
 const ChatScreen = lazyRouteComponent(() => import("@/paseo/chat-screen"), "ChatScreen");
 
+// The chats on no mission, by project, beside the chat on screen (src/chats/chats-screen.tsx).
+const ChatsScreen = lazyRouteComponent(() => import("@/chats/chats-screen"), "ChatsScreen");
+
 const WorkspacesScreen = lazy(() =>
   import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
 );
@@ -228,6 +231,31 @@ const chat = createRoute({
   component: () => <ChatScreen {...chat.useParams()} />,
 });
 
+// The chats on no mission: their menu by project; with an agent, its chat beside it. Shown, the chat is the one the
+// tab opens on next, as an agent's chat is.
+const chats = createRoute({
+  getParentRoute: () => root,
+  path: "/chats",
+  loader: () => ChatsScreen.preload?.(),
+  component: () => <ChatsScreen />,
+});
+
+const chatsChat = createRoute({
+  getParentRoute: () => root,
+  path: "/chats/$agent",
+  onEnter: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
+  onStay: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
+  loader: ({ context, params }) => {
+    void import("@/paseo/warm")
+      .then((m) =>
+        context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
+      )
+      .catch(() => undefined);
+    return ChatsScreen.preload?.();
+  },
+  component: () => <ChatsScreen {...chatsChat.useParams()} />,
+});
+
 // Settings: each visit reads the daemon's plugins again. The page shows at once; the list fills in.
 // A host added to the daemon, whole (src/paseo/host-screen.tsx): pointed at, it reads its workspaces and agents.
 const hostPage = createRoute({
@@ -319,6 +347,8 @@ export const routeTree = root.addChildren([
   hostChat,
   archived,
   chat,
+  chats,
+  chatsChat,
   settings,
   pluginSettings,
   pluginScreen,

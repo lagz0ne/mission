@@ -1,0 +1,246 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { ChatsScreen } from "@/chats/chats-screen";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+import { Desk } from "@/shell/keys";
+import { Rail } from "@/shell/rail";
+
+import "@/style.css";
+
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
+
+const row = (
+  id: string,
+  title: string,
+  labels: Record<string, string>,
+  project: string,
+  createdAt: string,
+) => ({
+  agent: {
+    id,
+    title,
+    status: "idle",
+    provider: "claude",
+    workspaceId: "w1",
+    cwd: "/repo",
+    createdAt,
+    updatedAt: createdAt,
+    labels,
+  },
+  project: { projectName: project },
+});
+
+// In Paseo: a mission's lead, its sub-agent, and three chats on no mission in two projects, one for research.
+const link = fakeLink(
+  JSON.parse(
+    JSON.stringify([
+      row(
+        "lead-1",
+        "m: mission/app",
+        { role: "lead", project: "mission", mission: "app" },
+        "mission",
+        "2026-12-15T01:00:00Z",
+      ),
+      row(
+        "sub-1",
+        "A writer",
+        { role: "writer", "paseo.parent-agent-id": "lead-1" },
+        "mission",
+        "2026-12-15T01:30:00Z",
+      ),
+      row("a1", "Fix the docs", {}, "mission", "2026-12-15T02:00:00Z"),
+      row("a2", "Why is it slow", { purpose: "research" }, "mission", "2026-12-15T03:00:00Z"),
+      row("c1", "Try the cards", {}, "create", "2026-12-15T01:00:00Z"),
+    ]),
+  ),
+);
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
+const open = async (path: string) => {
+  const paseoSide = serverSide(link.link);
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      ...paseoSide.capsules,
+      memory.server({ services: [board.live, ...paseoSide.services] }),
+    ],
+    presets: paseoSide.presets,
+  }).ready;
+
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      ...tabSide(),
+      shell({ store: localStorage }),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+
+  const root = createRootRoute({
+    component: () => (
+      <Desk>
+        <div className="group/frame flex h-dvh">
+          <Rail />
+          <main className="flex min-w-0 flex-1 flex-col">
+            <Outlet />
+          </main>
+        </div>
+      </Desk>
+    ),
+  });
+  const one = createRoute({
+    getParentRoute: () => root,
+    path: "/chats/$agent",
+    component: () => <ChatsScreen {...one.useParams()} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/chats", component: () => <ChatsScreen /> }),
+      one,
+    ]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  await act(async () => {
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    );
+  });
+
+  return {
+    element,
+    router,
+    close: async () => {
+      page.unmount();
+      element.remove();
+      await tab.close();
+      await server.close();
+    },
+  };
+};
+
+const menuSel = "nav[aria-label='Chats menu']";
+
+/** The chats' menu rows, how many. */
+const count = (element: Element) => element.querySelectorAll(`${menuSel} [data-chat]`).length;
+
+/** One chat's row in the menu. */
+const rowIn = (element: Element, id: string) => {
+  const row = element.querySelector<HTMLAnchorElement>(`${menuSel} [data-chat='${id}']`);
+  if (!row) throw new Error(`no row ${id}`);
+  return row;
+};
+
+/** The menu's groups: each its head and its chats' ids, in order. */
+const groupsIn = (element: Element) =>
+  [...element.querySelectorAll(`${menuSel} section`)].map((section) => [
+    section.querySelector("h3")?.textContent,
+    [...section.querySelectorAll("[data-chat]")].map((chat) => chat.getAttribute("data-chat")),
+  ]);
+
+/** The bar's text over the chat on screen. */
+const barOf = (element: Element) => element.querySelector("main header")?.textContent ?? "";
+
+test("the Rail's Chats opens the chats on no mission by project: no lead, no sub-agent, a purpose as a tag", async () => {
+  await browser.viewport(1440, 900);
+  const { element, router, close } = await open("/");
+
+  const item = element.querySelector<HTMLAnchorElement>(
+    "nav[aria-label='Places'] a[aria-label='Chats']",
+  );
+  if (!item) throw new Error("no Chats on the Rail");
+  await userEvent.click(item);
+  await expect.poll(() => router.state.location.pathname).toBe("/chats");
+  expect(item.getAttribute("data-status")).toBe("active");
+
+  // by project, by name; in each the newest made first
+  await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
+  expect(groupsIn(element)).toEqual([
+    ["create", ["c1"]],
+    ["mission", ["a2", "a1"]],
+  ]);
+  expect(rowIn(element, "a2").textContent).toContain("research");
+  expect(rowIn(element, "a1").textContent).toBe("Fix the docs");
+
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("wide, a tap on a chat draws it beside the menu, as an agent's chat, its crumb to the chats, its row marked", async () => {
+  await browser.viewport(1440, 900);
+  const { element, router, close } = await open("/chats");
+
+  await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
+  await userEvent.click(rowIn(element, "a1"));
+  await expect.poll(() => router.state.location.pathname).toBe("/chats/a1");
+  await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Fix the docs");
+  const crumbs = [...element.querySelectorAll("main header a[href='/chats']")].map(
+    (one) => one.textContent,
+  );
+  expect(crumbs).toContain("Chats");
+  expect(rowIn(element, "a1").getAttribute("data-status")).toBe("active");
+
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("on a phone the chats' menu is the page, and a chat a page over it with its way back to the chats", async () => {
+  await browser.viewport(414, 896);
+  const { element, router, close } = await open("/chats");
+  const menu = () => element.querySelector(menuSel);
+
+  await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
+  expect(menu()?.getBoundingClientRect().width).toBeGreaterThan(400);
+
+  await userEvent.click(rowIn(element, "a2"));
+  await expect.poll(() => router.state.location.pathname).toBe("/chats/a2");
+  await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Why is it slow");
+  // the menu steps aside; the bar's way back goes to the chats
+  expect(getComputedStyle(menu() ?? document.body).display).toBe("none");
+  const back = element.querySelector<HTMLAnchorElement>(
+    "main header a[aria-label='Back to the chats']",
+  );
+  if (!back) throw new Error("no way back to the chats");
+  await userEvent.click(back);
+  await expect.poll(() => router.state.location.pathname).toBe("/chats");
+
+  await close();
+});

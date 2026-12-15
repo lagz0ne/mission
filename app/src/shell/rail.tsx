@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { PanelLeft, SlidersHorizontal } from "lucide-react";
+import { MessagesSquare, PanelLeft, SlidersHorizontal } from "lucide-react";
 
 import { board } from "@/board";
 import { Logo } from "@/brand/logo";
@@ -19,6 +19,21 @@ function SettingsLink() {
         className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
       >
         <SlidersHorizontal className="size-4" />
+      </Link>
+    </Tip>
+  );
+}
+
+/** The chats on no mission (the human, 12-15: "a new item on the sidebar, that'll be for those chats"): their place. */
+function ChatsLink() {
+  return (
+    <Tip label="Chats" side="right">
+      <Link
+        to="/chats"
+        aria-label="Chats"
+        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
+      >
+        <MessagesSquare className="size-4" />
       </Link>
     </Tip>
   );
@@ -146,6 +161,7 @@ export function Rail() {
         <Logo word={false} />
       </Link>
       <MissionsToggle />
+      <ChatsLink />
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
         <SettingsLink />
