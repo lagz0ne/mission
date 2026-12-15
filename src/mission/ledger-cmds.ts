@@ -295,9 +295,7 @@ export const cmdLeg = operation({
         h.out(REVIEW_HINT.replace(/KEY|PAGE/g, (w) => (w === "KEY" ? key : pg.path)));
         // each item with the last result of its stream dw.<n>: what code says, before anyone judges
         const all2 = [...lines, line], dw = new Map(d.lstate.run({ input: all2 }).filter((x) => DW.test(x.stream)).map((x) => [Number(x.stream.slice(3)), x]));
-        // tinker-gap: G1
         const said = (s: string): string => t.S(t.last(lines.filter((l) => l.stream === s && l.kind === "open"))?.text ?? "");
-        // tinker-gap: G1
         const mark = (n: number): string => {
           const x = dw.get(n);
           if (!x) return `·  no stream dw.${n}`;
@@ -315,9 +313,7 @@ export const cmdLeg = operation({
         const STOP = new Set(["the", "and", "for", "with", "are", "its", "that", "this", "from", "has", "have", "not", "all", "any", "one", "can", "when", "into", "each",
           "should", "must", "does", "then", "there", "will", "was", "were", "been", "also", "only", "just", "more", "than", "them", "they", "our", "your", "you"]);
         const n = pg.items.length, NONWORD = /[^\p{L}\p{N}]+/gu;
-        // tinker-gap: G1
         const words = (s: string): string[] => [...new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])].filter((w) => !STOP.has(w));
-        // tinker-gap: G1
         const score = (item: string, i: number, k: number): number => {
           const s = said(`dw.${k}`), place = k === i + 1 ? 0.001 : 0;
           const ni = item.toLowerCase().replace(NONWORD, " ").trim();
@@ -435,7 +431,6 @@ export const roadLines = operation({
     if (hide.length < 2) hide.length = 0;
     const ps = `${m.p}/${m.s}`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
-    // tinker-gap: G1
     const asked = (g: Leg): string => { const a = t.askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
     const hit = /Mission page: `([^`\n]*)`/.exec(d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
     const mp = hit?.[1] ? hit[1] : "the mission page";

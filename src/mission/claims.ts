@@ -164,7 +164,6 @@ export const cmdClaim = operation({
     try {
       const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
       // the checkout another mission works in: the same as this one's, and a claim there locks
-      // tinker-gap: G1
       const where = (k: string): string => { try { return d.split.run({ input: k }).dir; } catch { return m.dir; } };
       for (const arg of args) {
         const x = d.cpath.run({ input: { dir: m.dir, arg } }); files.push(x);
@@ -254,7 +253,6 @@ export const cmdWho = operation({
     const keys = t.bashKeys(Object.keys(d.cfg.projects));
     // the project a path is in, and the folder its claim paths start from: the worktree's root inside a git worktree
     // of a project (create's spec T1502, MT4), else the project folder. p is "" in no project.
-    // tinker-gap: G1
     const locate = (at: string): { p: string; dir: string } => {
       const w = d.worktreeRoot.run({ input: at });
       let p = "", dir = "";
@@ -265,7 +263,6 @@ export const cmdWho = operation({
     const base = locate(d.canon.run({ input: first.startsWith("/") ? first : d.caller.cwd }) + "/");
     if (base.p === "") throw new Die(`run it in a project checkout (${keys.map((k) => d.cfg.projects[k] ?? "").join(" ")}), or give a full path`);
     const L = d.liveLeads.run();
-    // tinker-gap: G1
     const gitOf = new Map<string, Promise<Changed>>(), git = (p: string): Promise<Changed> => {
       const had = gitOf.get(p);
       if (had) return had;

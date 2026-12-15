@@ -123,7 +123,6 @@ export const split = operation({
     const m: Mission = { p, s, dir, hd: s === "reporter" ? `${cfg.ledgerDir}/_reporter/${p}` : dir };
     const h = host.get();
     // the mission as it works now: in its worktree while that is there (its own page and handoff too: MT3)
-    // tinker-gap: G1
     const inWt = (): Mission => { const { dir: wt, br } = worktreeOf.run({ input: m }); return wt !== "" && h.exists(wt) ? { ...m, dir: wt, hd: wt, wt, br } : m; };
     if (s === "reporter" || h.exists(`${cfg.ledgerDir}/${p}/${s}.jsonl`) || h.exists(`${dir}/docs/handoff/${s}.md`)) return inWt();
     let q = "";
