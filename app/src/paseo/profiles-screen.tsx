@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { LogIn, RotateCw } from "lucide-react";
+import { KeyRound, LogIn, RotateCw } from "lucide-react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
@@ -8,8 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
-import type { Profile, ProfileAdded } from "./contract";
-import { addProfile, profileList, profilesKit, readProfiles, signInProfile } from "./profiles";
+import type { Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
+import {
+  addProfile,
+  profileList,
+  profilesKit,
+  readProfiles,
+  saveToken,
+  signInProfile,
+} from "./profiles";
 
 // Settings > Profiles: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
 // and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
@@ -64,16 +71,19 @@ function ProfileRow({ profile }: { profile: Profile }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <div data-profile={profile.id}>
-      <SettingsRow label={profile.label} hint={hint || undefined}>
-        <span className="flex items-center gap-2">
-          <SignedIn profile={profile} />
-          {profile.base === "claude" || profile.base === "codex" ? (
-            <SignIn profile={profile} />
-          ) : null}
-        </span>
-      </SettingsRow>
-    </div>
+    <>
+      <div data-profile={profile.id}>
+        <SettingsRow label={profile.label} hint={hint || undefined}>
+          <span className="flex items-center gap-2">
+            <SignedIn profile={profile} />
+            {profile.base === "claude" || profile.base === "codex" ? (
+              <SignIn profile={profile} />
+            ) : null}
+          </span>
+        </SettingsRow>
+      </div>
+      <TokenForm profile={profile} />
+    </>
   );
 }
 
@@ -197,6 +207,139 @@ function SignIn({ profile }: { profile: Profile }) {
           }
         >
           {signIn.status === "pending" ? <Spinner /> : <LogIn />}
+        </Button>
+      </Tip>
+      {why ? (
+        <span role="alert" className="sr-only">
+          {why}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** A long-term token for a profile of its own on Claude or Codex: kept in its folder, never in Paseo's config. */
+function TokenForm({ profile }: { profile: Profile }) {
+  if (!profile.custom || (profile.base !== "claude" && profile.base !== "codex")) return null;
+
+  return (
+    <details data-token={profile.id} className="px-3 py-2 text-xs">
+      <summary className="cursor-pointer text-muted-foreground select-none">
+        Long-term token for {profile.label}
+      </summary>
+      <TokenFields profile={profile} base={profile.base} />
+    </details>
+  );
+}
+
+/** What each CLI's token is, and what one looks like. */
+const tokenWords = {
+  claude: {
+    hint: "A long-term token from claude setup-token. Paste it here; it stays in this profile's folder.",
+    holder: "sk-ant-oat01-…",
+  },
+  codex: {
+    hint: "An OpenAI API key. Paste it here; Codex keeps it in this profile's folder.",
+    holder: "sk-…",
+  },
+} as const;
+
+/** The token's field: saved on submit, then cleared from the page; Claude's can be made in a terminal first. */
+function TokenFields({ profile, base }: { profile: Profile; base: "claude" | "codex" }) {
+  const save = useRun(saveToken);
+  return (
+    <form
+      aria-label={`Token for ${profile.label}`}
+      className="flex flex-col gap-2 pt-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const token = new FormData(form).get("token");
+        void save
+          .runAsync({ input: { id: profile.id, token: typeof token === "string" ? token : "" } })
+          .then((done) => done.kind === "saved" && form.reset());
+      }}
+    >
+      <p className="text-muted-foreground">{tokenWords[base].hint}</p>
+      <div className="flex gap-2 max-sm:flex-col">
+        <Input
+          name="token"
+          type="password"
+          required
+          aria-label="Token"
+          placeholder={tokenWords[base].holder}
+          autoComplete="off"
+          spellCheck={false}
+          className="sm:flex-1"
+        />
+        <span className="flex gap-2 self-start max-sm:self-end">
+          {base === "claude" ? <MakeToken profile={profile} /> : null}
+          <Button
+            type="submit"
+            size="sm"
+            variant="primary"
+            className="h-8"
+            disabled={save.status === "pending"}
+          >
+            {save.status === "pending" ? <Spinner /> : null}
+            Save token
+          </Button>
+        </span>
+      </div>
+      <TokenSaid said={save.data} />
+    </form>
+  );
+}
+
+/** What saving said: kept, or why not. */
+function TokenSaid({ said }: { said: ProfileTokenSaved | undefined }) {
+  if (said === undefined) return null;
+
+  if (said.kind === "saved") {
+    return (
+      <p role="status" className="text-muted-foreground">
+        Saved. It stays in this profile's folder.
+      </p>
+    );
+  }
+
+  return (
+    <p role="alert" className="text-destructive">
+      {said.kind === "refused" ? said.why : `Could not save it: ${said.error}`}
+    </p>
+  );
+}
+
+/** Makes a Claude token: claude setup-token runs in a terminal of the app, with the profile's folder, and opens. */
+function MakeToken({ profile }: { profile: Profile }) {
+  const make = useRun(signInProfile);
+  const navigate = useNavigate();
+  const said = make.data;
+  const why = said?.kind === "refused" ? said.why : said?.kind === "failed" ? said.error : "";
+  return (
+    <>
+      <Tip label={why || "Runs claude setup-token in a terminal"}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-8"
+          aria-label={`Make a token for ${profile.label}`}
+          disabled={make.status === "pending"}
+          onClick={() =>
+            void make.runAsync({ input: { id: profile.id, how: "token" } }).then((done) =>
+              done.kind === "opened"
+                ? navigate({
+                    to: "/terminals/$terminal",
+                    params: { terminal: done.terminal },
+                    search: { space: "" },
+                  })
+                : undefined,
+            )
+          }
+        >
+          {make.status === "pending" ? <Spinner /> : <KeyRound />}
+          Make one
         </Button>
       </Tip>
       {why ? (

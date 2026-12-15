@@ -192,6 +192,12 @@ export type ProfileSigning =
   | { kind: "refused"; why: string }
   | { kind: "failed"; error: string };
 
+/** A profile's long-term token kept in its folder; or why not. The answer never holds the token. */
+export type ProfileTokenSaved =
+  | { kind: "saved" }
+  | { kind: "refused"; why: string }
+  | { kind: "failed"; error: string };
+
 /** A profile added: its id and its folder; or why not. */
 export type ProfileAdded =
   | { kind: "added"; id: string; folder: string }
@@ -282,6 +288,13 @@ export const paseoApi = rpc({
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
     output: z.custom<ProfileAdded>(),
   },
-  "profiles.signin": { input: z.object({ id: z.string() }), output: z.custom<ProfileSigning>() },
+  "profiles.signin": {
+    input: z.object({ id: z.string(), how: z.optional(z.enum(["login", "token"])) }),
+    output: z.custom<ProfileSigning>(),
+  },
+  "profiles.token": {
+    input: z.object({ id: z.string(), token: z.string() }),
+    output: z.custom<ProfileTokenSaved>(),
+  },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

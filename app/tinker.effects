@@ -98,6 +98,8 @@ paseo.profiles.add failed writes{}
 paseo.profiles.add refused writes{}
 paseo.profiles.home value writes{}
 paseo.profiles.one value writes{}
+paseo.profiles.place place writes{}
+paseo.profiles.place refused writes{}
 paseo.profiles.read failed writes{}
 paseo.profiles.read read writes{}
 paseo.profiles.signed value writes{}
@@ -106,6 +108,13 @@ paseo.profiles.signin opened writes{}
 paseo.profiles.signin refused writes{}
 paseo.profiles.signin.line line writes{}
 paseo.profiles.signin.line refused writes{}
+paseo.profiles.token failed writes{}
+paseo.profiles.token refused writes{}
+paseo.profiles.token saved writes{}
+paseo.profiles.token.claude refused writes{}
+paseo.profiles.token.claude saved writes{}
+paseo.profiles.token.codex failed writes{}
+paseo.profiles.token.codex saved writes{}
 paseo.server.agent value writes{}
 paseo.server.call done writes{}
 paseo.server.call failed writes{}

@@ -92,7 +92,9 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
-    server: [preset(cli, async () => ({ run, exec: run, where: async (name: string) => name }))],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -163,12 +165,13 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
       return undefined;
     },
     chmod: async () => undefined,
+    writeFile: async () => undefined,
   };
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
     server: [
-      preset(cli, async () => ({ run, exec: run, where: async (name: string) => name })),
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
       preset(fsModule, async () => disk),
       preset(osModule, async () => ({ platform: () => "linux" as const })),
     ],
@@ -252,7 +255,9 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
-    server: [preset(cli, async () => ({ run, exec: run, where: async (name: string) => name }))],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -294,6 +299,127 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
   expect(asked.at(-1)).toBe(
     'createTerminal ["/","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+  );
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
+test("a profile keeps a long-term token from its row: Claude's in its folder, Codex's by codex login; Make one opens setup-token", async () => {
+  const entries = [
+    { provider: "claude", label: "Claude", status: "ready", enabled: true, source: "builtin" },
+    { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
+    { provider: "codex-gpt", label: "GPT", status: "ready", enabled: true, source: "custom" },
+  ];
+  const providers = {
+    "claude-work": { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/p/w" } },
+    "codex-gpt": { extends: "codex", env: { CODEX_HOME: "/p/g" } },
+  };
+  const asked: string[] = [];
+  const down = { now: false };
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      asked.push(`${method} ${JSON.stringify(args)}`);
+      if (down.now) throw new Error("Paseo is down");
+      if (method === "getProvidersSnapshot") return { entries };
+      return method === "getDaemonConfig"
+        ? { config: { providers } }
+        : { terminal: { id: "t9" }, error: null };
+    },
+  });
+  const run = async () => ({ code: 1, out: '{"loggedIn":false}' });
+  const fed: string[] = [];
+  const feed = async (
+    name: string,
+    args: readonly string[],
+    _env: Readonly<Record<string, string>>,
+    text: string,
+  ) => {
+    fed.push(`${name} ${args.join(" ")} ${text}`);
+    return { code: 0, out: "" };
+  };
+  const wrote: string[] = [];
+  const disk = {
+    readFile: async () => {
+      throw new Error("no file");
+    },
+    mkdir: async () => undefined,
+    chmod: async () => undefined,
+    writeFile: async (file: unknown, text: unknown) => {
+      wrote.push(`${typeof file === "string" ? file : ""} ${typeof text === "string" ? text : ""}`);
+      return undefined;
+    },
+  };
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed, where: async (name: string) => name })),
+      preset(fsModule, async () => disk),
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={routed()} />
+      </ScopeProvider>,
+    ),
+  );
+
+  await expect.poll(() => host.querySelector("[data-token='claude-work']")).not.toBeNull();
+  expect(host.querySelector("[data-token='claude']")).toBeNull();
+  const field = (id: string) => host.querySelector(`[data-token='${id}'] input[name='token']`);
+  const said = (id: string) =>
+    host.querySelector(`[data-token='${id}'] [role=status], [data-token='${id}'] p[role=alert]`)
+      ?.textContent;
+  const submit = async (id: string, token: string) => {
+    const box = field(id);
+    const form = host.querySelector(`[data-token='${id}'] form`);
+    if (!(box instanceof HTMLInputElement) || !(form instanceof HTMLFormElement)) {
+      throw new Error("no token form");
+    }
+    box.value = token;
+    await act(async () => form.requestSubmit());
+  };
+
+  // too short: not kept, and why
+  await submit("claude-work", "abc");
+  await expect.poll(() => said("claude-work")).toBe("A token is one word of 8 signs or more.");
+  expect(wrote).toEqual([]);
+
+  // Claude's in its folder's settings; the field is cleared
+  await submit("claude-work", "sk-ant-oat01-test-only");
+  await expect.poll(() => said("claude-work")).toBe("Saved. It stays in this profile's folder.");
+  expect(wrote).toEqual([
+    '/p/w/settings.json {\n  "env": {\n    "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-test-only"\n  }\n}\n',
+  ]);
+  const claudeField = field("claude-work");
+  expect(claudeField instanceof HTMLInputElement ? claudeField.value : "gone").toBe("");
+
+  // Codex's goes to codex login; Codex has no token to make here
+  await submit("codex-gpt", "sk-test-only-key");
+  await expect.poll(() => said("codex-gpt")).toBe("Saved. It stays in this profile's folder.");
+  expect(fed).toEqual(["codex login --with-api-key sk-test-only-key"]);
+
+  // a daemon that does not answer: not kept, and why
+  down.now = true;
+  await submit("codex-gpt", "sk-test-only-key");
+  await expect.poll(() => said("codex-gpt")).toBe("Could not save it: Paseo is down");
+  expect(fed).toHaveLength(1);
+  down.now = false;
+  expect(host.querySelector("[data-token='codex-gpt'] [aria-label^='Make a token']")).toBeNull();
+
+  // Make one: claude setup-token in a terminal, with the profile's folder, and the terminal opens
+  const make = host.querySelector("[aria-label='Make a token for Work']");
+  if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
+  await act(async () => make.click());
+  await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
+  expect(asked.at(-1)).toBe(
+    'createTerminal ["/","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
   );
 
   await act(async () => root.unmount());

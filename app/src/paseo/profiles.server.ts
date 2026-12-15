@@ -8,8 +8,9 @@ import {
   type ProfileAdded,
   type ProfileSigning,
   type ProfilesRead,
+  type ProfileTokenSaved,
 } from "./contract";
-import { configWords, daemonEnv, fsModule, jsonOf } from "./own.server";
+import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
 // proper channel to help user login"). A profile is one of Paseo's providers, or one built on another with its own
@@ -63,6 +64,24 @@ export const cli = resource({
         args: readonly string[],
         extra: Readonly<Record<string, string>>,
       ) => self.exec(await self.where(name), args, extra),
+      /** Runs a CLI with `text` on its stdin: a key it reads there never goes on its command line. */
+      feed: async (
+        name: "claude" | "codex",
+        args: readonly string[],
+        extra: Readonly<Record<string, string>>,
+        text: string,
+      ) => {
+        const file = await self.where(name);
+        return new Promise<Said>((done) => {
+          const ran = child.execFile(
+            file,
+            [...args],
+            { env: { ...plain, ...extra }, timeout: 10_000 },
+            (error, out, err) => done({ code: error === null ? 0 : 1, out: `${out}${err}` }),
+          );
+          ran.stdin?.end(text);
+        });
+      },
     };
     return self;
   },
@@ -250,13 +269,12 @@ export const profileAdd = operation({
 type Settings = { extends?: string; env?: Record<string, string> } | undefined;
 
 /**
- * The sign-in a profile runs in a terminal: its CLI's own login (claude's in a browser, codex's by a device code), with
- * that profile's folder as the CLI's home when it has one. Only that one variable goes on the line: never a token.
+ * Where a profile signs in: the CLI it is built on (Claude or Codex), the variable that names that CLI's home, and the
+ * profile's own folder there ("": the CLI's usual home, as Paseo's own providers have).
  */
-export const signInLine = operation({
-  label: "paseo.profiles.signin.line",
-  depends: { cli },
-  run: async ({ cli }, { input: { id, set } }: { input: { id: string; set: Settings } }) => {
+export const placeOf = operation({
+  label: "paseo.profiles.place",
+  run: (_, { input: { id, set } }: { input: { id: string; set: Settings } }) => {
     const base = set?.extends ?? id;
     if (base !== "claude" && base !== "codex") {
       return {
@@ -265,13 +283,43 @@ export const signInLine = operation({
       } as const;
     }
 
-    const logins = {
-      claude: { own: "CLAUDE_CONFIG_DIR", words: ["auth", "login"] },
-      codex: { own: "CODEX_HOME", words: ["login", "--device-auth"] },
-    } as const;
-    const { own, words } = logins[base];
-    const folder = set?.env?.[own];
-    const args = [...(folder ? [`${own}=${folder}`] : []), await cli.where(base), ...words];
+    const own = ({ claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" } as const)[base];
+    return { kind: "place", base, own, folder: set?.env?.[own] ?? "" } as const;
+  },
+});
+
+/**
+ * The sign-in a profile runs in a terminal: its CLI's own login (claude's in a browser, codex's by a device code), or
+ * claude's setup-token for a long-term token, with that profile's folder as the CLI's home when it has one. Only that
+ * one variable goes on the line: never a token.
+ */
+export const signInLine = operation({
+  label: "paseo.profiles.signin.line",
+  depends: { cli, placeOf },
+  run: async (
+    { cli, placeOf },
+    {
+      input: { id, set, how },
+    }: { input: { id: string; set: Settings; how: "login" | "token" | undefined } },
+  ) => {
+    const place = placeOf.run({ input: { id, set } });
+    if (place.kind === "refused") return place;
+
+    const words = (
+      {
+        claude: { login: ["auth", "login"], token: ["setup-token"] },
+        codex: { login: ["login", "--device-auth"], token: [] },
+      } as const
+    )[place.base][how ?? "login"];
+    if (words.length === 0) {
+      return { kind: "refused", why: "Codex takes an API key: paste it in its row." } as const;
+    }
+
+    const args = [
+      ...(place.folder ? [`${place.own}=${place.folder}`] : []),
+      await cli.where(place.base),
+      ...words,
+    ];
     return { kind: "line", args } as const;
   },
 });
@@ -291,7 +339,9 @@ export const profileSignIn = operation({
     try {
       const sets =
         settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
-      const line = await signInLine.run({ input: { id: input.id, set: sets[input.id] } });
+      const line = await signInLine.run({
+        input: { id: input.id, set: sets[input.id], how: input.how },
+      });
       if (line.kind === "refused") return line;
 
       const made = madeSaid.parse(
@@ -305,6 +355,101 @@ export const profileSignIn = operation({
       return made.terminal
         ? { kind: "opened", terminal: made.terminal.id }
         : { kind: "failed", error: made.error || "Paseo made no terminal." };
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    }
+  },
+});
+
+/** What Claude keeps in a profile's settings.json: its env, and what else it holds as it is. */
+const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.string())) });
+
+/**
+ * A Claude token in a profile's folder: CLAUDE_CODE_OAUTH_TOKEN in the env of its settings.json (0600), which claude
+ * reads for that folder, and Paseo with it (it loads the user's settings). Whatever else the file holds stays.
+ */
+export const claudeToken = operation({
+  label: "paseo.profiles.token.claude",
+  depends: { fs: fsModule, jsonOf, textOf },
+  run: async (
+    { fs, jsonOf, textOf },
+    { input: { folder, token } }: { input: { folder: string; token: string } },
+  ) => {
+    const file = `${folder}/settings.json`;
+    const text = await textOf.run({ input: file });
+    const read = claudeSettings.safeParse(text ? jsonOf.run({ input: text }) : {});
+    if (!read.success) {
+      return {
+        kind: "refused",
+        why: `${file} is not a settings file Mission can read; it stays as it is.`,
+      } as const;
+    }
+
+    const env = { ...read.data.env, CLAUDE_CODE_OAUTH_TOKEN: token };
+    await fs.writeFile(file, `${JSON.stringify({ ...read.data, env }, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    await fs.chmod(file, 0o600);
+    return { kind: "saved" } as const;
+  },
+});
+
+/** A Codex API key in a profile's folder: codex login reads it on stdin and keeps it in that CODEX_HOME. */
+export const codexToken = operation({
+  label: "paseo.profiles.token.codex",
+  depends: { cli },
+  run: async (
+    { cli },
+    { input: { folder, token } }: { input: { folder: string; token: string } },
+  ) => {
+    const said = await cli.feed(
+      "codex",
+      ["login", "--with-api-key"],
+      { CODEX_HOME: folder },
+      token,
+    );
+    return said.code === 0
+      ? ({ kind: "saved" } as const)
+      : ({
+          kind: "failed",
+          error: said.out.trim().replaceAll(token, "…") || "codex did not take the key.",
+        } as const);
+  },
+});
+
+/**
+ * Settings keeps a long-term token for a profile of its own (the human, 12-15: "or create long term token"): in that
+ * profile's folder, in the system's place for an app's data, never in Paseo's config. A provider with no folder of its
+ * own keeps its sign-in where its CLI does, which Mission leaves alone.
+ */
+export const profileToken = operation({
+  label: "paseo.profiles.token",
+  input: paseoApi["profiles.token"].input,
+  depends: { link, placeOf, claudeToken, codexToken },
+  run: async (
+    { link, placeOf, claudeToken, codexToken },
+    { input },
+  ): Promise<ProfileTokenSaved> => {
+    const token = input.token.trim();
+    if (!/^\S{8,}$/.test(token)) {
+      return { kind: "refused", why: "A token is one word of 8 signs or more." };
+    }
+
+    try {
+      const sets =
+        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
+      const place = placeOf.run({ input: { id: input.id, set: sets[input.id] } });
+      if (place.kind === "refused") return place;
+
+      if (!place.folder) {
+        return {
+          kind: "refused",
+          why: `${input.id} keeps its sign-in where its CLI does; add a profile to keep a token in a folder of its own.`,
+        };
+      }
+
+      const keep = { input: { folder: place.folder, token } };
+      return place.base === "claude" ? await claudeToken.run(keep) : await codexToken.run(keep);
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

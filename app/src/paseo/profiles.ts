@@ -54,9 +54,23 @@ export const addProfile = operation({
 /** Signs a profile in: a terminal runs its CLI's login; the answer names it, for the app to open. */
 export const signInProfile = operation({
   label: "paseo.profiles.signin.tab",
-  input: z.object({ id: z.string() }),
+  input: z.object({ id: z.string(), how: z.optional(z.enum(["login", "token"])) }),
   depends: { signIn: bridge.api["profiles.signin"] },
   run: async ({ signIn }, { input }) => signIn.run({ input }),
+});
+
+/** Keeps a profile's long-term token in its folder, then reads the profiles again: it shows signed in. */
+export const saveToken = operation({
+  label: "paseo.profiles.token.tab",
+  input: z.object({ id: z.string(), token: z.string() }),
+  depends: { save: bridge.api["profiles.token"], readProfiles },
+  run: async ({ save, readProfiles }, { input }) => {
+    const answer = await save.run({ input });
+    if (answer.kind !== "saved") return answer;
+
+    await readProfiles.run({ input: {} });
+    return answer;
+  },
 });
 
 /** The ref of the profiles' list: it reads them as it shows, each time Settings opens. */

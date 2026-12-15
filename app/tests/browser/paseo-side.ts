@@ -4,7 +4,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
-import { profileAdd, profileSignIn, profilesRead } from "@/paseo/profiles.server";
+import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
@@ -142,6 +142,7 @@ export function serverSide(fake: Link) {
           "profiles.read": profilesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
+          "profiles.token": profileToken,
         },
       }),
       bridge.live({ serve: true }),

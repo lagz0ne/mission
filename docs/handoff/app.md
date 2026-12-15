@@ -389,8 +389,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   'codex login status') with a clean env (claude counts a CLAUDE_CODE_OAUTH_TOKEN in env as signed in). profiles.add
   makes <id> = <base>-<slug>, its folder 0700 in the system's app-data place (the human, 12-15: "common place for
   systems"): Linux XDG_DATA_HOME or ~/.local/share/mission/profiles, macOS ~/Library/Application Support/Mission/profiles,
-  Windows LOCALAPPDATA\Mission\profiles; the config's profilesHome overrides. A long-term token goes in a 0600 file
-  there, read by a launch wrapper (leg profiles-login), never in Paseo's config. Sign in (profiles.signin): a row's
+  Windows LOCALAPPDATA\Mission\profiles; the config's profilesHome overrides. A long-term token (profiles.token, leg
+  profiles-login) stays in the profile's folder, never in Paseo's config: Claude's as CLAUDE_CODE_OAUTH_TOKEN in the env
+  of <folder>/settings.json (0600; claude reads it for that CLAUDE_CONFIG_DIR, and Paseo loads user settings), Codex's
+  by 'codex login --with-api-key' on stdin (codex keeps it in CODEX_HOME). "Make one" runs 'claude setup-token' in a
+  terminal (profiles.signin how token). A provider with no folder of its own is refused: Mission leaves ~/.claude alone. Sign in (profiles.signin): a row's
   LogIn button makes a terminal on the daemon running `env <CLAUDE_CONFIG_DIR|CODEX_HOME>=<folder> <cli> auth login`
   (codex: `login --device-auth`), the CLI found by a login shell; only that variable goes on the line, never a token;
   the app opens /terminals/<id>. Paseo's createTerminal takes no env, hence `env`.

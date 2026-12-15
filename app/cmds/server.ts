@@ -23,7 +23,7 @@ import { inspectServer } from "@/inspect/inspect.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
-import { profileAdd, profileSignIn, profilesRead } from "@/paseo/profiles.server";
+import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -188,6 +188,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.read": profilesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
+          "profiles.token": profileToken,
         },
         onStart,
       }),

@@ -37,12 +37,17 @@ async function server(made: () => unknown) {
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
       preset(link, async () => fake.link),
-      preset(cli, async () => ({ run, exec: run, where: async (name: string) => `/bin/${name}` })),
+      preset(cli, async () => ({
+        run,
+        exec: run,
+        feed: run,
+        where: async (name: string) => `/bin/${name}`,
+      })),
     ],
   }).ready;
 
-  const signIn = (id: string) =>
-    scope.run(profileSignIn, { input: { id }, tags: [daemonEnv({ HOME: "/h" })] });
+  const signIn = (id: string, how: "login" | "token" = "login") =>
+    scope.run(profileSignIn, { input: { id, how }, tags: [daemonEnv({ HOME: "/h" })] });
   return { asked, signIn, scope };
 }
 
@@ -61,6 +66,10 @@ test("a profile signs in in a terminal: its CLI's login, with its own folder and
   expect(await signIn("claude")).toEqual({ kind: "opened", terminal: "t7" });
   expect(asked.at(-1)).toContain('"args":["/bin/claude","auth","login"]');
 
+  // a long-term token for Claude: its setup-token, with the profile's own folder
+  expect(await signIn("claude-work", "token")).toEqual({ kind: "opened", terminal: "t7" });
+  expect(asked.at(-1)).toContain('"args":["CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
+
   await scope.close();
 });
 
@@ -71,6 +80,11 @@ test("a provider Mission cannot sign in, no terminal, or no daemon: each says wh
   expect(await signIn("gemini")).toEqual({
     kind: "refused",
     why: "Mission signs in Claude and Codex profiles; gemini is on gemini.",
+  });
+
+  expect(await signIn("codex-gpt", "token")).toEqual({
+    kind: "refused",
+    why: "Codex takes an API key: paste it in its row.",
   });
 
   expect(await signIn("claude-work")).toEqual({ kind: "failed", error: "no pty" });

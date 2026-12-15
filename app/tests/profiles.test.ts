@@ -61,7 +61,7 @@ function clis() {
       ? { code: 1, out: '{"loggedIn":false}' }
       : { code: 1, out: "not json" };
   };
-  return { ran, value: { run, exec: run, where: async (name: string) => name } };
+  return { ran, value: { run, exec: run, feed: run, where: async (name: string) => name } };
 }
 
 async function side(call: (method: string) => Promise<unknown>) {
