@@ -43,9 +43,10 @@ export const firstPage = operation({
       chat: agent && page ? { agent, page } : undefined,
     };
     const json = JSON.stringify(first).replaceAll("<", "\\u003c");
+    // A function, not a string: replace expands $' and $` in a string, and chat text holds them (live 1353 hung).
     const html = shell.replace(
       "</body>",
-      `<script id="first" type="application/json">${json}</script></body>`,
+      () => `<script id="first" type="application/json">${json}</script></body>`,
     );
 
     return new Response(Bun.gzipSync(html), {
