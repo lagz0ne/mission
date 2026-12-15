@@ -7,6 +7,8 @@ one source of truth: Mission's own daemon and its ledgers on the home machine.
 Asked by the human, 2026-12-15: "are we able to orchestrate across hosts?", then: "let's draft the cross host as
 well, soon we'll see the need". Draft by mission/embed; not agreed yet.
 
+State: done 2026-12-15 (build, shim and r-fix on main, each proven on the real host; see docs/handoff/hosts.md).
+
 ## What is there today (checked 2026-12-15)
 - Paseo: connected hosts. Mission's daemon adds another machine's daemon by ssh, a pairing link or a socket, and
   `hosts.client(serverId)` gives that daemon's whole API through the link (`@getpaseo/client dist/hosts/index.d.ts`).

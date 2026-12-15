@@ -53,7 +53,8 @@ Mission page: `docs/missions/hosts.md`
   be read is an error, never "no leads". lead-mcp: a lock dir at start, a pid counts only if it is lead-mcp, a call
   queued after a revoke does not run. A stalled remote check is "not run". A host link opens in 8 s or is skipped for
   a minute (`<ledgerDir>/.hosts-offline.json`); start to that host and retire ask anyway. The tunnel is up when ssh's
-  DEBUG1 line says the forward succeeded. The real-host rerun waits for mission/embed's moves (no bin build until then).
+  DEBUG1 line says the forward succeeded. Real-host rerun 12-15 17:00 (dist at a289f99, not installed): p3's close check ran
+  there, both refusals right, retire archived the lead there. The offline host case is proven by test only.
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
