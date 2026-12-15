@@ -50,6 +50,7 @@ ctx.agentFiles value writes{}
 ctx.agentIndex value writes{}
 ctx.agentRecords value writes{}
 ctx.callerMission value writes{}
+ctx.checkoutOf value writes{}
 ctx.globDirs value writes{}
 ctx.globLedgers value writes{}
 ctx.lfile value writes{}
@@ -57,6 +58,7 @@ ctx.scope value writes{}
 ctx.split value writes{}
 ctx.worktreeMade value writes{}
 ctx.worktreeOf value writes{}
+ctx.worktreeSetup value writes{}
 daemon.carriedConfig value writes{}
 daemon.childEnv value writes{}
 daemon.cmd value writes{}

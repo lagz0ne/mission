@@ -38,10 +38,10 @@ const projects: Record<string, string> = {};
 if (raw.projects !== null && typeof raw.projects === "object") for (const [k, v] of Object.entries(raw.projects)) if (typeof v === "string") projects[k] = v.replace(tilde, home);
 const ctxMax = Number(env.MISSION_CTX_MAX ?? raw.ctxMax ?? 400000);
 // "worktrees": a list of project names, or { <project>: { "setup": "<command>" } } (as server/core/config.ts reads it)
-const worktrees: Record<string, { setup: string }> = {};
+const worktrees: Record<string, { setup: string }> = {}, mainOnly: string[] = [];
 if (Array.isArray(raw.worktrees)) { for (const p of raw.worktrees) if (typeof p === "string" && p !== "") worktrees[p] = { setup: "" }; }
 else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const [p, x] of Object.entries(raw.worktrees)) {
-  if (x === false) continue;
+  if (x === false) { mainOnly.push(p); continue; }
   const s = x !== null && typeof x === "object" && "setup" in x ? x.setup : undefined;
   worktrees[p] = { setup: typeof s === "string" ? s : "" };
 }
@@ -83,6 +83,7 @@ const base: Config = {
   claudeHome: (words.claudeHome ?? "~/.claude").replace(tilde, home),
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,
+  mainOnly,
   self: selfArgv,
   selfWhy,
   configFile: file,

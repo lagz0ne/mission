@@ -37,14 +37,14 @@ export const globLedgers = operation({
 });
 
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
- *  step came after it, and its branch. dir "" for none. Only a project with worktrees in the config is read (create's
- *  spec T1502, MT1). */
+ *  step came after it, and its branch. dir "" for none (create's spec T1502, MT1). Read in every project: mission new
+ *  makes a worktree in any git project, not only in one with worktrees in the config (new-new). */
 export const worktreeOf = operation({
   label: "ctx.worktreeOf",
   depends: { cfg, host: host.required },
   run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): { dir: string; br: string } => {
     const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`, none = { dir: "", br: "" };
-    if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return none;
+    if (m.s === "reporter" || !host.get().exists(f)) return none;
     for (const l of host.get().linesFromEnd(f)) {
       if (!l.includes('"worktree')) continue;
       let x: RawLine;
@@ -65,7 +65,7 @@ export const worktreeMade = operation({
   depends: { cfg, host: host.required },
   run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): string => {
     const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`;
-    if (!cfg.worktrees?.[m.p] || m.s === "reporter" || !host.get().exists(f)) return "";
+    if (m.s === "reporter" || !host.get().exists(f)) return "";
     for (const l of host.get().linesFromEnd(f)) {
       if (!l.includes('"worktree made: ')) continue;
       try {
@@ -79,6 +79,39 @@ export const worktreeMade = operation({
 });
 
 /** <project>/<slug> -> the mission. A slug belongs to one project only. */
+/** Where a mission's ledger says it works: "main" after a "checkout: main" step (mission new --main), "worktree" after a
+ *  worktree step (made, taken or gone); the last one wins. "" when it says neither, as each mission before new-new. */
+export const checkoutOf = operation({
+  label: "ctx.checkoutOf",
+  depends: { cfg, host: host.required },
+  run: ({ cfg, host }, { input: m }: { input: { p: string; s: string } }): "main" | "worktree" | "" => {
+    const f = `${cfg.ledgerDir}/${m.p}/${m.s}.jsonl`;
+    if (!host.get().exists(f)) return "";
+    for (const l of host.get().linesFromEnd(f)) {
+      if (!l.includes('"checkout: main"') && !l.includes('"worktree')) continue;
+      let x: RawLine;
+      try { x = JSON.parse(l); } catch { continue; }
+      if (x?.kind !== "step" || x.stream !== "-" || typeof x.text !== "string") continue;
+      if (x.text === "checkout: main") return "main";
+      if (/^worktree( made| gone)?: /.test(x.text)) return "worktree";
+    }
+    return "";
+  },
+});
+
+/** The setup of a mission's worktree, or null when it works in the project folder. Its ledger decides first (a mission
+ *  stays where it started), then the config. The reporter works in its own folder. */
+export const worktreeSetup = operation({
+  label: "ctx.worktreeSetup",
+  depends: { cfg, checkoutOf },
+  run: ({ cfg, checkoutOf }, { input: m }: { input: { p: string; s: string } }): { setup: string } | null => {
+    if (m.s === "reporter") return null;
+    const at = checkoutOf.run({ input: m });
+    if (at === "main") return null;
+    return cfg.worktrees?.[m.p] ?? (at === "worktree" ? { setup: "" } : null);
+  },
+});
+
 export const split = operation({
   label: "ctx.split",
   depends: { cfg, host: host.required, globDirs, worktreeOf },

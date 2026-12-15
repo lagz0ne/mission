@@ -95,10 +95,10 @@ export const changes = resource({
  *  rename counts as both paths. failed: the slugs whose worktree git could not read. Nothing without worktrees. */
 export const changedIn = operation({
   label: "claims.changedIn",
-  depends: { cfg, host: host.required, worktreeOf, changes },
-  run: async ({ cfg, host, worktreeOf, changes: c }, { input }: { input: { p: string; live: Map<string, string> } }): Promise<Changed> => {
+  depends: { host: host.required, worktreeOf, changes },
+  run: async ({ host, worktreeOf, changes: c }, { input }: { input: { p: string; live: Map<string, string> } }): Promise<Changed> => {
+    // a mission in any project may have a worktree (new-new): each live one is looked at
     const h = host.get();
-    if (!cfg.worktrees?.[input.p]) return { files: [], failed: [] };
     const mb = ["diff", "--name-only", "-z", "--no-renames", "--merge-base", "origin/main"], tip = ["diff", "--name-only", "-z", "--no-renames", "origin/main"], news = ["ls-files", "-z", "--others", "--exclude-standard"];
     const each: Promise<[string, string[] | null]>[] = [];
     for (const k of [...input.live.keys()].sort()) {

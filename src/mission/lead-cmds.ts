@@ -4,7 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { actor, agentIndex, agentRecords, lfile, type Mission, split, worktreeMade } from "./ctx.ts";
+import { actor, agentIndex, agentRecords, checkoutOf, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger } from "./ledger.ts";
@@ -246,6 +246,12 @@ export const worktreeGit = resource({
       },
       /** origin/main as the remote has it now (a fetch of at most 20 s; offline: the copy from before, said once); ""
        *  when it resolves, else why not. */
+      /** A git repo of its own at dir, not a folder inside a larger one, with origin/main: a mission there may get a
+       *  worktree (new-new). */
+      ownRepo: async (dir: string): Promise<boolean> => {
+        const top = ((await g.run(dir, ["rev-parse", "--show-toplevel"])) ?? "").trim(), h = host.get();
+        return top !== "" && (h.realpath(top) ?? top) === (h.realpath(dir) ?? dir) && (await g.run(dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) !== null;
+      },
       freshMain: async (dir: string): Promise<string> => {
         if ((await g.run(dir, ["fetch", "-q", "origin", "main"], "20")) === null) host.get().err("could not fetch origin/main; using the copy from before\n");
         return (await g.run(dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) === null ? `origin/main does not resolve in ${dir}` : "";
@@ -301,12 +307,13 @@ export const unlanded = operation({
 /** A mission of a project with worktrees works in its own (create's spec T1502, MT1): Paseo makes it from origin/main on
  *  branch m-<slug>, or checks out m-<slug> again when that branch is there. A worktree on m-<slug> that git knows and the
  *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
- *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. */
+ *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. given: the
+ *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
 export const worktree = operation({
   label: "lead.worktree",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, wsFind, keyOf, worktreeMade, git: worktreeGit },
-  run: async (d, { input: m, clock }: Operation.Ctx<Mission>): Promise<Mission> => {
-    const w = d.cfg.worktrees?.[m.p], h = d.host.get(), t = d.text;
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, wsFind, keyOf, worktreeMade, worktreeSetup, git: worktreeGit },
+  run: async (d, { input, clock }: Operation.Ctx<Mission & { given?: { setup: string } }>): Promise<Mission> => {
+    const { given, ...m } = input, w = given ?? d.worktreeSetup.run({ input: m }), h = d.host.get(), t = d.text;
     if (!w || m.s === "reporter" || m.wt) return m;
     const P = await d.paseo.get().open(), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     await d.git.run(m.dir, ["worktree", "prune"]);
@@ -358,10 +365,10 @@ export const worktree = operation({
 /** The handoff a new lead reads: in its worktree, or, before the worktree is made, on the ref it is made from. "" when it is there. */
 export const noHandoff = operation({
   label: "lead.noHandoff",
-  depends: { cfg, host: host.required, git: worktreeGit },
+  depends: { host: host.required, worktreeSetup, git: worktreeGit },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
     const h = d.host.get();
-    if (d.cfg.worktrees?.[m.p] && m.s !== "reporter" && !m.wt) {
+    if (d.worktreeSetup.run({ input: m }) && !m.wt) {
       const branch = `m-${m.s}`, mine = ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) ?? "").trim() !== "";
       const no = mine ? "" : await d.git.freshMain(m.dir);
       if (no !== "") return no;
@@ -400,7 +407,9 @@ export const cmdWorktree = operation({
   label: "cmd.worktree",
   depends: { cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor, worktreeMade, keyOf, git: worktreeGit },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
-    const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, w = d.cfg.worktrees?.[m.p], branch0 = `m-${m.s}`;
+    const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+    // any git project of its own may have one now (new-new); the config gives its setup
+    const w = d.cfg.worktrees?.[m.p] ?? (m.s !== "reporter" && (await d.git.ownRepo(m.dir)) ? { setup: "" } : undefined);
     if (!w || m.s === "reporter") throw new Die(`${m.p} has no worktrees in the config`);
     if (m.wt) throw new Die(`${key} works in its worktree already: ${m.wt}`);
     if (!h.exists(d.lfile.run({ input: m })) && !h.exists(`${m.dir}/docs/handoff/${m.s}.md`)) throw new Die(`no mission ${key}: it has no ledger and no handoff`);
@@ -435,20 +444,42 @@ export const cmdWorktree = operation({
   },
 });
 
-/** new <project/slug> "<goal>": a mission with no handoff file yet */
+/** What a long run's lead reads first, before the page (new-new). */
+const LONG_WORDS = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
+
+/** new <project/slug> "<goal>" [--main] [--long]: a mission with no handoff file yet. It works in a worktree of its own in
+ *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project
+ *  to false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it
+ *  goes on round after round; the ledger says so, and its lead's first words ask for its rounds, not Done when. A
+ *  mission that has a ledger (a lead before) stays where it is: as its ledger says, or as the config says for one from
+ *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { split, lock, taken, spawnLead, rules, nextGen, worktree },
-  run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, rules, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
+    const flags: string[] = a.slice(1).filter((x) => x === "--main" || x === "--long"), rest = a.slice(1).filter((x) => !flags.includes(x));
+    const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      if (!a[1]) throw new Die("give the goal");
-      m = await d.worktree.run({ input: m });
+      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main and --long)`);
+      if (!rest[0]) throw new Die("give the goal");
+      const h = d.host.get(), file = d.lfile.run({ input: m }), w = d.cfg.worktrees?.[m.p] ?? null, at = h.exists(file) ? d.checkoutOf.run({ input: m }) : null;
+      if (at === "worktree" && main) throw new Die(`${m.p}/${m.s} works in a worktree, its ledger says; --main does not move it`);
+      // folder: the project folder with no line, as before; main: the project folder, and the ledger says so
+      const can = w !== null || (at === null && (await d.git.ownRepo(m.dir)));
+      const where = m.s === "reporter" || m.wt || at === "main" ? "folder" : at === "worktree" ? "worktree"
+        : !can ? "folder" : main || (d.cfg.mainOnly ?? []).includes(m.p) ? "main" : "worktree";
+      if (where === "main") {
+        d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "checkout: main" } } });
+        h.err(`Works in the main checkout: ${m.dir}\n`);
+      }
+      if (where === "worktree") m = await d.worktree.run({ input: at === "worktree" ? m : { ...m, given: w ?? { setup: "" } } });
+      if (long && !(h.read(file) ?? "").includes('"text":"run: long"')) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "run: long" } } });
       const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: `${m.s}: ${a[1]}.
-Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: `${m.s}: ${rest[0]}.
+${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
 ${d.rules.run({ input: m })}` } });
       return 0;
     } finally { await free(); }

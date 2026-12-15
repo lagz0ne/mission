@@ -591,7 +591,7 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
     return { MISSION_CONFIG: f };
   };
   const lead = () => JSON.parse(readFileSync(STATE, "utf8")).agents.find((a: any) => a.labels?.mission === "wtm");
-  const homes = [["the plugin core", core]] as const;
+  const homes = [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const;
   for (const [name, run] of homes) {
     test(`${name}: a git project with no worktrees in the config: new makes a worktree with no setup`, async () => {
       world(false);

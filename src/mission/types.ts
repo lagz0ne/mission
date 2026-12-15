@@ -19,6 +19,8 @@ export interface Config {
   cacheDir: string;
   /** the projects whose missions each work in their own git worktree, with the command that readies a new one */
   worktrees: Record<string, { setup: string }>;
+  /** the projects set to false in "worktrees": a new mission there works in the project folder (new-new) */
+  mainOnly?: string[];
   /** this program as a command to run (the bin, or bun and the script), for the MCP server of a lead; empty when it
    *  cannot be named or the daemon is not the config's (PASEO_HOST) */
   self?: string[];
