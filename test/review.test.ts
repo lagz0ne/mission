@@ -65,6 +65,13 @@ describe("Done-when review", () => {
     expect((await run(["ledger", "gamma/solo", "--verify"])).stdout).toContain("  dw.1: ok [behavior]");
     expect((await run(["leg", "gamma/solo", "a", "done", "shipped"])).stdout).toMatch(/1\. The first thing works  ✔  dw\.1 ok behavior/);
   });
+  test("any check with a backslash: verify runs it as written, as open and close do (the human, 12-15)", async () => {
+    buildWorld(); page("open");
+    writeFileSync(join(ROOT, "proj", "gamma", "a.b"), "x");
+    await run(["leg", "gamma/solo", "a", "now", "the first"]);
+    await run(["open", "gamma/solo", "s1", "a plain stream", "--check", "test \"$(printf '%s' 'a\\b' | wc -c)\" -eq 3", "--leg", "a", "--baseline-ok", "there"]);
+    expect((await run(["ledger", "gamma/solo", "--verify"])).stdout).toContain("  s1: ok [");
+  });
   test("a rule in Done when is no item", async () => {
     buildWorld();
     mkdirSync(join(ROOT, "proj", "gamma", "docs", "missions"), { recursive: true });

@@ -36,10 +36,25 @@ const fenced = (s: string): string => s
  *    (new beta/vogo-nohu) and after a retire (reporter alpha) that is gen 2, in the calls to Paseo and in mission status. */
 const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
+/** A verify result runs the check as written (asWritten, below): the bash CLI wrote the doubled command as "ran". */
+const asRun = (v: string): string => {
+  const checks = new Map<string, string>();
+  return v.split("\n").map((l) => {
+    let o: unknown = null;
+    try { o = JSON.parse(l); } catch { return l; }
+    if (o === null || typeof o !== "object" || Array.isArray(o)) return l;
+    const r = Object.fromEntries(Object.entries(o));
+    if (r.kind === "open" && typeof r.check === "string") checks.set(String(r.stream), r.check);
+    const c = checks.get(String(r.stream));
+    if (r.kind !== "result" || r.when !== "verify" || c === undefined || r.ran === c) return l;
+    const doubled = c.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+    return r.ran === doubled ? JSON.stringify({ ...r, ran: c }) : l;
+  }).join("\n");
+};
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
-  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? proxied(v) : v]));
+  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
   const key = GEN2[name];
   if (!key) return { ...gold, wrote };
   const [p = "", s = ""] = key.split("/");
@@ -94,4 +109,9 @@ export const stopDelta = (s: string): string => s.replace(/Then send the report 
   (all, cmd: string, at: number, whole: string) => (/has no road|has no board|no road yet/.test(whole.slice(0, at))
     ? `Then send only the output of ${cmd}, in a code block, and the end line. Do not send the report again: the human has read the news.`
     : "Then send only the end line. Do not send the report again: the human has read the news."));
-export const delta = (s: string, argv: readonly string[] = []): string => questioned(smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv));
+/** verify runs every check as written (the human, 12-15): the bash CLI doubled a backslash there, so its result was of
+ *  another command and the open streams' list showed no last run for a check with one. The golden world has one such
+ *  check (evidence and odd checks, stream bs); its verify result is now of the check itself, so the lists after the first
+ *  verify (step 8 of 13: the list is printed before its checks run) show it. */
+const asWritten = (s: string): string => !/^- slow \(|^closed \(last 10\):/m.test(s) ? s : s.split("    check [proxy]: test -f 'a\\.b'\n").join("    check [proxy]: test -f 'a\\.b' · last run: fail 12-01T04:00\n");
+export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv)));

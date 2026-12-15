@@ -100,11 +100,15 @@ own; the human picks; then plan the build.
 5. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`.
 
+## Changes to the bash CLI's output, with the human's yes
+- 12-15 (ask-verify-escape, "Yes please"): `mission ledger --verify` runs every check as written, as open and close
+  do. The bash CLI passed checks through jq @tsv and `read -r`, which doubled a backslash, so a check that passed at
+  close failed at verify. The goldens stay as bash wrote them; test/golden-delta.ts maps them (asWritten, asRun).
+  server/core (the old plugin core, stamped) still doubles; the compiled bin runs src/mission.
+
 ## Waiting on the human
-- ask-reinstall: the bin with 65bfecb. Pick: yes (the auto-mode check refused it as a second change to the bin).
+- The bin was installed again 12-15 ~11:05 with the human's yes (built at f4e6063; backup mission.bak.20261215b).
 - ask-pair: the app paired with Mission's daemon; genui in mission/hosts' chat.
-- ask-verify-escape: `mission ledger --verify` doubles backslashes in checks (bash parity). Pick: run checks as
-  written everywhere; needs the human's yes (bash CLI output rule).
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or

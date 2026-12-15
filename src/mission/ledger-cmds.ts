@@ -155,9 +155,9 @@ export const cmdLedger = operation({
       try { d.scope.run({ input: m }); } catch { mayWrite = false; }
       // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
       for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
-        // the bash CLI passes each check through jq @tsv and "read -r": a backslash comes out doubled, a tab as two signs.
-        // A dw.<n> stream (no bash CLI had one) runs its check as written, so its result is of that check.
-        const dwx = DW.test(x.stream), chk = dwx ? x.check : x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+        // every check runs as written, as open and close run it (the human, 12-15: the bash CLI passed it through jq @tsv
+        // and "read -r", which doubled a backslash, so a check that passed at close failed at verify)
+        const dwx = DW.test(x.stream), chk = x.check;
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
         if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
