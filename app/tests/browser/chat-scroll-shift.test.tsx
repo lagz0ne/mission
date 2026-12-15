@@ -4,7 +4,8 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { cdp, page as browser } from "vite-plus/test/browser/context";
+import { cdp, page as browser } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
 
 import { paseo } from "@/paseo";
 import type { Link } from "@/paseo/bridge.server";
@@ -107,25 +108,31 @@ const pageBefore = (before = 601) =>
 /** One frame. */
 const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
-/** The layout shift the page sees, but for what a tap moved; and what moved, for a failure to name. */
+/** What a layout shift's source moved, for a failure to name: its node, and its top and height before and after. */
+function named(value: number, source: unknown) {
+  const node: unknown = Reflect.get(Object(source), "node");
+  const before: unknown = Reflect.get(Object(source), "previousRect");
+  const after: unknown = Reflect.get(Object(source), "currentRect");
+  if (!(node instanceof Element) || !(before instanceof DOMRectReadOnly)) return [];
+  if (!(after instanceof DOMRectReadOnly)) return [];
+
+  const at = node.getAttribute("data-at") ?? "";
+  return [
+    `${value.toFixed(3)} ${node.tagName} ${at}: top ${Math.round(before.y)} to ${Math.round(after.y)}, height ${Math.round(before.height)} to ${Math.round(after.height)}`,
+  ];
+}
+
+/** The layout shift the page sees, but for what a tap moved; and what moved. */
 function shifts() {
   const seen = { total: 0, moved: [""] };
   const watch = new PerformanceObserver((list) => {
     for (const one of list.getEntries()) {
       if (Reflect.get(one, "hadRecentInput")) continue;
+
       const value = Number(Reflect.get(one, "value"));
-      seen.total += value;
       const sources: unknown = Reflect.get(one, "sources");
-      for (const source of Array.isArray(sources) ? sources : []) {
-        const node: unknown = Reflect.get(source, "node");
-        const before: unknown = Reflect.get(source, "previousRect");
-        const after: unknown = Reflect.get(source, "currentRect");
-        if (!(node instanceof Element) || !(before instanceof DOMRectReadOnly)) continue;
-        if (!(after instanceof DOMRectReadOnly)) continue;
-        seen.moved.push(
-          `${value.toFixed(3)} ${node.tagName} ${node.getAttribute("data-at") ?? ""}: top ${Math.round(before.y)} to ${Math.round(after.y)}, height ${Math.round(before.height)} to ${Math.round(after.height)}`,
-        );
-      }
+      seen.total += value;
+      seen.moved.push(...(Array.isArray(sources) ? sources : []).flatMap((source) => named(value, source)));
     }
   });
   watch.observe({ type: "layout-shift" });
@@ -139,13 +146,16 @@ function shifts() {
  */
 async function scrollUpAndDown(width: number, height: number, scale: number) {
   await browser.viewport(width, height);
+  // the sweep's phone draws three device pixels to a CSS pixel: the scroll lands on parts of a pixel
   await cdp().send("Emulation.setDeviceMetricsOverride", {
     width: 0,
     height: 0,
     deviceScaleFactor: scale,
     mobile: false,
   });
-  onTestFinished(() => cdp().send("Emulation.clearDeviceMetricsOverride", {}));
+  onTestFinished(async () => {
+    await cdp().send("Emulation.clearDeviceMetricsOverride", {});
+  });
 
   const backend = paseo({ store: localStorage, go: () => undefined });
   const link: Link = fakeLink([entry], false, {
