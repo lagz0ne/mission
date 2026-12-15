@@ -18,9 +18,10 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 - b-tunnel: server/lead-tunnel.ts, an ssh -R per host under `hosts` in the config file
   (`{"<name>": {"ssh": "<dest>", "serverId": "<id>", "port"?: N}}`), reopened with backoff and the old port; the ports
   go to `.lead-mcp.json` (0600) in the ledger dir; read it with readLeadState (null when its process is gone).
-- b-checks (built, not shipped yet): a mission whose lead holds a token for another host has its checks run there, whoever asks
-  (Host.checkOf, server/remote-check.ts): a Paseo terminal in the lead's cwd through Mission's daemon (hostLink), a mark
-  per run, the evidence hashed there. The probe has a step for it. Token store: server/lead-tokens.ts. Gaps on the leg.
+- b-checks: a mission whose lead holds a token for another host has its checks run there, whoever asks (Host.checkOf,
+  server/remote-check.ts): a Paseo terminal in the lead's cwd through Mission's daemon (hostLink), a mark per run. An
+  unreachable host is "not run" (no result); evidence reads <host>:<path> with the sha256 from there. The probe has a
+  step for it; test/remote-ledger.test.ts covers the ledger. Token store: server/lead-tokens.ts. Gaps on the leg.
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
