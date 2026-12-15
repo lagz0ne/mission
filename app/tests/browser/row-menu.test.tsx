@@ -5,7 +5,7 @@ import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // A mission's held menu (b-row-admin, the human 12-14: "add administrative command to menu off mission item,
 // currently there's no retire"): the same admin as the brief's foot. No lead: start one, retire; a lead: stop its
-// turn (off while idle), retire. Retire asks first.
+// turn (off while idle), retire. Stop and retire ask first, as at the foot (the human, 12-15: hard to misclick).
 
 /**
  * Holds a mission's line in the menu (a right click; a long press on a phone), and gives its menu. The menu loads on
@@ -64,6 +64,19 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   const busy = await hold(element, "busy");
   await expect.poll(() => items(busy()).slice(-2)).toEqual(["Stop", "Stop and retire"]);
   await click(named(busy(), "Stop"));
+  // the menu has shut; the foot's question stands on its own, Keep in focus, and Keep runs nothing
+  await expect.poll(() => sure().textContent).toContain("Stop the lead of mission/busy?");
+  await expect.poll(shut).toBe(true);
+  await expect.poll(() => document.activeElement?.textContent?.trim()).toBe("Keep");
+  await click(named(sure(), "Keep"));
+  await expect.poll(() => document.querySelector("[data-slot='alert-dialog-content']")).toBeNull();
+  expect(stopped).toEqual([]);
+
+  // a yes stops the turn
+  const yes = await hold(element, "busy");
+  await click(named(yes(), "Stop"));
+  await expect.poll(() => named(sure(), "Stop")).toBeDefined();
+  await click(named(sure(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
   await expect.poll(shut).toBe(true);
 

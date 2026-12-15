@@ -9,7 +9,7 @@ import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
 import { setChat } from "@/shell/state";
 
-import { LeadControls, RetireAsk } from "./life";
+import { LeadControls, RetireAsk, StopAsk } from "./life";
 import { groupsOf, moveMission } from "./order";
 
 // A mission's line, held (a long press on a phone, a right click on a computer): a menu of what to do with it at once
@@ -161,7 +161,8 @@ export function RowMenu({
           </ContextMenu.Positioner>
         </ContextMenu.Portal>
       </ContextMenu.Root>
-      {/* Retire's question, outside the menu: the menu shuts as it opens (src/board/admin.ts) */}
+      {/* Stop's and retire's questions, outside the menu: the menu shuts as one opens (src/board/admin.ts) */}
+      <StopAsk project={project} slug={slug} />
       <RetireAsk project={project} slug={slug} />
     </>
   );

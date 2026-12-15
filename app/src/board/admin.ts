@@ -23,6 +23,20 @@ export const askRetire = operation({
   },
 });
 
+/** The mission whose stop question is open (its lead's running turn), as `<project>/<slug>`; "" for none. */
+export const stopAsked = data<string>({ label: "board.stopAsked", initial: "" });
+
+/** Opens the stop question of a mission (`<project>/<slug>`), or shuts it (""). */
+export const askStop = operation({
+  label: "board.askStop",
+  input: z.string(),
+  depends: { asked: stopAsked.controller },
+  run: ({ asked }, { input }) => {
+    asked.set(input);
+    return input;
+  },
+});
+
 /**
  * The question the brief's foot has open, and its mission (`<project>/<slug>`): stop the lead's turn, or retire. Its
  * menu shuts as an item runs, so the question stands outside it, as retire's does from a held menu; none, ask "".

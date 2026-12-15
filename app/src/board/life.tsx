@@ -38,9 +38,11 @@ import {
   adminFailed,
   askFoot,
   askRetire,
+  askStop,
   failAdmin,
   footAsked,
   retireAsked,
+  stopAsked,
   startFromMenu,
   stopFromMenu,
 } from "./admin";
@@ -146,6 +148,37 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
         slug={slug}
         working={working}
         onYes={() => retire.run({ input: { project, slug } })}
+      />
+    </AlertDialog>
+  );
+}
+
+/**
+ * Stop's question for a mission's held menu, the foot's own (StopQuestion): outside the menu, open while its mission is
+ * the one asked (admin.ts), Keep in focus. A stop that did not go says why at the menu's foot (stopFromMenu).
+ */
+export function StopAsk({ project, slug }: { project: string; slug: string }) {
+  const key = `${project}/${slug}`;
+  const shown = useData(stopAsked, (asked) => asked === key);
+  const lead = useData(
+    agents,
+    (list) =>
+      list.find(
+        (agent) =>
+          agent.labels.role === "lead" &&
+          agent.labels.project === project &&
+          agent.labels.mission === slug,
+      )?.id ?? "",
+  );
+  const ask = useRun(askStop);
+  const halt = useRun(stopFromMenu);
+
+  return (
+    <AlertDialog open={shown} onOpenChange={(open) => (open ? undefined : ask.run({ input: "" }))}>
+      <StopQuestion
+        project={project}
+        slug={slug}
+        onYes={() => halt.run({ input: { mission: key, agent: lead } })}
       />
     </AlertDialog>
   );
@@ -312,8 +345,8 @@ function SaidLine({ ran }: { ran: Ran | undefined }) {
 
 /**
  * What to do with a mission's lead, in its held menu ("add administrative command to menu off mission item"). The menu
- * shuts as an item runs: a start or a stop that failed says why at the menu's foot, and retire's question stands
- * outside the menu (RetireAsk).
+ * shuts as an item runs: a start or a stop that failed says why at the menu's foot, and the questions of stop and
+ * retire stand outside the menu (StopAsk, RetireAsk), as the foot's do.
  */
 export function LeadControls({
   project,
@@ -334,8 +367,8 @@ export function LeadControls({
   );
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
+  const askHalt = useRun(askStop);
   const start = useRun(startFromMenu);
-  const halt = useRun(stopFromMenu);
 
   return (
     <>
@@ -344,9 +377,9 @@ export function LeadControls({
         lead={lead}
         busy={start.status === "pending"}
         starting={start.status === "pending"}
-        stopping={halt.status === "pending"}
+        stopping={false}
         onStart={() => start.run({ input: { project, slug } })}
-        onStop={() => halt.run({ input: { mission: key, agent: lead?.id ?? "" } })}
+        onStop={() => askHalt.run({ input: key })}
         onRetire={() => ask.run({ input: key })}
       />
       <SleepHint lead={lead} look={look} />
