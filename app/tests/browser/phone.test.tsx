@@ -270,7 +270,8 @@ test("a reply's picture that Paseo keeps comes through Mission's server; one on 
   expect(kept?.getAttribute("src")).toBe(
     `/api/attachment?path=${encodeURIComponent(`/srv/paseo/paseo-attachments/${sha}.png`)}`,
   );
-  expect(kept?.getAttribute("loading")).toBe("lazy");
+  // its size is read as the reply comes, so its room is kept until then (b-chat-scroll-shift)
+  expect(kept?.getBoundingClientRect().height).toBe(384);
   expect(web?.getAttribute("src")).toBe("https://example.com/a.png");
 
   // a tap opens it over the screen, whole, with a link to the full size

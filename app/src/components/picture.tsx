@@ -27,14 +27,20 @@ const away = 100;
 /** The curve and time of the picture's settle when the fingers lift (ease-out: it answers the hand). */
 const settle = "transform 220ms cubic-bezier(0.23, 1, 0.32, 1)";
 
+/** A picture's own size, or that it does not load. */
+type Size = { width: number; height: number } | "broken";
+
+/** The pictures' sizes this tab reads, by address, each once: a picture's address is its hash. */
+const reads = new Map<string, Promise<Size>>();
+
 /**
- * A picture loads when it comes near the screen, not with the chat. Its place is taken before it loads, at the height
- * the chat shows a picture at (24rem; a smaller one sits in it at its own size): a chat's lines are drawn only near the
- * view, so the picture comes in sight of the reader, and grew its row there by its height (b-chat-scroll-shift, as
- * web.dev's layout shift guidance: give a picture its room before it loads). A tap shows it over the whole screen, on
- * dark, as a phone's photo viewer: a pinch zooms it, a finger moves it, a double tap zooms there, a pull down lets it go
- * (the stage's ref, below); a link opens it at full size (the human, 12-13: "not clickable to zoom and see", then
- * "a modal view so can capture pinch").
+ * A picture's room is taken before it shows (b-chat-scroll-shift; web.dev, "Optimize CLS": images without dimensions).
+ * A chat's lines are drawn only near the view, and a picture that loaded then grew its row by its height in sight of
+ * the reader. Its size is read as its reply comes into the chat, a page ahead of the view, and its box is set to that
+ * size while its line is still undrawn; a picture whose size is read already stands at it from its first draw. A tap
+ * shows it over the whole screen, on dark, as a phone's photo viewer: a pinch zooms it, a finger moves it, a double tap
+ * zooms there, a pull down lets it go (the stage's ref, below); a link opens it at full size (the human, 12-13: "not
+ * clickable to zoom and see", then "a modal view so can capture pinch").
  */
 export function Picture({ src, alt }: { src?: string; alt?: string }) {
   return (
@@ -46,9 +52,43 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
         <img
           src={src}
           alt={alt ?? ""}
-          loading="lazy"
           decoding="async"
-          className="h-96 w-auto object-scale-down object-left"
+          // its size unread yet, 24rem tall, as most screenshots stand
+          className="h-96 w-auto"
+          ref={(picture) => {
+            if (!picture || !src) return;
+
+            // its size read once by the tab: the picture loads in the background, and its element finds it kept
+            const read =
+              reads.get(src) ??
+              new Promise<Size>((done) => {
+                const probe = new Image();
+                probe.addEventListener("load", () =>
+                  done(
+                    probe.naturalWidth && probe.naturalHeight
+                      ? { width: probe.naturalWidth, height: probe.naturalHeight }
+                      : "broken",
+                  ),
+                );
+                probe.addEventListener("error", () => done("broken"));
+                probe.src = src;
+              });
+            reads.set(src, read);
+            // where it stands: its own shape, at most its own size, 24rem tall and the chat's width (the markdown's
+            // max-w-full); a broken one a small square. A size read before is set before the paint (a microtask).
+            void read.then((size) =>
+              Object.assign(
+                picture.style,
+                size === "broken"
+                  ? { height: "2.5rem", width: "2.5rem" }
+                  : {
+                      height: "auto",
+                      width: `min(${size.width}px, calc(24rem * ${size.width / size.height}))`,
+                      aspectRatio: `${size.width} / ${size.height}`,
+                    },
+              ),
+            );
+          }}
         />
       </DialogTrigger>
       <DialogContent
