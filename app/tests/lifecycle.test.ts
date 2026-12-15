@@ -150,3 +150,32 @@ test("a command that takes too long fails with why", async () => {
   await tab.close();
   await server.close();
 });
+
+test("a command that keeps saying lines runs on past the item time: each line is an item done", async () => {
+  const { server, tab } = await joined({ seconds: 0.3 });
+
+  // 8 lines 100 ms apart: 0.8 s in all, never 0.3 s with no word
+  const steady = await tab.run(board.api["mission.run"], {
+    input: { ...call, slug: "steady", command: "new", goal: "a goal" },
+  });
+  expect(steady).toMatchObject({ kind: "ran", code: 0, out: 'new mission/steady ["a goal"] by human\n' });
+  expect(steady.kind === "ran" ? steady.err : "").toContain("item 8 done\n");
+
+  await tab.close();
+  await server.close();
+});
+
+test("a command that goes quiet longer than the item time is stopped, and says what it said last", async () => {
+  const { server, tab } = await joined({ seconds: 0.3 });
+
+  const quiet = await tab.run(board.api["mission.run"], {
+    input: { ...call, slug: "quiet", command: "new", goal: "a goal" },
+  });
+  expect(quiet).toEqual({
+    kind: "failed",
+    why: "mission new went quiet for 0.3 s after: Made worktree /w on m-quiet",
+  });
+
+  await tab.close();
+  await server.close();
+});

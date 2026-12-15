@@ -1,6 +1,17 @@
-// A stand-in for the mission command line: it says its words and who runs it, and ends as they ask. "slow" waits.
+// A stand-in for the mission command line: it says its words and who runs it, and ends as they ask. "slow" waits with
+// no word; "steady" says a line each 100 ms, 8 of them; "quiet" says one line, then waits with no word.
 const [command = "", key = "", ...rest] = process.argv.slice(2);
 if (key.endsWith("/slow")) await new Promise((done) => setTimeout(done, 10_000));
+if (key.endsWith("/steady")) {
+  for (const item of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    process.stderr.write(`item ${item} done\n`);
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+if (key.endsWith("/quiet")) {
+  process.stderr.write("Made worktree /w on m-quiet\n");
+  await new Promise((done) => setTimeout(done, 10_000));
+}
 
 process.stdout.write(
   `${command} ${key} ${JSON.stringify(rest)} by ${process.env.PASEO_AGENT_ID ?? "human"}\n`,
