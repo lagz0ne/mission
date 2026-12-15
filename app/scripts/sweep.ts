@@ -471,11 +471,27 @@ const app = proxy ? "http://127.0.0.1:" + proxy.port : base;
 // outside the repo unless asked, so no run's output is ever committed
 const out = process.env.SWEEP_OUT ?? tmpdir() + "/mission-sweep-" + Date.now();
 const only = flag("only", "");
+// --steps a,b: run only these steps; --profile: a CPU profile of each
+const onlySteps = flag("steps", "").split(",").filter(Boolean);
+const profiling = process.argv.includes("--profile");
+
+/** The box's load (and, under --steps, the offload slots) at a step's edges: does a long task track it? */
+const loadNow = async () => (await Bun.file("/proc/loadavg").text()).trim();
+
+const slotsNow = () => {
+  if (onlySteps.length === 0) {
+    return "";
+  }
+
+  const run = Bun.spawnSync(["offload", "slots"]);
+  return run.success ? run.stdout.toString().trim() : "";
+};
+
 await mkdir(out, { recursive: true });
 
 // Runs in the page before its own code: the layout shift and the long tasks, read and cleared per step.
 const probe = String.raw`(() => {
-  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [] };
+  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [] };
   window.__sweep = s;
   const name = (n) => {
     if (!n || !n.tagName) return String(n && n.nodeName);
@@ -494,8 +510,23 @@ const probe = String.raw`(() => {
     }
   }).observe({ type: "layout-shift", buffered: true });
   new PerformanceObserver((l) => {
-    for (const e of l.getEntries()) if (e.duration > 100) s.longs.push(Math.round(e.duration));
+    for (const e of l.getEntries()) {
+      if (e.duration <= 100) continue;
+      s.longs.push(Math.round(e.duration));
+      const a = (e.attribution || [])[0] || {};
+      s.tasks.push({ d: Math.round(e.duration), start: Math.round(e.startTime), attr: [a.name, a.containerType, a.containerSrc, a.containerName].filter(Boolean).join(" ") });
+    }
   }).observe({ type: "longtask", buffered: true });
+  // a long frame's scripts (Long Animation Frames): which script and function held it
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (e.duration <= 100) continue;
+        const scripts = [...(e.scripts || [])].sort((a, b) => b.duration - a.duration).slice(0, 4).map((x) => ({ url: x.sourceURL, fn: x.sourceFunctionName, invoker: x.invoker, d: Math.round(x.duration) }));
+        s.frames.push({ d: Math.round(e.duration), start: Math.round(e.startTime), blocking: Math.round(e.blockingDuration || 0), scripts });
+      }
+    }).observe({ type: "long-animation-frame", buffered: true });
+  } catch {}
 })();`;
 
 /** A shift's node: how far it moved (dy) and grew (dh), its rect before and after ([x, y, w, h]), and the page it was on. */
@@ -515,9 +546,20 @@ const Probe = z.object({
   inputShift: z.number(),
   longs: z.array(z.number()),
   sources: z.array(Source),
+  // each long task (duration, start, its attribution) and each long frame with its scripts
+  tasks: z.array(z.object({ d: z.number(), start: z.number(), attr: z.string() })),
+  frames: z.array(z.unknown()),
 });
 
-const empty = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [] };
+const empty = {
+  shift: 0,
+  shifts: 0,
+  inputShift: 0,
+  longs: [],
+  sources: [],
+  tasks: [],
+  frames: [],
+};
 
 type Event = { kind: string; text: string };
 
@@ -532,6 +574,10 @@ type Step = {
   shifts: number;
   inputShift: number;
   longTasks: number[];
+  /** Each long task with its start and attribution, each long frame with its scripts, the box's load around the step. */
+  tasks: z.infer<typeof Probe>["tasks"];
+  frames: unknown[];
+  load: { before: string; after: string; slots: string };
   shiftSources: z.infer<typeof Source>[];
   events: Event[];
   /** The page's telemetry the relay took during the step (a tab sends every 5 s, so some of it lands in the next). */
@@ -632,14 +678,35 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     Probe.parse(
       (await page
         .evaluate(
-          "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources] }; " +
-            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [] }); return now; })()",
+          "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources], tasks: [...s.tasks], frames: [...s.frames] }; " +
+            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [] }); return now; })()",
         )
         .catch(() => null)) ?? empty,
     );
 
+  // --profile: a CPU profile of each step, written beside its picture
+  const profileStart = async () => {
+    if (!profiling) return false;
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.start");
+    return true;
+  };
+
+  const profileStop = async (started: boolean, name: string) => {
+    if (!started) return;
+    const { profile } = await cdp.send("Profiler.stop");
+    await Bun.write(out + "/" + view + "-" + name + ".cpuprofile", JSON.stringify(profile));
+  };
+
   const step = async (name: string, run: () => Promise<string>) => {
+    // --steps: only these (and open-board, which the others need)
+    if (onlySteps.length > 0 && name !== "open-board" && !onlySteps.includes(name)) {
+      return;
+    }
+
     await read();
+    const loadBefore = await loadNow();
+    const profiled = await profileStart();
     events = [];
     tallies.step = new Map();
     const started = Date.now();
@@ -654,7 +721,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     await page.waitForTimeout(500);
+    await profileStop(profiled, name);
     const perf = await read();
+    const load = { before: loadBefore, after: await loadNow(), slots: slotsNow() };
     const shot =
       out + "/" + view + "-" + String(steps.length + 1).padStart(2, "0") + "-" + name + ".png";
     await page.screenshot({ path: shot }).catch(() => undefined);
@@ -669,6 +738,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       shifts: perf.shifts,
       inputShift: Math.round(perf.inputShift * 10000) / 10000,
       longTasks: perf.longs,
+      tasks: perf.tasks,
+      frames: perf.frames,
+      load,
       // the biggest shifts' nodes, and how far each moved (dy) or grew (dh)
       // (the biggest four on each page the step was on, so a switch's rows are not lost among another page's)
       shiftSources: [...new Set(perf.sources.map((one) => one.path))]
@@ -811,7 +883,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return count + " recents; went " + went.join(" -> ");
   });
 
-  const longest = [...heights].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  // --scroll-chat: this mission's chat, not the longest one seen
+  const longest =
+    flag("scroll-chat", "") || ([...heights].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "");
 
   await step("chat-scroll", async () => {
     if (!longest) throw new Error("no mission with a chat");
