@@ -68,8 +68,9 @@ for (const t of TOOLS) listed.push({ name: t.name, description: t.description, i
 export const toolList: readonly (typeof listed)[number][] = listed;
 
 export interface Ran { code: number | null; out: string; err: string }
-/** Runs this program with these words; the signal ends it. */
-export type Run = (argv: string[], signal?: AbortSignal) => Promise<Ran>;
+/** Runs this program with these words; the signal ends it. env: who asks, over this process's own (the HTTP server of
+ *  remote leads gives each call the lead its token names, server/lead-mcp.ts); stdio gives its own environment. */
+export type Run = (argv: string[], signal?: AbortSignal, env?: Record<string, string | undefined>) => Promise<Ran>;
 
 type Id = string | number | null;
 export type Msg = { jsonrpc?: string; id?: Id; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
@@ -172,10 +173,10 @@ const runner = resource({
   depends: { session },
   factory: ({ session }): Run => {
     const ms = Number(process.env.MISSION_MCP_CALL_MS) || CALL_MS;
-    return (argv, signal) => new Promise((done) => {
+    return (argv, signal, env) => new Promise((done) => {
       const a1 = process.argv[1] ?? "";
       const [cmd = "", ...pre] = a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? [process.execPath, a1] : [process.execPath];
-      const p = spawn(cmd, [...pre, ...argv], { env: { ...process.env, MISSION_VIA: "mcp" }, stdio: ["ignore", "pipe", "pipe"], detached: true }), o: Buffer[] = [], e: Buffer[] = [];
+      const p = spawn(cmd, [...pre, ...argv], { env: { ...process.env, ...env, MISSION_VIA: "mcp" }, stdio: ["ignore", "pipe", "pipe"], detached: true }), o: Buffer[] = [], e: Buffer[] = [];
       let why = "", code: number | null = null, over = false, exited = false;
       const timers: ReturnType<typeof setTimeout>[] = [];
       const finish = () => {
@@ -228,7 +229,7 @@ const handle = operation({
         // the command takes a caller with no agent id for the human: here the caller is always an agent, so a tool that
         // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
         if (t.writes && !env.PASEO_AGENT_ID) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
-        const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal);
+        const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         return reply(m.id, said(text === "" ? `exit ${r.code}` : text, r.code !== 0));
       }
