@@ -168,6 +168,12 @@ const DaemonInput = z.looseObject({ method: z.string() });
 /** The daemon's methods each daemon call may use. */
 const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatches } as const;
 
+/**
+ * Calls that write, named so the drop says so: never on the allowlist. Settings' Add profile writes the daemon's config;
+ * a profile's Sign in starts a login terminal on the daemon.
+ */
+const writes = new Set(["profiles.add", "profiles.signin"]);
+
 /** Why a call may not go to the server, or "" when it reads only. */
 const callRefused = (name: string, input: string) => {
   if (cells.has(name) || cells.has(name.replace(/\.ask$/, "")) || reads.has(name)) return "";
@@ -180,6 +186,7 @@ const callRefused = (name: string, input: string) => {
 
 /** Why a message may not go to the server, or "" when it reads only: a call that reads, or the end of one. */
 const refused = (one: z.infer<typeof Message>) => {
+  if (one.a !== undefined && writes.has(one.a)) return "write " + one.a;
   if (one.a !== undefined) return callRefused(one.a, one.t ?? "null");
   return one.x === undefined ? "neither a call nor an end" : "";
 };
@@ -1484,6 +1491,83 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return count + " agents (scrolled to " + far + "); a chat opened, " + folded + "; back";
   });
 
+  /** To /chats as the human goes: a phone from the missions menu's foot, wide from the Rail. */
+  const toChats = async () => {
+    // a phone reaches the chats from the missions menu's foot, so from a mission's chat ("/" may open the last chat
+    // read, an agent's, which has no menu); wide, from the Rail
+    const start = missions[0]?.href ?? "/";
+    await page.goto(app + start, { waitUntil: "load", timeout: 30000 });
+    // a folded menu is not in the page: wait for the app, not for the menu
+    await page.waitForFunction("document.getElementById('app')?.childElementCount > 0", undefined, {
+      timeout: 30000,
+    });
+    if (view === "phone") {
+      // as the first step: the menu drawn with the agents (a lead's dot), then opened
+      await page
+        .locator("nav[aria-label='Missions menu'] [aria-label^='Lead ']")
+        .first()
+        .waitFor({ state: "attached", timeout: 20000 });
+      await page.waitForTimeout(1000);
+      await openMenu();
+    }
+
+    const where =
+      view === "phone"
+        ? "footer[aria-label='Places'] a[href='/chats']"
+        : "a[aria-label='Chats'][href='/chats']";
+    const link = page.locator(where).filter({ visible: true }).first();
+    await link.click({ timeout: 15000 });
+  };
+
+  await step("chats", async () => {
+    await toChats();
+    await page.waitForURL((url) => url.pathname === "/chats", { timeout: 10000 });
+
+    const menu = "nav[aria-label='Chats menu']";
+    const rows = page.locator(menu + " a[data-chat]");
+    await page
+      .locator(menu + " a[data-chat], " + menu + " p")
+      .first()
+      .waitFor({ state: "visible", timeout: 15000 });
+    const count = await rows.count();
+    if (!count) {
+      const none = await page.getByText("No chats outside the missions.", { exact: true }).count();
+      if (!none) throw new Error('no chat rows, and no "No chats outside the missions."');
+      return "no chats outside the missions";
+    }
+
+    const far = await scrollDownUp(menu + " a[data-chat]");
+    await rows.first().click();
+    await page.waitForURL((url) => /^\/chats\/[^/]+$/.test(url.pathname), { timeout: 10000 });
+    const chat = "[data-scroller]";
+    await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
+    await page
+      .locator(chat + " [data-at], " + chat + " [data-steps]")
+      .first()
+      .waitFor({ state: "attached", timeout: 15000 });
+    // wide, the menu stays beside the chat; a phone shows the chat alone
+    const beside = await page.locator(menu).isVisible();
+
+    const fold = page
+      .locator(chat + " details[data-steps] > summary")
+      .filter({ visible: true })
+      .first();
+    const folds = await fold.count();
+    if (folds) {
+      await fold.click();
+      await page.waitForTimeout(400);
+      await fold.click();
+    }
+
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/chats", { timeout: 10000 });
+    const folded = folds ? "a run of steps opened and shut" : "no run of steps in sight";
+    const side = beside ? "menu beside it" : "the chat alone";
+    return (
+      count + " chats (scrolled to " + far + "); a chat opened (" + side + "), " + folded + "; back"
+    );
+  });
+
   await step("agents-archived", async () => {
     await page.goto(app + "/agents/archived", { waitUntil: "load", timeout: 30000 });
     const list = page.locator("form[role='search']").locator("..");
@@ -1615,6 +1699,11 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const said = await section.evaluate((one) => one.parentElement?.textContent ?? "");
     const secret = await secretShown();
     if (secret) throw new Error("a secret shows in clear: " + secret);
+    // the Add profile form writes the daemon's config, a Sign in starts a login: seen, never typed in or tapped
+    const form = await page.getByRole("button", { name: "Add profile" }).count();
+    const signIns = await page.locator("[data-profiles] button[aria-label^='Sign in to ']").count();
+    const wrote = [...sent.keys(), ...dropped].find((one) => /profiles\.(add|signin)/.test(one));
+    if (wrote) throw new Error("a write left the page: " + wrote.slice(0, 40));
     // an account's email is a personal fact: named, never kept
     const email = /[\w.+-]+@[\w-]+\.[\w.-]+/.test(said)
       ? "; an email shows in clear (not kept)"
@@ -1624,8 +1713,18 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       throw new Error("no profile row and no alert after a read again");
     }
 
+    const untouched =
+      (form ? "; the Add profile form seen, not touched" : "; no Add profile form") +
+      "; " +
+      signIns +
+      " Sign in buttons seen, none tapped";
     return (
-      first.join(", ") + "; read again: " + second.join(", ") + (alerts ? "; an alert" : "") + email
+      first.join(", ") +
+      "; read again: " +
+      second.join(", ") +
+      (alerts ? "; an alert" : "") +
+      email +
+      untouched
     );
   });
 
