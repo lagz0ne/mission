@@ -1,5 +1,6 @@
 // A stand-in for the mission command line: it says its words and who runs it, and ends as they ask. "slow" waits with
-// no word; "steady" says a line each 100 ms, 30 of them (3 s); "quiet" says one line, then waits with no word.
+// no word; "steady" says a line each 100 ms, 30 of them (3 s); "quiet" says one line, then waits with no word; "trap" does too, and ends with 143 on a SIGTERM (as a
+// shell that traps it).
 const [command = "", key = "", ...rest] = process.argv.slice(2);
 if (key.endsWith("/slow")) await new Promise((done) => setTimeout(done, 10_000));
 
@@ -12,6 +13,12 @@ if (key.endsWith("/steady")) {
 
 if (key.endsWith("/quiet")) {
   process.stderr.write("Made worktree /w on m-quiet\n");
+  await new Promise((done) => setTimeout(done, 10_000));
+}
+
+if (key.endsWith("/trap")) {
+  process.on("SIGTERM", () => process.exit(143));
+  process.stderr.write("Setup (bun install): running\n");
   await new Promise((done) => setTimeout(done, 10_000));
 }
 

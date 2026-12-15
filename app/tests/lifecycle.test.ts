@@ -201,3 +201,18 @@ test("a command that keeps saying lines past the cap is stopped all the same: th
   await tab.close();
   await server.close();
 });
+
+test("a stopped command that traps the stop and ends with a code is still stopped: failed, with why", async () => {
+  const { server, tab } = await joined({ itemSeconds: 1.5 });
+
+  const trapped = await tab.run(board.api["mission.run"], {
+    input: { ...call, slug: "trap", command: "new", goal: "a goal" },
+  });
+  expect(trapped).toEqual({
+    kind: "failed",
+    why: "mission new went quiet for 1.5 s after: Setup (bun install): running",
+  });
+
+  await tab.close();
+  await server.close();
+});
