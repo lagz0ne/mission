@@ -1,4 +1,5 @@
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
+import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
@@ -180,7 +181,7 @@ export const missionPage = operation({
     const h = d.host.get(), t = d.text;
     const hit = /Mission page: `([^`\n]*)`/.exec(h.read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
     // a page in the checkout only: a path from the root of it, none that leaves it (the handoff file is a lead's text)
-    const raw = hit?.[1] ?? "", inside = raw !== "" && !raw.startsWith("/") && !raw.split("/").includes("..");
+    const raw = hit?.[1] ?? "", norm = posix.normalize(raw), inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
     const path = inside ? raw : "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
     const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
     // the list items at the start of a line (- * 1. 1)), none in a fenced block

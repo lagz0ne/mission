@@ -62,6 +62,10 @@ test("a claim in its own mission works; another mission's ledger is refused at t
   expect(who.stdout).toContain("demo/one");
   expect(who.stdout).toContain("remote-@hostb");
   expect(who.stdout).toContain("live");
+  const whoLead = spawnSync(process.execPath, [main, "who", "@paseo-remote-@hostb"], { env, cwd: proj, encoding: "utf8" });
+  expect(whoLead.stdout).toContain("live (the lead of demo/one, on another host)");
+  const gone = spawnSync(process.execPath, [main, "who", "@paseo-remote-@hostx"], { env, cwd: proj, encoding: "utf8" });
+  expect(gone.stdout).toContain("are free");
 }, 60_000);
 
 test("the two words of a remote lead name no mission without its token", () => {

@@ -532,7 +532,8 @@ export const dirtyOf = operation({
   run: (d, { input }: Operation.Ctx<{ m: Mission; ids: string[] }>): string[] => {
     const { m, ids } = input, t = d.text, h = d.host.get(), f = d.lfile.run({ input: m });
     if (m.dir === "" || !h.exists(`${m.dir}/.git`) || !d.hasData.run({ input: f })) return [];
-    const bys = [...new Set(d.readLedger.run({ input: f }).map((l) => (typeof l.by === "string" && l.by.startsWith("paseo-") ? l.by.slice(6) : "")).filter((x) => x !== ""))].sort();
+    // a lead on another host (paseo-<id7>@<host>) has no agent file here, and its edits are in its own checkout
+    const bys = [...new Set(d.readLedger.run({ input: f }).map((l) => (typeof l.by === "string" && l.by.startsWith("paseo-") && !l.by.includes("@") ? l.by.slice(6) : "")).filter((x) => x !== ""))].sort();
     const ed: string[] = [], root = `${d.cfg.claudeHome}/projects`;
     for (const id of [...ids, ...bys]) {
       const recs = d.agentRecords.run({ input: { id, exact: false } });
