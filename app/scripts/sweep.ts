@@ -19,7 +19,7 @@
 import { mkdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
-import { chromium, devices, type BrowserContext, type Page } from "playwright";
+import { chromium, devices, type BrowserContext, type CDPSession, type Page } from "playwright";
 import { z } from "zod";
 
 const flag = (name: string, fallback: string) => {
@@ -1615,7 +1615,164 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   return { build, steps, sent: Object.fromEntries(sent) };
 };
 
+/**
+ * The soak's tour: up to ten chats, mission chats first and the agents' chats after, with /m/mission/app last when it is
+ * there; each opened in the app (its router, as a click would, not a new load) and read for 30 s. Read only.
+ */
+const tour = async (
+  page: Page,
+  visits: { path: string; s: number; shown: string; rows: number }[],
+  began: number,
+  sample: () => Promise<void>,
+) => {
+  await page.waitForSelector("li > a[href^='/agents/']", { timeout: 30000 }).catch(() => undefined);
+  const found = z
+    .array(z.string())
+    .parse(
+      await page.evaluate(
+        "[...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') || '').filter((h) => /^\\/(m\\/[^/]+\\/[^/]+|agents\\/(?!archived)[^/]+)$/.test(h))",
+      ),
+    );
+  const unique = [...new Set(found)].filter((one) => one !== "/m/mission/app");
+  const chosen = [
+    ...unique.filter((one) => one.startsWith("/m/")).slice(0, 4),
+    ...unique.filter((one) => one.startsWith("/agents/")),
+  ].slice(0, 9);
+  const paths = [...chosen, "/m/mission/app"];
+
+  for (const path of paths) {
+    await page.evaluate(
+      "((to) => { history.pushState({ __TSR_index: ((history.state && history.state.__TSR_index) || 0) + 1 }, '', to); dispatchEvent(new PopStateEvent('popstate', { state: history.state })); })(" +
+        JSON.stringify(path) +
+        ")",
+    );
+    await page.waitForTimeout(30000);
+    await sample();
+    const seen = z
+      .object({ shown: z.string(), rows: z.number() })
+      .parse(
+        await page.evaluate(
+          "({ shown: location.pathname, rows: document.querySelectorAll('[data-scroller] [data-at]').length })",
+        ),
+      );
+    visits.push({ path, s: Math.round((Date.now() - began) / 1000), ...seen });
+  }
+};
+
+/**
+ * The live link's frames, as the soak hears them: how many since the last `taken()`, and each agent named in them with
+ * the seconds it was heard at.
+ */
+const heard = (cdp: CDPSession, began: number) => {
+  let frames = 0;
+  const agentsHeard: Record<string, number[]> = {};
+  cdp.on("Network.webSocketFrameReceived", (said: { response: { payloadData: string } }) => {
+    frames++;
+    const s = Math.round((Date.now() - began) / 1000);
+    for (const one of said.response.payloadData.matchAll(/"agentId":"([^"]+)"/g)) {
+      const id = one[1] ?? "";
+      const times = (agentsHeard[id] ??= []);
+      if (times.at(-1) !== s) times.push(s);
+    }
+  });
+
+  const taken = () => {
+    const count = frames;
+    frames = 0;
+    return count;
+  };
+  return { taken, agentsHeard };
+};
+
+/**
+ * A soak (--soak "/m/mission/app=20,/settings=10"): each path opened at the human's desktop size and left alone for its
+ * minutes, every 30 s the page's metrics (CDP Performance) and the chat's rows and elements; a heap snapshot (after a
+ * collection) at minute 2, half way and at the end, for the three-snapshot technique. Read only, as the sweep.
+ */
+const soak = async (context: BrowserContext, path: string, minutes: number, name: string) => {
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  await cdp.send("Network.enable");
+  const began = Date.now();
+  const series: Record<string, number>[] = [];
+  const snaps: string[] = [];
+  // a tour ("tour=10"): ten chats one after another, 30 s each, then the minutes on the last
+  const touring = path === "tour";
+  const { total, start } = touring
+    ? { total: minutes + 5, start: "/agents" }
+    : { total: minutes, start: path };
+  const at = [2, total / 2, total].map((one) => one * 60000);
+  const visits: { path: string; s: number; shown: string; rows: number }[] = [];
+  const { taken, agentsHeard } = heard(cdp, began);
+
+  const sample = async () => {
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    const kept = new Set([
+      "JSHeapUsedSize",
+      "JSHeapTotalSize",
+      "Nodes",
+      "JSEventListeners",
+      "Documents",
+      "Frames",
+      "LayoutObjects",
+    ]);
+    const counts = z
+      .object({ rows: z.number(), elements: z.number() })
+      .parse(
+        await page.evaluate(
+          "(() => { const s = document.querySelector('[data-scroller]'); return { rows: s ? s.querySelectorAll('[data-at]').length : 0, elements: s ? s.getElementsByTagName('*').length : 0 }; })()",
+        ),
+      );
+    series.push({
+      s: Math.round((Date.now() - began) / 1000),
+      frames: taken(),
+      ...Object.fromEntries(
+        metrics.filter((one) => kept.has(one.name)).map((one) => [one.name, one.value]),
+      ),
+      ...counts,
+    });
+  };
+
+  const snapshot = async () => {
+    const file = out + "/" + name + "-" + (snaps.length + 1) + ".heapsnapshot";
+    const writer = Bun.file(file).writer();
+    const chunk = (said: { chunk: string }) => void writer.write(said.chunk);
+    cdp.on("HeapProfiler.addHeapSnapshotChunk", chunk);
+
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+
+    cdp.off("HeapProfiler.addHeapSnapshotChunk", chunk);
+    await writer.end();
+    snaps.push(file);
+    console.error(name, "snapshot", snaps.length, "at", Math.round((Date.now() - began) / 1000));
+  };
+
+  await page.goto(app + start, { waitUntil: "load", timeout: 30000 });
+  if (touring) await tour(page, visits, began, sample);
+
+  while (Date.now() - began < total * 60000) {
+    await sample();
+    const due = snaps.length < at.length && Date.now() - began >= (at[snaps.length] ?? 0) - 15000;
+    if (due) await snapshot();
+    await page.waitForTimeout(30000);
+  }
+
+  await sample();
+  if (snaps.length < at.length) await snapshot();
+  await Bun.write(
+    out + "/" + name + "-series.json",
+    JSON.stringify({ series, visits, agentsHeard }, null, 1),
+  );
+  await page.close();
+  return { path, minutes, samples: series.length, snaps, visits };
+};
+
 const report: {
+  /** A soak's paths, each sampled; none in a sweep. */
+  soaks?: Awaited<ReturnType<typeof soak>>[];
   at: string;
   base: string;
   /** The live build, from the page's mission-build stamp. */
@@ -1638,9 +1795,37 @@ const report: {
 
 const browser = await chromium.launch();
 
+/** The soak's paths and minutes, from --soak "/path=minutes,…"; none: the sweep runs. */
+const soaks = flag("soak", "")
+  .split(",")
+  .filter(Boolean)
+  .map((one) => {
+    const [path = "/", minutes = "10"] = one.split("=");
+    return { path, minutes: Number(minutes) };
+  });
+
 // whatever throws: the browser shuts, the relay stops and the report is written
 try {
+  // a soak: each path in its own context at once, at the human's window (1248 x 708)
+  report.soaks = await Promise.all(
+    soaks.map(async (one, at) => {
+      const context = await browser.newContext({ viewport: { width: 1248, height: 708 } });
+      if (proxy) {
+        await context.addCookies([
+          { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
+        ]);
+      }
+
+      try {
+        return await soak(context, one.path, one.minutes, "soak" + (at + 1));
+      } finally {
+        await context.close().catch(() => undefined);
+      }
+    }),
+  );
+
   for (const view of ["phone", "desktop"] as const) {
+    if (soaks.length) break;
     if (only && only !== view) continue;
 
     const context = await browser.newContext(viewports[view]);
