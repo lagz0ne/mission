@@ -421,8 +421,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 ## In flight
 In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (bugee runs 13 and 14: /workspaces
 desktop CLS 0.042/0.037, /agents phone 0.028, files Back 0.010), test-load (newest, row-menu x2, stream-shift wait
-on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). both-daemons follow-up: make
-`otherAt` match embed's `running()`. (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
+on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). (beside-match, 66b4b96: `otherAt` as embed's `running()`; one
+difference kept: with "own", the app reads PASEO_HOME before the config's paseoHome, embed does not.) (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
 `/agents/{agent}`; the routes table is first-fit by table order.)
 Heartbeats and crons: none; this lead relies on none.
 
