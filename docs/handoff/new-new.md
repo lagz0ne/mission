@@ -33,8 +33,11 @@ long run, and if it works in its own worktree (the default) or in the main check
 
 ## Traps
 - offload installs only the root bun.lock: app runs need `cd app && bun install --frozen-lockfile`.
-- No `--host` pin (work/perf 12-15 06:15). Precheck `tinker check --no-tests` (with `tinker graph --write`) first.
+- A full app `tinker check` only with `offload --host vibea2` (work/perf 12-15 ~07:30: 8.5-10 GB on vibea stalls the
+  live apps). Plain test runs and the precheck `tinker check --no-tests` (with `tinker graph --write`) stay unpinned.
 - App style (`vp check`) fails on clean main too (71 files on offload): not a signal for a change.
+- No wide `find` over /home/rocky or ~/.paseo/worktrees (work/perf 12-15 08:00: it stalls the live apps); use
+  known paths, ask work/perf first for a wide search.
 - Run `mission who` on every file before editing it (cmds/mission.ts is mission/embed's).
 - The check script: ~/work/tmp/2026-12-15-new-new-run/app-checks.sh (resumable; delete a .done file to rerun a step).
 
