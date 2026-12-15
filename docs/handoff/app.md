@@ -419,8 +419,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (bugee runs 13 and 14: /workspaces
-desktop CLS 0.042/0.037, /agents phone 0.028, files Back 0.010), test-load (newest, row-menu x2, stream-shift wait
+In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (066da33 holds the /agents order; left: an agent
+arriving or leaving moves rows, run 1 0.093; /workspaces, files Back: 0 now; probes in the work folder), test-load (newest, row-menu x2, stream-shift wait
 on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). (beside-match, 66b4b96: `otherAt` as embed's `running()`; one
 difference kept: with "own", the app reads PASEO_HOME before the config's paseoHome, embed does not.) (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
 `/agents/{agent}`; the routes table is first-fit by table order.)
