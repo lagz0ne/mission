@@ -108,6 +108,9 @@ export default defineConfig({
   },
   test: {
     root: at("."),
+    // files at once sized to the run's CPU share, not to the box (offload sets OFFLOAD_CPUS; work/perf, 12-15). One value
+    // for both projects: Vitest refuses projects of one group order with different maxWorkers.
+    maxWorkers: Number(process.env.OFFLOAD_CPUS) || undefined,
     projects: [
       {
         // The server half and the scripts, on the Bun runtime (`bun --bun vp test`).
@@ -142,8 +145,6 @@ export default defineConfig({
           // a test's first lazy chunk is transformed on demand: under a full check on a shared box that alone passed 15 s
           // (slash, stream-shift, 12-15; 1 s and 13 s alone)
           testTimeout: 45_000,
-          // files at once sized to the run's CPU share, not to the box (offload sets OFFLOAD_CPUS; work/perf, 12-15)
-          maxWorkers: Number(process.env.OFFLOAD_CPUS) || undefined,
           browser: {
             enabled: true,
             headless: true,
