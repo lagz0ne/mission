@@ -28,7 +28,7 @@ if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); pro
 if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
 mkdirSync(fakeHome, { recursive: true });
 writeFileSync(cfg, JSON.stringify({ projects: {}, ledgerDir: join(base, "ledgers"), daemon: "own" }));
-const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server } });
+const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" } });
 const paseoStart = (home: string) => spawnSync("paseo", ["daemon", "start", "--home", home], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, PASEO_NODE_ENV: "development" } });
 const say = (s: string): string => s.split(base).join("<probe>");
 let bad = 0;
