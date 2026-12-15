@@ -148,15 +148,13 @@ function shifts() {
  */
 async function scrollUpAndDown(width: number, height: number, scale: number) {
   await browser.viewport(width, height);
-  // the sweep's phone draws three device pixels to a CSS pixel: the scroll lands on parts of a pixel
-  await cdp().send("Emulation.setDeviceMetricsOverride", {
-    width: 0,
-    height: 0,
-    deviceScaleFactor: scale,
-    mobile: false,
-  });
+  // The sweep's phone draws three device pixels to a CSS pixel (its desktop two). Playwright's viewport is this same
+  // override with a scale of 1: the page keeps its size, only the scale changes, and it goes back to Playwright's after
+  // (a clear, or a size of 0, would drop the page to the window's size; the full check saw rows leave the view).
+  const metrics = { width, height, mobile: false };
+  await cdp().send("Emulation.setDeviceMetricsOverride", { ...metrics, deviceScaleFactor: scale });
   onTestFinished(async () => {
-    await cdp().send("Emulation.clearDeviceMetricsOverride", {});
+    await cdp().send("Emulation.setDeviceMetricsOverride", { ...metrics, deviceScaleFactor: 1 });
   });
 
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -254,7 +252,7 @@ test("a picture stands at its own size from its first draw: a small one small, a
 
   // the reply comes into the chat: the pictures' sizes are read, and each box takes its size
   const first = await pictures(text);
-  await expect.poll(() => first.boxes().map((one) => one.height)).not.toContain(384);
+  await expect.poll(() => first.boxes().map((one) => one.height)).not.toContain(386);
   await first.end();
 
   // the reply drawn again: each picture that loaded stands at its size before it loads, in its 1px border, and its
