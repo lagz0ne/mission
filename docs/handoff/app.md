@@ -460,3 +460,5 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 2. Run `mission ledger mission/app --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
 4. In `app/`: `bun run check:plain` must print `tinker check: OK`; run heavy checks on the job runner.
+5. After each ship (the human's choice, 12-15): send mission/bugee the live sha and what it touched; bugee sweeps
+   live, read-only, and sends back what lands in this mission's files.
