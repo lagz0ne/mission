@@ -56,10 +56,21 @@ own; the human picks; then plan the build.
   when mission-app starts: restart mission-app (its user service) after `mission daemon start`.
   No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
+## Done today (12-15)
+- b-move (d8be879): moving a mission is park and start (the human, 12-15): the lead parks (handoff, streams logged),
+  `mission retire`, then `mission start` with daemon: own; the next generation runs on Mission's daemon and reads the
+  handoff. No Mission code: `bun run build`, then `bun scripts/restart-smoke.ts` (two scratch daemons, real haiku
+  leads, the shell's Claude login carried; a worktree mission too). Ship a worktree before parking: retire keeps an
+  unshipped one and start then takes its workspace back on the live daemon. Moving the live session (Paseo
+  resumeAgent) was a dead end: a resumed agent lands in no workspace in Paseo 0.21.0.
+- r-compact (9915f73): docs/research/compact.md. The human (ask-compact): yes, provider based; Codex shorter.
+- b-tinker48 (54cda6a): the root on Tinker 0.48; G1 closed (lagz0ne/tinkered#134).
+- draft-hosts (7d0def0): docs/missions/hosts.md, Mission across machines, a draft for the human.
+
 ## In flight
-- b-move: move one lead to the other daemon: archive it on the source, then the client's resumeAgent on the target from
-  its Claude session (same HOME) with Mission's rules (systemPrompt, mcpServers), folder and labels. New files
-  src/mission/move.ts, test/move.test.ts; no command name until ask-move-name.
+- b-compact: idle compaction per provider in Mission's plugin (server/compact.ts, server/plugin.ts): a live /compact
+  probe on a scratch daemon, then the watcher (Claude 50 min / 200k tokens, Codex 25 min, unmeasured), leads only,
+  once per idle gap.
 
 - b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
 - **The human, 2026-12-14 (ask-parity): "carry over all, relay included".** b-parity (418a2d7): each `mission daemon
@@ -71,7 +82,7 @@ own; the human picks; then plan the build.
 ## Next steps
 1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
    with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
-2. ask-move (after b-move): the go. Steps: `npm install --prefix ~/.local/share/mission-daemon/server
+2. ask-move: the go (asked 12-15). Steps: `npm install --prefix ~/.local/share/mission-daemon/server
    @getpaseo/server@0.21.0`, `dist/mission daemon start` (real HOME), `MISSION_DAEMON=own MISSION_SELF=<bin>
    dist/mission new <project>/<slug> "..."`, the human pairs the Paseo app; check genui, Paseo tools, mission tools,
    hooks in that lead; restart mission-app; then move missions one by one. With b-both the daemon word only picks
@@ -80,7 +91,9 @@ own; the human picks; then plan the build.
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- ask-move-name: the name of the move. Pick: `mission daemon move <key>` (inside the approved mission daemon command).
+- ask-move: the go (install the server and the new bin with a backup, mission daemon start, restart mission-app, pair
+  the app, daemon: own, then park and start each mission as it parks). Pick: yes.
+- ask-hosts-page: docs/missions/hosts.md as written. Pick: yes, started after the migration.
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
