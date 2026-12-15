@@ -8,6 +8,7 @@ import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
 import { text } from "./text.ts";
+import type { CheckRun } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -24,7 +25,7 @@ export const append = operation({
 export const runCheck = operation({
   label: "ledger.runCheck",
   depends: { cfg, host: host.required },
-  run: ({ cfg, host }, { input }: { input: { m: Mission; cmd: string; pk: Proof } }): Promise<{ rc: number; out: string }> => {
+  run: ({ cfg, host }, { input }: { input: { m: Mission; cmd: string; pk: Proof } }): Promise<CheckRun> => {
     const h = host.get(), secs = input.pk === "behavior" ? cfg.checkTimeoutRun : cfg.checkTimeout;
     return h.checkOf ? h.checkOf(`${input.m.p}/${input.m.s}`, input.m.dir, input.cmd, secs) : h.check(input.m.dir, input.cmd, secs);
   },
@@ -35,13 +36,15 @@ export const runCheck = operation({
 export const addResult = operation({
   label: "ledger.addResult",
   depends: { cfg, host: host.required, text, actor, lfile, append, landed },
-  run: async ({ cfg, host, text: t, actor, lfile, append, landed }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: { rc: number; out: string } }>): Promise<string> => {
+  run: async ({ cfg, host, text: t, actor, lfile, append, landed }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: CheckRun }>): Promise<string> => {
     const { m, r } = input;
     let ev = t.last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
     if (ev.startsWith("~")) ev = cfg.home + ev.slice(1);
     if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
-    // the hash of the bytes of the file (a screenshot is no text), as sha256sum gives it
-    const sha = ev !== "" ? host.get().sha256(ev)?.slice(0, 16) ?? "" : "";
+    // the hash of the bytes of the file (a screenshot is no text), as sha256sum gives it; a check that ran on another host
+    // names a file there: where, and the hash taken there
+    let sha = ev !== "" ? host.get().sha256(ev)?.slice(0, 16) ?? "" : "";
+    if (r.evidence) { ev = r.evidence.path; sha = r.evidence.sha256?.slice(0, 16) ?? ""; }
     const why = r.rc === 0 && m.wt ? await landed.notLanded(m.wt, input.cmd, ev) : "";
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
@@ -95,7 +98,7 @@ export const ladd = operation({
     const f = d.lfile.run({ input: m });
     if (leg !== "" && !d.legs.run({ input: d.readLedger.run({ input: f }) }).some((l) => l.leg === leg)) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
     d.scope.run({ input: m });
-    let cur = "", pk: Proof | "" = "", base = "";
+    let cur = "", pk: Proof | "" = "", base = "", offline = "";
     if (stream === "-") {
       if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
     } else {
@@ -107,23 +110,25 @@ export const ladd = operation({
         pk = d.pkind.run({ input: chk });
         if (pk === "todo") base = "todo";
         else {
-          const rc = (await d.runCheck.run({ input: { m, cmd: chk, pk } })).rc;
-          base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
+          const r = await d.runCheck.run({ input: { m, cmd: chk, pk } }), rc = r.rc;
+          // not run (its host is offline): no baseline; the line says so
+          if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
           if (base === "ok" && bok === "") throw new Die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
         }
       }
     }
     d.append.run({ input: { file: f, line: {
       t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream, kind, text: txt, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
-      ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+      ...(base !== "" ? { proof: pk, baseline: base } : offline !== "" ? { proof: pk } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
     } } });
-    const tail = base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
+    const tail = offline !== "" ? ` (check: ${pk}, ${offline})` : base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
       : base === "timeout" ? ` (check: ${pk}, timed out now, so it is not sure it fails first)` : ` (check: ${pk}, fails first: yes)`;
     d.host.get().out(`ledger ${m.p}/${m.s}: ${kind} ${stream}${tail}\n`);
     if (kind === "close" && stream !== "-") {
       const run = chk !== "" ? chk : cur;
       if (run !== "" && !run.startsWith("tool:")) {
         const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, cmd: run, pk: k } });
+        if (r.notRun) { d.host.get().out(`check at close [${k}]: ${r.notRun}. No result is written: run it when the host is back (mission ledger ${m.p}/${m.s} --verify).\n`); return; }
         const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", r } });
         d.host.get().out(`check at close [${k}]: ${r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail"}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}\n`);
         if (nl !== "") d.host.get().out(nl + "\n");
@@ -155,6 +160,7 @@ export const cmdLedger = operation({
         const dwx = DW.test(x.stream), chk = dwx ? x.check : x.check.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
+        if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
         const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } }) : "";
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
         if (nl !== "") h.say(`    ${nl}`);

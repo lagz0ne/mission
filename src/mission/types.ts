@@ -34,6 +34,10 @@ export interface Config {
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
+/** A check's outcome. notRun: why it did not run (its host is offline): no result, neither ok nor fail. evidence: the
+ *  evidence file where the check ran, when that is another host: "<host>:<path>", and its sha256 taken there. */
+export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
+
 export interface Host {
   /** the text of a file, or null when it cannot be read */
   read(path: string): string | null;
@@ -69,7 +73,7 @@ export interface Host {
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   /** the check of a stream of mission (<project>/<slug>): where its lead works. A lead on another host has it run there
    *  (server/remote-check.ts); else as check. None: check. */
-  checkOf?(mission: string, dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
+  checkOf?(mission: string, dir: string, cmd: string, seconds: string): Promise<CheckRun>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;

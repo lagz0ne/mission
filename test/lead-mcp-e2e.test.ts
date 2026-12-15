@@ -71,18 +71,18 @@ test("a claim in its own mission works; another mission's ledger is refused at t
 test("a remote lead's check never runs on this machine: it goes to the lead's host (none here, so it fails)", async () => {
   const mark = join(d, "ran-here");
   const o = await call("open", { mission: "demo/one", stream: "s9", text: "a slice with a check", check: `touch ${mark}` });
-  expect(o).toEqual({ text: "ledger demo/one: open s9 (check: proxy, fails first: yes)", isError: false });
-  expect((await call("close", { mission: "demo/one", stream: "s9", text: "done" })).isError).toBe(false);
+  expect(o).toEqual({ text: "ledger demo/one: open s9 (check: proxy, host hostb offline, not run)", isError: false });
+  const c = await call("close", { mission: "demo/one", stream: "s9", text: "done" });
+  expect(c.text).toContain("host hostb offline, not run");
   expect(existsSync(mark)).toBe(false);
+  // nothing is not a pass, nor a fail: no result line
   const lines = readFileSync(join(ledgers, "demo", "one.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
-  const res = lines.filter((l) => l.stream === "s9" && l.kind === "result").pop();
-  expect(res?.rc).toBe(127);
-  expect(String(res?.out)).toContain("the check runs on the lead's host, out of reach");
+  expect(lines.filter((l) => l.stream === "s9" && l.kind === "result")).toEqual([]);
   // a check of that mission run from this machine (the human verifying) goes to the lead's host too
   const mark2 = join(d, "ran-here-2");
   expect((await call("open", { mission: "demo/one", stream: "s10", text: "another", check: `touch ${mark2}` })).isError).toBe(false);
   const v = spawnSync(process.execPath, [main, "ledger", "demo/one", "--verify"], { env, cwd: proj, encoding: "utf8" });
-  expect(v.stdout + v.stderr).toContain("s10");
+  expect(v.stdout).toContain("s10: host hostb offline, not run [proxy]");
   expect(existsSync(mark2)).toBe(false);
 }, 60_000);
 
