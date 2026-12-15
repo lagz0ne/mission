@@ -22,7 +22,7 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   server/remote-check.ts): a Paseo terminal in the lead's cwd through Mission's daemon (hostLink), a mark per run. An
   unreachable host is "not run" (no result); evidence reads <host>:<path> with the sha256 from there. The probe has a
   step for it; test/remote-ledger.test.ts covers the ledger. Token store: server/lead-tokens.ts. Gaps on the leg.
-- b-start (built; ships after its full check): `mission start <p/s> --host <name>` makes the worktree of that host's clone
+- b-start (on main at 3bb964c): `mission start <p/s> --host <name>` makes the worktree of that host's clone
   and the lead there (src/mission/lead-cmds.ts hostStart, server/host-start.ts). The config needs, per host:
   `hosts.<name> = {ssh, serverId, port, projects: {<project>: "<clone path there>"}}`; `mission lead-mcp` must run here.
   The note "host: <name> (...; gen N)" sends the next start there; `--host here` comes back. A lead token blocks start
