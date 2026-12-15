@@ -11,9 +11,8 @@ import type { Link } from "@/paseo/bridge.server";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
-import { fakeLink, joined } from "./paseo-side";
-
 import { click, leg, mission, openMission } from "./mission-screen";
+import { fakeLink, joined } from "./paseo-side";
 
 // b-foot-line (sweep run 19, a phone at 414x896): over the composer of a mission's chat, "ask-proof waits on you ·
 // Answer" and "› 4 sub-agents done" were drawn on top of each other. The working line floats from the composer over
@@ -46,9 +45,12 @@ test("an ask and finished sub-agents over the composer: each its own line, neith
     subagents: [done("d1", 11), done("d2", 12), done("d3", 13), done("d4", 14)],
   });
   await expect
-    .poll(() => element.querySelector("[data-chat-pane] [data-work-line] [data-subagents] summary"), {
-      timeout: 10_000,
-    })
+    .poll(
+      () => element.querySelector("[data-chat-pane] [data-work-line] [data-subagents] summary"),
+      {
+        timeout: 10_000,
+      },
+    )
     .not.toBeNull();
   const ask = element.querySelector("[data-chat-pane] [data-ask='ask-proof'] summary");
   const work = element.querySelector("[data-chat-pane] [data-work-line]");
@@ -190,30 +192,51 @@ function under(line: Element, column: Element) {
 test("no ask: the working line never shows the chat's text through it, at the chat's foot or scrolled up", async () => {
   await browser.viewport(414, 896);
   const { host, end } = await longChat();
-  await expect.poll(() => host.querySelector("[data-work-line] [data-subagents] summary")?.textContent, {
-    timeout: 10_000,
-  }).toBe("3 sub-agents done");
+  await expect
+    .poll(() => host.querySelector("[data-work-line] [data-subagents] summary")?.textContent, {
+      timeout: 10_000,
+    })
+    .toBe("3 sub-agents done");
   await expect.poll(() => host.textContent).toContain("Line 12.");
   const line = host.querySelector("[data-work-line]");
   const column = host.querySelector("[data-chat-column]");
   const scroller = host.querySelector("[data-scroller]");
   if (!line || !column || !(scroller instanceof HTMLElement)) throw new Error("no chat or line");
-  const last = [...column.querySelectorAll("p")].findLast((one) => one.textContent?.startsWith("Line 12."));
+  const last = [...column.querySelectorAll("p")].findLast((one) =>
+    one.textContent?.startsWith("Line 12."),
+  );
   if (!last) throw new Error("no last line of text");
 
-  // at the foot: the last row's text lies wholly over the line
-  expect(box(line).top).toBeGreaterThanOrEqual(box(last).bottom);
+  // at the foot: the last row, its whole box (a bordered card's border too), lies wholly over the line
+  const row = last.closest("[data-chat-column] > *");
+  if (!row) throw new Error("no last row");
+  expect(box(line).top).toBeGreaterThanOrEqual(box(row).bottom);
   // the line is what a tap at its middle lands on, and across the chat's width nothing of the chat is under it
   const middle = box(line);
   const hit = document.elementFromPoint(middle.left + 20, middle.top + middle.height / 2);
-  expect(hit && line.contains(hit)).toBe(true);
+  expect(line.contains(hit)).toBe(true);
   expect(under(line, column)).toEqual([]);
 
   // scrolled up, as the sweep's screen was: the chat's text passes under the line, and does not show through it
   scroller.scrollBy(0, -150);
   await new Promise((done) => requestAnimationFrame(done));
   expect(under(line, column)).toEqual([]);
-  expect(getComputedStyle(line).backgroundColor).toBe(getComputedStyle(document.body).backgroundColor);
+  expect(getComputedStyle(line).backgroundColor).toBe(
+    getComputedStyle(document.body).backgroundColor,
+  );
+
+  // scrolled up a screen and more: "Go to the newest" shows, clear of the line, and a tap at it lands on it
+  scroller.scrollBy(0, -2 * scroller.clientHeight);
+  const newest = host.querySelector("[aria-label='Go to the newest']");
+  if (!(newest instanceof HTMLElement)) throw new Error("no Go to the newest");
+  await expect.poll(() => newest.checkVisibility()).toBe(true);
+  const button = box(newest);
+  expect(button.bottom).toBeLessThanOrEqual(box(line).top);
+  const tapped = document.elementFromPoint(
+    button.left + button.width / 2,
+    button.top + button.height / 2,
+  );
+  expect(newest.contains(tapped)).toBe(true);
 
   await end();
 });
