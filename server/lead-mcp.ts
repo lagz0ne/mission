@@ -4,8 +4,9 @@
 // caller, says who asks: its mission, its agent id and the host it runs on. The tools and their text are those of
 // mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. A check would
 // run on this machine, so a call that runs one is refused until checks run on the lead's host (leg b-checks).
+// The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 
@@ -16,8 +17,9 @@ import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 /** What a token names. at: when it was made. */
 export interface Lead { mission: string; agentId: string; serverId: string; at: string }
 export interface Tokens {
-  /** a new token for this lead: it is given once; the file keeps only its hash */
-  mint(lead: Omit<Lead, "at">, now?: Date): string;
+  /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
+   *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
+  mint(lead: Omit<Lead, "at">, opts?: { now?: Date; taken?: string[] }): string;
   find(token: string): Lead | null;
   /** the tokens of the leads that match go; gives how many */
   revoke(match: (l: Lead) => boolean): number;
@@ -35,6 +37,19 @@ export function tokenStore(file: string): Tokens {
       return leads !== null && typeof leads === "object" ? (leads as Record<string, Lead>) : {};
     } catch { return {}; }
   };
+  /** one change of the file at a time, across processes: a folder is the lock; one older than a minute was left behind */
+  const locked = <T>(f: () => T): T => {
+    const d = `${file}.lock`;
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    for (let i = 0; ; i++) {
+      try { mkdirSync(d); break; } catch {
+        try { if (Date.now() - statSync(d).mtimeMs > 60_000) { rmdirSync(d); continue; } } catch { continue; }
+        if (i > 200) throw new Error(`the token file is locked: ${d}`);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    }
+    try { return f(); } finally { try { rmdirSync(d); } catch { /* gone */ } }
+  };
   const save = (leads: Record<string, Lead>): void => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -42,33 +57,48 @@ export function tokenStore(file: string): Tokens {
     renameSync(tmp, file);
   };
   return {
-    mint: (lead, now = new Date()) => {
-      const token = randomBytes(32).toString("base64url"), leads = read();
-      leads[hash(token)] = { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, at: now.toISOString() };
-      save(leads);
+    mint: (lead, opts = {}) => {
+      if (!MISSION.test(lead.mission) || lead.agentId === "" || lead.serverId === "") throw new Error("a lead token needs a mission <project>/<slug>, an agent id and a host");
+      const clash = (opts.taken ?? []).find((id) => id.slice(0, 7) === lead.agentId.slice(0, 7));
+      if (clash !== undefined) throw new Error(`the agent id ${lead.agentId} is, or reads in a ledger as, an agent of this machine (${clash.slice(0, 7)})`);
+      const token = randomBytes(32).toString("base64url");
+      locked(() => {
+        const leads = read();
+        leads[hash(token)] = { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, at: (opts.now ?? new Date()).toISOString() };
+        save(leads);
+      });
       return token;
     },
     find: (token) => (token === "" ? null : read()[hash(token)] ?? null),
-    revoke: (match) => {
+    revoke: (match) => locked(() => {
       const leads = read();
       let n = 0;
       for (const [k, l] of Object.entries(leads)) if (match(l)) { delete leads[k]; n++; }
       if (n > 0) save(leads);
       return n;
-    },
+    }),
   };
 }
 
-/** Why this lead may not make this call, or "". checks: "refuse" until a check runs on the lead's host. */
-export function refusal(lead: Lead, m: Msg, checks: "refuse" | "host"): string {
+/** A mission as a lead names it: <project>/<slug>, no path in it. */
+const MISSION = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+/** The lines of the mission note that the tool itself writes and reads back (src/mission/ctx.ts worktreeOf, worktreeMade,
+ *  checkoutOf): a remote lead may not write them, or it would choose the folder where this machine runs git. */
+const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:)/i;
+
+/** Why this lead may not make this call, or "". A check runs on this machine, so every call that runs one is refused
+ *  until checks run on the lead's host (leg b-checks). */
+export function refusal(lead: Lead, m: Msg): string {
   if (m.method !== "tools/call") return "";
   const name = m.params?.name, raw = m.params?.arguments;
   const a: Record<string, unknown> = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const t = TOOLS.find((x) => x.name === name);
   if (!t) return "";
+  if ("mission" in a && (typeof a.mission !== "string" || !MISSION.test(a.mission))) return "mission: a mission is <project>/<slug>, letters, digits, . _ -";
   if (t.writes && t.name !== "send" && a.mission !== lead.mission) return `mission: a lead on host ${lead.serverId} writes only its own mission, ${lead.mission}`;
+  if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return "mission: worktree, checkout and run lines of the mission note are the tool's own";
   const runsCheck = (t.name === "open" && typeof a.check === "string" && a.check !== "") || t.name === "close";
-  if (runsCheck && checks === "refuse") return "mission: a check of a lead on another host runs on that host, and that is not built yet (leg b-checks): open the stream without a check, and close it later";
+  if (runsCheck) return "mission: a check of a lead on another host runs on that host, and that is not built yet (leg b-checks): open the stream without a check, and close it later";
   return "";
 }
 
@@ -77,7 +107,6 @@ export interface LeadMcpOptions {
   tokens: Tokens;
   /** 0: any free port */
   port?: number;
-  checks?: "refuse" | "host";
   /** for the tests: a scope of mcpTool with its runner swapped */
   scope?: Scope;
 }
@@ -85,11 +114,21 @@ export interface LeadMcp { port: number; close(): Promise<void> }
 
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const MAX_BODY = 1 << 20;
+const MAX_BATCH = 16;
 
 /** Serves until close. */
 export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
+  // the runner runs this program again with the lead's words: it must be the mission program, not a host of this module
+  const self = process.argv[1] ?? "";
+  if (!o.scope && !(self.startsWith("/$bunfs/") || /\/cmds\/mission\.ts$/.test(self))) throw new Error("serve the lead MCP from the mission program (mission ...), not from another program");
   const scope = o.scope ?? (await createScope({ capsules: [mcpTool] }).ready);
-  const checks = o.checks ?? "refuse";
+  /** each lead's calls, one at a time, in the order they came (as mission mcp on stdio) */
+  const chains = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(who: string, f: () => Promise<T>): Promise<T> => {
+    const next = (chains.get(who) ?? Promise.resolve()).then(f, f);
+    chains.set(who, next.then(() => {}, () => {}));
+    return next;
+  };
   /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
   const running = new Map<string, AbortController>();
   const answer = async (lead: Lead, who: string, m: unknown): Promise<object | null> => {
@@ -104,13 +143,14 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       }
       return null;
     }
-    const no = refusal(lead, x, checks);
+    const no = refusal(lead, x);
     if (no !== "") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no }], isError: true } };
     const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
+    if (running.has(key)) return { jsonrpc: "2.0", id: x.id, error: { code: -32600, message: `id ${JSON.stringify(x.id)} is pending already` } };
     running.set(key, stop);
     try {
       // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
-      return await scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } });
+      return await inTurn(who, () => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } })));
     } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {
@@ -144,7 +184,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       try { m = JSON.parse(text); } catch { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); return; }
       if (Array.isArray(m)) {
         // a batch is 2025-03-26 only; from 2025-06-18 one message is one POST
-        if (version !== "2025-03-26" || m.length === 0) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : `no batch in ${version}` } }); return; }
+        if (version !== "2025-03-26" || m.length === 0 || m.length > MAX_BATCH) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : m.length > MAX_BATCH ? `at most ${MAX_BATCH} in a batch` : `no batch in ${version}` } }); return; }
         const got = (await Promise.all(m.map((x) => answer(lead, who, x)))).filter((a) => a !== null);
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;

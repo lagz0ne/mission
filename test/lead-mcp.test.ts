@@ -75,6 +75,14 @@ describe("the runner of mission mcp (cmds/mcp.ts), as mission/embed asked", () =
   });
 });
 
+describe("the token store", () => {
+  test("a mint is refused for an id of this machine (or its first 7 signs), an empty id, or a mission that is a path", () => {
+    expect(() => tokens.mint({ mission: "proj/remote", agentId: "abcdef1-on-b", serverId: "srv_b" }, { taken: ["abcdef1999"] })).toThrow("an agent of this machine");
+    expect(() => tokens.mint({ mission: "proj/remote", agentId: "", serverId: "srv_b" })).toThrow("needs");
+    expect(() => tokens.mint({ mission: "proj/../x", agentId: "a1", serverId: "srv_b" })).toThrow("needs");
+  });
+});
+
 describe("what a lead may do", () => {
   test("initialize and tools/list as mission mcp gives them", async () => {
     const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json() as { result: { serverInfo: { name: string } } };
@@ -99,6 +107,14 @@ describe("what a lead may do", () => {
     }
     expect(ran).toEqual([]);
   });
+  test("a mission that is a path, or a tool line of the mission note, is refused", async () => {
+    ran.length = 0;
+    expect((await call("road", { mission: "proj/../../etc/x" })).result.content[0]?.text).toContain("a mission is <project>/<slug>");
+    for (const text of ["worktree: /some/dir on m-x", "worktree made: /d on b", "worktree gone: x", "checkout: main", "run: long"])
+      expect((await call("log", { mission: "proj/remote", stream: "-", text })).result.content[0]?.text).toContain("the tool's own");
+    expect(ran).toEqual([]);
+    expect((await call("log", { mission: "proj/remote", stream: "-", text: "a note about the worktree" })).result.isError).toBe(false);
+  });
   test("send goes to another lead; a read of another mission is fine", async () => {
     ran.length = 0;
     expect((await call("send", { mission: "proj/other", text: "hello" })).result.isError).toBe(false);
@@ -119,6 +135,7 @@ describe("what a lead may do", () => {
     expect(b.length).toBe(1);
     expect((await post([{ jsonrpc: "2.0", id: 1, method: "ping" }], { "mcp-protocol-version": "2025-06-18" })).status).toBe(400);
     expect((await post([])).status).toBe(400);
+    expect((await post(Array.from({ length: 17 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" })))).status).toBe(400);
     expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "1999-01-01" })).status).toBe(400);
     expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "2025-06-18" })).status).toBe(200);
   });
