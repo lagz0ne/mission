@@ -104,7 +104,9 @@ Generation 2 (12-15 evening, in its own worktree on the daemon):
   row moves), but three stand-ins were wrong: step lines and a closed Steps run held at 20 px draw 16; a call with a
   sub-agent card draws 56. Shipped 2d8c5fa..388b2da (live 2026.12.15-1943), test red first, two Fable reviews.
 - Run 32 on live 1943: all pass; Chrome CLS phone chat-scroll 0.14 (another chat, a row shrinking above the view) and
-  phone subagent-find 0.14: judge both with b-sweep-visible before calling them bugs.
+  phone subagent-find 0.14: judged with b-sweep-visible, no line a reader sees moves (run 34).
+- b-sweep-visible 6d14418..40688ac: the sweep's visibleMove per step (scrolledUpPx, pinnedPx, quiet frames),
+  measured after paint. Read it, not Chrome's CLS, for a chat step. Limits on leg b-sweep-visible-2.
 Open: b-sweep-visible (the sweep counts on-screen row moves, not only Chrome's CLS). b-feed-slow (Tinker keyed put is O(n^2); Duke picked a bulk setMany, ADR 0211, Core card core/set-many: on that
   release replace the loop of lines.set in feed.replace with one setMany(rows) and add a timing guard), b-feed-same
   (skip unchanged lines on a re-read: 21.5 to 0.7 ms; changes one test's meaning, needs a yes), b-row-remount (menu rows
