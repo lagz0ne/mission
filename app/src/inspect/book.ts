@@ -37,6 +37,7 @@ export const inspectBook = capsule({
       if (isEventFor(event, book)) return;
 
       const cell = event.load(book, meta);
+      // a write before this start hook (a capsule installed before it) still makes the book here
       const now: Book = cell.get() ?? { cells: new Map(), runs: [] };
       if (now.cells.size === 0 && now.runs.length === 0) cell.set(now);
       const label = event.target.label;
@@ -47,6 +48,7 @@ export const inspectBook = capsule({
       if (event.target.label?.startsWith("inspect.")) return event.next();
 
       const cell = event.load(book, meta);
+      // a run before this start hook (a capsule installed before it) still makes the book here
       const now: Book = cell.get() ?? { cells: new Map(), runs: [] };
       if (now.runs.length === 0) cell.set(now);
 
