@@ -43,7 +43,7 @@ const daemon: Daemon = {
 /** A row's facts, by its place in its project: a branch and lines; a long branch and five labels; labels; none at all. */
 const factsOf = (at: number) =>
   [
-    { branch: `leg-${at}`, diffStat: { additions: at, deletions: 1 } },
+    { branch: at === 0 ? "main" : `leg-${at}`, diffStat: { additions: at, deletions: 1 } },
     {
       branch: `feature/${at}-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it`,
       labels: ["ui", "review", "backend", "urgent", "later"],
@@ -84,6 +84,35 @@ const heightOf = (one: Element) =>
   Math.round(
     one.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(one).borderBottomWidth),
   );
+
+/**
+ * The branches on one line, as drawn: a long one beside five labels keeps six characters (`kept`), all of it in its
+ * tip, and the facts' tip names every label; a short one (main) is as wide as its name, its diff stat after it at the
+ * facts' gap (gap-x-2.5), counted from the end of its name, not of its box.
+ */
+function branchesOf(host: HTMLElement) {
+  const probe = document.createElement("span");
+  probe.className = "absolute font-mono text-xs";
+  probe.textContent = "000000";
+  host.append(probe);
+  const six = probe.getBoundingClientRect().width;
+  probe.remove();
+
+  const branch = host.querySelector("[data-space=w1] p span.font-mono") ?? host;
+  const short = host.querySelector("[data-space=w0] p span.font-mono") ?? host;
+  const text = document.createRange();
+  text.selectNodeContents(short);
+  const stat = short.nextElementSibling ?? host;
+  return {
+    six,
+    kept: branch.getBoundingClientRect().width >= six - 0.5,
+    gap: Math.round(stat.getBoundingClientRect().left - text.getBoundingClientRect().right),
+    tips: {
+      branch: branch.getAttribute("title"),
+      labels: branch.parentElement?.getAttribute("title"),
+    },
+  };
+}
 
 test.each([
   ["desktop", 1440, 900],
@@ -166,27 +195,14 @@ test.each([
     const drawn = heightOf(last);
     const after = off();
 
-    // a long branch beside five labels keeps six characters of it, all of it in its tip; the facts' tip names every label
-    const probe = document.createElement("span");
-    probe.className = "absolute font-mono text-xs";
-    probe.textContent = "000000";
-    host.append(probe);
-    const six = probe.getBoundingClientRect().width;
-    probe.remove();
-    const crowded = host.querySelector("[data-space=w1]");
-    const branch = crowded?.querySelector("p span.font-mono");
-    const kept = (branch?.getBoundingClientRect().width ?? 0) >= six - 0.5;
-    const tips = {
-      branch: branch?.getAttribute("title"),
-      labels: branch?.parentElement?.getAttribute("title"),
-    };
+    const { six, kept, gap, tips } = branchesOf(host);
 
     console.info(
       "spaces-shift",
       view,
-      JSON.stringify({ total, seen, held, drawn, before, after, six, kept, tips }),
+      JSON.stringify({ total, seen, held, drawn, before, after, six, kept, gap, tips }),
     );
-    expect({ shift: total < 0.001, held, drawn, before, after, kept, tips }).toEqual({
+    expect({ shift: total < 0.001, held, drawn, before, after, kept, gap, tips }).toEqual({
       shift: true,
       // a name line and a line of facts, and the row's padding
       held: 56,
@@ -194,6 +210,7 @@ test.each([
       before: [],
       after: [],
       kept: true,
+      gap: 10,
       tips: {
         branch: "feature/1-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it",
         labels: "Labels: ui, review, backend, urgent, later",
@@ -206,11 +223,8 @@ test.each([
   },
 );
 
-/**
- * The Workspaces screen and a screen away from it, on a tab joined to a server whose daemon lists these workspaces;
- * `served` false: a server that serves no Paseo, so the tab's read of them is refused.
- */
-async function away(listed: typeof spaces, served = true) {
+/** A server whose daemon lists these workspaces, once it has read them; `served` false: one that serves no Paseo. */
+async function serverOf(listed: typeof spaces, served: boolean) {
   const fake = fakeLink([], false, {}, listed);
   const side = serverSide(fake.link);
   const server = await createScope({
@@ -227,15 +241,28 @@ async function away(listed: typeof spaces, served = true) {
   if (served) {
     await expect.poll(() => [...server.controller(workspaces).get()].length).toBe(listed.length);
   }
+  return server;
+}
+
+/**
+ * The Workspaces screen and a screen away from it, on a tab joined to a server whose daemon lists these workspaces;
+ * `served` false: a server that serves no Paseo, so the tab's read of them is refused. `reopen` puts a new server,
+ * whose daemon lists `next`, where the old one was (a deploy): the tab's link reaches it as it tries again.
+ */
+async function away(listed: typeof spaces, served = true) {
+  const at = { server: await serverOf(listed, served) };
+  const server = at.server;
+  // the tab's peer: whichever server is up now
+  const peer = new Proxy(server, {
+    get: (_, key) => {
+      const value: unknown = Reflect.get(at.server, key);
+      return typeof value === "function" ? value.bind(at.server) : value;
+    },
+  });
 
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await createScope({
-    capsules: [
-      exits({ store: localStorage }),
-      memory.client({ peer: server }),
-      ...tabSide(),
-      backend,
-    ],
+    capsules: [exits({ store: localStorage }), memory.client({ peer }), ...tabSide(), backend],
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
   const root = createRootRoute();
@@ -273,9 +300,12 @@ async function away(listed: typeof spaces, served = true) {
     await act(async () => page.unmount());
     host.remove();
     await live.close();
-    await server.close();
+    await at.server.close();
   };
-  return { host, router, texts, server, close };
+  const reopen = async (next: typeof spaces) => {
+    at.server = await serverOf(next, true);
+  };
+  return { host, router, texts, server, reopen, close };
 }
 
 test('the workspaces list says "No workspaces yet." only once its answer is in and empty: never as it opens, nor after Back', async () => {
@@ -310,8 +340,15 @@ test('the workspaces list says "No workspaces yet." only once its answer is in a
 });
 
 test("the workspaces list keeps its rows when the link to the server goes; a read refused with none says so", async () => {
-  const { host, server, close } = await away(spaces);
+  const { host, server, reopen, close } = await away(spaces);
   const shown = () => host.querySelectorAll("li[data-space]").length;
+  // each frame from the cut on: no frame may draw the list with no rows
+  const blank = { frames: 0, on: false };
+  const look = () => {
+    if (!blank.on) return;
+    if (shown() === 0) blank.frames += 1;
+    requestAnimationFrame(look);
+  };
   const state = () => host.querySelector("[data-spaces]")?.getAttribute("data-spaces");
   await expect.poll(shown).toBe(36);
   expect(state()).toBe("ready");
@@ -322,6 +359,24 @@ test("the workspaces list keeps its rows when the link to the server goes; a rea
   await frames();
   expect(shown()).toBe(36);
   expect(host.textContent).not.toContain("did not load");
+
+  // it comes back with a row changed: the new list shows, and the old one stayed till then
+  blank.on = true;
+  requestAnimationFrame(look);
+  const renamed = spaces.map((one: object, index: number) =>
+    index === 0 ? { ...one, title: "m: project-0/renamed" } : one,
+  );
+  await reopen(renamed);
+  await expect
+    .poll(
+      () => [state(), host.querySelector("[data-space=w0]")?.textContent?.includes("renamed")],
+      {
+        timeout: 15_000,
+      },
+    )
+    .toEqual(["ready", true]);
+  blank.on = false;
+  expect({ rows: shown(), blank: blank.frames }).toEqual({ rows: 36, blank: 0 });
   await close();
 
   // a server that refuses the read, with nothing drawn: the list says why

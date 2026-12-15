@@ -122,9 +122,6 @@ test.each([
       .toBe(4);
     await frames();
     await frames();
-    keep(watch.takeRecords());
-    watch.disconnect();
-    const total = seen.reduce((sum, one) => sum + one, 0);
 
     // the last row is far below the view, not drawn: the height a row holds until it draws
     const last = () => rows().at(-1) ?? element;
@@ -144,15 +141,42 @@ test.each([
     await expect.poll(off, { timeout: 5_000 }).toEqual([]);
     const drawn = heightOf(last());
     const after = off();
+    // the shift through the first frames and the scroll (one by the scroll itself is no shift)
+    keep(watch.takeRecords());
+    watch.disconnect();
+    const total = seen.reduce((sum, one) => sum + one, 0);
 
-    console.info("mission-row-shift", view, JSON.stringify({ total, held, drawn, before, after }));
-    expect({ shift: total < 0.001, held, drawn, before, after }).toEqual({
+    // a leg with no line sits where a leg with a line does: as high as the age beside it
+    const middle = (one: Element | null | undefined) => {
+      const box = one?.getBoundingClientRect();
+      return box ? box.top + box.height / 2 : 0;
+    };
+    const leg = (slug: string) => {
+      const row = element.querySelector(
+        `[aria-label='Missions menu'] li[data-mission='mission/${slug}']`,
+      );
+      return (
+        Math.round(
+          (middle(row?.querySelector(".font-mono.text-xs")) - middle(row?.querySelector("time"))) *
+            2,
+        ) / 2
+      );
+    };
+    const legs = { said: leg("m0"), alone: leg("m7") };
+
+    console.info(
+      "mission-row-shift",
+      view,
+      JSON.stringify({ total, held, drawn, before, after, legs }),
+    );
+    expect({ shift: total < 0.001, held, drawn, before, after, legs }).toEqual({
       shift: true,
       // two lines of 20 px, 4 between, and the row's padding
       held: 64,
       drawn: 64,
       before: [],
       after: [],
+      legs: { said: legs.said, alone: legs.said },
     });
     await close();
   },
