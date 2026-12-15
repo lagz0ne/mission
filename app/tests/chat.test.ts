@@ -876,6 +876,50 @@ test("a compaction that ended shows once; a call Paseo still marks running says 
   await live.close();
 });
 
+test("a page of the chat loads in time linear in its rows: each line finds its twin without a scan of the lines before it", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const held = live.resolve(follow({ agent: "a1" }));
+  const release = held.watch(() => undefined);
+  await tab.draw();
+  const feed = await held.get();
+
+  // the reads of an item's type while a page of n rows replaces the chat's lines: a scan per row reads n * n
+  const reads = (n: number) => {
+    const count = { type: 0 };
+    const counted = {
+      get: (item: object, key: string | symbol, self: unknown) => {
+        if (key === "type") count.type += 1;
+        return Reflect.get(item, key, self);
+      },
+    };
+    const kinds = (seq: number) =>
+      [
+        step(seq),
+        { type: "user_message", text: `Go ${seq}`, messageId: `u${seq}` },
+        { type: "assistant_message", text: `Said ${seq}.` },
+      ][seq % 3];
+    const big = pageOf(
+      Array.from({ length: n }, (_, at): [number, object] => [100 + at, kinds(100 + at) ?? {}]),
+      false,
+    );
+    big.entries = big.entries.map((one: { item: object }) => ({
+      ...one,
+      item: new Proxy(one.item, counted),
+    }));
+    expect(feed.replace(big)).toBe(true);
+    return count.type;
+  };
+
+  const small = reads(300);
+  const large = reads(1200);
+  expect(large / small).toBeLessThan(8);
+  expect([...live.resolve(lines.where({ agent: "a1" })).get()]).toHaveLength(1200);
+
+  release();
+  await live.close();
+});
+
 test("over the box, the sub-agents that run since the agent's last words", async () => {
   const fake = fakeDaemon();
   const helper = (seq: number, status: string) => ({
