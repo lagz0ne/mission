@@ -630,8 +630,11 @@ function Menu({ lead }: { lead: string }) {
         if (event.target instanceof Element && event.target.closest("a")) {
           // the chat is the menu's next sibling (Paged)
           swiper.shut(event.currentTarget.nextElementSibling);
-          // opened by hand over the fold: the mission picked gives the fold back
-          if (fold === "open") pick.run({ input: "auto" });
+          // opened by hand, the menu stays open as a mission is picked (the human, 12-15: "when the sidebar is
+          // opened, selecting the entry on the mission list should not collapse it"): from lg it is a column. Between
+          // md and lg it lies over the chat (folds.open), so it shuts as a drawer does; the tab still keeps it open
+          const column = window.matchMedia("(min-width: 64rem)").matches;
+          if (fold === "open" && !column) pick.run({ input: "auto" });
         }
       }}
     >

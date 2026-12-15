@@ -138,7 +138,7 @@ test("a face for the text and one for code: each loads, shows and is kept; a kep
   await next.close();
 });
 
-test("wide, the missions menu is auto at first; shut is kept for the next start, open is not", async () => {
+test("wide, the missions menu is auto at first; open and shut are kept for the next start, auto is not", async () => {
   const kept = new Map<string, string>();
   const store = {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -158,9 +158,14 @@ test("wide, the missions menu is auto at first; shut is kept for the next start,
     .ready;
   expect(next.resolve(again.menu).get()).toBe("shut");
   expect(await next.run(again.setMenu, { input: "open" })).toBe("open");
-  expect(kept.get("mission.menu")).toBe("auto");
+  expect(kept.get("mission.menu")).toBe("open");
+  expect(await next.run(again.keptMenu)).toBe("open");
+  expect(next.resolve(again.menu).get()).toBe("open");
+  // auto (a pick below lg) gives the fold back for now; the tab keeps what the person chose
+  expect(await next.run(again.setMenu, { input: "auto" })).toBe("auto");
+  expect(kept.get("mission.menu")).toBe("open");
+  kept.set("mission.menu", "odd");
   expect(await next.run(again.keptMenu)).toBe("auto");
-  expect(next.resolve(again.menu).get()).toBe("auto");
   await next.close();
 });
 

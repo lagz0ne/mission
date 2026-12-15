@@ -713,11 +713,11 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   await act(async () => key()?.querySelector("button")?.click());
   expect(shows(menu())).toBe(true);
 
-  // opened by hand, a tap on a mission gives the fold back: the lead's mission folds them again
+  // opened by hand, a tap on a mission keeps them open, beside the lead's chat too (tests/browser/menu-stays.test.tsx)
   await act(async () => menu()?.querySelector<HTMLElement>("li[data-mission='mission/app'] a")?.click());
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/app");
-  await expect.poll(() => shows(menu())).toBe(false);
-  expect(localStorage.getItem(menuKey)).toBe("auto");
+  expect(shows(menu())).toBe(true);
+  expect(localStorage.getItem(menuKey)).toBe("open");
 
   localStorage.removeItem(menuKey);
   await close();

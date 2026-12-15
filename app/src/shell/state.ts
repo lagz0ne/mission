@@ -109,28 +109,32 @@ export const setOlder = operation({
  */
 export const menu = data<"auto" | "open" | "shut">({ label: "shell.menu", initial: "auto" });
 
-/** Where the tab keeps the menu shut; open by hand lasts until a mission is picked, and is not kept. */
+/**
+ * Where the tab keeps the menu open or shut by hand (the human, 12-15: "when the sidebar is opened, selecting the
+ * entry on the mission list should not collapse it"): as in VS Code, Slack or Linear, it folds only when the person
+ * folds it, and a reload keeps their choice. Auto is the start, and what a pick below lg gives (Menu): not kept.
+ */
 export const menuKey = "mission.menu";
 
-/** Folds or opens the missions menu, or gives the fold back (auto); the tab keeps it shut, if it is. */
+/** Folds or opens the missions menu, or gives the fold back (auto); the tab keeps open and shut, not auto. */
 export const setMenu = operation({
   label: "shell.setMenu",
   input: z.enum(["auto", "open", "shut"]),
   depends: { menu: menu.controller, store: store.optional },
   run: ({ menu, store }, { input }) => {
     menu.set(input);
-    if (store.present) store.value.setItem(menuKey, input === "shut" ? "shut" : "auto");
+    if (store.present && input !== "auto") store.value.setItem(menuKey, input);
     return input;
   },
 });
 
-/** The menu the tab kept, read at the start: shut, or auto. */
+/** The menu the tab kept, read at the start: open, shut, or auto. */
 export const keptMenu = operation({
   label: "shell.keptMenu",
   depends: { menu: menu.controller, store: store.optional },
   run: ({ menu, store }) => {
-    const shut = store.present && store.value.getItem(menuKey) === "shut";
-    const value = shut ? "shut" : "auto";
+    const kept = store.present ? store.value.getItem(menuKey) : null;
+    const value = kept === "open" || kept === "shut" ? kept : "auto";
     menu.set(value);
     return value;
   },
