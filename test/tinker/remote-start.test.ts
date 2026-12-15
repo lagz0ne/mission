@@ -13,17 +13,17 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { disk } from "../cmds/host.ts";
-import { type Opener, paseoLink } from "../cmds/link.ts";
-import { loadConfig } from "../server/core/config.ts";
-import { hostLeads } from "../server/host-start.ts";
-import { leadStateFile } from "../server/lead-mcp.ts";
-import { leadTokensFile } from "../server/lead-tokens.ts";
-import { manyPort } from "../server/many-port.ts";
-import { hostOf } from "../src/mission/deps.ts";
-import { mission } from "../src/mission/index.ts";
-import type { Host } from "../src/mission/types.ts";
-import { fakePort, loadState } from "./fake-paseo.ts";
+import { disk } from "../../cmds/host.ts";
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import { hostLeads } from "../../server/host-start.ts";
+import { leadStateFile } from "../../server/lead-mcp.ts";
+import { leadTokensFile } from "../../server/lead-tokens.ts";
+import { manyPort } from "../../server/many-port.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 
