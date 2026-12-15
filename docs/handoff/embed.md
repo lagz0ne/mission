@@ -1,7 +1,7 @@
 # Handoff: embed
 
 Repo: `dev/mission`. Mission page: `docs/missions/embed.md` (agreed by the human 2026-12-14).
-Leads so far: 1 (2026-12-14).
+Leads so far: 1 (2026-12-14); generation 2 starts on Mission's daemon (12-15).
 
 ## Goal
 Mission as its own Paseo client: README says so; research how to embed a Paseo daemon in Mission, reach other
@@ -81,6 +81,15 @@ own; the human picks; then plan the build.
 - r-compact (9915f73): docs/research/compact.md. The human (ask-compact): yes, provider based; Codex shorter.
 - b-tinker48 (54cda6a): the root on Tinker 0.48; G1 closed (lagz0ne/tinkered#134).
 - draft-hosts (7d0def0): docs/missions/hosts.md, Mission across machines, a draft for the human.
+- The move (the human 12-15 16:12, "Yes please, we'll get all over here": every lead, each after it answers ready and
+  the preflight says GO; closed missions retire only; mission/* leads restart in worktrees). Done 15:47-18:22, each
+  with retire's gates and the new id on Mission's daemon only (ledger notes on mig-w1, mig-w2, mig-busy):
+  work/creative-prod, work/perf, tinkered/issues-zero, create/throughput, create/zero-issues, create/dub-flow,
+  create/design-from-app, create/codex-backend (twice: the first start took its old worktree workspace on the live
+  daemon), mission/app, mission/bugee. Retired only: mission/new-new, create/system, create/policy-service (its one
+  commit ahead had landed as another sha). Heartbeats made again by the new leads: perf, issues-zero, zero-issues
+  (seen in Mission's schedule list); throughput's crons and design-from-app's /loop are session-only (their word).
+  Left on the live daemon: this lead (moves last) and four closed agents of no mission.
 
 ## In flight
 - The go (ask-move, 12-15 ~05:55 UTC) ran: the server 0.21.0 in Mission's daemon folder, the bin built at 03e57ff
@@ -106,7 +115,14 @@ own; the human picks; then plan the build.
 - b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
 
 ## Next steps
-1. The move of the live daemon's leads (the human's yes 12-15 on mission/hosts' ask-migrate; legs mig-*). Per lead,
+0. After this lead moves: install the bin again with mission/hosts' r-fix (a6ac315, far leads parked on an
+   offline host), with the human's yes: build at origin/main, backup, copy to mission.new, `mv -f`, sha check; then
+   tell mission/hosts (its real-host rerun waits on it). Remove the scratch worktree under the hub's tmp folder
+   (2026-12-15-embed-unit) with `git worktree remove`.
+1. Fix start and retire for the case codex-backend hit: an untagged worktree workspace on m-<slug> is not archived by
+   retire, and start then reuses it "(there already)" on the other daemon. Find it by branch, or refuse a
+   there-already workspace on the daemon that is not home.
+1b. (done 12-15) The move of the live daemon's leads (the human's yes 12-15 on mission/hosts' ask-migrate; legs mig-*). Per lead,
    one at a time, stop at the first surprise. First the read-only preflight (GO/HOLD: running, background tasks, a
    workspace shared with another lead, uncommitted or unshipped work, the handoff where start reads it, heartbeats on the
    lead). Then: the lead ships its work and handoff; `mission retire` (exit 0, archive row for its id, "worktree removed"
@@ -130,8 +146,7 @@ own; the human picks; then plan the build.
 ## Waiting on the human
 - The bin was installed again 12-15 ~11:05 (f4e6063; backup mission.bak.20261215b) and 15:39 (215aca3; backup
   mission.bak.20261215c).
-- The move: closed missions (retire only, or move too?) and the mission/* leads moving from the main checkout to
-  worktrees: legs mig-*.
+- The install of the bin with mission/hosts' r-fix (Next steps 0).
 - ask-pair: the app paired with Mission's daemon; genui in mission/hosts' chat.
 
 ## How
@@ -152,7 +167,8 @@ own; the human picks; then plan the build.
   owned daemon, no login, so no session starts).
 - `bun build` reads node_modules, not bun.lock: after a lock change pulled from offload, run `bun install` here before
   a local build, or the build has the old packages.
-- mission/app has a live lead with uncommitted files in `app/`. Commit only your own paths; never `git add -A`.
+- Other leads (mission/app, mission/bugee) now work in their own worktrees, but agents still use the main checkout:
+  commit only your own paths; never `git add -A`.
 - `mission start` reads this file from the ref: ship it before a new lead starts.
 - `find /` for packages runs over a minute: go from the `paseo` bin.
 - Paseo's skill sync writes to the home folders from `os.homedir()`, not PASEO_HOME: a second daemon at another
