@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
 
-import { ran, type Ran } from "./contract";
+import { ran, runCapSeconds, type Ran } from "./contract";
 import { board } from "./index";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>"` on the server. Made, its dialog shuts and the
@@ -25,10 +25,11 @@ export type MakeStep = (typeof makeSteps)[number];
 export const slowMs = 90_000;
 
 /**
- * How long the app waits for `mission new` to answer: the server stops the command after 120 s (cmds/server.ts), and
- * a margin for the wire. Longer, the step fails, so Start comes back.
+ * How long the app waits for `mission new` to answer: the server stops the command when it goes quiet for its item
+ * time, and in any case after its cap (runCapSeconds), so a run that makes progress is never cut here; and a margin for
+ * the wire. Longer, the server or the wire is lost: the step fails, so Start comes back.
  */
-export const newMs = 150_000;
+export const newMs = (runCapSeconds + 30) * 1000;
 
 /**
  * The new mission being made: its step ("ready" when all are done), when that step began and how long each done one
@@ -178,8 +179,8 @@ export const waitStep = operation({
 });
 
 /**
- * Runs `mission new` and says what it said; a call that breaks, or no answer in newMs, is a failed run too, so Start
- * comes back.
+ * Runs `mission new` and says what it said; a call that breaks, or no answer in newMs (past the server's cap), is a
+ * failed run too, so Start comes back.
  */
 const runNew = operation({
   label: "board.runNew",

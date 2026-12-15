@@ -174,6 +174,12 @@ export const projectAdded = z.union([
 /** A goal: `mission new` takes one line of words. */
 export const goalMax = 400;
 
+/**
+ * How long the server lets a lifecycle command run in all, however much it says: a net under the item time (a
+ * command that goes quiet for its item time is stopped first). The app waits this long, and a margin, for an answer.
+ */
+export const runCapSeconds = 900;
+
 /** What a command came to: it ran, with its exit code and what it said; or it could not run, or ran out of time. */
 export const ran = z.union([
   z.object({ kind: z.literal("ran"), code: z.number(), out: z.string(), err: z.string() }),

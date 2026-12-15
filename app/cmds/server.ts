@@ -10,6 +10,7 @@ import { routes } from "~/components/requests/index.server";
 import { telemetry } from "~/components/telemetry/index.server";
 
 import { board } from "@/board";
+import { runCapSeconds } from "@/board/contract";
 import { ledgers } from "@/board/ledgers.server";
 import { missionLife } from "@/board/lifecycle.server";
 import { menus } from "@/board/order";
@@ -122,8 +123,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     host: hostOf({ backend: disk }),
   });
   // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
-  // (APP_MISSION_BIN, else `mission` where the user has it).
-  const life = missionLife({ cli: { argv: [], seconds: 120, env } });
+  // (APP_MISSION_BIN, else `mission` where the user has it). Each line it says is an item done: it is stopped when it
+  // goes quiet for 120 s (a worktree's setup can take long, and says its line when done), or after runCapSeconds.
+  const life = missionLife({ cli: { argv: [], itemSeconds: 120, capSeconds: runCapSeconds, env } });
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
   // "daemon": "own"); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL, env });
