@@ -1,11 +1,11 @@
-import { data, operation, resource, tag } from "@tinkered/core";
+import { batch, data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { firstItems } from "./contract";
-import { homes } from "./homes";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
+import { homes } from "./homes";
 import { running, seed } from "./state";
 import { subagents, watchSubagents } from "./subagents";
 
@@ -76,18 +76,6 @@ export const feeds = data({
   key: (feed: Feed) => ({ agent: feed.agent }),
 });
 
-/**
- * A chat's writes that go together: a page of older items, the stream events of one frame. Core has no batch of
- * writes: it tells a cell's readers of each write at once, but tells them of the writes a watcher makes after it ends
- * (ADR 0152), and a part reads them all then. So the follow writes its agent's tick, and its own watcher of the tick
- * makes the lines' writes: what reads the chat's lines builds once for all of them, not once a line.
- */
-const ticks = data({
-  label: "paseo.chat.ticks",
-  mode: "keyed",
-  key: (tick: { agent: string; n: number }) => ({ agent: tick.agent }),
-});
-
 const agentId = tag<string>({ label: "paseo.chat.agent" });
 
 const lineId = tag<string>({ label: "paseo.chat.line" });
@@ -116,12 +104,8 @@ export const follow = resource({
     lines: lines.controller,
     feeds: feeds.controller,
     homes: homes.controller,
-    ticks: ticks.controller,
   },
-  factory: async (
-    { timeline, stream, screen, seed, lines, feeds, homes, ticks },
-    { config, defer },
-  ) => {
+  factory: async ({ timeline, stream, screen, seed, lines, feeds, homes }, { config, defer }) => {
     const agent = config.agent;
     // an agent on another host: each read and the stream go to it, routed through the daemon
     const home = homes.get()[agent];
@@ -143,10 +127,6 @@ export const follow = resource({
     // a link that dropped: how many tries since a message last came, and the next try
     let tries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    // the writes that wait for the tick's watcher, and the tick
-    const jobs: (() => void)[] = [];
-    let tick = 0;
-    let draining = false;
     let closed = false;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
@@ -160,43 +140,20 @@ export const follow = resource({
 
     // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
     const feed = {
-      // Writes that go together: the tick's watcher makes them, so the lines' readers hear of them once. Asked while
-      // the watcher makes others, they go at once, in their order; a feed that ended makes none, and says so.
+      // Writes that go together: a page of older items, the stream events of one frame. In one Core batch (ADR 0207)
+      // the lines' readers hear of them once, when the work ends: what reads the chat's lines builds once for all of
+      // them, not once a line. A feed that ended makes none, and says so. A write that throws keeps the writes before
+      // it, and its error goes to the writer.
       together: (work: () => void) => {
         if (closed) return false;
 
-        if (draining) {
-          work();
-          return true;
-        }
-        jobs.push(work);
-        tick += 1;
-        ticks.set({ agent, n: tick });
-
+        batch(work);
         return true;
       },
 
-      // The tick came: each write that waits for it, in order.
-      // A write that throws leaves the others to go; the first error goes to the writer after them.
-      ticked: () => {
-        draining = true;
-        let failed: { error: unknown } | undefined;
-        for (const work of jobs.splice(0)) {
-          if (closed) break;
-          try {
-            work();
-          } catch (error) {
-            failed ??= { error };
-          }
-        }
-        draining = false;
-        if (failed) throw failed.error;
-      },
-
-      // The follow ended: its tick has no watcher now, so nothing waits for it.
+      // The follow ended: it writes no more.
       close: () => {
         closed = true;
-        jobs.length = 0;
       },
 
       put: (line: Line) => {
@@ -534,7 +491,6 @@ export const follow = resource({
       show: () => (screen.visible() ? void feed.open() : feed.pause()),
     };
 
-    defer(ticks.of({ agent }).watch(feed.ticked));
     defer(feed.close);
     defer(screen.watch(feed.show));
     defer(feed.pause);

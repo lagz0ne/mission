@@ -531,7 +531,7 @@ test("a chat that closed reads and writes nothing: Show older and a find's match
   await live.close();
 });
 
-test("a write that throws in a batch leaves the later writes to land, and its error goes to the writer", async () => {
+test("a write that throws in a batch keeps the writes before it, told once, and its error goes to the writer", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
   const chat = openChat(live);
@@ -539,24 +539,30 @@ test("a write that throws in a batch leaves the later writes to land, and its er
   await expect.poll(() => chat.order()).toBe("10 11");
   const feed = await live.resolve(follow({ agent: "a1" })).get();
 
-  // two batches asked while another write is told: both wait for the tick, then go in order
-  const ran: string[] = [];
+  // two writes, then a throw: both stay, the watcher hears once with the last, and the writer gets the error
+  const heard: number[] = [];
   const poke = live.controller(poked);
-  const stop = poke.watch(() => {
+  const stop = poke.watch(() => void heard.push(poke.get()));
+  expect(() =>
     feed.together(() => {
+      poke.set(1);
+      poke.set(2);
       throw new Error("boom");
-    });
-    feed.together(() => void ran.push("later"));
-  });
-  expect(() => poke.set(1)).toThrow("boom");
-  expect(ran).toEqual(["later"]);
+    }),
+  ).toThrow("boom");
+  expect(poke.get()).toBe(2);
+  expect(heard).toEqual([2]);
+
+  // the next batch still lands
+  expect(feed.together(() => poke.set(3))).toBe(true);
+  expect(heard).toEqual([2, 3]);
 
   stop();
   chat.release();
   await live.close();
 });
 
-/** A cell only a test writes: its watcher asks the feed's batches while Core tells of the write. */
+/** A cell only a test writes, in the feed's batches. */
 const poked = data({ label: "chat.test.poked", initial: 0 });
 
 /** A page of the agent's timeline as the daemon gives it: these items, and whether it has older ones. */
