@@ -129,3 +129,82 @@ test("the workspaces list draws in place: no layout shift as its rows draw, and 
   host.remove();
   await live.close();
 });
+
+/** The Workspaces screen and a screen away from it, on a tab whose daemon lists these workspaces. */
+async function away(listed: typeof spaces) {
+  const fake = fakeLink([], false, {}, listed);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/workspaces", component: WorkspacesScreen }),
+      createRoute({ getParentRoute: () => root, path: "/away", component: () => <p>Away</p> }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
+  });
+  const host = document.createElement("div");
+  host.className = "flex flex-col";
+  host.style.cssText = "position:fixed;inset:0";
+  document.body.append(host);
+
+  // each text the page ever put in, however briefly it stayed
+  const texts: string[] = [];
+  const watch = new MutationObserver((changes) => {
+    for (const change of changes) {
+      for (const node of change.addedNodes) texts.push(node.textContent ?? "");
+    }
+  });
+  watch.observe(host, { childList: true, subtree: true, characterData: true });
+
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  const close = async () => {
+    watch.disconnect();
+    await act(async () => page.unmount());
+    host.remove();
+    await live.close();
+  };
+  return { host, router, texts, close };
+}
+
+test('the workspaces list says "No workspaces yet." only once its answer is in and empty: never as it opens, nor after Back', async () => {
+  const { host, router, texts, close } = await away(spaces);
+  const shown = () => host.querySelectorAll("li[data-space]").length;
+  await expect.poll(shown).toBe(36);
+
+  // away, and Back: the list again, from its answer
+  await act(async () => router.navigate({ to: "/away" }));
+  await expect.poll(() => host.textContent).toBe("Away");
+  await act(async () => router.history.back());
+  await expect.poll(shown).toBe(36);
+  await frames();
+
+  // and once more, by a link's way in
+  await act(async () => router.navigate({ to: "/away" }));
+  await expect.poll(() => host.textContent).toBe("Away");
+  await act(async () => router.navigate({ to: "/workspaces" }));
+  await expect.poll(shown).toBe(36);
+  await frames();
+
+  const empty = texts.filter((one) => one.includes("No workspaces yet."));
+  console.info("spaces-empty", JSON.stringify({ added: texts.length, empty: empty.length }));
+  expect(empty).toEqual([]);
+  await close();
+
+  // a daemon with none: the list says so, once its answer is in
+  const none = await away([]);
+  await expect.poll(() => none.host.textContent).toContain("No workspaces yet.");
+  expect(none.host.querySelectorAll("li[data-space]").length).toBe(0);
+  await none.close();
+});
