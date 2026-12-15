@@ -190,6 +190,11 @@ body:has([data-moved]) [data-under] {
 [data-sliding] [data-brief-pane] {
   visibility: visible;
 }
+/* The menu opened from the brief (the bar's button, swipe.ts open): the chat aside would lie over the menu, so it waits
+   in the strip at the right edge as from the chat; shut, it slides aside again (sweep runs 21-23, brief-commits). */
+[data-swipe][data-menu] [data-chat-pane] {
+  translate: none;
+}
 
 /* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
    it and the page does no layout or paint (skills animate, animation-performance); linear, as constant motion is. */
