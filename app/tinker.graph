@@ -72,6 +72,7 @@ page.where exits{value} faults{} reads{} writes{} calls{page.config} uses{} tree
 page.worktree exits{value} faults{} reads{?} writes{} calls{page.step} uses{?} tree{if for(page.step if(|| ?:))} own{8} depth{3} reach{2} weight{22}
 paseo.agent.archive exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.agent.fork exits{failed,forked} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if} own{4} depth{1} reach{1} weight{4}
+paseo.agent.purpose exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.agent.resume exits{failed,resumed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.agent.rewind exits{failed,rewound} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call switch(case case(?:(??)))} own{3} depth{2} reach{1} weight{3}
@@ -117,7 +118,7 @@ paseo.hosts.turn exits{failed,turned} faults{decode,encode,failed,invalid,link,m
 paseo.import exits{failed,imported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.import.sessions.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: ?: if .map(??(??)) ?? .map} own{3} depth{1} reach{1} weight{3}
 paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.new.providers.get} writes{paseo.new.providers.set,paseo.new.unprovided.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call switch(case case(.filter .map))} own{2} depth{2} reach{1} weight{2}
-paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call switch(case case)} own{1} depth{1} reach{1} weight{1}
+paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{?: paseo.bridge.api/daemon.call switch(case case)} own{2} depth{1} reach{1} weight{2}
 paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{4} weight{10}
 paseo.own.home exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? || ||} own{2} depth{0} reach{0} weight{2}
 paseo.own.json exits{value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
@@ -267,10 +268,12 @@ view src/chats/mission-chat.tsx#Paged reads{shell.panes.get} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
+view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
+view src/paseo/agent-menu.tsx#PurposeForm reads{paseo.agents.get} runs{paseo.agent.purpose}
 view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
 view src/paseo/changes-list.tsx#ChangesList reads{paseo.changes.shown.get} runs{paseo.changes.fold}
 view src/paseo/changes-list.tsx#ChangesShown reads{paseo.changes.mode.get,paseo.changes.of} runs{paseo.changes.read}
@@ -419,4 +422,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{153}
 outside scripts files{14} lines{2257}
-outside tests files{116} lines{18870}
+outside tests files{116} lines{18988}
