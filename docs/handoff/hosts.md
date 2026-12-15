@@ -13,6 +13,11 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 - The human said yes to the four picks (12-15). Build legs on the road under build.
 - b-nport: server/many-port.ts (manyPort; bothPort is its case of two), server/daemon-port.ts portOn + hostPort.
 - b-mcp: server/lead-mcp.ts, the mission tools over HTTP for remote leads; tokens by hash; checks refused until b-checks.
+- b-ident: `mission lead-mcp [port]` serves it; a remote lead's words (MISSION_LEAD, MISSION_LEAD_HOST) count only when
+  the tokens file has them; its ledger lines say `paseo-<id7>@<host name>`; who and liveness know remote leads.
+- b-tunnel: server/lead-tunnel.ts, an ssh -R per host under `hosts` in the config file
+  (`{"<name>": {"ssh": "<dest>", "serverId": "<id>", "port"?: N}}`), reopened with backoff and the old port; the ports
+  go to `.lead-mcp.json` (0600) in the ledger dir; read it with readLeadState (null when its process is gone).
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
@@ -26,5 +31,7 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   read -r, src/mission/ledger-cmds.ts), while close runs a check as written. Use a bracket class (`'^[*][*]Pick'`) or
   `grep -F`. mission/embed takes the fix to the human.
 - scripts/hosts-smoke.ts is mission/embed's; the probe is a separate file so the two do not clash.
+- The tunnel fails when the user's own ssh config has a LocalForward for that host that is already bound
+  (ExitOnForwardFailure covers it too): keep a clean Host entry for the tunnel.
 - Paseo's `mock` provider refuses `mcpServers`: a test of a lead's MCP entry needs a real provider (a login) or a check
   of B's refusal message, as the probe does.
