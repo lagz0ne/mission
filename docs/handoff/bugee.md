@@ -47,8 +47,15 @@ reaches it; a localhost relay with a per-run key, an allowlist of read calls, 40
 - dfa5500 b-subagent-of (a call's card reads only its own sub-agent), 2019.
 - 7a423b6 b-card-shift (a fold tapped while scrolled up is the held line and opens in place; at the newest line it
   still grows upward, on purpose), 2030. Run 10: phone card CLS 0.127 to 0.052, 162 records a second, no failures.
-Round 2 closed 20:34. Round 3 waits on ask-r3 (my pick A: sweep the host chats and files mission/app shipped today). Sweep fixes 370f0c4, 4211469 (pin the card
-  that has Open; the report records the live build).
+Round 2 closed 20:34. Sweep fixes 370f0c4, 4211469 (pin the card that has Open; the report records the live build).
+Round 3 (leg r3, the human picked A at 21:25: sweep what mission/app shipped today):
+- b7033e2, 49bf62d (live 0019, 0054): the sweep visits the brief's Commits, local and host files, a host page and a
+  host agent's chat; it never opens a dotfile; a slow read fails instead of passing; a host counts as read when its
+  heads hold steady. Run 11 found no errors there.
+- b-host-lows: the host page and folder shifts and empty states went to mission/app, shipped there as 9c98567;
+  an offline host has no link by design.
+- 88b311a b-jump-shift (the hold re-takes its places after a jump, so Find and a sub-agent tap land at the middle and
+  stay; the tap jumps, no glide), live 2026.12.15-0150. Run 12 (b-measure-12) checks it and 9c98567.
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
@@ -60,13 +67,15 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 2. Next round: run the baseline again and read the hosted app's log.
 
 ## Waiting on the human
-- ask-r3 (20:34, by 21:30 UTC, else A): round 3 is A sweep host chats/files, B run-10 leftovers, or C their own list.
+- none (round 3 answered 21:25: A). Small pick, the human may overrule: the sub-agent tap jumps instead of gliding.
 - none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
 - Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
   starts or has an error; a failed menu command shows a line at the menu's foot, not a toast.
 
 ## Traps
 - codex has no login here: cross-review with a fresh Fable agent.
+- A leftover app/dist-new (a folder: test -d, not index.html) is copied by offload and fails tinker check with about
+  6500 blank-lines findings: move it out before every full check.
 - mission/app's lead is live and claims most of `app/src` and `app/package.json`; the shared checkout holds its
   uncommitted lines. Never `git add -A`; commit only bugee's own paths.
 - Full checks (root tests, tsc, tinker check, browser tests) go through offload, never straight on the box.
