@@ -259,6 +259,67 @@ test("the workspaces list holds its order while it is open: a change or a new wo
   await live.close();
 });
 
+test("the workspaces list holds its projects' order when a project's first row goes, and through an empty answer while open", async () => {
+  const fake = fakeLink([], false, {}, [
+    space("a1", "alpha", { updatedAt: "2026-12-13T09:30:00Z" }),
+    space("b1", "beta", { updatedAt: "2026-12-13T09:20:00Z" }),
+    space("a2", "alpha", { updatedAt: "2026-12-13T09:05:00Z" }),
+  ]);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/workspaces", component: WorkspacesScreen }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  const drawn = () =>
+    [...host.querySelectorAll("section")].map(
+      (one) =>
+        `${one.getAttribute("aria-label")}: ${[...one.querySelectorAll("li[data-space]")]
+          .map((row) => row.getAttribute("data-space"))
+          .join(" ")}`,
+    );
+  await expect.poll(drawn).toEqual(["alpha: a1 a2", "beta: b1"]);
+
+  // alpha's first row goes (archived): alpha keeps its place above beta
+  await act(async () => fake.tellSpaces({ kind: "space-gone", id: "a1" }));
+  await expect.poll(drawn).toEqual(["alpha: a2", "beta: b1"]);
+
+  // an empty answer, then the rows again with beta newer: the order held before stays
+  await act(async () => fake.tellSpaces({ kind: "spaces", entries: [] }));
+  await expect.poll(() => host.textContent).toContain("No workspaces yet.");
+  await act(async () =>
+    fake.tellSpaces({
+      kind: "spaces",
+      entries: [
+        space("b1", "beta", { updatedAt: "2026-12-13T09:50:00Z" }),
+        space("a2", "alpha", { updatedAt: "2026-12-13T09:05:00Z" }),
+      ],
+    }),
+  );
+  await expect.poll(drawn).toEqual(["alpha: a2", "beta: b1"]);
+
+  await act(async () => page.unmount());
+  host.remove();
+  await live.close();
+});
+
 /** Paseo's diff of a workspace: a changed file with each kind of line, a picture, and one too large to show. */
 const diff = {
   files: [
