@@ -36,9 +36,9 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   stream's check passes only once its commit is on main.
 
 ## Traps
-- Write checks without backslashes: `mission ledger --verify` doubles them (parity with the bash CLI's jq @tsv and
-  read -r, src/mission/ledger-cmds.ts), while close runs a check as written. Use a bracket class (`'^[*][*]Pick'`) or
-  `grep -F`. mission/embed takes the fix to the human.
+- Backslashes in checks: since 28aebe5 `mission ledger --verify` runs each check as written, as close does (the human's
+  yes, via mission/embed); it reaches a lead with the next install of the bin. Until then, and on the old plugin path
+  (server/core, stamped), verify still doubles them: a bracket class (`'^[*][*]Pick'`) or `grep -F` works on both.
 - scripts/hosts-smoke.ts is mission/embed's; the probe is a separate file so the two do not clash.
 - The tunnel fails when the user's own ssh config has a LocalForward for that host that is already bound
   (ExitOnForwardFailure covers it too): keep a clean Host entry for the tunnel.
