@@ -45,12 +45,21 @@ own; the human picks; then plan the build.
 - b-hosts done: Paseo's connected hosts work on Mission's daemon with no code of ours (scripts/hosts-smoke.ts, fbc9e99;
   PASS again on 47e5558). The app part is mission/app's: addHost only by ssh, a pairing link or a socket (ef1df3a); a
   host's page reads its workspaces and agents through hosts.client (47e5558), read only; host chats are its next leg.
-  Left on the road: ask-live, then end.
+- **The human, 2026-12-15 (ask-live): "let's only try if we are able to have all missions to show and continue
+  working, and then we migrate them over gradually".** New legs: b-both, b-both-app, b-move, ask-move-name, ask-move.
+- b-both (1c2ab7b): while Mission's daemon runs beside the live one, the command line, the plugin and bin/run.ts read
+  both (server/both-port.ts) and route each write to the daemon that holds it; new things go home. The other counts
+  only when its pid and (unix) socket are live and it connects; a stale pid is silent; a pid that does not answer
+  prints one line in the CLI. A lead session goes only to a daemon with the .mission-daemon mark. Proof:
+  `bun run build`, then `bun scripts/both-smoke.ts`; test/both-port.test.ts. Three Fable reviews.
+- b-both-app (1644cf4, mission/app leg both-daemons): the app's server merges the same way; it reads the other's pid
+  when mission-app starts: restart mission-app (its user service) after `mission daemon start`.
   No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
 ## In flight
-- b-hosts-app (mission/app took it, after its auth-502): the app opens a host's agents through Mission's daemon
-  (hosts.client) and adds hosts only by ssh:// or a pairing link. It sends the sha; then b-hosts is done.
+- b-move: move one lead to the other daemon: archive it on the source, then the client's resumeAgent on the target from
+  its Claude session (same HOME) with Mission's rules (systemPrompt, mcpServers), folder and labels. New files
+  src/mission/move.ts, test/move.test.ts; no command name until ask-move-name.
 
 - b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
 - **The human, 2026-12-14 (ask-parity): "carry over all, relay included".** b-parity (418a2d7): each `mission daemon
@@ -62,15 +71,16 @@ own; the human picks; then plan the build.
 ## Next steps
 1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
    with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
-2. ask-live: the trial (pick). Steps when yes: `npm install --prefix ~/.local/share/mission-daemon/server
+2. ask-move (after b-move): the go. Steps: `npm install --prefix ~/.local/share/mission-daemon/server
    @getpaseo/server@0.21.0`, `dist/mission daemon start` (real HOME), `MISSION_DAEMON=own MISSION_SELF=<bin>
    dist/mission new <project>/<slug> "..."`, the human pairs the Paseo app; check genui, Paseo tools, mission tools,
-   hooks in that lead. The config word daemon: own would move every mission at once: not before the trial.
+   hooks in that lead; restart mission-app; then move missions one by one. With b-both the daemon word only picks
+   where new missions start; running ones stay where they are until moved.
 3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`; b-switch or b-docs adds it.
 
 ## Waiting on the human
-- ask-live: move work to Mission's daemon. Pick: a trial mission first.
+- ask-move-name: the name of the move. Pick: `mission daemon move <key>` (inside the approved mission daemon command).
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
