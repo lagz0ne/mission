@@ -98,7 +98,7 @@ ledger.missionPage exits{value} faults{} reads{?} writes{} calls{} uses{?,missio
 ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{ledger.smoke} tree{if if || if if} own{5} depth{1} reach{0} weight{5}
 ledger.proven exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{} tree{.some(&&(ledger.legOf))} own{1} depth{2} reach{1} weight{10}
 ledger.read exits{value} faults{} reads{?} writes{} calls{ledger.hasData} uses{?} tree{ledger.hasData if ?? for(if && if(for))} own{10} depth{3} reach{1} weight{10}
-ledger.road exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.homeOf,ledger.humanWord,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{?,mission.text} tree{ledger.read ctx.lfile ledger.legs .filter if ledger.lstate .filter ??(.find) .map(ledger.homeOf) .filter(&&(ledger.proven)) .map .filter(&&(ledger.humanWord)) .map .filter .filter .map .filter(&&(.some(&& ||(.some)))) .map for(if(??)) .some(&&) ?:(.filter(??)) fn(||) ??(.find(||(??)) .find) ?:(??) .filter fn(.some) .map(?:) .filter .sortBy .map || ?: for(?? .map ||(.every) if for(if)) if fn(?:) ?? ?: ?: ?: ?:(.filter .map) ?: if for(if ?:(?:(ledger.humanWord ?:) ??) ?? ?: ?: ?:(.filter(.some(&& ||))) ?:(.filter) ?: ?: ?:(?:) if(.filter for(?? if else else) .filter for .filter(&&) if(.map for)) || ?:(.filter(&&)) if(.map for) for(if ?:(?:(?:))) .some if ?:(?? .filter) && if) ?: if .filter .map if} own{125} depth{5} reach{10} weight{215}
+ledger.road exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.homeOf,ledger.humanWord,ledger.legs,ledger.lstate,ledger.proven,ledger.read} uses{?,mission.text} tree{ledger.read ctx.lfile ledger.legs .filter if ledger.lstate .filter ??(.find) .map(ledger.homeOf) .filter(&&(ledger.proven)) .map .filter(&&(ledger.humanWord)) .map .filter .filter .map .filter(&&(.some(&& ||(.some)))) .map for(if(??)) .some(&&) ?:(.filter(??)) ??(.find(||(?? .some(||))) .find) ?:(??) .filter fn(.some) .map(?:) .filter .sortBy .map || ?: for(?? .map ||(.every) if for(if)) if fn(?:) ?? ?: ?: ?: ?:(.filter .map) ?: if for(if ?:(?:(ledger.humanWord ?:) ??) ?? ?: ?: ?:(.filter(.some(&& ||))) ?:(.filter) ?: ?: ?:(?:) if(.filter for(?? if else else) .filter for .filter(&&) if(.map for)) || ?:(.filter(&&)) if(.map for) for(if ?:(?:(?:))) .some if ?:(?? .filter) && if) ?: if .filter .map if} own{125} depth{5} reach{10} weight{215}
 ledger.roadShort exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter if .filter .map .filter ?:} own{2} depth{1} reach{0} weight{2}
 ledger.runCheck exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{?:} own{1} depth{1} reach{0} weight{1}
 ledger.show exits{value} faults{} reads{?} writes{} calls{ctx.lfile,ledger.hasData,ledger.lstate,ledger.read} uses{mission.text} tree{ctx.lfile ledger.hasData if ledger.read .filter(&&) if ledger.lstate for(if if(?:))} own{11} depth{3} reach{5} weight{49}
@@ -127,7 +127,7 @@ copy .filter(&&(ledger.proven)) board.row ledger.road
 copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 outside . files{3} lines{24}
-outside app files{330} lines{43755}
+outside app files{335} lines{44315}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
 outside scripts files{16} lines{1051}

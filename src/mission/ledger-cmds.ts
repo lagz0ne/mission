@@ -420,8 +420,7 @@ export const roadLines = operation({
     // rounds, not Done when
     const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
     const rounds = long ? R.filter((g) => (kids.get(g.leg) ?? []).length > 0) : [];
-    const moving = (g: Leg): boolean => g.state === "now" || g.state === "ask";
-    const round = rounds.find((g) => moving(g) || (kids.get(g.leg) ?? []).some(moving)) ?? rounds.find((g) => g.state !== "done") ?? rounds[rounds.length - 1];
+    const round = rounds.find((g) => g.state === "now" || g.state === "ask" || (kids.get(g.leg) ?? []).some((k) => k.state === "now" || k.state === "ask")) ?? rounds.find((g) => g.state !== "done") ?? rounds[rounds.length - 1];
     const bar = round ? (kids.get(round.leg) ?? []) : R, bd = bar.filter((l) => l.state === "done").length, inBar = (x: string): boolean => bar.some((l) => l.leg === x);
     const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg) + (par.has(l.leg) ? 2 : 0)))), ind = " ".repeat(6 + w), indK = "  │" + " ".repeat(3 + w);
     const busy = [...homes.values()];
