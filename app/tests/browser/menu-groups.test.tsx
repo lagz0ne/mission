@@ -8,6 +8,7 @@ import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
+import { newFor } from "@/board/new-for";
 import { groupsOf, menuOrder, menus, order } from "@/board/order";
 import { MenuGroups } from "@/chats/menu-groups";
 import { shell } from "@/shell";
@@ -23,11 +24,19 @@ const mission = (project: string, slug: string): Mission => ({
   focus: { leg: "", text: "", more: 0 },
 });
 
-/** The menu's groups as the tab reads them, each row the mission's slug. */
+/** The menu's groups as the tab reads them, each row the mission's slug; and a stand-in for the New mission button. */
 function Shown() {
   const groups = useData(groupsOf({}));
+  const picked = useData(newFor);
   return (
-    <MenuGroups
+    <>
+      <button
+        type="button"
+        aria-label="New mission"
+        data-for={picked}
+        onClick={(event) => event.currentTarget.setAttribute("data-opened", "yes")}
+      />
+      <MenuGroups
       groups={groups.active}
       all={groups.all}
       row={(project, slug) => (
@@ -35,7 +44,8 @@ function Shown() {
           <a href={`/m/${project}/${slug}`}>{slug}</a>
         </li>
       )}
-    />
+      />
+    </>
   );
 }
 
@@ -122,10 +132,21 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
       at(from).dispatchEvent(new DragEvent("dragend", { dataTransfer: carried, bubbles: true }));
     });
 
-  // by name at first: the projects, and in each its missions, with a count
+  // by name at first: the projects, and in each its missions; a + in place of the count (new-new)
   await expect.poll(projects, { timeout: 5000 }).toEqual(["alpha", "gamma"]);
   expect(items("alpha")).toEqual(["a", "b"]);
-  expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha2");
+  expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha");
+
+  // the + picks its project, then opens the New mission dialog by its own button
+  const plus = at("[data-group-of='gamma'] [data-project-head] button[aria-label='New mission in gamma']");
+  if (!(plus instanceof HTMLElement)) throw new Error("no + on gamma's head");
+  expect(plus.getAttribute("data-tip")).toBe("New mission in gamma");
+  await act(async () => plus.click());
+  expect(at("button[aria-label='New mission']").getAttribute("data-opened")).toBe("yes");
+  await expect.poll(() => at("button[aria-label='New mission']").getAttribute("data-for")).toBe("gamma");
+  // a key on the + does not move its project
+  await act(async () => plus.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, shiftKey: true, bubbles: true })));
+  expect(projects()).toEqual(["alpha", "gamma"]);
 
   // each head starts its area in primary (menu-tint): its name, a faint band, an edge on the left; light and dark
   const head = at("[data-group-of='alpha'] [data-project-head]");

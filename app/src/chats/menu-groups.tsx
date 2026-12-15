@@ -1,9 +1,12 @@
 import autoAnimate from "@formkit/auto-animate";
 import { resource } from "@tinkered/core";
 import { useResource, useRun } from "@tinkered/react";
+import { Plus } from "lucide-react";
 import { Fragment, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
+import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject } from "@/board/order";
+import { Tip } from "@/components/tip";
 
 // The missions menu in groups by project, each mission at a place that stays (the human, 12-14: "Categorized the menu
 // mission by project, static position and can change position"). As Slack's sidebar sections: a project's name over
@@ -132,7 +135,39 @@ function ProjectLines({
   );
 }
 
-/** One project: its name (a drag or Alt+Shift+↑/↓ on it moves the project) over its lines. */
+/**
+ * A new mission in this project (the human, 12-15, new-new: "instead of the mission count onto the project ... a +
+ * button"): it picks the project, then opens the one New mission dialog as its own button does (as the key c does).
+ * Quiet, as the count was: primary at 60%, full on hover. Neither a drag nor a key on it moves the project.
+ */
+function NewIn({ project }: { project: string }) {
+  const pick = useRun(pickNewFor);
+  const label = `New mission in ${project}`;
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        draggable={false}
+        className="-mr-2 grid size-6 shrink-0 cursor-pointer place-items-center rounded text-primary/60 outline-none hover:bg-primary/10 hover:text-primary focus-visible:ring-1 focus-visible:ring-primary"
+        onDragStart={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          pick.run({ input: project });
+          document.querySelector<HTMLElement>("button[aria-label='New mission']")?.click();
+        }}
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </Tip>
+  );
+}
+
+/** One project: its name (a drag or Alt+Shift+↑/↓ on it moves the project) over its lines, and its + (NewIn). */
 function ProjectGroup({
   group,
   full,
@@ -191,7 +226,7 @@ function ProjectGroup({
         }}
       >
         <span className="min-w-0 flex-1 truncate">{group.project}</span>
-        <span className="text-primary/60 tabular-nums">{group.missions.length}</span>
+        <NewIn project={group.project} />
       </h3>
       <ProjectLines project={group.project} shown={group.missions} full={full} row={row} />
     </li>
