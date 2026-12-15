@@ -84,6 +84,7 @@ paseo.agent.purpose exits{done,failed} faults{decode,encode,failed,invalid,link,
 paseo.agent.rename exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call} own{0} depth{0} reach{1} weight{0}
 paseo.agent.resume exits{failed,resumed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.agent.rewind exits{failed,rewound} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call switch(case case(?:(??)))} own{3} depth{2} reach{1} weight{3}
+paseo.agents.hold exits{value} faults{} reads{paseo.agents.get} writes{paseo.agents.held.set} calls{} uses{} tree{.map} own{0} depth{1} reach{0} weight{0}
 paseo.archived.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .map(?? ?? ??)} own{2} depth{1} reach{1} weight{2}
 paseo.attachment exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password,paseo.server.link} tree{||(gate.signedIn ??) ?? || if .catch if} own{4} depth{1} reach{1} weight{6}
 paseo.changes.fold exits{failed,folded,read,refused} faults{} reads{paseo.changes.mode.get,paseo.changes.shown.get} writes{paseo.changes.shown.set} calls{paseo.changes.read} uses{} tree{.filter ?: if paseo.changes.read} own{2} depth{2} reach{2} weight{6}
@@ -301,7 +302,7 @@ view src/paseo/agent-menu.tsx#Rewind reads{} runs{paseo.agent.rewind}
 view src/paseo/changes-list.tsx#ChangesList reads{paseo.changes.shown.get} runs{paseo.changes.fold}
 view src/paseo/changes-list.tsx#ChangesShown reads{paseo.changes.mode.get,paseo.changes.of} runs{paseo.changes.read}
 view src/paseo/changes-list.tsx#FileDiff reads{paseo.changes.open.get} runs{paseo.changes.toggle}
-view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.live.reach.get} runs{}
+view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.agents.held.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatActions reads{paseo.agents.get,paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#ChatBody reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{paseo.agents.get} runs{}
@@ -452,4 +453,4 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2710}
-outside tests files{129} lines{22717}
+outside tests files{130} lines{22819}

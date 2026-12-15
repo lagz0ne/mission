@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork, Rewind } from "./agent-menu";
+import { agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
@@ -65,10 +66,21 @@ function Dot({ agent }: { agent: Agent }) {
   return <span aria-label={agent.status} className={`size-2 shrink-0 rounded-full ${tone}`} />;
 }
 
-/** The daemon's agents, newest first; a row opens its chat. */
+/** The daemon's agents, newest first as the screen opened (agents-order.ts): new ones on top; a row opens its chat. */
 export function AgentsScreen() {
-  const list = useData(agents);
+  const live = useData(agents);
+  const held = useData(agentsHeld);
   const out = useData(bridge.live.reach, (state) => state === "out");
+
+  // the agents not held yet (new since the screen opened) on top, then the held ones in their places
+  const rank = new Map(held.map((id, at) => [id, at]));
+  const list = [
+    ...live.filter((one) => !rank.has(one.id)),
+    ...live
+      .filter((one) => rank.has(one.id))
+      .toSorted((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0)),
+  ];
+
   return (
     <>
       <TopBar

@@ -134,6 +134,11 @@ const asks = createRoute({
 const agents = createRoute({
   getParentRoute: () => root,
   path: "/agents",
+  // entered, its rows keep the list's order until it opens again: a working agent does not jump (agents-order.ts)
+  onEnter: ({ context }) =>
+    void import("@/paseo/agents-order")
+      .then((m) => context.scope.run(m.holdAgents))
+      .catch(() => undefined),
   component: () => <AgentsScreen />,
 });
 
