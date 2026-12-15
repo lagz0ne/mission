@@ -137,6 +137,8 @@ export default defineConfig({
           root: at("."),
           include: ["tests/browser/**/*.test.tsx"],
           setupFiles: ["tests/browser/exits.setup.ts"],
+          // the exits' write after a file is a call to the test server: on a loaded box it waits its turn (12-15)
+          hookTimeout: 120_000,
           browser: {
             enabled: true,
             headless: true,

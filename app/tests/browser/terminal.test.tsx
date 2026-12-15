@@ -162,7 +162,7 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
 
   // the list, read by the workspace's id and folder (its route's chunk loads first: slow when the box is busy)
   await expect
-    .poll(() => host.querySelector("[data-terminal=t1]")?.textContent, { timeout: 5_000 })
+    .poll(() => host.querySelector("[data-terminal=t1]")?.textContent, { timeout: 15_000 })
     .toBe("Terminal 1");
   expect(calls[0]).toBe('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
 

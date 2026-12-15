@@ -390,7 +390,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   makes <id> = <base>-<slug>, its folder 0700 in the system's app-data place (the human, 12-15: "common place for
   systems"): Linux XDG_DATA_HOME or ~/.local/share/mission/profiles, macOS ~/Library/Application Support/Mission/profiles,
   Windows LOCALAPPDATA\Mission\profiles; the config's profilesHome overrides. A long-term token goes in a 0600 file
-  there, read by a launch wrapper (leg profiles-login), never in Paseo's config. Next: sign in from a daemon terminal.
+  there, read by a launch wrapper (leg profiles-login), never in Paseo's config. Sign in (profiles.signin): a row's
+  LogIn button makes a terminal on the daemon running `env <CLAUDE_CONFIG_DIR|CODEX_HOME>=<folder> <cli> auth login`
+  (codex: `login --device-auth`), the CLI found by a login shell; only that variable goes on the line, never a token;
+  the app opens /terminals/<id>. Paseo's createTerminal takes no env, hence `env`.
 - Host page and folders (12-15, leg host-empty, 9c98567, from bugee's sweep run 11): HostView has `read` (a host.read
   landed) and `out` (the agents' watch lost the host) apart from `state`; only the read marks it read. The page draws
   its lists once read, both at once (a spinner till then), and says "No workspaces/agents on this host." readFolder

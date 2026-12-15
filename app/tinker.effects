@@ -94,6 +94,11 @@ paseo.profiles.one value writes{}
 paseo.profiles.read failed writes{}
 paseo.profiles.read read writes{}
 paseo.profiles.signed value writes{}
+paseo.profiles.signin failed writes{}
+paseo.profiles.signin opened writes{}
+paseo.profiles.signin refused writes{}
+paseo.profiles.signin.line line writes{}
+paseo.profiles.signin.line refused writes{}
 paseo.server.agent value writes{}
 paseo.server.call done writes{}
 paseo.server.call failed writes{}

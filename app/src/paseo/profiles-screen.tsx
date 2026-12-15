@@ -1,5 +1,6 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { RotateCw } from "lucide-react";
+import { LogIn, RotateCw } from "lucide-react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Profile, ProfileAdded } from "./contract";
-import { addProfile, profileList, profilesKit, readProfiles } from "./profiles";
+import { addProfile, profileList, profilesKit, readProfiles, signInProfile } from "./profiles";
 
 // Settings > Profiles: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
 // and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
@@ -65,7 +66,12 @@ function ProfileRow({ profile }: { profile: Profile }) {
   return (
     <div data-profile={profile.id}>
       <SettingsRow label={profile.label} hint={hint || undefined}>
-        <SignedIn profile={profile} />
+        <span className="flex items-center gap-2">
+          <SignedIn profile={profile} />
+          {profile.base === "claude" || profile.base === "codex" ? (
+            <SignIn profile={profile} />
+          ) : null}
+        </span>
       </SettingsRow>
     </div>
   );
@@ -161,5 +167,43 @@ function AddSaid({ said }: { said: ProfileAdded | undefined }) {
     <p role="alert" className="text-xs text-destructive">
       {said.kind === "refused" ? said.why : `Could not add it: ${said.error}`}
     </p>
+  );
+}
+
+/** Signs a Claude or Codex profile in: its CLI's login runs in a terminal of the app, which opens. */
+function SignIn({ profile }: { profile: Profile }) {
+  const signIn = useRun(signInProfile);
+  const navigate = useNavigate();
+  const said = signIn.data;
+  const why = said?.kind === "refused" ? said.why : said?.kind === "failed" ? said.error : "";
+  return (
+    <>
+      <Tip label={why || `Sign in to ${profile.label}`}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={`Sign in to ${profile.label}`}
+          disabled={signIn.status === "pending"}
+          onClick={() =>
+            void signIn.runAsync({ input: { id: profile.id } }).then((done) =>
+              done.kind === "opened"
+                ? navigate({
+                    to: "/terminals/$terminal",
+                    params: { terminal: done.terminal },
+                    search: { space: "" },
+                  })
+                : undefined,
+            )
+          }
+        >
+          {signIn.status === "pending" ? <Spinner /> : <LogIn />}
+        </Button>
+      </Tip>
+      {why ? (
+        <span role="alert" className="sr-only">
+          {why}
+        </span>
+      ) : null}
+    </>
   );
 }

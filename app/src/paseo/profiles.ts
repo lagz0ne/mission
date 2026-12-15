@@ -51,6 +51,14 @@ export const addProfile = operation({
   },
 });
 
+/** Signs a profile in: a terminal runs its CLI's login; the answer names it, for the app to open. */
+export const signInProfile = operation({
+  label: "paseo.profiles.signin.tab",
+  input: z.object({ id: z.string() }),
+  depends: { signIn: bridge.api["profiles.signin"] },
+  run: async ({ signIn }, { input }) => signIn.run({ input }),
+});
+
 /** The ref of the profiles' list: it reads them as it shows, each time Settings opens. */
 export const profilesKit = resource({
   label: "paseo.profiles.kit",

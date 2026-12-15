@@ -2,7 +2,13 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { link } from "./bridge.server";
-import { paseoApi, type Profile, type ProfileAdded, type ProfilesRead } from "./contract";
+import {
+  paseoApi,
+  type Profile,
+  type ProfileAdded,
+  type ProfileSigning,
+  type ProfilesRead,
+} from "./contract";
 import { configWords, daemonEnv, fsModule, jsonOf } from "./own.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
@@ -234,6 +240,71 @@ export const profileAdd = operation({
         { providers: { [id]: { extends: input.base, label, env: { [own]: folder } } } },
       ]);
       return { kind: "added", id, folder };
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    }
+  },
+});
+
+/** A profile's settings in the daemon's config, as signing in reads them. */
+type Settings = { extends?: string; env?: Record<string, string> } | undefined;
+
+/**
+ * The sign-in a profile runs in a terminal: its CLI's own login (claude's in a browser, codex's by a device code), with
+ * that profile's folder as the CLI's home when it has one. Only that one variable goes on the line: never a token.
+ */
+export const signInLine = operation({
+  label: "paseo.profiles.signin.line",
+  depends: { cli },
+  run: async ({ cli }, { input: { id, set } }: { input: { id: string; set: Settings } }) => {
+    const base = set?.extends ?? id;
+    if (base !== "claude" && base !== "codex") {
+      return {
+        kind: "refused",
+        why: `Mission signs in Claude and Codex profiles; ${id} is on ${base}.`,
+      } as const;
+    }
+
+    const logins = {
+      claude: { own: "CLAUDE_CONFIG_DIR", words: ["auth", "login"] },
+      codex: { own: "CODEX_HOME", words: ["login", "--device-auth"] },
+    } as const;
+    const { own, words } = logins[base];
+    const folder = set?.env?.[own];
+    const args = [...(folder ? [`${own}=${folder}`] : []), await cli.where(base), ...words];
+    return { kind: "line", args } as const;
+  },
+});
+
+/** What Paseo says when it makes a terminal. */
+const madeSaid = z.object({
+  terminal: z.optional(z.nullable(z.object({ id: z.string() }))),
+  error: z.optional(z.nullable(z.string())),
+});
+
+/** Settings signs a profile in: a terminal on the daemon runs its CLI's login; the app opens it. */
+export const profileSignIn = operation({
+  label: "paseo.profiles.signin",
+  input: paseoApi["profiles.signin"].input,
+  depends: { link, signInLine, env: daemonEnv },
+  run: async ({ link, signInLine, env }, { input }): Promise<ProfileSigning> => {
+    try {
+      const sets =
+        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
+      const line = await signInLine.run({ input: { id: input.id, set: sets[input.id] } });
+      if (line.kind === "refused") return line;
+
+      const made = madeSaid.parse(
+        await link.call("createTerminal", [
+          env.HOME || "/",
+          `Sign in: ${input.id}`,
+          undefined,
+          { command: "env", args: line.args },
+        ]),
+      );
+      return made.terminal
+        ? { kind: "opened", terminal: made.terminal.id }
+        : { kind: "failed", error: made.error || "Paseo made no terminal." };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

@@ -1,3 +1,10 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
@@ -12,6 +19,25 @@ import { cli, osModule } from "@/paseo/profiles.server";
 import "@/style.css";
 
 import { fakeLink, joined } from "./paseo-side";
+
+/** Settings at "/", and a terminal's page that says which terminal it opened. */
+function routed() {
+  const root = createRootRoute();
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: ProfilesSection,
+  });
+  const terminal = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    component: () => <p data-opened>{terminal.useParams().terminal}</p>,
+  });
+  return createRouter({
+    routeTree: root.addChildren([settings, terminal]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+}
 
 // Settings > Profiles: each provider with what it is built on, whether it runs, and whether its CLI is signed in.
 
@@ -74,7 +100,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <ProfilesSection />
+        <RouterProvider router={routed()} />
       </ScopeProvider>,
     ),
   );
@@ -153,7 +179,7 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <ProfilesSection />
+        <RouterProvider router={routed()} />
       </ScopeProvider>,
     ),
   );
@@ -199,6 +225,76 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toBe("Could not add it: Paseo is down");
   expect(name.value).toBe("Home");
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
+test("a Claude or Codex profile signs in from its row: the terminal of its login opens; a failure says why", async () => {
+  const entries = [
+    { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
+    { provider: "gemini", label: "Gemini", status: "ready", enabled: true, source: "builtin" },
+  ];
+  const work = { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/p/w" } };
+  const made: { now: unknown } = { now: { terminal: null, error: "no pty" } };
+  const asked: string[] = [];
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      asked.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "getProvidersSnapshot") return { entries };
+      return method === "getDaemonConfig"
+        ? { config: { providers: { "claude-work": work } } }
+        : made.now;
+    },
+  });
+  const run = async () => ({ code: 1, out: '{"loggedIn":false}' });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [preset(cli, async () => ({ run, exec: run, where: async (name: string) => name }))],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={routed()} />
+      </ScopeProvider>,
+    ),
+  );
+
+  await expect.poll(() => host.querySelector("[data-profile='claude-work']")).not.toBeNull();
+  expect(host.querySelector("[data-profile='gemini'] [aria-label^='Sign in']")).toBeNull();
+  const button = () => host.querySelector("[aria-label='Sign in to Work']");
+  const tap = async () => {
+    const one = button();
+    if (!(one instanceof HTMLButtonElement)) throw new Error("no sign in");
+    await act(async () => one.click());
+  };
+
+  // the config changed under it: not a provider Mission signs in
+  work.extends = "opencode";
+  await tap();
+  await expect
+    .poll(() => host.querySelector("[data-profile='claude-work'] [role=alert]")?.textContent)
+    .toBe("Mission signs in Claude and Codex profiles; claude-work is on opencode.");
+
+  // Paseo makes no terminal: it says why
+  work.extends = "claude";
+  await tap();
+  await expect
+    .poll(() => host.querySelector("[data-profile='claude-work'] [role=alert]")?.textContent)
+    .toBe("no pty");
+
+  // the terminal of its login opens
+  made.now = { terminal: { id: "t7" }, error: null };
+  await tap();
+  await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
+  expect(asked.at(-1)).toBe(
+    'createTerminal ["/","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+  );
 
   await act(async () => root.unmount());
   host.remove();
