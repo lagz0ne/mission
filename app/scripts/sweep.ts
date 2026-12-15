@@ -174,6 +174,15 @@ const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatc
  */
 const writes = new Set(["profiles.add", "profiles.signin"]);
 
+/**
+ * The daemon's methods that write and the app now calls, named so the drop says so: a chat's Purpose box (updateAgent)
+ * and the Chats menu's + (createAgent, a real chat). Never on the allowlist.
+ */
+const daemonWrites = new Set(["updateAgent", "createAgent"]);
+
+/** "write " for a daemon method that writes, else "". */
+const writeMark = (method: string) => (daemonWrites.has(method) ? "write " : "");
+
 /** Why a call may not go to the server, or "" when it reads only. */
 const callRefused = (name: string, input: string) => {
   if (cells.has(name) || cells.has(name.replace(/\.ask$/, "")) || reads.has(name)) return "";
@@ -181,7 +190,8 @@ const callRefused = (name: string, input: string) => {
 
   const daemon = DaemonInput.safeParse(parsed(input));
   if (!daemon.success) return name + " with no method";
-  return daemonAllowed[name].has(daemon.data.method) ? "" : name + " " + daemon.data.method;
+  const method = daemon.data.method;
+  return daemonAllowed[name].has(method) ? "" : writeMark(method) + name + " " + method;
 };
 
 /** Why a message may not go to the server, or "" when it reads only: a call that reads, or the end of one. */
@@ -1563,8 +1573,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForURL((url) => url.pathname === "/chats", { timeout: 10000 });
     const folded = folds ? "a run of steps opened and shut" : "no run of steps in sight";
     const side = beside ? "menu beside it" : "the chat alone";
+    // the + starts a real chat, the Purpose box (in a chat's Agent menu) writes: neither is pressed or typed in
+    const plus = await page.locator(menu + " [aria-label='New chat']").count();
+    const unpressed = plus ? "; the + seen, not pressed" : "; no + in the menu";
     return (
-      count + " chats (scrolled to " + far + "); a chat opened (" + side + "), " + folded + "; back"
+      count +
+      " chats (scrolled to " +
+      far +
+      "); a chat opened (" +
+      side +
+      "), " +
+      folded +
+      "; back" +
+      unpressed
     );
   });
 
