@@ -5,8 +5,20 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 
 ## Start here
 1. Read the mission page: docs/missions/hosts.md (agreed by the human 12-15).
-2. Write the road from its Done when; research first (docs/research/hosts.md), then the human picks.
-3. Background: docs/research/embed.md ("daemon to daemon"), server/both-port.ts (two local daemons, 1c2ab7b).
+2. Run `mission road mission/hosts` and `mission ledger mission/hosts --verify`.
+3. The research is in docs/research/hosts.md; its last section is the ask (leg ask-pick). Build legs wait on it.
 
 ## Done
-- Nothing yet.
+- Research (docs/research/hosts.md) and the probe of routed calls (scripts/hosts-probe.ts, PASS 12-15).
+
+## How
+- The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
+  `paseo daemon start --home` with PASEO_NODE_ENV=development, for Paseo's `mock` provider (no login); mission daemon
+  passes no PASEO_ variable on.
+- Ship: `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`. Checks run on the main checkout, so a
+  stream's check passes only once its commit is on main.
+
+## Traps
+- scripts/hosts-smoke.ts is mission/embed's; the probe is a separate file so the two do not clash.
+- Paseo's `mock` provider refuses `mcpServers`: a test of a lead's MCP entry needs a real provider (a login) or a check
+  of B's refusal message, as the probe does.
