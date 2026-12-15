@@ -195,37 +195,44 @@ const open = async (path: string) => {
   };
 };
 
-test("opened by hand, the missions menu stays open when a mission is picked and over a reload; folded by hand, a pick keeps it folded; below lg its overlay shuts on a pick, the choice kept", async () => {
+/** Whether a node shows (not display: none). */
+const shows = (node: Element | null | undefined) =>
+  node ? getComputedStyle(node).display !== "none" : false;
+
+/** What a test reads on a tab's page: the menu, its fold, the Rail's toggle, a mission's line, the panes' widths. */
+const parts = (element: HTMLElement) => ({
+  menu: () => element.querySelector("[aria-label='Missions menu']"),
+  fold: () => element.querySelector("[aria-label='Missions menu']")?.getAttribute("data-fold"),
+  chat: () => element.querySelector("[data-chat-pane]"),
+  key: () => element.querySelector("[data-rail-mission]")?.checkVisibility() ?? false,
+  toggle: () =>
+    element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']"),
+  line: (slug: string) =>
+    element.querySelector<HTMLElement>(
+      `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
+    ),
+  here: (slug: string) => element.querySelector(`[data-brief-pane] [data-admin='mission/${slug}']`),
+  width: (selector: string) => element.querySelector(selector)?.getBoundingClientRect().width ?? 0,
+  place: () => {
+    const menu = element.querySelector("[aria-label='Missions menu']");
+    return menu ? getComputedStyle(menu).position : "";
+  },
+});
+
+test("opened by hand, the missions menu stays open when a mission is picked and over a reload; folded by hand, a pick keeps it folded", async () => {
   localStorage.removeItem(menuKey);
   await browser.viewport(1440, 900);
   const first = await open("/m/mission/app");
-  const shows = (node: Element | null | undefined) =>
-    node ? getComputedStyle(node).display !== "none" : false;
-  const parts = (element: HTMLElement) => ({
-    menu: () => element.querySelector("[aria-label='Missions menu']"),
-    toggle: () =>
-      element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']"),
-    line: (slug: string) =>
-      element.querySelector<HTMLElement>(
-        `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
-      ),
-    here: (slug: string) =>
-      element.querySelector(`[data-brief-pane] [data-admin='mission/${slug}']`),
-    width: (selector: string) =>
-      element.querySelector(selector)?.getBoundingClientRect().width ?? 0,
-  });
   const one = parts(first.element);
 
   // a lead's chat and its brief: the menu folds by itself
-  await expect
-    .poll(() => shows(first.element.querySelector("[data-chat-pane]")), { timeout: 10_000 })
-    .toBe(true);
+  await expect.poll(() => shows(one.chat()), { timeout: 10_000 }).toBe(true);
   await expect.poll(() => shows(one.menu())).toBe(false);
 
   // the Rail's toggle opens it: a column, the chat and its brief still side by side beside it, none squeezed
   await act(async () => one.toggle()?.click());
   await expect.poll(() => shows(one.menu())).toBe(true);
-  expect(one.menu()?.getAttribute("data-fold")).toBe("open");
+  expect(one.fold()).toBe("over");
   expect(one.width("[aria-label='Missions menu']")).toBe(320);
   expect(one.width("[data-chat-pane]")).toBe(1440 - 48 - 320 - 448);
   expect(one.width("[data-brief-pane]")).toBe(448);
@@ -235,7 +242,7 @@ test("opened by hand, the missions menu stays open when a mission is picked and 
   await expect.poll(() => first.router.state.location.pathname).toBe("/m/mission/web");
   await expect.poll(() => one.here("web")).not.toBeNull();
   expect(shows(one.menu())).toBe(true);
-  expect(one.menu()?.getAttribute("data-fold")).toBe("open");
+  expect(one.fold()).toBe("open");
 
   // 1280 wide, still a column: the chat keeps the room, its brief goes under it (the two do not fit beside it)
   await browser.viewport(1280, 900);
@@ -247,31 +254,60 @@ test("opened by hand, the missions menu stays open when a mission is picked and 
   // a reload keeps it open
   const again = await open("/m/mission/web");
   const two = parts(again.element);
-  await expect
-    .poll(() => shows(again.element.querySelector("[data-chat-pane]")), { timeout: 10_000 })
-    .toBe(true);
+  await expect.poll(() => shows(two.chat()), { timeout: 10_000 }).toBe(true);
   expect(shows(two.menu())).toBe(true);
-  expect(two.menu()?.getAttribute("data-fold")).toBe("open");
+  expect(two.fold()).toBe("open");
 
   // the toggle folds it; a pick then keeps it folded
   await act(async () => two.toggle()?.click());
   await expect.poll(() => shows(two.menu())).toBe(false);
-  expect(two.menu()?.getAttribute("data-fold")).toBe("shut");
+  expect(two.fold()).toBe("shut");
   await act(async () => two.line("app")?.click());
   await expect.poll(() => again.router.state.location.pathname).toBe("/m/mission/app");
   expect(shows(two.menu())).toBe(false);
-  expect(two.menu()?.getAttribute("data-fold")).toBe("shut");
+  expect(two.fold()).toBe("shut");
 
-  // between md and lg, open is an overlay over the chat: a pick shuts it, as a drawer does; the tab keeps it open
+  localStorage.removeItem(menuKey);
+  await again.close();
+  await browser.viewport(414, 896);
+});
+
+test("between md and lg, the menu opened by hand lies over the chat and a pick shuts it; open is kept, so it is a column again from lg, and a reload there shows no overlay", async () => {
+  localStorage.removeItem(menuKey);
   await browser.viewport(900, 900);
-  await act(async () => two.toggle()?.click());
-  await expect.poll(() => shows(two.menu())).toBe(true);
-  const over = two.menu();
-  expect(over ? getComputedStyle(over).position : "").toBe("fixed");
-  await act(async () => two.line("web")?.click());
-  await expect.poll(() => again.router.state.location.pathname).toBe("/m/mission/web");
-  await expect.poll(() => shows(two.menu())).toBe(false);
+  const first = await open("/m/mission/app");
+  const one = parts(first.element);
+  await expect.poll(() => shows(one.chat()), { timeout: 10_000 }).toBe(true);
+  expect(shows(one.menu())).toBe(false);
+
+  // the toggle: an overlay over the chat; a pick shuts it, as a drawer does, and the tab keeps open
+  await act(async () => one.toggle()?.click());
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  expect(one.place()).toBe("fixed");
+  await act(async () => one.line("web")?.click());
+  await expect.poll(() => first.router.state.location.pathname).toBe("/m/mission/web");
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  expect(one.fold()).toBe("open");
   expect(localStorage.getItem(menuKey)).toBe("open");
+  // the mission's key on the Rail says where the menu went
+  expect(one.key()).toBe(true);
+
+  // wider again, in the same tab: the column is back
+  await browser.viewport(1440, 900);
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  expect(one.place()).toBe("relative");
+  await first.close();
+
+  // a reload at 900 with open kept: no overlay over the chat at the start; the tab still keeps open
+  await browser.viewport(900, 900);
+  const again = await open("/m/mission/web");
+  const two = parts(again.element);
+  await expect.poll(() => shows(two.chat()), { timeout: 10_000 }).toBe(true);
+  expect(shows(two.menu())).toBe(false);
+  expect(two.fold()).toBe("open");
+  expect(localStorage.getItem(menuKey)).toBe("open");
+  await browser.viewport(1440, 900);
+  await expect.poll(() => shows(two.menu())).toBe(true);
 
   localStorage.removeItem(menuKey);
   await again.close();

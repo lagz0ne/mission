@@ -141,7 +141,7 @@ function Keys() {
     menu: () => {
       const list = document.querySelector("[aria-label='Missions menu']");
       const folded = !list || getComputedStyle(list).display === "none";
-      fold.run({ input: folded ? "open" : "shut" });
+      fold.run({ input: folded ? "over" : "shut" });
 
       if (!list) void navigate({ to: "/" });
     },

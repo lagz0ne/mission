@@ -576,14 +576,16 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
 /**
  * How the menu sits wide, so no pane is squeezed (the human, 12-14: "some min width so even on destkop, the app cannot
  * be over squeezed"). Shut: folded. Split, a lead's: folded, so its chat and brief fit side by side. Narrow, no lead:
- * folded below lg, where it would leave the brief less than 30rem. Open by hand: a column from lg; below, it lies over
- * the screen beside the Rail. The Rail reads `data-fold` to show the mission folded (src/shell/rail.tsx).
+ * folded below lg, where it would leave the brief less than 30rem. Open by hand: a column from lg, folded below (so a
+ * kept open never covers the chat). Over, opened just now: a column from lg; below, it lies over the screen beside the
+ * Rail. The Rail reads `data-fold` to show the mission folded (src/shell/rail.tsx).
  */
 const folds = {
   shut: "md:hidden",
   split: "md:hidden",
   narrow: "md:max-lg:hidden",
-  open: "md:max-lg:fixed md:max-lg:inset-y-0 md:max-lg:left-12 md:max-lg:z-30 md:max-lg:shadow-lg",
+  open: "md:max-lg:hidden",
+  over: "md:max-lg:fixed md:max-lg:inset-y-0 md:max-lg:left-12 md:max-lg:z-30 md:max-lg:shadow-lg",
 } as const;
 
 /**
@@ -632,9 +634,8 @@ function Menu({ lead }: { lead: string }) {
           swiper.shut(event.currentTarget.nextElementSibling);
           // opened by hand, the menu stays open as a mission is picked (the human, 12-15: "when the sidebar is
           // opened, selecting the entry on the mission list should not collapse it"): from lg it is a column. Between
-          // md and lg it lies over the chat (folds.open), so it shuts as a drawer does; the tab still keeps it open
-          const column = window.matchMedia("(min-width: 64rem)").matches;
-          if (fold === "open" && !column) pick.run({ input: "auto" });
+          // md and lg it lies over the chat (folds.over), so it shuts as a drawer does: over goes to open, kept open
+          if (fold === "over") pick.run({ input: "open" });
         }
       }}
     >

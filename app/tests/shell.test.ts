@@ -164,6 +164,9 @@ test("wide, the missions menu is auto at first; open and shut are kept for the n
   // auto (a pick below lg) gives the fold back for now; the tab keeps what the person chose
   expect(await next.run(again.setMenu, { input: "auto" })).toBe("auto");
   expect(kept.get("mission.menu")).toBe("open");
+  // over (shown just now, over the chat below lg) is kept as open
+  expect(await next.run(again.setMenu, { input: "over" })).toBe("over");
+  expect(kept.get("mission.menu")).toBe("open");
   kept.set("mission.menu", "odd");
   expect(await next.run(again.keptMenu)).toBe("auto");
   await next.close();

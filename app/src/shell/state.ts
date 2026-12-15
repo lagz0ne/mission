@@ -105,25 +105,31 @@ export const setOlder = operation({
 
 /**
  * The missions menu, wide: auto folds it while a lead's chat and its brief share the width (the human, 12-14: "when
- * we do that, the mission will be collapse automatically"), open or shut as the Rail's toggle left it.
+ * we do that, the mission will be collapse automatically"), open or shut as the Rail's toggle left it. Over: open, and
+ * shown just now by hand, so between md and lg it lies over the chat; open alone is a column from lg and folded below,
+ * so a kept open never covers the chat at the start, and a pick below lg (Menu: over to open) shows it again from lg.
  */
-export const menu = data<"auto" | "open" | "shut">({ label: "shell.menu", initial: "auto" });
+export const menu = data<"auto" | "open" | "over" | "shut">({
+  label: "shell.menu",
+  initial: "auto",
+});
 
 /**
  * Where the tab keeps the menu open or shut by hand (the human, 12-15: "when the sidebar is opened, selecting the
  * entry on the mission list should not collapse it"): as in VS Code, Slack or Linear, it folds only when the person
- * folds it, and a reload keeps their choice. Auto is the start, and what a pick below lg gives (Menu): not kept.
+ * folds it, and a reload keeps their choice. Over is kept as open; auto, the start, is not kept.
  */
 export const menuKey = "mission.menu";
 
-/** Folds or opens the missions menu, or gives the fold back (auto); the tab keeps open and shut, not auto. */
+/** Folds or opens the missions menu (over: open, and over the chat below lg), or gives the fold back (auto). */
 export const setMenu = operation({
   label: "shell.setMenu",
-  input: z.enum(["auto", "open", "shut"]),
+  input: z.enum(["auto", "open", "over", "shut"]),
   depends: { menu: menu.controller, store: store.optional },
   run: ({ menu, store }, { input }) => {
     menu.set(input);
-    if (store.present && input !== "auto") store.value.setItem(menuKey, input);
+    const kept = input === "shut" ? "shut" : "open";
+    if (store.present && input !== "auto") store.value.setItem(menuKey, kept);
     return input;
   },
 });

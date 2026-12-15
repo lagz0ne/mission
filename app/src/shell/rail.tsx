@@ -56,7 +56,7 @@ function MissionsToggle() {
         onClick={() => {
           const list = document.querySelector("[aria-label='Missions menu']");
           const folded = !list || getComputedStyle(list).display === "none";
-          fold.run({ input: folded ? "open" : "shut" });
+          fold.run({ input: folded ? "over" : "shut" });
 
           if (!list) void navigate({ to: "/" });
         }}
@@ -106,7 +106,7 @@ function RecentKey({ project, slug }: MissionKey) {
  * taking a space on the sidebar, under the mission toggle icon with a splitter"; then "we actually should keep up to 3
  * recents"): the one on screen first, marked, a tap opens the menu; then the two others opened last (src/shell/state.ts,
  * recents) that the board has and that are not retired, each a link to its mission. The menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx):
- * shut, or auto beside a lead's chat when wide.
+ * shut, or auto beside a lead's chat when wide; open below lg, where only over shows it.
  */
 function RailMission() {
   const { project, slug } = useParams({ strict: false });
@@ -127,7 +127,7 @@ function RailMission() {
   return (
     <div
       data-rail-mission
-      className="hidden min-h-0 flex-col items-center gap-1 overflow-hidden pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex"
+      className="hidden min-h-0 flex-col items-center gap-1 overflow-hidden pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex md:max-lg:group-has-[[data-fold=open]]/frame:flex"
     >
       <span aria-hidden="true" className="mb-1 h-px w-6 bg-border" />
       <Tip label={`${project}/${slug}`} side="right">
@@ -136,7 +136,7 @@ function RailMission() {
           data-recent={`${project}/${slug}`}
           aria-current="page"
           aria-label={`${project}/${slug}: show the missions`}
-          onClick={() => fold.run({ input: "open" })}
+          onClick={() => fold.run({ input: "over" })}
           className={cn(upright, "bg-accent font-medium")}
         >
           <KeyName project={project} slug={slug} />
