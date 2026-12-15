@@ -29,7 +29,7 @@ export const MARK = ".mission-daemon";
 /** home: the daemon's PASEO_HOME; server: the folder @getpaseo/server is installed in; node: the Node to run it with;
  *  notOurs: homes that are another daemon's (the live one), which this never touches; from: the live daemon's home,
  *  whose config start carries over (only read). */
-export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string }
+export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string; unit?: string }
 
 export const USAGE_DAEMON = "usage: mission daemon start | stop [--force] | status";
 
@@ -83,7 +83,8 @@ const STARTED = ".config-started";
  *  CLAUDE_CODE_USE_BEDROCK, ANTHROPIC_API_KEY ...). The live daemon has none of these (its environment, 12-14). */
 const MARKS = /^(PASEO_|MISSION_|CLAUDE_AGENT_SDK_|CLAUDE_CODE_(SESSION_|MESSAGING_|CHILD_|SUBAGENT_))|^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|TASK_ACTOR|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_EXECPATH|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_CODE_EXPERIMENTAL_CODE_MODE|CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH|CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS)$/;
 
-export interface Ran { code: number | null; stdout: string; stderr: string }
+/** unspawned: the program did not run at all (not found, not executable): the spawn's error, as Node or bun words it. */
+export interface Ran { code: number | null; stdout: string; stderr: string; unspawned?: true }
 export type Runner = (node: string, args: string[], cwd: string, env: Record<string, string>) => Promise<Ran>;
 /** Where the lines of the command go. */
 export interface Io { out: (s: string) => void; err: (s: string) => void }
@@ -117,8 +118,20 @@ const runner = resource({
     const p = spawn(node, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] }), o: Buffer[] = [], e: Buffer[] = [];
     p.stdout.on("data", (b: Buffer) => o.push(b));
     p.stderr.on("data", (b: Buffer) => e.push(b));
-    p.on("error", (err) => done({ code: null, stdout: "", stderr: err.message }));
+    p.on("error", (err) => done({ code: null, stdout: "", stderr: err.message, unspawned: true }));
     p.on("close", (code) => done({ code, stdout: Buffer.concat(o).toString("utf8"), stderr: Buffer.concat(e).toString("utf8") }));
+  }),
+});
+
+/** The cgroup a process runs in, as a path (systemd's units are its folders: .../app.slice/paseo.service), "/" for the
+ *  root, null when it cannot be read (no such pid, not Linux). A test swaps it. */
+const procs = resource({
+  label: "daemon.procs",
+  factory: () => ({
+    unitOf: (pid: number): string | null => {
+      try { const cg = readFileSync(`/proc/${pid}/cgroup`, "utf8").split("\n").find((l) => l.startsWith("0::")); return cg === undefined ? null : cg.slice(3); }
+      catch { return null; }
+    },
   }),
 });
 
@@ -317,7 +330,7 @@ const prepare = operation({
  *  150 starting (a pid, no socket yet; LSB leaves 150-199 to the program). */
 const cmd = operation({
   label: "daemon.cmd",
-  depends: { words, io, runner, childEnv, nodeOk, prepare },
+  depends: { words, io, runner, childEnv, nodeOk, prepare, procs },
   run: async (d, { input }: Operation.Ctx<DaemonCall>): Promise<number> => {
     const { argv, where } = input, io = d.io, run = d.runner;
     const op = argv[0] ?? "", force = op === "stop" && argv[1] === "--force";
@@ -329,6 +342,9 @@ const cmd = operation({
       const notOurs = new Set(where.notOurs.filter((p) => p !== "").map((p) => resolve(p)));
       if (home === "/" || notOurs.has(home)) throw new Refused(`${home} is not a home Mission owns (another daemon's, or the home folder): set daemonHome in the config`);
       if (Buffer.byteLength(join(home, "paseo.sock")) > SOCKET_MAX) throw new Refused(`the socket path ${join(home, "paseo.sock")} is over ${SOCKET_MAX} bytes: set a shorter daemonHome`);
+      // the slice start puts the daemon in (below): a plain name, checked before anything runs or is written
+      const unit = where.unit ?? "";
+      if (unit !== "" && !/^[A-Za-z0-9_:-]+$/.test(unit)) throw new Refused(`daemonUnit "${unit}" is not a slice name: letters, digits, _ : and -, no suffix`);
       let inHome: string[] | null = null;
       try { inHome = readdirSync(home); } catch (e) { if (d.words.code(e) !== "ENOENT") throw new Refused(`cannot read ${home}: ${d.words.msg(e)}`); }
       // an empty folder is as good as none
@@ -345,13 +361,38 @@ const cmd = operation({
       if (!d.nodeOk.run({ input: v.stdout })) throw new Refused(`Node ${v.stdout.trim()} is too old: Paseo needs >= ${NODE_MIN.join(".")}`);
       if (op === "start") await d.prepare.run({ input: { home, server, node: where.node, from: where.from ?? "", have, env } });
       const entry = join(root, "dist", "scripts", "supervisor-entrypoint.js");
-      const r = await run(where.node, ["--input-type=module", "-e", RUNNER, op, home, entry, String(op === "stop" ? STOP_MS : READY_MS), force ? "force" : ""], server, env);
-      let a: Record<string, unknown> = {};
-      try { a = JSON.parse(r.stdout.trim().split("\n").pop() ?? ""); } catch { /* no answer */ }
-      if (a.ok !== true) throw new Refused(typeof a.error === "string" ? d.words.ours(a.error) : `the runner ended with ${r.code}: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
+      const argsOf = (o: string) => ["--input-type=module", "-e", RUNNER, o, home, entry, String(o === "stop" ? STOP_MS : READY_MS), force ? "force" : ""];
+      const answer = (r: Ran): Record<string, unknown> => { try { const v: unknown = JSON.parse(r.stdout.trim().split("\n").pop() ?? ""); return d.words.isObj(v) ? v : {}; } catch { return {}; } };
+      const failed = (r: Ran, a: Record<string, unknown>) => new Refused(typeof a.error === "string" ? d.words.ours(a.error) : `the runner ended with ${r.code}: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
+      // the daemon in a systemd scope of its own, in the slice <daemonUnit>.slice: started from a shell inside another unit
+      // (a lead of the live daemon runs inside paseo.service), it would be that unit's, and a stop or restart of that unit
+      // would end it and every agent on it (the human, 12-15). Every start goes through systemd-run with a new scope name,
+      // so what a stopped daemon left in an old scope blocks nothing; one that runs already answers spawned: false, and
+      // its empty scope goes (--collect). The agents it starts stay in its scope. (IO class idle: not bundled, Fable
+      // 12-15: on mq-deadline it can hold each of a lead's reads up to 10 s behind the box's other IO.)
+      let r: Ran;
+      if (op === "start" && unit !== "") {
+        r = await run("systemd-run", ["--user", "--scope", "--quiet", "--collect", `--slice=${unit}.slice`, `--unit=${unit}-${Date.now()}-${process.pid}`, "--", where.node, ...argsOf("start")], server, env);
+        // systemd-run itself failed (it did not run at all, or it says "Failed to ..."): say so; any
+        // other end (the runner killed by a signal, say) is the runner's
+        const why = r.stderr.trim().split("\n").slice(-3).join(" ") || `exit ${r.code}`, notRun = r.unspawned === true;
+        if (answer(r).ok === undefined && (notRun || /^Failed to /m.test(r.stderr))) {
+          const how = notRun || /\bbus\b/i.test(why) ? "the user systemd cannot be reached from here (it needs XDG_RUNTIME_DIR, and systemd-run on PATH)" : `look: systemctl --user status ${unit}.slice`;
+          throw new Refused(`cannot start the daemon in a scope of its own (slice ${unit}.slice): ${why}; ${how}. To start it without one, set "daemonUnit": "" in the config`);
+        }
+      } else r = await run(where.node, argsOf(op), server, env);
+      const a = answer(r);
+      if (a.ok !== true) throw failed(r, a);
       const at = typeof a.listen === "string" ? ` · ${a.listen}` : "";
+      // a daemon outside its unit (started before there was one, or with "daemonUnit": ""): say so, and how to move it
+      const inUnit = (): void => {
+        if (unit === "" || typeof a.pid !== "number") return;
+        const u = d.procs.unitOf(a.pid);
+        if (u !== null && !u.includes(`/${unit}.slice/`)) io.out(`daemon: not in its own scope but in ${u.split("/").pop() || "the root"}: a stop or restart there ends it; mission daemon stop, then start, to move it\n`);
+      };
       if (op === "start") {
         io.out(`daemon: ${a.spawned ? "started" : "already running"} · pid ${a.pid}${at}\n`);
+        inUnit();
         let now = "";
         try { now = d.words.hash(readFileSync(join(home, "config.json"), "utf8")); } catch { /* none */ }
         if (a.spawned) writeFileSync(join(home, STARTED), `${now}\n`, { mode: 0o600 });
@@ -364,7 +405,7 @@ const cmd = operation({
       else if (op === "stop") io.out(a.action === "stopped" ? `daemon: stopped · pid ${a.pid}${a.forced ? " (killed)" : ""}\n` : "daemon: not running\n");
       else if (!a.running) { io.out("daemon: not running\n"); return 3; }
       else if (at === "") { io.out(`daemon: starting · pid ${a.pid}\n`); return 150; }
-      else io.out(`daemon: running · pid ${a.pid}${at}\n`);
+      else { io.out(`daemon: running · pid ${a.pid}${at}\n`); inUnit(); }
       return 0;
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
@@ -377,5 +418,5 @@ const cmd = operation({
 /** The command and its parts, as the cmd installs them; a test swaps the runner and the io. */
 export const daemonTool = capsule({
   label: "daemon",
-  exports: { cmd, runner, io, homeConfig, carriedConfig, childEnv, nodeOk },
+  exports: { cmd, runner, io, procs, homeConfig, carriedConfig, childEnv, nodeOk },
 });

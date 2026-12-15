@@ -156,6 +156,71 @@ describe("mission daemon", () => {
     const no = await say(["stop"], { ok: false, error: 'Daemon PID 7 did not stop; use --force.\nStatus: paseo daemon status --home "/x"' });
     expect(no.slice(0, 3)).toEqual([1, "", "mission daemon: Daemon PID 7 did not stop; use mission daemon stop --force.\nStatus: mission daemon status\n"]);
   });
+  test("start puts the daemon in a scope of its own in the slice <daemonUnit>.slice, a new scope each start; a failed systemd-run says how (the human, 12-15)", async () => {
+    const w = { ...world(), unit: "mission-daemon" };
+    made(w);
+    /** a Node and a systemd-run: start answers spawned unless it runs; systemd-run fails when told */
+    const box = (running: boolean, unitFails = "") => {
+      const calls: { node: string; args: string[] }[] = [];
+      const run: Runner = async (node, args): Promise<Ran> => {
+        calls.push({ node, args });
+        if (args[0] === "--version") return { code: 0, stdout: "v24.1.0\n", stderr: "" };
+        if (node === "systemd-run" && unitFails !== "") return unitFails.startsWith("Executable not found") ? { code: null, stdout: "", stderr: unitFails, unspawned: true } : { code: 1, stdout: "", stderr: `${unitFails}\n` };
+        const op = args[args.indexOf(RUNNER) + 1];
+        const ans = op === "status" ? { ok: true, running, pid: running ? 7 : null, listen: running ? "/s" : null } : { ok: true, spawned: !running, pid: 7, listen: "/s" };
+        return { code: 0, stdout: `${JSON.stringify(ans)}\n`, stderr: "" };
+      };
+      return { run, calls };
+    };
+    const IN = "/user.slice/user-1000.slice/user@1000.service/mission.slice/mission-daemon.slice/mission-daemon-1.scope";
+    const go = async (argv: string[], b: ReturnType<typeof box>, where: DaemonWhere, cg: string | null) => {
+      const { o, io: i } = io();
+      const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [preset(daemonTool.io, () => i), preset(daemonTool.runner, () => b.run), preset(daemonTool.procs, () => ({ unitOf: () => cg }))] }).ready;
+      try { return { code: await s.run(daemonTool.cmd, { input: { argv, where, env: {} } }), ...o }; } finally { await s.close(); }
+    };
+    // the start runs inside systemd-run --scope, in the slice, under a scope name of its own, with the same Node and words
+    const a = box(false), ra = await go(["start"], a, w, IN);
+    expect(ra).toEqual({ code: 0, out: "daemon: started · pid 7 · /s\n", err: "" });
+    expect(a.calls.map((c) => c.node)).toEqual(["node", "systemd-run"]);
+    const sr = a.calls[1]?.args ?? [];
+    expect(sr.slice(0, 5)).toEqual(["--user", "--scope", "--quiet", "--collect", "--slice=mission-daemon.slice"]);
+    expect(sr[5]).toMatch(/^--unit=mission-daemon-\d+-\d+$/);
+    expect(sr.slice(6)).toEqual(["--", "node", "--input-type=module", "-e", RUNNER, "start", w.home, sr[13] ?? "", "300000", ""]);
+    // two starts, two scope names: what an old scope still holds blocks nothing
+    const a2 = box(false);
+    await new Promise((ok) => setTimeout(ok, 2));
+    await go(["start"], a2, w, IN);
+    expect(a2.calls[1]?.args[5]).not.toBe(sr[5]);
+    // one that runs answers spawned: false (its empty scope goes); here it runs in paseo.service: the line says how to move it
+    const b = box(true), rb = await go(["start"], b, w, "/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service");
+    expect(rb).toEqual({ code: 0, out: "daemon: already running · pid 7 · /s\ndaemon: not in its own scope but in paseo.service: a stop or restart there ends it; mission daemon stop, then start, to move it\n", err: "" });
+    // status says it too; in its slice, or where it cannot be told, only the line
+    expect((await go(["status"], box(true), w, "/")).out).toContain("not in its own scope but in the root");
+    expect(await go(["status"], box(true), w, IN)).toEqual({ code: 0, out: "daemon: running · pid 7 · /s\n", err: "" });
+    expect(await go(["status"], box(true), w, null)).toEqual({ code: 0, out: "daemon: running · pid 7 · /s\n", err: "" });
+    // with no unit (the config word "", or not Linux): as before, never systemd-run, never a word about scopes
+    expect(await go(["status"], box(true), { ...w, unit: "" }, "/app.slice/paseo.service")).toEqual({ code: 0, out: "daemon: running · pid 7 · /s\n", err: "" });
+    const c = box(false);
+    expect((await go(["start"], c, { ...w, unit: "" }, null)).code).toBe(0);
+    expect(c.calls.map((x) => x.node)).toEqual(["node", "node"]);
+    // systemd-run fails: refused, with where to look; no user systemd, or no systemd-run: says so
+    const f = await go(["start"], box(false, "Failed to start transient scope unit: Unit mission-daemon-1.scope was already loaded or has a fragment file."), w, null);
+    expect(f).toEqual({ code: 1, out: "", err: 'mission daemon: cannot start the daemon in a scope of its own (slice mission-daemon.slice): Failed to start transient scope unit: Unit mission-daemon-1.scope was already loaded or has a fragment file.; look: systemctl --user status mission-daemon.slice. To start it without one, set "daemonUnit": "" in the config\n' });
+    for (const why of ["Failed to connect to user scope bus via local transport: No such file or directory", 'Executable not found in $PATH: "systemd-run"']) {
+      const n = await go(["start"], box(false, why), w, null);
+      expect(n.code).toBe(1);
+      expect(n.err).toContain(`${why}; the user systemd cannot be reached from here (it needs XDG_RUNTIME_DIR, and systemd-run on PATH). To start it without one, set "daemonUnit": "" in the config`);
+    }
+    // the runner killed by a signal (no answer, code null, no "spawn ... E..." line): the runner's end, not systemd's
+    const killed = { calls: [], run: (async (_n: string, args: string[]) => (args[0] === "--version" ? { code: 0, stdout: "v24.1.0\n", stderr: "" } : { code: null, stdout: "", stderr: "" })) as Runner };
+    expect(await go(["start"], killed as ReturnType<typeof box>, w, null)).toEqual({ code: 1, out: "", err: "mission daemon: the runner ended with null: \n" });
+    // a name that is not a plain slice name: refused before anything runs
+    for (const bad of ["a b", "mission-daemon.slice", "x.service"]) {
+      const g = box(false);
+      expect(await go(["start"], g, { ...w, unit: bad }, null)).toEqual({ code: 1, out: "", err: `mission daemon: daemonUnit "${bad}" is not a slice name: letters, digits, _ : and -, no suffix\n` });
+      expect(g.calls).toEqual([]);
+    }
+  });
   test("start carries the live daemon's config: providers, plugins, Paseo's tools, relay, cors, app; Mission's own parts win", async () => {
     const w = world(), from = join(w.home, "..", "live"), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
     mkdirSync(from, { recursive: true });

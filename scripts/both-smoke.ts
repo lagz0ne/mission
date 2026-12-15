@@ -26,7 +26,7 @@ for (const d of [fakeHome, ledgers]) mkdirSync(d, { recursive: true });
 // with one that names A as paseoHome and B as daemonHome, with no "daemon" word: home A, the other B
 writeFileSync(startCfg, JSON.stringify({ projects: {}, ledgerDir: ledgers }));
 writeFileSync(runCfg, JSON.stringify({ projects: {}, ledgerDir: ledgers, paseoHome: homes.a, daemonHome: homes.b }));
-const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: startCfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server } });
+const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: startCfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" } });
 const mission = (args: string[]) => spawnSync(BIN, args, { encoding: "utf8", timeout: 120_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: runCfg } });
 let bad = 0;
 // what the run prints names no folder of this machine: the run's folder is <smoke>

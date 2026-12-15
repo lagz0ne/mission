@@ -78,7 +78,7 @@ for (const a of [["remote", "add", "origin", origin], ["push", "-q", "-u", "orig
 writeFileSync(startCfg, JSON.stringify({ projects: {}, ledgerDir: ledgers }));
 writeFileSync(runCfg, JSON.stringify({ projects: { smk: proj, smkw: projW }, worktrees: { smkw: { setup: "" } }, ledgerDir: ledgers, paseoHome: homes.a, daemonHome: homes.b, lead: `claude/${MODEL}`, mode: "bypassPermissions", thinking: "low" }));
 const logins = Object.fromEntries(LOGINS.map((k) => [k, env[k] ?? ""]));
-const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: startCfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server, ...logins } });
+const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: startCfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "", ...logins } });
 const homeA = { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: runCfg, MISSION_SELF: BIN };
 const own = { ...homeA, MISSION_DAEMON: "own" };
 const mission = (args: string[], e: Record<string, string> = homeA) => spawnSync(BIN, args, { encoding: "utf8", timeout: 180_000, env: e });

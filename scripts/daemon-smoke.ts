@@ -24,7 +24,10 @@ rmSync(fakeHome, { recursive: true, force: true });
 // a stop first, in case a killed run left one. A home from before the mark is the smoke's own: marked, stopped, gone.
 const old = existsSync(dhome) && !existsSync(join(dhome, ".mission-daemon"));
 if (old) writeFileSync(join(dhome, ".mission-daemon"), "");
-const pre = spawnSync(BIN, ["daemon", "stop"], { encoding: "utf8", env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_DAEMON_HOME: dhome, MISSION_DAEMON_SERVER: server } });
+// start goes through systemd-run --user into the slice missionsmoke.slice (apart from the real daemon's), which needs the
+// user manager: XDG_RUNTIME_DIR. Where there is none (no systemd), the smoke starts it with no unit.
+const units = env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR, MISSION_DAEMON_UNIT: "missionsmoke" } : { MISSION_DAEMON_UNIT: "" };
+const pre = spawnSync(BIN, ["daemon", "stop"], { encoding: "utf8", env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_DAEMON_HOME: dhome, MISSION_DAEMON_SERVER: server, ...units } });
 console.log(`     first a stop: ${pre.status}: ${(pre.stdout + pre.stderr).trim()}`);
 if (old) rmSync(dhome, { recursive: true, force: true });
 // the config of this build, each run: start keeps one that is there
@@ -32,7 +35,7 @@ rmSync(join(dhome, "config.json"), { force: true });
 for (const d of [fakeHome, ledgers]) mkdirSync(d, { recursive: true });
 // "daemon": "own": the command line talks to Mission's daemon (its home from MISSION_DAEMON_HOME), not to a paseoHome
 writeFileSync(cfg, JSON.stringify({ projects: {}, ledgerDir: ledgers, daemon: "own" }));
-const runEnv = { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: dhome, MISSION_DAEMON_SERVER: server };
+const runEnv = { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: dhome, MISSION_DAEMON_SERVER: server, ...units };
 let bad = 0;
 const step = (args: string[], code: number, has: string): string => {
   const t = Date.now(), r = spawnSync(BIN, args, { encoding: "utf8", env: runEnv, timeout: 360_000 });
@@ -45,6 +48,14 @@ step(["daemon", "status"], 3, "daemon: not running");
 step(["daemon", "start"], 0, "daemon: started");
 step(["daemon", "start"], 0, "daemon: already running");
 step(["daemon", "status"], 0, "daemon: running");
+// in its own scope, in the slice: a stop or restart of the unit this smoke runs in does not end it
+if (units.MISSION_DAEMON_UNIT !== "") {
+  const pid = Number(JSON.parse(readFileSync(join(dhome, "paseo.pid"), "utf8")).pid);
+  let cg = "";
+  try { cg = readFileSync(`/proc/${pid}/cgroup`, "utf8").trim(); } catch { /* read below as none */ }
+  if (!cg.includes("/missionsmoke.slice/")) { bad++; console.log(`FAIL the daemon (pid ${pid}) is not in missionsmoke.slice: ${cg}`); }
+  else console.log(`ok   the daemon (pid ${pid}) runs in ${cg.split("/").slice(-2).join("/")}`);
+}
 // the command line reaches it as any client does: paseoHome names its home, so it reads the socket from paseo.pid
 step(["doctor"], 0, "");
 step(["daemon", "stop"], 0, "daemon: stopped");

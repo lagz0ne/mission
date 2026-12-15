@@ -120,11 +120,16 @@ your edits to it stay; when that file goes, the next start puts Mission's own ba
      "daemonHome": "~/.local/share/mission-daemon/home",
      "daemonServer": "~/.local/share/mission-daemon/server",
      "daemonNode": "node",
+     "daemonUnit": "mission-daemon",
      "self": "~/.local/bin/mission"
    }
    ```
    `MISSION_DAEMON=own` does the same for one run. `daemonHome` then takes the place of `paseoHome` (unless
    `PASEO_HOME` is set). With `XDG_DATA_HOME` set, the defaults are under it: keep the `daemonServer` line then.
+   On Linux, start runs the daemon in a systemd scope of its own (`systemd-run --user`, a new scope each start, in the
+   slice `<daemonUnit>.slice`), so a stop or restart of the unit you started it from (a lead's shell inside
+   `paseo.service`, say) does not end it; `systemctl --user status mission-daemon.slice` shows it. `"daemonUnit": ""`
+   (or `MISSION_DAEMON_UNIT=` for one run) starts it without one, as before; set it so on a Linux with no user systemd.
 3. **Start it**, and check it. A first start makes Paseo's database and can take a minute or two on a slow disk.
    ```sh
    mission daemon start

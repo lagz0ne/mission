@@ -29,7 +29,7 @@ const fromPaseo = (): string => {
 };
 const server = env.MISSION_DAEMON_SERVER || fromPaseo();
 if (!existsSync(BIN) || server === "") { console.log("FAIL: bun run build, and a server (MISSION_DAEMON_SERVER)"); process.exit(1); }
-const daemon = (word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { ...env, MISSION_DAEMON_HOME: ownHome, MISSION_DAEMON_SERVER: server } });
+const daemon = (word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { ...env, MISSION_DAEMON_HOME: ownHome, MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" } });
 
 const hash = (s: string): string => createHash("sha256").update(s).digest("hex");
 const shown = (v: string): string => v.replace(/#[0-9a-f]{64}$/, "");

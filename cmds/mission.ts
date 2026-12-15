@@ -119,6 +119,9 @@ if (bad === "" && process.argv[2] === "daemon") {
     // the live daemon whose config start carries over: the paseoHome word, not PASEO_HOME (in a lead on Mission's
     // daemon that is this home)
     from: liveHome,
+    // the systemd slice start puts the daemon in (<daemonUnit>.slice, a new scope each start), so a stop of the unit it
+    // was started from does not end it; "" for none. On Linux "mission-daemon" unless the config word daemonUnit says.
+    unit: env.MISSION_DAEMON_UNIT ?? (typeof raw.daemonUnit === "string" ? raw.daemonUnit : process.platform === "linux" ? "mission-daemon" : ""),
   };
   // a scope of its own, before the app's: the daemon needs no app
   const live = await createScope({ capsules: [daemonTool] }).ready;

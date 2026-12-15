@@ -23,7 +23,7 @@ if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); 
 rmSync(fakeHome, { recursive: true, force: true });
 mkdirSync(fakeHome, { recursive: true });
 writeFileSync(cfg, JSON.stringify({ projects: {}, ledgerDir: join(base, "ledgers"), daemon: "own" }));
-const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server } });
+const daemon = (home: string, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: { PATH: env.PATH ?? "", HOME: fakeHome, MISSION_CONFIG: cfg, MISSION_DAEMON_HOME: home, MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" } });
 let bad = 0;
 // what the run prints names no folder of this machine: the run's folder is <smoke>
 const say = (s: string): string => s.split(base).join("<smoke>");
