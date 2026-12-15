@@ -42,13 +42,13 @@ export const spacesShown = resource({
 });
 
 /**
- * The order one visit of the Workspaces screen holds: each workspace's id, in the order drawn. It lives while the screen
- * reads `spacesListed` and goes with it, so the next visit starts empty and sorts again.
+ * The order one visit of the Workspaces screen holds: its projects' names and its workspaces' ids, each in the order
+ * drawn. It lives while the screen reads `spacesListed` and goes with it, so the next visit starts empty and sorts again.
  */
 const spacesVisit = resource({
   label: "paseo.spaces.visit",
   config: {},
-  factory: () => ({ ids: new Array<string>() }),
+  factory: () => ({ projects: new Array<string>(), ids: new Array<string>() }),
 });
 
 /**
@@ -73,9 +73,20 @@ export const spacesListed = resource({
       .filter((one) => !known.has(one.id))
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
       .map((one) => one.id);
-    held.ids = [...kept, ...fresh];
-    const rows = held.ids.flatMap((id) => byId.get(id) ?? []);
-    const projects = [...new Set(rows.map((one) => one.project))].map((name) => ({
+    const ids = [...kept, ...fresh];
+    const rows = ids.flatMap((id) => byId.get(id) ?? []);
+    const present = new Set(rows.map((one) => one.project));
+    const names = held.projects.filter((name) => present.has(name));
+    const order = [...names, ...[...present].filter((name) => !names.includes(name))];
+    // The visit's value is written here, in another resource's build: safe, as the write depends only on the rows (a
+    // build again on the same rows writes the same order), and the order starts over only because the visit's entry
+    // leaves the scope with the screen's last read (the away-and-back test pins that). A fault, or an answer with no
+    // rows (a reconnect's first word), leaves the held order as it was, so the full answer after it is not sorted again.
+    if (now.kind === "ready" && rows.length) {
+      held.ids = ids;
+      held.projects = order;
+    }
+    const projects = order.map((name) => ({
       name,
       rows: rows.filter((one) => one.project === name),
     }));
