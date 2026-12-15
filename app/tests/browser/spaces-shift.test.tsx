@@ -147,6 +147,8 @@ async function away(listed: typeof spaces) {
     ]),
     history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
   });
+  // the server has read the daemon's list (the fake tells it a tick after its watch), as a live server long has
+  await new Promise((done) => setTimeout(done, 30));
   const host = document.createElement("div");
   host.className = "flex flex-col";
   host.style.cssText = "position:fixed;inset:0";
@@ -184,16 +186,16 @@ test('the workspaces list says "No workspaces yet." only once its answer is in a
   await expect.poll(shown).toBe(36);
 
   // away, and Back: the list again, from its answer
-  await act(async () => router.navigate({ to: "/away" }));
+  await act(async () => router.history.push("/away"));
   await expect.poll(() => host.textContent).toBe("Away");
   await act(async () => router.history.back());
   await expect.poll(shown).toBe(36);
   await frames();
 
   // and once more, by a link's way in
-  await act(async () => router.navigate({ to: "/away" }));
+  await act(async () => router.history.push("/away"));
   await expect.poll(() => host.textContent).toBe("Away");
-  await act(async () => router.navigate({ to: "/workspaces" }));
+  await act(async () => router.history.push("/workspaces"));
   await expect.poll(shown).toBe(36);
   await frames();
 
