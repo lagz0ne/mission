@@ -137,7 +137,8 @@ export const split = operation({
 export const actor = operation({
   label: "ctx.actor",
   depends: { caller },
-  run: ({ caller }): string => (caller.agentId ? `paseo-${caller.agentId.slice(0, 7)}` : caller.taskActor || "human"),
+  // a lead on another host: its id and the host's name, so a line says where it was written (a plain string still)
+  run: ({ caller }): string => (caller.remote ? `paseo-${caller.agentId.slice(0, 7)}@${caller.remote.name}` : caller.agentId ? `paseo-${caller.agentId.slice(0, 7)}` : caller.taskActor || "human"),
 });
 
 /** The agent files of the glob $HOME/.paseo/agents/<folder>/<name>, in glob order (the whole path, in the locale order;
@@ -225,6 +226,8 @@ export const callerMission = operation({
   label: "ctx.callerMission",
   depends: { caller, agentRecords, text },
   run: ({ caller, agentRecords, text: t }): string => {
+    // a lead on another host: its token named its mission (server/lead-mcp.ts); no agent file of it is here
+    if (caller.remote) return caller.remote.mission;
     const missionOf = (r: unknown): string => { const l = t.get(r, "labels"); return r ? `${t.str(t.get(l, "project"))}/${t.str(t.get(l, "mission"))}` : ""; };
     const all = agentRecords.run({ input: { id: caller.agentId, exact: true } }), r = all[0] ?? null;
     // two records for one id: the bash CLI gets two lines and lets no write through. The same here.

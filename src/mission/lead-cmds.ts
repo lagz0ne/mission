@@ -498,11 +498,19 @@ export const cmdSend = operation({
     if (!txt) throw new Die("give the text");
     const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
     let me = "";
-    if (agentId) {
+    const remote = d.caller.remote;
+    // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
+    if (remote) me = remote.mission;
+    else if (agentId) {
       const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
       if (r) { const l = t.get(r, "labels"); me = `${t.txt(t.get(l, "project"))}/${t.txt(t.get(l, "mission"))}`; }
     }
     let msg = txt;
+    // this daemon does not know an agent of another host, so the message says whose it is
+    if (remote) {
+      if (me.endsWith("/reporter")) throw new Die("a reporter on another host sends no message");
+      msg = `(from the lead of ${me}, on another host) ${txt}`;
+    }
     if (me.endsWith("/reporter")) {
       const mp = me.slice(0, -"/reporter".length);
       if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
@@ -510,7 +518,7 @@ export const cmdSend = operation({
       d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
     }
     // an agent's message waits for the end of the running turn; the human's message joins it
-    const r = await P.send(to, msg, { steer: !agentId, from: agentId });
+    const r = await P.send(to, msg, { steer: !agentId, from: remote ? "" : agentId });
     h.say(t.table(TABLES.SEND, { agentId: to, status: r.deliveryStatus ?? "sent",
       message: r.deliveryStatus !== "queued" ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
   },

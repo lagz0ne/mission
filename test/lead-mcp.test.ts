@@ -97,6 +97,7 @@ describe("what a lead may do", () => {
     expect(ran[0]?.argv).toEqual(["log", "proj/remote", "s1", "started"]);
     expect(ran[0]?.env.PASEO_AGENT_ID).toBe("agent-on-b");
     expect(ran[0]?.env.MISSION_LEAD_HOST).toBe("srv_b");
+    expect(ran[0]?.env.MISSION_LEAD).toBe("proj/remote");
   });
   test("a write to another mission is refused and runs nothing", async () => {
     ran.length = 0;

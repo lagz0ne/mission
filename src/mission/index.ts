@@ -13,7 +13,7 @@ import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { USAGE } from "./texts.ts";
 
-export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string }
+export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string } }
 
 /** One command line: its output goes to the host as it comes; the answer is the exit code. */
 const main = operation({
@@ -23,7 +23,7 @@ const main = operation({
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
-    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd });
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}) });
     const [c = "", ...a] = input.argv;
     try {
       let code: number | void = 0;

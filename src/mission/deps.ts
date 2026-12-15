@@ -14,5 +14,6 @@ export const host = tag<Data.Built<Host>>({ label: "mission.host" });
 export const paseo = tag<Data.Built<PaseoLink>>({ label: "mission.paseo" });
 
 /** Who runs the command: PASEO_AGENT_ID (or ""), TASK_ACTOR (or ""), and the folder it runs in. */
-export interface Caller { agentId: string; taskActor: string; cwd: string }
+/** remote: a lead on another host, as its token at the lead MCP names it (server/lead-mcp.ts); it has no agent file here */
+export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string } }
 export const caller = data<Caller>({ label: "mission.caller", initial: { agentId: "", taskActor: "", cwd: "/" } });

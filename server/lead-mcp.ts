@@ -14,16 +14,22 @@ import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 
-/** What a token names. at: when it was made. */
-export interface Lead { mission: string; agentId: string; serverId: string; at: string }
+/** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
+ *  when it was made. */
+export interface Lead { mission: string; agentId: string; serverId: string; name?: string; at: string }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
   mint(lead: Omit<Lead, "at">, opts?: { now?: Date; taken?: string[] }): string;
   find(token: string): Lead | null;
+  /** a lead that matches has a token (the command line takes a remote caller only then) */
+  has(match: (l: Lead) => boolean): Lead | null;
   /** the tokens of the leads that match go; gives how many */
   revoke(match: (l: Lead) => boolean): number;
 }
+
+/** Where the tokens of remote leads are kept: beside the ledgers, a file no project reads. */
+export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead-tokens.json`;
 
 const hash = (token: string): string => createHash("sha256").update(token).digest("hex");
 
@@ -64,12 +70,13 @@ export function tokenStore(file: string): Tokens {
       const token = randomBytes(32).toString("base64url");
       locked(() => {
         const leads = read();
-        leads[hash(token)] = { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, at: (opts.now ?? new Date()).toISOString() };
+        leads[hash(token)] = { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString() };
         save(leads);
       });
       return token;
     },
     find: (token) => (token === "" ? null : read()[hash(token)] ?? null),
+    has: (match) => Object.values(read()).find(match) ?? null,
     revoke: (match) => locked(() => {
       const leads = read();
       let n = 0;
@@ -150,7 +157,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     running.set(key, stop);
     try {
       // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
-      return await inTurn(who, () => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } })));
+      return await inTurn(who, () => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD: lead.mission, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } })));
     } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {
