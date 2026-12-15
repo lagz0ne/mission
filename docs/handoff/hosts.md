@@ -19,6 +19,9 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   stream's check passes only once its commit is on main.
 
 ## Traps
+- Write checks without backslashes: `mission ledger --verify` doubles them (parity with the bash CLI's jq @tsv and
+  read -r, src/mission/ledger-cmds.ts), while close runs a check as written. Use a bracket class (`'^[*][*]Pick'`) or
+  `grep -F`. mission/embed takes the fix to the human.
 - scripts/hosts-smoke.ts is mission/embed's; the probe is a separate file so the two do not clash.
 - Paseo's `mock` provider refuses `mcpServers`: a test of a lead's MCP entry needs a real provider (a login) or a check
   of B's refusal message, as the probe does.
