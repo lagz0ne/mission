@@ -151,6 +151,7 @@ test("a chat on no mission gets what it is for from its menu, and loses it; a le
   const calls: string[] = [];
   const lead = JSON.parse(JSON.stringify(entry));
   lead.agent.id = "lead-1";
+  lead.agent.title = "m: mission/app";
   lead.agent.labels = { role: "lead", project: "mission", mission: "app" };
   const chat = JSON.parse(JSON.stringify(entry));
   chat.agent.labels = { purpose: "notes" };
@@ -176,7 +177,10 @@ test("a chat on no mission gets what it is for from its menu, and loses it; a le
   await close();
 
   const other = await menuOf("lead-1", [chat, lead], calls);
-  await expect.poll(() => other.host.querySelector('input[name="name"]')).not.toBeNull();
+  // the list is in (the lead's name shows) before the box is looked for: no box, as a lead is no chat
+  await expect
+    .poll(() => other.host.querySelector<HTMLInputElement>('input[name="name"]')?.value)
+    .toBe("m: mission/app");
   expect(other.host.querySelector('input[name="purpose"]')).toBeNull();
   await other.close();
 });
