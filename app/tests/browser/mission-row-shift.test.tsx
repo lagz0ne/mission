@@ -91,7 +91,19 @@ test.each([
     // what moved, from before the menu's first frame
     const seen: number[] = [];
     const keep = (entries: PerformanceEntryList) => {
-      for (const one of entries) seen.push(Number(Reflect.get(one, "value")));
+      for (const one of entries) {
+        // the menu's own: a shift elsewhere on the screen (the brief) is not its rows'
+        const sources: unknown = Reflect.get(one, "sources");
+        const menu = Array.isArray(sources)
+          ? sources.some((source: unknown) => {
+              const node: unknown = Reflect.get(Object(source), "node");
+              return (
+                node instanceof Element && node.closest("[aria-label='Missions menu']") !== null
+              );
+            })
+          : false;
+        if (menu) seen.push(Number(Reflect.get(one, "value")));
+      }
     };
     const watch = new PerformanceObserver((list) => keep(list.getEntries()));
     watch.observe({ type: "layout-shift" });
@@ -128,6 +140,8 @@ test.each([
     await act(async () => last().scrollIntoView());
     await frames();
     await frames();
+    // (a phone's menu slides open as its line comes into view: read once it is still)
+    await expect.poll(off, { timeout: 5_000 }).toEqual([]);
     const drawn = heightOf(last());
     const after = off();
 
