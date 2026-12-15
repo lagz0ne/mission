@@ -22,7 +22,7 @@ import {
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
-import { daemonEnv, ownDaemon, textOf } from "./own.server";
+import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
@@ -224,317 +224,541 @@ const routeModule = resource({
 });
 
 /**
- * The daemon, through `@getpaseo/client` on the server. It connects, and again after a loss, by itself; at each connect
- * the agents are read whole again, so a tab never keeps an agent the daemon forgot.
+ * The daemons, through `@getpaseo/client` on the server: home, the one the config's daemon word names; other, the one
+ * beside it while both run (null: none). Each connects, and again after a loss, by itself; at each connect the agents
+ * are read whole again, so a tab never keeps an agent the daemon forgot.
  */
-export const link = resource({
-  label: "paseo.server.link",
+export const daemonLinks = resource({
+  label: "paseo.server.daemons",
   depends: {
     url: daemonUrl,
     own: ownDaemon,
+    beside: otherDaemon,
     textOf,
     lib: daemonClientModule,
     host: hostClientModule,
     paseo: paseoApiModule,
     hosts: routeModule,
   },
-  factory: async ({ url, own, textOf, lib, host, paseo, hosts }, { defer, closing }): Promise<Link> => {
-    // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect
-    const client = new lib.DaemonClient({
-      url: own === null ? url : "ws://host-connector/ws",
-      clientId: "mission-server",
-      clientType: "browser",
-      appVersion: "0.21.0",
-      transportFactory: own === null ? undefined : host.createHostTransportFactory(own.listen),
-      localCredential: async () =>
-        own === null
-          ? undefined
-          : (await textOf.run({ input: own.credential })).trim() || undefined,
-    });
-    defer(() => client.close());
-    // the hosts, as Paseo's app reaches them: a route through this daemon (docs/research/embed.md, Daemon to daemon)
-    const api = paseo.createPaseoApi(client);
-    defer(() => api.dispose());
-    // in the background: the server starts and serves while the daemon is slow or away
-    void client.connect().catch(() => undefined);
-    // each host's route, opened when a chat with one of its agents needs it; closed with the link
-    const routes = new Map<string, Promise<typeof client>>();
-    defer(async () => {
-      for (const route of routes.values()) {
-        await route.then(
-          (routed) => routed.close(),
-          () => undefined,
-        );
-      }
-    });
+  factory: async (
+    { url, own, beside, textOf, lib, host, paseo, hosts },
+    { defer, closing },
+  ): Promise<{ home: Link; other: Link | null }> => {
+    // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect;
+    // listen "": the daemon at the url
+    const [home, other] = [own ?? { listen: "", credential: "" }, beside].map(
+      (reach): Link | null => {
+        if (reach === null) return null;
 
-    const self = {
-      watch: (listener: (told: Told) => void) => {
-        const held: { owned: Owned | null } = { owned: null };
-        const stop = client.subscribeConnectionStatus((state) => {
-          if (state.status === "connected") self.reread(listener, held);
-          if (state.status === "disconnected") listener({ kind: "reach", reach: "out" });
+        const client = new lib.DaemonClient({
+          url: reach.listen ? "ws://host-connector/ws" : url,
+          clientId: "mission-server",
+          clientType: "browser",
+          appVersion: "0.21.0",
+          transportFactory: reach.listen
+            ? host.createHostTransportFactory(reach.listen)
+            : undefined,
+          localCredential: async () =>
+            reach.credential
+              ? (await textOf.run({ input: reach.credential })).trim() || undefined
+              : undefined,
         });
-        // already in: read now; still connecting: the status above says when
-        if (client.getConnectionState().status === "connected") self.reread(listener, held);
+        defer(() => client.close());
+        // the hosts, as Paseo's app reaches them: a route through this daemon (docs/research/embed.md, Daemon to daemon)
+        const api = paseo.createPaseoApi(client);
+        defer(() => api.dispose());
+        // in the background: the server starts and serves while the daemon is slow or away
+        void client.connect().catch(() => undefined);
+        // each host's route, opened when a chat with one of its agents needs it; closed with the link
+        const routes = new Map<string, Promise<typeof client>>();
+        defer(async () => {
+          for (const route of routes.values()) {
+            await route.then(
+              (routed) => routed.close(),
+              () => undefined,
+            );
+          }
+        });
 
-        return () => {
-          stop();
-          void held.owned?.release().catch(() => undefined);
-        };
-      },
-      /** Reads the agents whole, then each change; at a new connect, the old watch goes. */
-      reread: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
-        void held.owned?.release().catch(() => undefined);
-        const owned = client.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
-        held.owned = owned;
-        owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
-        owned.subscribe(self.told(listener));
-      },
-      /** What an agents watch says, as the link tells it: of this daemon, or of a host through its route; closing, nothing. */
-      told: (listener: (told: Told) => void) => ({
-        snapshot: (snapshot: { entries: readonly Entry[] }) => {
-          if (closing.aborted) return;
-          listener({ kind: "reach", reach: "on" });
-          listener({ kind: "all", entries: snapshot.entries });
-        },
-        update: (message: Update) => {
-          if (message.type !== "agent_update" || closing.aborted) return;
-          const change = message.payload;
-          listener(
-            change.kind === "upsert"
-              ? {
-                  kind: "upsert",
-                  entry: { agent: change.agent, project: change.project ?? null },
-                }
-              : { kind: "remove", id: change.agentId },
-          );
-        },
-        error: () => listener({ kind: "reach", reach: "out" }),
-      }),
-      file: async (dir: string, path: string, most: number, server?: string) =>
-        (await self.via(server)).readFile(dir, path, undefined, most),
-      watchHost: (server: string, listener: (told: Told) => void) => {
-        // the host's route opens first; a stop before then stops the watch as it comes
-        const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
-        void self.via(server).then(
-          (on) => {
-            if (held.gone) return;
-            const owned = on.observeAgents({ sort: [{ key: "updated_at", direction: "desc" }] });
+        const self = {
+          watch: (listener: (told: Told) => void) => {
+            const held: { owned: Owned | null } = { owned: null };
+            const stop = client.subscribeConnectionStatus((state) => {
+              if (state.status === "connected") self.reread(listener, held);
+              if (state.status === "disconnected") listener({ kind: "reach", reach: "out" });
+            });
+            // already in: read now; still connecting: the status above says when
+            if (client.getConnectionState().status === "connected") self.reread(listener, held);
+
+            return () => {
+              stop();
+              void held.owned?.release().catch(() => undefined);
+            };
+          },
+          /** Reads the agents whole, then each change; at a new connect, the old watch goes. */
+          reread: (listener: (told: Told) => void, held: { owned: Owned | null }) => {
+            void held.owned?.release().catch(() => undefined);
+            const owned = client.observeAgents({
+              sort: [{ key: "updated_at", direction: "desc" }],
+            });
             held.owned = owned;
             owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
             owned.subscribe(self.told(listener));
           },
-          () => listener({ kind: "reach", reach: "out" }),
-        );
-        return () => {
-          held.gone = true;
-          void held.owned?.release().catch(() => undefined);
+          /** What an agents watch says, as the link tells it: of this daemon, or of a host through its route; closing, nothing. */
+          told: (listener: (told: Told) => void) => ({
+            snapshot: (snapshot: { entries: readonly Entry[] }) => {
+              if (closing.aborted) return;
+              listener({ kind: "reach", reach: "on" });
+              listener({ kind: "all", entries: snapshot.entries });
+            },
+            update: (message: Update) => {
+              if (message.type !== "agent_update" || closing.aborted) return;
+              const change = message.payload;
+              listener(
+                change.kind === "upsert"
+                  ? {
+                      kind: "upsert",
+                      entry: { agent: change.agent, project: change.project ?? null },
+                    }
+                  : { kind: "remove", id: change.agentId },
+              );
+            },
+            error: () => listener({ kind: "reach", reach: "out" }),
+          }),
+          file: async (dir: string, path: string, most: number, server?: string) =>
+            (await self.via(server)).readFile(dir, path, undefined, most),
+          watchHost: (server: string, listener: (told: Told) => void) => {
+            // the host's route opens first; a stop before then stops the watch as it comes
+            const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
+            void self.via(server).then(
+              (on) => {
+                if (held.gone) return;
+                const owned = on.observeAgents({
+                  sort: [{ key: "updated_at", direction: "desc" }],
+                });
+                held.owned = owned;
+                owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
+                owned.subscribe(self.told(listener));
+              },
+              () => listener({ kind: "reach", reach: "out" }),
+            );
+            return () => {
+              held.gone = true;
+              void held.owned?.release().catch(() => undefined);
+            };
+          },
+          watchSpaces: (listener: (told: SpaceTold) => void) => {
+            const held: { owned: { release(): Promise<unknown> }[] } = { owned: [] };
+            const stop = client.subscribeConnectionStatus((state) => {
+              if (state.status === "connected") self.rereadSpaces(listener, held);
+            });
+            if (client.getConnectionState().status === "connected") {
+              self.rereadSpaces(listener, held);
+            }
+
+            return () => {
+              stop();
+              for (const one of held.owned) void one.release().catch(() => undefined);
+            };
+          },
+          /** Reads the workspaces and the labels whole, then each change; at a new connect, the old watches go. */
+          rereadSpaces: (
+            listener: (told: SpaceTold) => void,
+            held: { owned: { release(): Promise<unknown> }[] },
+          ) => {
+            for (const one of held.owned) void one.release().catch(() => undefined);
+
+            const spaces = client.observeWorkspaces({});
+            const named = client.observeWorkspaceLabels();
+            held.owned = [spaces, named];
+            spaces.ready.catch(() => undefined);
+            named.ready.catch(() => undefined);
+
+            spaces.subscribe({
+              snapshot: (snapshot) => listener({ kind: "spaces", entries: snapshot.entries }),
+              update: (message) => {
+                if (message.type !== "workspace_update") return;
+                const change = message.payload;
+                listener(
+                  change.kind === "upsert"
+                    ? { kind: "space", entry: change.workspace }
+                    : { kind: "space-gone", id: change.id },
+                );
+              },
+              error: () => undefined,
+            });
+            named.subscribe({
+              snapshot: (snapshot) => listener({ kind: "labels", labels: snapshot.labels }),
+              update: (message) => {
+                if (message.type !== "workspace.label.update") return;
+                const change = message.payload;
+                listener(
+                  change.kind === "upsert"
+                    ? { kind: "label", label: change.label }
+                    : { kind: "label-gone", name: change.name },
+                );
+              },
+              error: () => undefined,
+            });
+          },
+          /** The daemon an agent is on: this one, or a host's, through a route that stays open. */
+          via: (server?: string): Promise<typeof client> => {
+            if (server === undefined || client.getLastServerInfoMessage()?.serverId === server) {
+              return Promise.resolve(client);
+            }
+
+            const open = routes.get(server) ?? self.route(server);
+            routes.set(server, open);
+            return open;
+          },
+          /** A route to a host, as Paseo's app opens one (`hosts.client`); a failed one is tried again at the next call. */
+          route: async (server: string) => {
+            const scope = crypto.randomUUID();
+            try {
+              const id = await client.openHostRoute(server, scope);
+
+              const codecs = [...client.getFrameCodecs()];
+              const routed = new lib.DaemonClient({
+                url: "ws://routed-host/ws",
+                clientId: scope,
+                ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
+                transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
+                // the first connect has its deadline; once in, the route comes back by itself after a loss
+                reconnect: { enabled: false },
+              });
+
+              await routed.connect().catch(async (failed: unknown) => {
+                await routed.close();
+                throw failed;
+              });
+
+              routed.setReconnectEnabled(true);
+              return routed;
+            } catch (failed) {
+              routes.delete(server);
+              throw failed;
+            }
+          },
+          send: async (agent: string, text: string, server?: string) =>
+            (await self.via(server)).sendAgentMessage(agent, text),
+          timeline: async (
+            agent: string,
+            limit: number,
+            after?: TimelineCursor,
+            before?: TimelineCursor,
+            server?: string,
+          ) =>
+            (await self.via(server)).fetchAgentTimeline(agent, {
+              limit,
+              projection: "projected",
+              ...(after
+                ? { direction: "after", cursor: after }
+                : before
+                  ? { direction: "before", cursor: before }
+                  : { direction: "tail" }),
+            }),
+          follow: (
+            agent: string,
+            listener: (message: TimelineMessage) => void,
+            server?: string,
+          ) => {
+            // a host's agent: its route opens first, and a stop before then stops it as it comes
+            const held: { gone: boolean; followed?: () => void } = { gone: false };
+            void self.via(server).then(
+              (on) => {
+                if (held.gone) return;
+                const followed = on.subscribeAgentTimeline(agent, listener);
+                // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
+                followed.ready.catch(() => undefined);
+                held.followed = followed;
+              },
+              // no route: the chat's timeline read says why
+              () => undefined,
+            );
+            return () => {
+              held.gone = true;
+              held.followed?.();
+            };
+          },
+          permit: async (agent: string, request: string, answer: PermitAnswer, server?: string) =>
+            (await self.via(server)).respondToPermission(agent, request, answer),
+          // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
+          call: async (method: string, args: readonly unknown[], server?: string) => {
+            const on = await self.via(server);
+            return Reflect.apply(Reflect.get(on, method), on, args);
+          },
+          observe: (
+            method: string,
+            args: readonly unknown[],
+            listener: (seen: Observed) => void,
+          ) => {
+            const owned: Owned = Reflect.apply(Reflect.get(client, method), client, args);
+            const observer = self.observer(listener);
+            owned.ready.catch(observer.error);
+            owned.subscribe(observer);
+            return () => void owned.release().catch(() => undefined);
+          },
+          /** What a watch says, as the wire carries it: an error as its message, a binary frame as base64. */
+          observer: (listener: (seen: Observed) => void) => ({
+            snapshot: (value: unknown) => self.tell(listener, { kind: "snapshot", value }),
+            update: (message: Update) => self.tell(listener, { kind: "update", message }),
+            binary: (payload: Uint8Array) =>
+              self.tell(listener, {
+                kind: "binary",
+                data: Buffer.from(payload).toString("base64"),
+              }),
+            error: (error: unknown) =>
+              self.tell(listener, {
+                kind: "error",
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          }),
+          /** The link closes: its watches say nothing more. */
+          tell: (listener: (seen: Observed) => void, seen: Observed) => {
+            if (!closing.aborted) listener(seen);
+          },
+          term: (terminal: string, listener: (seen: TermSeen) => void) => {
+            // bytes go on the wire as base64; a replay begins with the screen's size and ends when the screen is live
+            const owned = client.observeTerminal(terminal, (event) => {
+              const replay =
+                event.type === "output"
+                  ? { type: "data" as const, data: event.data }
+                  : event.replay;
+              if (replay.type === "data") {
+                listener({ kind: "data", data: Buffer.from(replay.data).toString("base64") });
+              } else if (replay.type === "begin") {
+                listener({ kind: "begin", rows: replay.rows ?? null, cols: replay.cols ?? null });
+              } else {
+                listener({ kind: "ready" });
+              }
+            });
+            // a terminal that is not there says so in the first answer; one that exits, in its last
+            owned.ready.then(
+              (first) => {
+                if (first.error !== null) {
+                  listener({ kind: "end", error: first.error });
+                }
+              },
+              (failed: unknown) => listener({ kind: "end", error: String(failed) }),
+            );
+            owned.subscribe({
+              snapshot: () => undefined,
+              update: (message) => {
+                if (message.type === "terminal_stream_exit") {
+                  listener({ kind: "end", error: message.payload.error ?? null });
+                }
+              },
+            });
+            return () => void owned.release().catch(() => undefined);
+          },
+          input: (terminal: string, message: TermInput) =>
+            client.sendTerminalInput(terminal, message),
+          host: async (server: string) => {
+            // one route for one read: it opens, reads the host's first pages, and closes
+            const remote = await api.hosts.client(server);
+            try {
+              const [spaces, agents] = await Promise.all([
+                remote.workspaces.list(),
+                remote.agents.list(),
+              ]);
+              return { spaces: spaces.entries, entries: agents.entries };
+            } finally {
+              await remote.dispose();
+            }
+          },
         };
+        return self;
+      },
+    );
+    if (!home) throw new Error("Mission has no home daemon");
+
+    return { home, other: other ?? null };
+  },
+});
+
+/** What the other daemon's calls say of a terminal they list or make: its id, so its screen and keys go there too. */
+const terminalsSaid = z.object({
+  terminal: z.optional(z.object({ id: z.string() })),
+  terminals: z.optional(z.array(z.object({ id: z.string() }))),
+});
+
+/** The agents, workspaces and labels each daemon last told, by side: the union is what the tabs see. */
+type Held = {
+  agents: { home: Map<string, Entry>; other: Map<string, Entry> };
+  spaces: { home: Map<string, Space>; other: Map<string, Space> };
+  labels: { home: Map<string, Label>; other: Map<string, Label> };
+};
+
+/**
+ * The server's one link: the home daemon's; while another runs beside it (the trial, both at once), both, as one. Reads
+ * are the union of both (agents, workspaces, labels); each call goes to the daemon that holds the agent, workspace or
+ * terminal it names, a host's to home; a new agent is home's (mission/embed's both-port.ts does the same for the CLI).
+ */
+export const link = resource({
+  label: "paseo.server.link",
+  depends: { links: daemonLinks },
+  factory: async ({ links }): Promise<Link> => {
+    const { home, other } = links;
+    if (other === null) return home;
+
+    // what each told last; the other's ids (its agents, workspaces, and the terminals its calls listed) are its own
+    const held: Held = {
+      agents: { home: new Map(), other: new Map() },
+      spaces: { home: new Map(), other: new Map() },
+      labels: { home: new Map(), other: new Map() },
+    };
+    const terminals = new Set<string>();
+    const self = {
+      /** Whether the other daemon holds this id. */
+      theirs: (id: unknown) =>
+        typeof id === "string" &&
+        (held.agents.other.has(id) || held.spaces.other.has(id) || terminals.has(id)),
+      /** The daemon that holds what these arguments name: one of the other's ids, top level or one level in. */
+      at: (args: readonly unknown[]) =>
+        args.some(
+          (one) =>
+            self.theirs(one) ||
+            (typeof one === "object" && one !== null && Object.values(one).some(self.theirs)),
+        )
+          ? other
+          : home,
+      /** An agent's daemon; a host's (with `server`) is reached through home. */
+      of: (agent: string, server?: string) =>
+        server === undefined && self.theirs(agent) ? other : home,
+      /** What one side told of its agents, kept; the tabs hear the union at each whole list, else the change. */
+      agentsHeard: (side: "home" | "other", listener: (told: Told) => void) => (told: Told) => {
+        const mine = held.agents[side];
+        switch (told.kind) {
+          case "all":
+            held.agents[side] = new Map(told.entries.map((one) => [one.agent.id, one]));
+            listener({ kind: "all", entries: self.agents() });
+            return;
+          case "upsert":
+            mine.set(told.entry.agent.id, told.entry);
+            listener(told);
+            return;
+          case "remove":
+            mine.delete(told.id);
+            listener(told);
+            return;
+          case "reach":
+            self.reached(side, told.reach, listener);
+        }
+      },
+      /** Every agent both told. */
+      agents: () => [...held.agents.home.values(), ...held.agents.other.values()],
+      /** Home's reach is the link's; the other out of reach: its agents leave the list until it is back. */
+      reached: (side: "home" | "other", reach: "on" | "out", listener: (told: Told) => void) => {
+        if (side === "home") {
+          listener({ kind: "reach", reach });
+          return;
+        }
+
+        if (reach === "on") return;
+
+        held.agents.other.clear();
+        listener({ kind: "all", entries: self.agents() });
+      },
+      /** What one side told of its workspaces and labels, kept; whole lists go out as the union. */
+      spacesHeard:
+        (side: "home" | "other", listener: (told: SpaceTold) => void) => (told: SpaceTold) => {
+          self.keep(side, told);
+          if (told.kind === "spaces") {
+            listener({
+              kind: "spaces",
+              entries: [...held.spaces.home.values(), ...held.spaces.other.values()],
+            });
+            return;
+          }
+
+          // a label both have: home's
+          if (told.kind === "labels") {
+            listener({
+              kind: "labels",
+              labels: [...new Map([...held.labels.other, ...held.labels.home]).values()],
+            });
+            return;
+          }
+
+          listener(told);
+        },
+      /** One side's workspaces and labels as it told them. */
+      keep: (side: "home" | "other", told: SpaceTold) => {
+        switch (told.kind) {
+          case "spaces":
+            held.spaces[side] = new Map(told.entries.map((one) => [one.id, one]));
+            return;
+          case "space":
+            held.spaces[side].set(told.entry.id, told.entry);
+            return;
+          case "space-gone":
+            held.spaces[side].delete(told.id);
+            return;
+          case "labels":
+            held.labels[side] = new Map(told.labels.map((one) => [one.name, one]));
+            return;
+          case "label":
+            held.labels[side].set(told.label.name, told.label);
+            return;
+          case "label-gone":
+            held.labels[side].delete(told.name);
+        }
+      },
+      watch: (listener: (told: Told) => void) => {
+        const stops = [
+          home.watch(self.agentsHeard("home", listener)),
+          other.watch(self.agentsHeard("other", listener)),
+        ];
+        return () => stops.forEach((stop) => stop());
       },
       watchSpaces: (listener: (told: SpaceTold) => void) => {
-        const held: { owned: { release(): Promise<unknown> }[] } = { owned: [] };
-        const stop = client.subscribeConnectionStatus((state) => {
-          if (state.status === "connected") self.rereadSpaces(listener, held);
-        });
-        if (client.getConnectionState().status === "connected") self.rereadSpaces(listener, held);
-
-        return () => {
-          stop();
-          for (const one of held.owned) void one.release().catch(() => undefined);
-        };
+        const stops = [
+          home.watchSpaces(self.spacesHeard("home", listener)),
+          other.watchSpaces(self.spacesHeard("other", listener)),
+        ];
+        return () => stops.forEach((stop) => stop());
       },
-      /** Reads the workspaces and the labels whole, then each change; at a new connect, the old watches go. */
-      rereadSpaces: (
-        listener: (told: SpaceTold) => void,
-        held: { owned: { release(): Promise<unknown> }[] },
-      ) => {
-        for (const one of held.owned) void one.release().catch(() => undefined);
-
-        const spaces = client.observeWorkspaces({});
-        const named = client.observeWorkspaceLabels();
-        held.owned = [spaces, named];
-        spaces.ready.catch(() => undefined);
-        named.ready.catch(() => undefined);
-
-        spaces.subscribe({
-          snapshot: (snapshot) => listener({ kind: "spaces", entries: snapshot.entries }),
-          update: (message) => {
-            if (message.type !== "workspace_update") return;
-            const change = message.payload;
-            listener(
-              change.kind === "upsert"
-                ? { kind: "space", entry: change.workspace }
-                : { kind: "space-gone", id: change.id },
-            );
-          },
-          error: () => undefined,
-        });
-        named.subscribe({
-          snapshot: (snapshot) => listener({ kind: "labels", labels: snapshot.labels }),
-          update: (message) => {
-            if (message.type !== "workspace.label.update") return;
-            const change = message.payload;
-            listener(
-              change.kind === "upsert"
-                ? { kind: "label", label: change.label }
-                : { kind: "label-gone", name: change.name },
-            );
-          },
-          error: () => undefined,
-        });
-      },
-      /** The daemon an agent is on: this one, or a host's, through a route that stays open. */
-      via: (server?: string): Promise<typeof client> => {
-        if (server === undefined || client.getLastServerInfoMessage()?.serverId === server) {
-          return Promise.resolve(client);
-        }
-
-        const open = routes.get(server) ?? self.route(server);
-        routes.set(server, open);
-        return open;
-      },
-      /** A route to a host, as Paseo's app opens one (`hosts.client`); a failed one is tried again at the next call. */
-      route: async (server: string) => {
-        const scope = crypto.randomUUID();
-        try {
-          const id = await client.openHostRoute(server, scope);
-
-          const codecs = [...client.getFrameCodecs()];
-          const routed = new lib.DaemonClient({
-            url: "ws://routed-host/ws",
-            clientId: scope,
-            ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
-            transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
-            // the first connect has its deadline; once in, the route comes back by itself after a loss
-            reconnect: { enabled: false },
-          });
-
-          await routed.connect().catch(async (failed: unknown) => {
-            await routed.close();
-            throw failed;
-          });
-
-          routed.setReconnectEnabled(true);
-          return routed;
-        } catch (failed) {
-          routes.delete(server);
-          throw failed;
-        }
-      },
-      send: async (agent: string, text: string, server?: string) =>
-        (await self.via(server)).sendAgentMessage(agent, text),
-      timeline: async (
+      send: (agent: string, text: string, server?: string) =>
+        self.of(agent, server).send(agent, text, server),
+      timeline: (
         agent: string,
         limit: number,
         after?: TimelineCursor,
         before?: TimelineCursor,
         server?: string,
-      ) =>
-        (await self.via(server)).fetchAgentTimeline(agent, {
-          limit,
-          projection: "projected",
-          ...(after
-            ? { direction: "after", cursor: after }
-            : before
-              ? { direction: "before", cursor: before }
-              : { direction: "tail" }),
-        }),
-      follow: (agent: string, listener: (message: TimelineMessage) => void, server?: string) => {
-        // a host's agent: its route opens first, and a stop before then stops it as it comes
-        const held: { gone: boolean; followed?: () => void } = { gone: false };
-        void self.via(server).then(
-          (on) => {
-            if (held.gone) return;
-            const followed = on.subscribeAgentTimeline(agent, listener);
-            // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
-            followed.ready.catch(() => undefined);
-            held.followed = followed;
-          },
-          // no route: the chat's timeline read says why
-          () => undefined,
-        );
-        return () => {
-          held.gone = true;
-          held.followed?.();
-        };
-      },
-      permit: async (agent: string, request: string, answer: PermitAnswer, server?: string) =>
-        (await self.via(server)).respondToPermission(agent, request, answer),
-      // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
-      call: async (method: string, args: readonly unknown[], server?: string) => {
-        const on = await self.via(server);
-        return Reflect.apply(Reflect.get(on, method), on, args);
-      },
-      observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) => {
-        const owned: Owned = Reflect.apply(Reflect.get(client, method), client, args);
-        const observer = self.observer(listener);
-        owned.ready.catch(observer.error);
-        owned.subscribe(observer);
-        return () => void owned.release().catch(() => undefined);
-      },
-      /** What a watch says, as the wire carries it: an error as its message, a binary frame as base64. */
-      observer: (listener: (seen: Observed) => void) => ({
-        snapshot: (value: unknown) => self.tell(listener, { kind: "snapshot", value }),
-        update: (message: Update) => self.tell(listener, { kind: "update", message }),
-        binary: (payload: Uint8Array) =>
-          self.tell(listener, { kind: "binary", data: Buffer.from(payload).toString("base64") }),
-        error: (error: unknown) =>
-          self.tell(listener, {
-            kind: "error",
-            error: error instanceof Error ? error.message : String(error),
-          }),
-      }),
-      /** The link closes: its watches say nothing more. */
-      tell: (listener: (seen: Observed) => void, seen: Observed) => {
-        if (!closing.aborted) listener(seen);
-      },
-      term: (terminal: string, listener: (seen: TermSeen) => void) => {
-        // bytes go on the wire as base64; a replay begins with the screen's size and ends when the screen is live
-        const owned = client.observeTerminal(terminal, (event) => {
-          const replay =
-            event.type === "output" ? { type: "data" as const, data: event.data } : event.replay;
-          if (replay.type === "data") {
-            listener({ kind: "data", data: Buffer.from(replay.data).toString("base64") });
-          } else if (replay.type === "begin") {
-            listener({ kind: "begin", rows: replay.rows ?? null, cols: replay.cols ?? null });
-          } else {
-            listener({ kind: "ready" });
-          }
-        });
-        // a terminal that is not there says so in the first answer; one that exits, in its last
-        owned.ready.then(
-          (first) => {
-            if (first.error !== null) {
-              listener({ kind: "end", error: first.error });
-            }
-          },
-          (failed: unknown) => listener({ kind: "end", error: String(failed) }),
-        );
-        owned.subscribe({
-          snapshot: () => undefined,
-          update: (message) => {
-            if (message.type === "terminal_stream_exit") {
-              listener({ kind: "end", error: message.payload.error ?? null });
-            }
-          },
-        });
-        return () => void owned.release().catch(() => undefined);
-      },
-      input: (terminal: string, message: TermInput) => client.sendTerminalInput(terminal, message),
-      host: async (server: string) => {
-        // one route for one read: it opens, reads the host's first pages, and closes
-        const remote = await api.hosts.client(server);
-        try {
-          const [spaces, agents] = await Promise.all([
-            remote.workspaces.list(),
-            remote.agents.list(),
-          ]);
-          return { spaces: spaces.entries, entries: agents.entries };
-        } finally {
-          await remote.dispose();
+      ) => self.of(agent, server).timeline(agent, limit, after, before, server),
+      follow: (agent: string, listener: (message: TimelineMessage) => void, server?: string) =>
+        self.of(agent, server).follow(agent, listener, server),
+      permit: (agent: string, request: string, answer: PermitAnswer, server?: string) =>
+        self.of(agent, server).permit(agent, request, answer, server),
+      /** A terminal the other lists or makes: its screen and keys go there too. */
+      listed: (answer: unknown) => {
+        const said = terminalsSaid.safeParse(answer);
+        if (!said.success) return;
+
+        for (const one of [said.data.terminal ?? [], said.data.terminals ?? []].flat()) {
+          terminals.add(one.id);
         }
       },
+      call: async (method: string, args: readonly unknown[], server?: string) => {
+        // a host's through home; a new agent is home's
+        const to = server !== undefined || method === "createAgent" ? home : self.at(args);
+        const answer = await to.call(method, args, server);
+        if (to === other) self.listed(answer);
+        return answer;
+      },
+      observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) =>
+        self.at(args).observe(method, args, listener),
+      term: (terminal: string, listener: (seen: TermSeen) => void) =>
+        self.at([terminal]).term(terminal, listener),
+      input: (terminal: string, message: TermInput) => self.at([terminal]).input(terminal, message),
+      // the same disk: a file reads the same from either
+      file: (dir: string, path: string, most: number, server?: string) =>
+        home.file(dir, path, most, server),
+      watchHost: (server: string, listener: (told: Told) => void) =>
+        home.watchHost(server, listener),
+      host: (server: string) => home.host(server),
     };
     return self;
   },
@@ -828,11 +1052,15 @@ export const fileReadOf = operation({
   input: paseoApi["file.read"].input,
   depends: { link },
   run: async ({ link }, { input }): Promise<FileRead> => {
-    const read = await link.file(input.dir, input.path, mostShown, input.server).catch((failed: unknown) => ({
-      error: failed instanceof Error ? failed.message : String(failed),
-    }));
+    const read = await link
+      .file(input.dir, input.path, mostShown, input.server)
+      .catch((failed: unknown) => ({
+        error: failed instanceof Error ? failed.message : String(failed),
+      }));
     if ("error" in read) return { kind: "failed", error: read.error };
-    if (read.size > mostShown || read.bytes.length < read.size) return { kind: "large", size: read.size };
+    if (read.size > mostShown || read.bytes.length < read.size) {
+      return { kind: "large", size: read.size };
+    }
     if (read.kind !== "text") return { kind: "bytes", mime: read.mime, size: read.size };
 
     return { kind: "text", text: new TextDecoder().decode(read.bytes), size: read.size };

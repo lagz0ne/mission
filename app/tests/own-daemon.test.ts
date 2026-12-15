@@ -7,7 +7,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
-import { daemonAt, daemonEnv } from "@/paseo/own.server";
+import { daemonAt, daemonEnv, otherAt } from "@/paseo/own.server";
 
 // Which daemon the server links to: Mission's own when the config file says "daemon": "own", else PASEO_URL's.
 
@@ -27,6 +27,21 @@ async function linkedWith(env: Record<string, string>) {
   const at = await scope.run(daemonAt, { tags: [daemonEnv(env)] });
   await scope.close();
   return at;
+}
+
+/** The daemon beside the home one with this env: null for none. */
+async function besideWith(env: Record<string, string>) {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const at = await scope.run(otherAt, { tags: [daemonEnv(env)] });
+  await scope.close();
+  return at;
+}
+
+/** A daemon's home with its pid file, as a running one leaves it. */
+function running(home: string, listen: string) {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(`${home}/paseo.pid`, JSON.stringify({ pid: 1, listen }));
+  return home;
 }
 
 /** A fake daemon: a WebSocket server on a Unix socket or a port, and the first hello each connect sends it. */
@@ -153,3 +168,29 @@ test("without the word the link says hello to the daemon at PASEO_URL", async ()
   expect(said).toMatchObject({ path: "/ws", hello: { type: "hello", clientId: "mission-server" } });
   expect(said?.hello).not.toHaveProperty("auth");
 }, 20_000);
+
+test("while both run, the daemon beside the home one is linked too, when its pid file is there", async () => {
+  // home is PASEO_URL's: beside it, Mission's own, from its home's pid file
+  const own = running(`${root}/beside-own`, `unix://${root}/beside.sock`);
+  expect(await besideWith({ MISSION_DAEMON_HOME: own, HOME: `${root}/nobody` })).toEqual({
+    listen: `unix://${root}/beside.sock`,
+    credential: `${own}/local-credential`,
+  });
+  // not running (no pid file): none
+  expect(
+    await besideWith({ MISSION_DAEMON_HOME: `${root}/never`, HOME: `${root}/nobody` }),
+  ).toBeNull();
+
+  // home is Mission's own: beside it, PASEO_URL's, when PASEO_HOME (else the config's paseoHome, else ~/.paseo) has one
+  const paseo = running(`${root}/paseo-home`, "127.0.0.1:6767");
+  expect(await besideWith({ MISSION_DAEMON: "own", PASEO_HOME: paseo })).toEqual({
+    listen: "",
+    credential: "",
+  });
+  const tilde = config("beside", { daemon: "own", paseoHome: "~/paseo-home" });
+  expect(await besideWith({ MISSION_CONFIG: tilde, HOME: root })).toEqual({
+    listen: "",
+    credential: "",
+  });
+  expect(await besideWith({ MISSION_DAEMON: "own", HOME: `${root}/nobody` })).toBeNull();
+});

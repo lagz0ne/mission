@@ -121,6 +121,7 @@ paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,m
 paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{4} weight{10}
 paseo.own.home exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? || ||} own{2} depth{0} reach{0} weight{2}
 paseo.own.json exits{value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
+paseo.own.other exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || ?:(|| ?? paseo.own.home) paseo.own.json paseo.own.text if ?:} own{5} depth{1} reach{4} weight{13}
 paseo.own.text exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.own.words exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{||(||(??)) paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{2} weight{5}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -402,4 +403,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2126}
-outside tests files{108} lines{17683}
+outside tests files{109} lines{17886}

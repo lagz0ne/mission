@@ -3,7 +3,8 @@ import { z } from "zod/mini";
 
 // Which Paseo daemon the server links to. Mission's own (`mission daemon`, cmds/daemon.ts of the repo) when the config
 // file says "daemon": "own" (or MISSION_DAEMON=own), read as the command line reads it (cmds/mission.ts); else the
-// daemon at PASEO_URL, as before. So a machine changes only when its config says so.
+// daemon at PASEO_URL, as before. So a machine changes only when its config says so. While both run (the trial,
+// mission/embed's b-both-app), the other one is linked too, when its pid file is there: the server shows both.
 
 /** The env the server runs with: the config file's place (MISSION_CONFIG, XDG_CONFIG_HOME, HOME) and the daemon's words. */
 export const daemonEnv = tag<Record<string, string | undefined>>({
@@ -15,6 +16,7 @@ export const daemonEnv = tag<Record<string, string | undefined>>({
 const words = z.object({
   daemon: z.catch(z.string(), ""),
   daemonHome: z.catch(z.string(), ""),
+  paseoHome: z.catch(z.string(), ""),
 });
 
 /** The pid file a running daemon writes in its home: where it listens. */
@@ -63,7 +65,7 @@ export const configWords = operation({
       env.MISSION_CONFIG ||
       `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
     const read = words.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
-    return read.success ? read.data : { daemon: "", daemonHome: "" };
+    return read.success ? read.data : { daemon: "", daemonHome: "", paseoHome: "" };
   },
 });
 
@@ -98,6 +100,38 @@ export const daemonAt = operation({
       credential: `${dir}/local-credential`,
     };
   },
+});
+
+/**
+ * The daemon beside the home one, while both run: its pid file is there. Mission's own when the home is PASEO_URL's;
+ * PASEO_URL's (its home: PASEO_HOME, else the config's paseoHome, else ~/.paseo) when the home is Mission's own; listen ""
+ * says: at the url. Null: none runs beside it.
+ */
+export const otherAt = operation({
+  label: "paseo.own.other",
+  depends: { env: daemonEnv, configWords, ownHome, textOf, jsonOf },
+  run: async ({ env, configWords, ownHome, textOf, jsonOf }) => {
+    const said = await configWords.run();
+    const homeIsOwn = (env.MISSION_DAEMON || said.daemon) === "own";
+    const dir = homeIsOwn
+      ? (env.PASEO_HOME || said.paseoHome || "~/.paseo").replace(/^~(?=\/|$)/, env.HOME ?? "")
+      : ownHome.run({ input: said.daemonHome });
+    const pid = pidFile.safeParse(
+      jsonOf.run({ input: await textOf.run({ input: `${dir}/paseo.pid` }) }),
+    );
+    if (!pid.success) return null;
+
+    return homeIsOwn
+      ? { listen: "", credential: "" }
+      : { listen: pid.data.listen, credential: `${dir}/local-credential` };
+  },
+});
+
+/** The daemon beside the home one, read once as the link opens (otherAt); null: the home one alone. */
+export const otherDaemon = resource({
+  label: "paseo.own.beside",
+  depends: { otherAt },
+  factory: async ({ otherAt }) => otherAt.run(),
 });
 
 /** Where the server's link goes, read once as it opens: Mission's own daemon, or null for the daemon at the url. */
