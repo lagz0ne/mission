@@ -231,8 +231,7 @@ const chat = createRoute({
   component: () => <ChatScreen {...chat.useParams()} />,
 });
 
-// The chats on no mission: their menu by project; with an agent, its chat beside it. Shown, the chat is the one the
-// tab opens on next, as an agent's chat is.
+// The chats on no mission: their menu by project; with an agent, its chat beside it.
 const chats = createRoute({
   getParentRoute: () => root,
   path: "/chats",
@@ -243,8 +242,6 @@ const chats = createRoute({
 const chatsChat = createRoute({
   getParentRoute: () => root,
   path: "/chats/$agent",
-  onEnter: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
-  onStay: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) =>

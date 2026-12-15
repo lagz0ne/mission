@@ -12,7 +12,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { afterEach, expect, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -157,6 +157,9 @@ const open = async (path: string) => {
   };
 };
 
+// a test that fails before its end leaves no wide window to the next
+afterEach(() => browser.viewport(414, 896));
+
 const menuSel = "nav[aria-label='Chats menu']";
 
 /** The chats' menu rows, how many. */
@@ -201,11 +204,11 @@ test("the Rail's Chats opens the chats on no mission by project: no lead, no sub
   expect(rowIn(element, "a1").textContent).toBe("Fix the docs");
 
   await close();
-  await browser.viewport(414, 896);
 });
 
-test("wide, a tap on a chat draws it beside the menu, as an agent's chat, its crumb to the chats, its row marked", async () => {
-  await browser.viewport(1440, 900);
+test("wide (from where the Rail shows), a tap on a chat draws it beside the menu, its crumb to the chats, its row marked", async () => {
+  // just past the phone's width: the Rail shows, so the menu stays beside the chat
+  await browser.viewport(700, 800);
   const { element, router, close } = await open("/chats");
 
   await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
@@ -217,9 +220,11 @@ test("wide, a tap on a chat draws it beside the menu, as an agent's chat, its cr
   );
   expect(crumbs).toContain("Chats");
   expect(rowIn(element, "a1").getAttribute("data-status")).toBe("active");
+  expect(getComputedStyle(element.querySelector(menuSel) ?? document.body).display).not.toBe(
+    "none",
+  );
 
   await close();
-  await browser.viewport(414, 896);
 });
 
 test("on a phone the chats' menu is the page, and a chat a page over it with its way back to the chats", async () => {
