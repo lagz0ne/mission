@@ -1,4 +1,4 @@
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, type Operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { boardApi } from "./contract";
@@ -83,6 +83,53 @@ export const goesOn = operation({
   },
 });
 
+/** A running command, as the watch sees it: what it heard last (and why it stopped it), and whether it ended. */
+type Watched = {
+  command: string;
+  begun: number;
+  heard: { at: number; last: string; stopped: string };
+  run: {
+    exitCode: number | null;
+    signalCode: number | string | null;
+    kill: (signal?: "SIGKILL") => void;
+  };
+  ended: AbortSignal;
+};
+
+/**
+ * The watch of a running command: wakes when the item time or the cap would end (goesOn), and stops the command if it
+ * still runs and no line came by then; one that does not end in the grace is killed hard. Ended, it lets go; a watch
+ * that breaks does not leave the command running.
+ */
+export const watchRun = operation({
+  label: "lifecycle.watch",
+  depends: { goesOn },
+  run: async ({ goesOn }, { input, clock }: Operation.Ctx<Watched>) => {
+    const { command, begun, heard, run, ended } = input;
+    try {
+      while (!ended.aborted) {
+        const now = clock.currentTimeMillis();
+        const next = goesOn.run({
+          input: { command, begun, heard: heard.at, last: heard.last, now },
+        });
+        // stopped only if it still runs: one that ended just now ran, whatever its code
+        if (next.kind === "stop" && run.exitCode === null && run.signalCode === null) {
+          heard.stopped = next.why;
+          run.kill();
+          await clock.sleep(graceMs, ended);
+          run.kill("SIGKILL");
+          return;
+        }
+
+        await clock.sleep(next.kind === "wait" ? next.ms : graceMs, ended);
+      }
+    } catch {
+      // ended: the command is gone, nothing to watch; else the watch broke, and the command is not left running
+      if (!ended.aborted) run.kill("SIGKILL");
+    }
+  },
+});
+
 /**
  * Runs `mission <command> <project>/<slug> [goal]` as the human: with no agent id, so the ledger says `by: human`.
  * It reads what the command says as it says it: each line is an item done, so a command that works through long items
@@ -92,13 +139,14 @@ export const goesOn = operation({
 export const runMission = operation({
   label: "lifecycle.run",
   input: boardApi["mission.run"].input,
-  depends: { cli, programOf, goesOn },
-  run: async ({ cli, programOf, goesOn }, { input, clock }) => {
+  depends: { cli, programOf, watchRun },
+  run: async ({ cli, programOf, watchRun }, { input, clock }) => {
     const words = input.command === "new" ? [input.goal] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it
-    const held: { kill: () => void }[] = [];
+    const held: { kill: (signal?: "SIGKILL") => void }[] = [];
+    const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
     const ended = new AbortController();
     const drained = new AbortController();
 
@@ -113,47 +161,26 @@ export const runMission = operation({
 
       const begun = clock.currentTimeMillis();
       const heard = { out: "", err: "", last: "", at: begun, stopped: "" };
-      const readers = [run.stdout.getReader(), run.stderr.getReader()];
+      readers.push(run.stdout.getReader(), run.stderr.getReader());
       const reading = Promise.all(
         readers.map(async (reader, at) => {
           const side = at === 0 ? "out" : "err";
           const text = new TextDecoder();
-          for (let next = await reader.read(); !next.done; next = await reader.read()) {
-            heard[side] = (heard[side] + text.decode(next.value, { stream: true })).slice(-kept);
-            heard.last = heard[side].trimEnd().split("\n").pop()?.trim() || heard.last;
-            heard.at = clock.currentTimeMillis();
+          try {
+            for (let next = await reader.read(); !next.done; next = await reader.read()) {
+              heard[side] = (heard[side] + text.decode(next.value, { stream: true })).slice(-kept);
+              heard.last = heard[side].trimEnd().split("\n").pop()?.trim() || heard.last;
+              heard.at = clock.currentTimeMillis();
+            }
+          } catch {
+            // a pipe that breaks ends that side: what came before it is kept
           }
         }),
       );
 
-      // the watch: wakes when the item time or the cap would end, and stops the command if no line came by then; one
-      // that does not end in the grace is killed hard
-      const watching = (async () => {
-        try {
-          while (!ended.signal.aborted) {
-            const next = goesOn.run({
-              input: {
-                command: input.command,
-                begun,
-                heard: heard.at,
-                last: heard.last,
-                now: clock.currentTimeMillis(),
-              },
-            });
-            if (next.kind === "stop") {
-              heard.stopped = next.why;
-              run.kill();
-              await clock.sleep(graceMs, ended.signal);
-              run.kill("SIGKILL");
-              return;
-            }
-
-            await clock.sleep(next.ms, ended.signal);
-          }
-        } catch {
-          // ended: the command is gone, nothing to watch
-        }
-      })();
+      const watching = watchRun.run({
+        input: { command: input.command, begun, heard, run, ended: ended.signal },
+      });
 
       const code = await run.exited;
       ended.abort();
@@ -162,17 +189,19 @@ export const runMission = operation({
       // what it said to its end, or as much as came in the grace: a child it started may keep the pipes open
       await Promise.race([reading, clock.sleep(graceMs, drained.signal).catch(() => undefined)]);
       drained.abort();
-      await Promise.all(readers.map((reader) => reader.cancel()));
+      await Promise.allSettled(readers.map((reader) => reader.cancel()));
       await reading;
 
-      // stopped and killed; a stop that came as it ended on its own is a run like any other
-      if (heard.stopped !== "" && run.signalCode !== null) {
-        return { kind: "failed", why: heard.stopped } as const;
-      }
+      // stopped while it ran, however it ended then (a command that traps the stop ends with a code)
+      if (heard.stopped !== "") return { kind: "failed", why: heard.stopped } as const;
 
       return { kind: "ran", code, out: heard.out, err: heard.err } as const;
     } catch (error) {
+      // a throw once it runs: stopped, killed hard after the grace, its pipes let go
       held.forEach((one) => one.kill());
+      if (held.length > 0) await clock.sleep(graceMs);
+      held.forEach((one) => one.kill("SIGKILL"));
+      await Promise.allSettled(readers.map((reader) => reader.cancel()));
 
       const why = error instanceof Error ? error.message : String(error);
       return { kind: "failed", why: `cannot run mission: ${why}` } as const;
