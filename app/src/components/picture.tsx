@@ -53,8 +53,8 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
           src={src}
           alt={alt ?? ""}
           decoding="async"
-          // its size unread yet, 24rem tall, as most screenshots stand
-          className="h-96 w-auto object-scale-down object-left"
+          // its size unread yet, 24rem tall in its border, as most screenshots stand and as a read size sets it
+          className="box-content h-96 w-auto object-scale-down object-left"
           ref={(picture) => {
             if (!picture || !src) return;
 
