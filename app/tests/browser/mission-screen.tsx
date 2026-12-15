@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation } from "@tinkered/core";
+import { createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -231,27 +231,7 @@ export async function openMission(
   }).ready;
   const write = server.controller(missions);
   for (const one of given.missions) write.set(one);
-  // the server has read the daemon, as a live server long has, before a page asks it
-  const spaces = server.resolve(workspaces.where({}));
-  await expect.poll(() => spaces.get().length).toBe(given.spaces?.length ?? 0);
-
-  const slow =
-    given.spacesLate || given.spacesRefused
-      ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
-      : { peer: server, told: { late: 0, refused: 0 } };
-  // what the page carries, as the server's firstPage puts it in
-  const first = {
-    agents: [{ read: "where", part: {}, members: server.resolve(agents.where({})).get() }] as const,
-    workspaces: [{ read: "where", part: {}, members: spaces.get() }] as const,
-  };
-  const paseoTab = given.first
-    ? [
-        bridge.live({ read: memory.client, initial: first }),
-        bridge.api({ remote: memory.client }),
-        menus.live({ read: memory.client }),
-        menus.api({ remote: memory.client }),
-      ]
-    : tabSide();
+  const { slow, paseoTab } = await linkOf(server, given);
 
   const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
@@ -260,9 +240,9 @@ export async function openMission(
       memory.client({ peer: slow.peer }),
       board.live({
         read: memory.client,
-        initial: given.first
-          ? { missions: [{ read: "where", part: {}, members: given.missions }] }
-          : {},
+        initial: {
+          missions: given.first ? [{ read: "where", part: {}, members: given.missions }] : [],
+        },
       }),
       board.api({ remote: memory.client }),
       ...paseoTab,
@@ -329,6 +309,41 @@ export async function openMission(
   };
 }
 
+/**
+ * The tab's link to the server: slow or refused on the workspaces when asked; Paseo's half, from the page's first data
+ * when asked (what the server's firstPage puts in), once the server has read the daemon, as a live server long has.
+ */
+async function linkOf<Server extends Scope.Handle>(
+  server: Server,
+  given: {
+    spaces?: readonly object[];
+    spacesLate?: number;
+    spacesRefused?: boolean;
+    first?: boolean;
+  },
+) {
+  const spaces = server.resolve(workspaces.where({}));
+  await expect.poll(() => spaces.get().length).toBe(given.spaces?.length ?? 0);
+
+  const slow =
+    given.spacesLate || given.spacesRefused
+      ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
+      : { peer: server, told: { late: 0, refused: 0 } };
+  const first = {
+    agents: [{ read: "where", part: {}, members: server.resolve(agents.where({})).get() }] as const,
+    workspaces: [{ read: "where", part: {}, members: spaces.get() }] as const,
+  };
+  const paseoTab = given.first
+    ? [
+        bridge.live({ read: memory.client, initial: first }),
+        bridge.api({ remote: memory.client }),
+        menus.live({ read: memory.client }),
+        menus.api({ remote: memory.client }),
+      ]
+    : tabSide();
+  return { slow, paseoTab };
+}
+
 /** What a call on `target` gives back: its value, a function bound to it. */
 const bound = (target: object, key: string | symbol) => {
   const value: unknown = Reflect.get(target, key);
@@ -340,7 +355,10 @@ const bound = (target: object, key: string | symbol) => {
  * late, or none comes (`refused`); the rest at once. The memory wire runs a stream in a session of the peer, its
  * answers given to `push`. `told` counts each, so a test sees that it matched: a wire that changed would match none.
  */
-function late<Peer extends object>(server: Peer, { ms, refused }: { ms: number; refused: boolean }) {
+function late<Peer extends object>(
+  server: Peer,
+  { ms, refused }: { ms: number; refused: boolean },
+) {
   const told = { late: 0, refused: 0 };
   const slowed = (run: (...args: unknown[]) => unknown) => (op: unknown, call: unknown) => {
     const input: unknown = Reflect.get(Object(call), "input");

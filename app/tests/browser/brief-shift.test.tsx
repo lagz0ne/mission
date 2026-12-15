@@ -149,7 +149,8 @@ test.each([
     );
     expect({
       shift: total < 0.001,
-      seen,
+      // a pixel as a face settles is no move
+      seen: seen.filter((one) => one.value >= 0.001),
       drawn: [...drawn].sort(),
       // the page read may come a frame later: Where it works lands whole under the road
       first: look.first.filter((one) => one !== "Where it works"),
