@@ -365,3 +365,35 @@ test("showMission answers the recents: a new mission to the front and its chat f
   await close();
   localStorage.removeItem(recentKey);
 });
+
+test("a mission entered or shown again after the tab's scope closed leaves no unhandled rejection", async () => {
+  // the batch check, 12-15: a router commit that landed after a test closed its scope ran onEnter on it, and the
+  // refusal (Disposed) went unhandled
+  localStorage.removeItem(recentKey);
+  const refused: string[] = [];
+  const note = (event: PromiseRejectionEvent) => {
+    event.preventDefault();
+    refused.push(String(event.reason));
+  };
+  window.addEventListener("unhandledrejection", note);
+  onTestFinished(() => window.removeEventListener("unhandledrejection", note));
+
+  const frame = shell({ store: localStorage });
+  const starting = createScope({ capsules: [exits({ store: localStorage }), frame] });
+  const tab = await starting.ready;
+  const history = createMemoryHistory({ initialEntries: ["/asks"] });
+  const router = createRouter({ routeTree, history, context: { scope: starting } });
+  await router.load();
+  await tab.close();
+
+  // entered (onEnter), then the same route with another mission (onStay)
+  history.push("/m/demo/a");
+  await router.load();
+  history.push("/m/demo/b");
+  await router.load();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(refused).toEqual([]);
+  expect(router.state.location.pathname).toBe("/m/demo/b");
+
+  localStorage.removeItem(recentKey);
+});
