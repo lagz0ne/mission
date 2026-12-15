@@ -332,6 +332,76 @@ export const follow = resource({
         return true;
       },
 
+      // The shown lines by id, and by what names an item that comes again (its call, its message, a compaction), each
+      // name's places in order: a page of n items finds each twin and place at once, not in a scan of the lines before
+      // it (n * n reads). A place whose line no longer matches goes when it is met; each write notes its place again.
+      index: () => {
+        const places = new Map<string, number>();
+        const named = new Map<string, number[]>();
+        // the places of the lines an item can come again as; none for an item that cannot
+        const placesOf = (item: TimelineItem) => {
+          const key =
+            item.type === "tool_call"
+              ? `call ${item.callId}`
+              : item.type === "compaction"
+                ? "compaction"
+                : item.type === "user_message" && item.messageId !== undefined
+                  ? `message ${item.messageId}`
+                  : undefined;
+          if (key === undefined) return undefined;
+
+          const list = named.get(key) ?? [];
+          named.set(key, list);
+          return list;
+        };
+        const note = (at: number, line: Line) => {
+          places.set(line.id, at);
+          const list = placesOf(line.item);
+          if (!list) return;
+
+          const below = list.findLastIndex((one) => one <= at);
+          if (list[below] !== at) list.splice(below + 1, 0, at);
+        };
+        shown.forEach((line, at) => note(at, line));
+
+        // the line at a place, if the list still names it: a compaction only while it loads
+        const still = (at: number, list: number[]) => {
+          const kept = shown[at];
+          if (!kept || placesOf(kept.item) !== list) return undefined;
+          return kept.item.type !== "compaction" || kept.item.status === "loading"
+            ? kept
+            : undefined;
+        };
+        // the last line the item comes again as, as `again` finds it
+        const twin = (item: TimelineItem) => {
+          const list = placesOf(item) ?? [];
+          for (let at = list.at(-1); at !== undefined; at = list.at(-1)) {
+            const kept = still(at, list);
+            if (kept) return kept;
+            list.pop();
+          }
+          return undefined;
+        };
+
+        return {
+          // as `again`: the line the item comes again as, with the item, if the chat shows one
+          again: (item: TimelineItem, time: string): Line | undefined => {
+            const kept = twin(item);
+            if (!kept) return undefined;
+
+            const busy = item.type === "tool_call" && item.status === "running";
+            return { ...kept, item, phase: busy ? "streaming" : "complete", time };
+          },
+
+          put: (line: Line) => {
+            const at = places.get(line.id) ?? shown.length;
+            shown[at] = line;
+            note(at, line);
+            lines.set(line);
+          },
+        };
+      },
+
       place: (item: TimelineItem, seq: number, time: string) => {
         if (feed.think(item, time) || feed.reply(item, time) || feed.again(item, time)) return;
 
@@ -352,8 +422,9 @@ export const follow = resource({
       replace: (page: TimelinePage) => {
         const wrote = feed.together(() => {
           for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
+          const index = feed.index();
           for (const entry of page.entries) {
-            if (!feed.again(entry.item, entry.timestamp)) feed.put(lineOf(entry));
+            index.put(index.again(entry.item, entry.timestamp) ?? lineOf(entry));
           }
         });
         if (!wrote) return false;

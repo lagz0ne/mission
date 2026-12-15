@@ -893,12 +893,14 @@ test("a page of the chat loads in time linear in its rows: each line finds its t
         return Reflect.get(item, key, self);
       },
     };
+
     const kinds = (seq: number) =>
       [
         step(seq),
         { type: "user_message", text: `Go ${seq}`, messageId: `u${seq}` },
         { type: "assistant_message", text: `Said ${seq}.` },
       ][seq % 3];
+
     const big = pageOf(
       Array.from({ length: n }, (_, at): [number, object] => [100 + at, kinds(100 + at) ?? {}]),
       false,
@@ -907,6 +909,7 @@ test("a page of the chat loads in time linear in its rows: each line finds its t
       ...one,
       item: new Proxy(one.item, counted),
     }));
+
     expect(feed.replace(big)).toBe(true);
     return count.type;
   };
