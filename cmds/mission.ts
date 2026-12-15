@@ -8,6 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { halfWrite } from "../server/both-port.ts";
 import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, hostMembers } from "../server/host-start.ts";
@@ -164,7 +165,11 @@ const daemon = resource({
     open: async () => {
       // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons)
       // a daemon beside it that runs but does not answer: one line, as its leads are not in the reads
-      const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { process.stderr.write(line); });
+      let slow = false;
+      const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; process.stderr.write(line); });
+      // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
+      const half = halfWrite(process.argv[2] ?? "", slow ? otherHome : "", d.double);
+      if (half !== "") { await d.close(); process.stderr.write(`mission: ${half}\n`); process.exit(1); }
       // the hosts with a lead now (all of the config's for a start), through the home's host link (server/host-start.ts)
       const hm = await hostMembers(cfg, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2) });
       for (const n of hm.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);

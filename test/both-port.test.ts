@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { bothPort, LEAD_POINTER } from "../server/both-port.ts";
+import { bothPort, halfWrite, LEAD_POINTER, LEAD_WORDS } from "../server/both-port.ts";
 import { type Config, loadConfig } from "../server/core/config.ts";
 import type { PaseoPort, RunRequest, TerminalRequest } from "../server/core/port.ts";
 import { bothDaemons, daemonHomes, noSession, otherHomeOf, running } from "../server/daemon-port.ts";
@@ -36,6 +36,18 @@ function two(): { dir: string; a: string; b: string; A: PaseoPort; B: PaseoPort;
   return { dir, a, b, A, B, P: bothPort(A, B), calls: (f) => loadState(f).calls };
 }
 const run = (workspace: string): RunRequest => ({ workspace, provider: "claude/x", mode: "auto", thinking: "high", title: "m: p/s", labels: { role: "lead" }, prompt: "go" });
+
+describe("a command that makes or ends a lead, with the other daemon running but not in (Fable 12-15)", () => {
+  test("start, new, adopt and retire wait; reads go on; with both in, or no other, all go", () => {
+    expect(LEAD_WORDS).toEqual(["start", "new", "adopt", "retire", "reporter"]);
+    for (const w of LEAD_WORDS) {
+      expect(halfWrite(w, "/h/.paseo", false)).toBe(`the Paseo daemon in /h/.paseo runs but does not answer, so its leads are not seen: mission ${w} waits until it answers (else a second lead, or a retire that misses one). Try again; paseo daemon status --home /h/.paseo says how it is`);
+      expect(halfWrite(w, "/h/.paseo", true)).toBe("");
+      expect(halfWrite(w, "", false)).toBe("");
+    }
+    for (const w of ["status", "road", "who", "send", "doctor", "claim", "", "mcp"]) expect(halfWrite(w, "/h/.paseo", false)).toBe("");
+  });
+});
 
 describe("reads", () => {
   test("agents ls: both, the newest first; the same time keeps the home first; no background", async () => {
@@ -404,6 +416,43 @@ describe("bin/run.ts", () => {
 });
 
 describe("the plugin's link (server/plugin.ts)", () => {
+  test("a lead tool (start, retire, ...) with the daemon beside running but timed out: refused; gone, or in: it runs (Fable 12-15)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "both-half-")), live = join(dir, "live"), own = join(dir, "own"), sock = join(dir, "m.sock");
+    const t = two();
+    for (const d of [live, own]) mkdirSync(d);
+    writeFileSync(join(own, "paseo.pid"), JSON.stringify({ pid: process.pid, listen: `unix://${join(own, "paseo.sock")}` }));
+    writeFileSync(join(own, "paseo.sock"), "");
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { p: dir }, ledgerDir: join(dir, "led"), paseoHome: live, daemonHome: own }));
+    // a handoff, so start gets past its own checks to its first Paseo call
+    mkdirSync(join(dir, "docs", "handoff"), { recursive: true });
+    writeFileSync(join(dir, "docs", "handoff", "s.md"), "# s\n");
+    // how the daemon beside comes out: in, timed out (bothDaemons says one line), or gone (refused: nothing said)
+    let how: "in" | "slow" | "gone" = "slow";
+    const open = async (_cfg: Config, _other: string, _env: unknown, _o?: undefined, say?: (line: string) => void) => {
+      if (how === "slow") say?.("mission: the Paseo daemon in x does not answer: its leads are not shown\n");
+      return { port: t.A, close: async () => {}, alive: () => true, double: how === "in" };
+    };
+    const hooks: Record<string, (x: { request: any }) => Promise<any>> = {};
+    const stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => {}; }) as any, handle: (() => {}) as any }, { HOME: dir, MISSION_CONFIG: join(dir, "config.json"), MISSION_SOCKET: sock }, open, { retryMs: 0, idleMs: 60_000, capMs: 600_000 });
+    try {
+      const got = await hooks["agent.open.before"]?.({ request: { purpose: "interactive", cwd: dir, tools: [], labels: {} } });
+      const tool = (n: string): any => got.tools.find((x: { name: string }) => x.name === n);
+      const said = "runs but does not answer, so its leads are not seen";
+      const r1 = await tool("mission_retire").execute({ mission: "p/s" }, { agent: { id: "a1" } });
+      expect(r1.isError).toBe(true);
+      expect(r1.text).toContain(`the Paseo daemon in ${own} ${said}: mission retire waits until it answers`);
+      expect((await tool("mission_start").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text).toContain(said);
+      expect((await tool("mission_reporter").execute({ project: "p" }, { agent: { id: "a1" } })).text).toContain(said);
+      // a read tool runs as before
+      expect(String((await tool("mission_road").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text)).not.toContain(said);
+      // gone (a stale paseo.pid: the socket refuses) or in: the lead tool runs (its own answer, not this one)
+      for (const h of ["gone", "in"] as const) {
+        how = h;
+        await Bun.sleep(5);
+        expect(String((await tool("mission_retire").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text)).not.toContain(said);
+      }
+    } finally { stop(); rmSync(dir, { recursive: true, force: true }); rmSync(t.dir, { recursive: true }); }
+  });
   /** a plugin whose daemon beside (Mission's) runs: a pid file and its socket; open: links made up here */
   async function plugin(double: () => boolean, times = { retryMs: 30_000, idleMs: 60_000, capMs: 600_000 }) {
     const dir = mkdtempSync(join(tmpdir(), "both-plugin-")), live = join(dir, "live"), own = join(dir, "own"), sock = join(dir, "m.sock");

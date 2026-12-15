@@ -61,7 +61,7 @@ ctx.worktreeOf exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{|| 
 ctx.worktreeSetup exits{value} faults{} reads{?} writes{?} calls{ctx.checkoutOf} uses{} tree{if ctx.checkoutOf if ??(?:)} own{3} depth{2} reach{1} weight{17}
 daemon.carriedConfig exits{value} faults{} reads{} writes{} calls{} uses{daemon.words} tree{for(?? for(?: ?:) if ?: if for(if else)) ?: ?: ?:} own{24} depth{3} reach{0} weight{24}
 daemon.childEnv exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(&& if)} own{4} depth{2} reach{0} weight{4}
-daemon.cmd exits{value} faults{} reads{} writes{} calls{daemon.childEnv,daemon.nodeOk,daemon.prepare} uses{daemon.io,daemon.runner,daemon.words} tree{?? && ||(?:) if for(if) .filter .map || if if catch(if) && && if && if(?:) if ?? catch daemon.childEnv if daemon.nodeOk if if(daemon.prepare ??) ?: ?: ?? catch if(?:) ?: if(?: catch if else(catch && if)) else(?:(?:)) else else else catch(if ?:)} own{61} depth{5} reach{5} weight{233}
+daemon.cmd exits{value} faults{} reads{} writes{} calls{daemon.childEnv,daemon.nodeOk,daemon.prepare} uses{daemon.io,daemon.procs,daemon.runner,daemon.words} tree{?? && ||(?:) if for(if) .filter .map || if if ?? && if catch(if) && && if && if(?:) if ?? catch daemon.childEnv if daemon.nodeOk if if(daemon.prepare ??) fn(?: ?:) fn(?? ?: catch) fn(?:) && if(|| && || if(|| ?:)) else if ?: fn(|| if && if(||)) if(?: catch if else(catch && if)) else(?:(?:)) else else else catch(if ?:)} own{87} depth{5} reach{5} weight{259}
 daemon.homeConfig exits{value} faults{} reads{} writes{} calls{} uses{daemon.words} tree{} own{0} depth{0} reach{0} weight{0}
 daemon.nodeOk exits{value} faults{} reads{} writes{} calls{} uses{} tree{if || &&} own{3} depth{1} reach{0} weight{3}
 daemon.prepare exits{value} faults{} reads{} writes{} calls{daemon.carriedConfig,daemon.homeConfig} uses{daemon.files,daemon.runner,daemon.words} tree{if(||) ?: && if(catch(if(??)) if(catch if)) && if(catch(if(??)) if(if)) for(if) catch if(?: if catch daemon.carriedConfig if(if ?? catch && if(??) if(??) if if) if if if catch(??)) else(daemon.homeConfig if) else(daemon.homeConfig catch if)} own{78} depth{4} reach{2} weight{116}
@@ -120,7 +120,7 @@ term.options exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?: fo
 texts.cardFrame exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 texts.rulesLead exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(??) .replaceAll .replaceAll} own{1} depth{1} reach{0} weight{1}
 texts.rulesReporter exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-capsule daemon exports{carriedConfig=daemon.carriedConfig,childEnv=daemon.childEnv,cmd=daemon.cmd,homeConfig=daemon.homeConfig,io=daemon.io,nodeOk=daemon.nodeOk,runner=daemon.runner} governs{} config{} hooks{}
+capsule daemon exports{carriedConfig=daemon.carriedConfig,childEnv=daemon.childEnv,cmd=daemon.cmd,homeConfig=daemon.homeConfig,io=daemon.io,nodeOk=daemon.nodeOk,procs=daemon.procs,runner=daemon.runner} governs{} config{} hooks{}
 capsule mcp exports{argv=mcp.argv,handle=mcp.handle,runner=mcp.runner,serve=mcp.serve,wire=mcp.wire} governs{} config{} hooks{}
 capsule mission exports{main=mission.main} governs{} config{cfg,host,paseo} hooks{}
 capsule telemetry exports{record=telemetry.record,ship=telemetry.ship} governs{} config{conf,spoolHost} hooks{start}
@@ -130,10 +130,10 @@ copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree
 outside . files{3} lines{24}
-outside app files{350} lines{49007}
+outside app files{354} lines{49686}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
-outside scripts files{18} lines{1457}
-outside server files{38} lines{3535}
+outside scripts files{18} lines{1465}
+outside server files{38} lines{3548}
 outside shared files{1} lines{21}
-outside test files{54} lines{6147}
+outside test files{54} lines{6247}

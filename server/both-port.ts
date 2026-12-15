@@ -9,6 +9,17 @@ import { manyPort } from "./many-port.ts";
  *  spawnLead). A run on a daemon that takes no session puts the rules back (server/daemon-port.ts). */
 export const LEAD_POINTER = 'Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".';
 
+/** The commands that make or end a lead. With the other daemon running but not in the port because it did not connect
+ *  in time (a socket that refuses is a daemon that is gone: a stale paseo.pid, no leads to miss), the reads miss its leads: start would make a second lead, and retire would
+ *  free the claims and write "retired" while that lead still runs (Fable 12-15). They wait until it answers. */
+export const LEAD_WORDS: readonly string[] = ["start", "new", "adopt", "retire", "reporter"];
+/** "" when word may run; else why not. otherHome: the other daemon's home when it runs and timed out, else ""; double:
+ *  it is in. */
+export function halfWrite(word: string, otherHome: string, double: boolean): string {
+  if (otherHome === "" || double || !LEAD_WORDS.includes(word)) return "";
+  return `the Paseo daemon in ${otherHome} runs but does not answer, so its leads are not seen: mission ${word} waits until it answers (else a second lead, or a retire that misses one). Try again; paseo daemon status --home ${otherHome} says how it is`;
+}
+
 /** home and other: the two ports; otherName: how a failure of the other names it (its home folder). The other is strict:
  *  a list that misses its leads could start a second lead, so a read fails with it (server/many-port.ts). Neither is a
  *  host: a new workspace or worktree that names one is refused, not made at the home. */

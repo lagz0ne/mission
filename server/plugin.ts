@@ -9,16 +9,17 @@ import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lea
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
 import { type Runner, serveSocket } from "./socket.ts";
+import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { missionView } from "../shared/contracts.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
 /** How the plugin opens its link: server/daemon-port.ts bothDaemons (a test gives its own). */
-type Open = (cfg: Config, otherHome: string, env: Record<string, string | undefined>) => Promise<Link>;
+type Open = (cfg: Config, otherHome: string, env: Record<string, string | undefined>, open?: undefined, say?: (line: string) => void) => Promise<Link>;
 /** The link held: the other home it was opened for ("" for none), when, the calls on it that have not ended, when the
  *  last one started or ended, and when it was replaced (retired), with the timer that closes it then. */
-type Held = { l: Link; port: PaseoPort; wanted: string; at: number; calls: number; last: number; retired: number; closed: boolean; timer?: ReturnType<typeof setTimeout> };
+type Held = { l: Link; port: PaseoPort; wanted: string; slow: boolean; at: number; calls: number; last: number; retired: number; closed: boolean; timer?: ReturnType<typeof setTimeout> };
 /** retryMs: a daemon beside that runs but did not connect is tried again after this long, not at each call. A replaced
  *  link closes once it has been idle for idleMs (a command holds the port across its calls, as a pool keeps a
  *  connection), and at the latest capMs after it was replaced (a call that never ends does not keep it). */
@@ -71,23 +72,33 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     };
   };
   const open = async (): Promise<Held> => {
-    const wanted = await besideNow(), l = await (openLink ?? (await import("./daemon-port.ts")).bothDaemons)(config(), wanted, env);
-    const h: Held = { l, port: l.port, wanted, at: Date.now(), calls: 0, last: Date.now(), retired: 0, closed: false };
+    // slow: the daemon beside runs but did not connect in time (bothDaemons says so); the lead tools wait then
+    let slow = false;
+    const wanted = await besideNow(), l = await (openLink ?? (await import("./daemon-port.ts")).bothDaemons)(config(), wanted, env, undefined, () => { slow = true; });
+    const h: Held = { l, port: l.port, wanted, slow, at: Date.now(), calls: 0, last: Date.now(), retired: 0, closed: false };
     h.port = counted(h, l.port);
     return h;
   };
   // kept while it is alive and opened for the daemon beside as it is now; one whose other did not connect, for retryMs
   const good = async (h: Held): Promise<boolean> => h.l.alive() && h.wanted === (await besideNow()) && (h.l.double || h.wanted === "" || Date.now() - h.at < times.retryMs);
-  const paseo = async (): Promise<PaseoPort> => {
+  const held = async (): Promise<Held> => {
     for (let fresh = false; ; fresh = true) {
       const mine = (link ??= open());
       let h: Held;
       try { h = await mine; } catch (err) { if (link === mine) link = null; throw err; }
-      if (fresh || ((await good(h)) && h.retired === 0)) return h.port;
+      if (fresh || ((await good(h)) && h.retired === 0)) return h;
       if (link === mine) link = null;
       // a dead link of one daemon goes at once, as before; a live one, or one of two, when it is idle
       if (!h.l.alive() && !h.l.double) shut(h); else retire(h);
     }
+  };
+  const paseo = async (): Promise<PaseoPort> => (await held()).port;
+  // a tool that makes or ends a lead: the link it runs on, refused when the daemon beside runs but timed out
+  // (server/both-port.ts; on the link the command uses, at its first Paseo call, as the command line's opener does)
+  const guarded = (word: string) => async (): Promise<PaseoPort> => {
+    const h = await held(), half = halfWrite(word, h.slow ? h.wanted : "", h.l.double);
+    if (half !== "") throw new Error(half);
+    return h.port;
   };
   const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
@@ -96,7 +107,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     async execute(input, { agent }) {
       // a check is a command of the user: it gets the environment of the login shell, and the id of the agent as in its own shell
       const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...loginEnv(), PASEO_HOME: config().paseoHome, PASEO_AGENT_ID: agent.id });
-      try { return await runTool(spec, input, agent.id, { cfg: config(), check, paseo }); }
+      try { return await runTool(spec, input, agent.id, { cfg: config(), check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo }); }
       catch (err) { return { isError: true, text: `mission: ${(err as Error).message}\n` }; }
     },
   }));
