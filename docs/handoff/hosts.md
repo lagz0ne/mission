@@ -33,6 +33,13 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   (`mission who` here: "lead <id7>@<host>, live"), and got a send from here and answered twice. All through the MCP
   tools: the mission CLI is not on that host's PATH, and needs not be. The ledger is the evidence:
   `<ledgerDir>/mission/hosts-proof.jsonl`.
+- s-shim (the human's yes 12-15, docs/research/hosts-shim.md): `start --host` puts `mission` (an sh launcher) and
+  `mission.cjs` in `~/.local/share/mission/bin` on the host and the lead's token in `~/.local/state/mission/leads`
+  (0600), over ssh stdin (server/lead-shim.ts). The lead commands go home through the tunnel with the same output and
+  exit code (_meta.mission in the tool answer); the rest run at home. Checks there get it first on PATH; home not
+  reached is "not run". lead-mcp runs a lead's reads at once (at most 4), its writes in order. Proven on the real host
+  12-15 (hosts-proof gen 2: a check that calls mission during close, 3.7 s; retire archived the lead there and removed
+  its file). The lead's own shell does not have it on PATH: its first prompt names the path.
 - b-retire: the proof found retire ended with a silent exit 1 when the far lead was live (dirtyOf looked here for its
   agent record), after the token was revoked, leaving the lead there. dirtyOf now gets the ids without far.agentId; a
   failed archive there says to archive it by hand. Both cases are in test/tinker/remote-start.test.ts.
