@@ -130,29 +130,59 @@ export interface LeadState { pid: number; port: number; hosts: TunnelState }
 
 /** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
 export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void> }> {
-  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
   const file = leadStateFile(o.ledgerDir);
+  const other = readLeadState(o.ledgerDir);
+  if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
+  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
   let hosts: TunnelState = {};
+  let closed = false;
   const save = (): void => {
+    if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
+  // the file goes first, so nothing reads ports that are about to close; only our own file
+  const drop = (): void => { if (readLeadState(o.ledgerDir)?.pid === process.pid) rmSync(file, { force: true }); };
   const tunnels = keepTunnels(hostsOf(o.configFile), s.port, (st) => { hosts = st; save(); }, o.ssh ? { ssh: o.ssh } : {});
-  hosts = tunnels.state();
-  save();
+  try {
+    hosts = tunnels.state();
+    save();
+  } catch (e) {
+    tunnels.close();
+    await s.close();
+    throw e;
+  }
   return {
     port: s.port,
     state: () => ({ pid: process.pid, port: s.port, hosts }),
-    close: async () => { tunnels.close(); await s.close(); rmSync(file, { force: true }); },
+    close: async () => { closed = true; drop(); tunnels.close(); await s.close(); },
   };
+}
+
+/** The running lead MCP of this ledger dir, or null when there is none or its process is gone (a crash leaves the file). */
+export function readLeadState(ledgerDir: string): LeadState | null {
+  let raw: unknown = null;
+  try { raw = JSON.parse(readFileSync(leadStateFile(ledgerDir), "utf8")); } catch { return null; }
+  if (raw === null || typeof raw !== "object" || !("pid" in raw) || !("port" in raw) || !("hosts" in raw)) return null;
+  const { pid, port, hosts } = raw;
+  if (typeof pid !== "number" || typeof port !== "number" || hosts === null || typeof hosts !== "object") return null;
+  try { process.kill(pid, 0); } catch (e) { if (e instanceof Error && "code" in e && e.code === "ESRCH") return null; }
+  const out: TunnelState = {};
+  for (const [name, v] of Object.entries(hosts)) {
+    if (v !== null && typeof v === "object" && "serverId" in v && "remotePort" in v && typeof v.serverId === "string" && typeof v.remotePort === "number") out[name] = { serverId: v.serverId, remotePort: v.remotePort };
+  }
+  return { pid, port, hosts: out };
 }
 
 /** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */
 export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void): Promise<number> {
   const s = await startLeadMcp({ ledgerDir, configFile, port });
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
-  await new Promise<void>((done) => { for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => done()); });
+  const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+  await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
+  // a second signal while closing: exit now (the exit hook of the tunnels still stops each ssh)
+  for (const sig of sigs) process.once(sig, () => process.exit(1));
   await s.close();
   return 0;
 }
