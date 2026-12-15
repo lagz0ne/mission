@@ -86,6 +86,10 @@ paseo.plugins.revoke revoked writes{paseo.plugins.approved}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
+paseo.profiles.one value writes{}
+paseo.profiles.read failed writes{}
+paseo.profiles.read read writes{}
+paseo.profiles.signed value writes{}
 paseo.server.agent value writes{}
 paseo.server.call done writes{}
 paseo.server.call failed writes{}

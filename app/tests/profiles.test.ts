@@ -1,0 +1,183 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { link, paseoServer } from "@/paseo/bridge.server";
+import { cli, profilesRead } from "@/paseo/profiles.server";
+
+import { fakeLink } from "./browser/paseo-side";
+
+// Settings' profiles: Paseo's providers, each with whether its CLI is signed in, asked with that profile's env only.
+
+/** Paseo's providers as it lists them. */
+const listed = {
+  entries: [
+    { provider: "claude", label: "Claude", status: "ready", enabled: true, source: "builtin" },
+    { provider: "work", label: "Claude (work)", status: "ready", enabled: true, source: "custom" },
+    { provider: "odd", status: "error", source: "custom" },
+    { provider: "codex", label: "Codex", status: "ready", enabled: true, source: "builtin" },
+    { provider: "codex-b", label: "Codex B", status: "ready", enabled: true, source: "custom" },
+    {
+      provider: "opencode",
+      label: "OpenCode",
+      status: "unavailable",
+      enabled: false,
+      source: "builtin",
+    },
+  ],
+};
+
+/** The providers' settings in the daemon's config. */
+const config = {
+  config: {
+    providers: {
+      claude: { env: { CLAUDE_CODE_OAUTH_TOKEN: "test-token" } },
+      work: { extends: "claude", label: "Claude (work)", env: { CLAUDE_CONFIG_DIR: "/p/work" } },
+      odd: { extends: "claude" },
+      "codex-b": { extends: "codex", env: { CODEX_HOME: "/p/b" } },
+    },
+  },
+};
+
+/** What each CLI says, by the env it was given; each run kept as `<cli> <args> <env>`. */
+function clis() {
+  const ran: string[] = [];
+  const run = async (
+    name: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>>,
+  ) => {
+    ran.push(`${name} ${args.join(" ")} ${JSON.stringify(env)}`);
+    if (name === "codex") {
+      return env.CODEX_HOME
+        ? { code: 1, out: "Not logged in" }
+        : { code: 0, out: "Logged in using ChatGPT\n" };
+    }
+    if (env.CLAUDE_CODE_OAUTH_TOKEN) {
+      return { code: 0, out: '{"loggedIn":true,"authMethod":"oauth_token"}' };
+    }
+    return env.CLAUDE_CONFIG_DIR
+      ? { code: 1, out: '{"loggedIn":false}' }
+      : { code: 1, out: "not json" };
+  };
+  return { ran, value: { run, exec: run, where: async (name: string) => name } };
+}
+
+async function side(call: (method: string) => Promise<unknown>) {
+  const fake = fakeLink([], false, { call });
+  const made = clis();
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [preset(link, async () => fake.link), preset(cli, async () => made.value)],
+  }).ready;
+  return { ran: made.ran, scope };
+}
+
+test("each profile with whether its CLI is signed in, asked with that profile's env alone", async () => {
+  const { ran, scope } = await side(async (method) =>
+    method === "getProvidersSnapshot" ? listed : config,
+  );
+  const read = await scope.run(profilesRead, { input: {} });
+  expect(read).toEqual({
+    kind: "read",
+    profiles: [
+      {
+        id: "claude",
+        label: "Claude",
+        base: "claude",
+        custom: false,
+        status: "ready",
+        enabled: true,
+        signedIn: "yes",
+        how: "oauth_token",
+      },
+      {
+        id: "work",
+        label: "Claude (work)",
+        base: "claude",
+        custom: true,
+        status: "ready",
+        enabled: true,
+        signedIn: "no",
+        how: "",
+      },
+      {
+        id: "odd",
+        label: "odd",
+        base: "claude",
+        custom: true,
+        status: "error",
+        enabled: true,
+        signedIn: "",
+        how: "",
+      },
+      {
+        id: "codex",
+        label: "Codex",
+        base: "codex",
+        custom: false,
+        status: "ready",
+        enabled: true,
+        signedIn: "yes",
+        how: "ChatGPT",
+      },
+      {
+        id: "codex-b",
+        label: "Codex B",
+        base: "codex",
+        custom: true,
+        status: "ready",
+        enabled: true,
+        signedIn: "no",
+        how: "",
+      },
+      {
+        id: "opencode",
+        label: "OpenCode",
+        base: "opencode",
+        custom: false,
+        status: "unavailable",
+        enabled: false,
+        signedIn: "",
+        how: "",
+      },
+    ],
+  });
+
+  // each CLI got only its profile's env; a provider Mission has no check for ran none
+  expect(ran.toSorted()).toEqual([
+    'claude auth status --json {"CLAUDE_CODE_OAUTH_TOKEN":"test-token"}',
+    'claude auth status --json {"CLAUDE_CONFIG_DIR":"/p/work"}',
+    "claude auth status --json {}",
+    'codex login status {"CODEX_HOME":"/p/b"}',
+    "codex login status {}",
+  ]);
+
+  await scope.close();
+});
+
+test("a daemon that does not answer: the profiles say why", async () => {
+  const { scope } = await side(async () => {
+    throw new Error("Paseo is down");
+  });
+  expect(await scope.run(profilesRead, { input: {} })).toEqual({
+    kind: "failed",
+    error: "Paseo is down",
+  });
+  await scope.close();
+});
+
+test("a CLI runs with a clean env: HOME, PATH and what the profile gives, nothing of the server's own", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const run = await scope.resolve(cli);
+
+  const said = await run.exec("/bin/sh", ["-c", 'echo "$GIVEN|$CLAUDE_CODE_OAUTH_TOKEN|$LANG"'], {
+    GIVEN: "mine",
+  });
+  expect(said).toEqual({ code: 0, out: "mine||C.UTF-8\n" });
+
+  expect((await run.exec("/bin/sh", ["-c", "exit 3"], {})).code).toBe(1);
+
+  await scope.close();
+});

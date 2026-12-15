@@ -1,0 +1,53 @@
+import { data, operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { bridge } from "./bridge";
+import type { Profile } from "./contract";
+
+// Settings' profiles (profiles.server.ts): each of Paseo's providers, or one built on Claude or Codex, with whether its
+// CLI is signed in. Read when Settings shows, and again on a tap; never watched.
+
+/** The profiles as last read; `state` says if a read runs or failed. */
+export type ProfileList = {
+  state: "loading" | "done" | "failed";
+  profiles: readonly Profile[];
+  error: string;
+};
+
+export const profileList = data<ProfileList>({
+  label: "paseo.profiles",
+  initial: { state: "loading", profiles: [], error: "" },
+});
+
+/** Reads the profiles into `profileList`: what it read before stays while it reads. */
+export const readProfiles = operation({
+  label: "paseo.profiles.load",
+  input: z.object({}),
+  depends: { read: bridge.api["profiles.read"], list: profileList.controller },
+  run: async ({ read, list }) => {
+    list.set({ ...list.get(), state: "loading", error: "" });
+    const answer = await read.run({ input: {} });
+    if (answer.kind === "failed") {
+      list.set({ ...list.get(), state: "failed", error: answer.error });
+      return answer;
+    }
+
+    list.set({ state: "done", profiles: answer.profiles, error: "" });
+    return { kind: "read", count: answer.profiles.length } as const;
+  },
+});
+
+/** The ref of the profiles' list: it reads them as it shows, each time Settings opens. */
+export const profilesKit = resource({
+  label: "paseo.profiles.kit",
+  depends: { readProfiles },
+  factory: ({ readProfiles }) => {
+    const self = {
+      shows: (box: HTMLElement | null) => {
+        if (box) void readProfiles.run({ input: {} });
+        return undefined;
+      },
+    };
+    return self;
+  },
+});

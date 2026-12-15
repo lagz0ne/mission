@@ -129,6 +129,10 @@ paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.app
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
+paseo.profiles.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.profiles.get} writes{paseo.profiles.set} calls{paseo.bridge.api/profiles.read} uses{} tree{paseo.bridge.api/profiles.read if} own{1} depth{1} reach{1} weight{1}
+paseo.profiles.one exits{value} faults{} reads{} writes{} calls{paseo.profiles.signed} uses{} tree{?? paseo.profiles.signed ?? ??} own{0} depth{2} reach{2} weight{10}
+paseo.profiles.read exits{failed,read} faults{} reads{} writes{} calls{paseo.profiles.one} uses{paseo.server.link} tree{?? .map(paseo.profiles.one) catch(?:)} own{3} depth{3} reach{3} weight{22}
+paseo.profiles.signed exits{value} faults{} reads{} writes{} calls{paseo.own.json} uses{paseo.profiles.cli} tree{if(paseo.own.json if ?: ??) if ?:} own{7} depth{2} reach{1} weight{10}
 paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage,paseo.server.wait} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.wait paseo.server.usage} own{0} depth{1} reach{2} weight{2}
 paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule,paseo.server.config.patch,paseo.server.config.shown} uses{paseo.server.link} tree{if ?:(paseo.host.rule ?:(paseo.server.config.patch)) if .then(?:(paseo.server.config.shown)) .then(?:)} own{9} depth{4} reach{4} weight{35}
 paseo.server.config.patch exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&(?? .some) ?:} own{2} depth{1} reach{0} weight{2}
@@ -312,6 +316,7 @@ view src/paseo/permits.tsx#Ask reads{paseo.chat.homes.get} runs{paseo.bridge.api
 view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get} runs{}
 view src/paseo/permits.tsx#TermWait reads{paseo.agents.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
+view src/paseo/profiles-screen.tsx#ProfilesSection reads{paseo.profiles.get} runs{paseo.profiles.load}
 view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
 view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
@@ -381,7 +386,7 @@ capsule menus.live.wire exports{answer=remoteData.answer,order=menus.live.wire/o
 capsule page exports{add=page.addProject,projects=page.projects,read=page.read} governs{} config{env,host,ledgers} hooks{}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
-capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,file.read=paseo.bridge.api/file.read,host.agents=paseo.bridge.api/host.agents,host.read=paseo.bridge.api/host.read,stream=rpc.stream,terminal.follow=paseo.bridge.api/terminal.follow,terminal.input=paseo.bridge.api/terminal.input} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule paseo.bridge.api exports{agent.follow=paseo.bridge.api/agent.follow,agent.permit=paseo.bridge.api/agent.permit,agent.send=paseo.bridge.api/agent.send,agent.timeline=paseo.bridge.api/agent.timeline,answer=rpc.answer,daemon.call=paseo.bridge.api/daemon.call,daemon.observe=paseo.bridge.api/daemon.observe,file.read=paseo.bridge.api/file.read,host.agents=paseo.bridge.api/host.agents,host.read=paseo.bridge.api/host.read,profiles.read=paseo.bridge.api/profiles.read,stream=rpc.stream,terminal.follow=paseo.bridge.api/terminal.follow,terminal.input=paseo.bridge.api/terminal.input} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule paseo.bridge.live exports{agents=paseo.live.agents,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,labels=paseo.live.labels,reach=paseo.live.reach,states=remoteData.states,workspaces=paseo.live.workspaces} governs{agents,labels,reach,workspaces} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule paseo.bridge.live.wire exports{agents.ask=paseo.bridge.live.wire/agents.ask,agents=paseo.bridge.live.wire/agents,answer=remoteData.answer,labels.ask=paseo.bridge.live.wire/labels.ask,labels=paseo.bridge.live.wire/labels,reach=paseo.bridge.live.wire/reach,stream=remoteData.stream,workspaces.ask=paseo.bridge.live.wire/workspaces.ask,workspaces=paseo.bridge.live.wire/workspaces} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule paseo.server exports{call=paseo.server.call,fileRead=paseo.server.file.read,follow=paseo.server.follow,hostAgents=paseo.server.host.agents,hostRead=paseo.server.host.read,link=paseo.server.link,mirror=paseo.server.mirror,observe=paseo.server.observe,permit=paseo.server.permit,send=paseo.server.send,spaceMirror=paseo.server.spaces,termFollow=paseo.server.terminal.follow,termInput=paseo.server.terminal.input,timeline=paseo.server.timeline} governs{} config{env,url} hooks{start}
@@ -405,4 +410,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2257}
-outside tests files{110} lines{17989}
+outside tests files{112} lines{18244}

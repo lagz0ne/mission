@@ -9,15 +9,24 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, pushState, testPush } from "@/push/device";
-import { codeFace, codeFaces, faceNames, setCodeFace, setTextFace, textFace, textFaces } from "@/shell/fonts";
+import { BackSwipe } from "@/shell/back-swipe";
+import { ownBuild } from "@/shell/build";
+import {
+  codeFace,
+  codeFaces,
+  faceNames,
+  setCodeFace,
+  setTextFace,
+  textFace,
+  textFaces,
+} from "@/shell/fonts";
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
-import { BackSwipe } from "@/shell/back-swipe";
-import { ownBuild } from "@/shell/build";
 
 import { HostsSection } from "./hosts-screen";
 import { approve, revoke } from "./plugins";
+import { ProfilesSection } from "./profiles-screen";
 import { approved, failures, installed, reach, running, type Of } from "./state";
 
 // A plugin's screens and Settings: each loads with its route.
@@ -284,10 +293,20 @@ export function SettingsScreen() {
                 <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
               </SettingsRow>
               <SettingsRow label="Text" hint="The face of the words.">
-                <FaceSelect label="Text" value={text} faces={textFaces} onPick={(face) => pickText.run({ input: face })} />
+                <FaceSelect
+                  label="Text"
+                  value={text}
+                  faces={textFaces}
+                  onPick={(face) => pickText.run({ input: face })}
+                />
               </SettingsRow>
               <SettingsRow label="Code" hint="The face of code, keys and times.">
-                <FaceSelect label="Code" value={code} faces={codeFaces} onPick={(face) => pickCode.run({ input: face })} />
+                <FaceSelect
+                  label="Code"
+                  value={code}
+                  faces={codeFaces}
+                  onPick={(face) => pickCode.run({ input: face })}
+                />
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>
@@ -315,8 +334,14 @@ export function SettingsScreen() {
           <SettingsSection title="App">
             <SettingsCard>
               <NotifyRow />
-              <SettingsRow label="Version" hint="The build this device runs; a newer one shows a line at the top.">
-                <span data-version className="font-mono text-xs whitespace-nowrap text-muted-foreground">
+              <SettingsRow
+                label="Version"
+                hint="The build this device runs; a newer one shows a line at the top."
+              >
+                <span
+                  data-version
+                  className="font-mono text-xs whitespace-nowrap text-muted-foreground"
+                >
                   {mine || "dev"}
                 </span>
               </SettingsRow>
@@ -336,6 +361,7 @@ export function SettingsScreen() {
             </SettingsCard>
           </SettingsSection>
           <HostsSection />
+          <ProfilesSection />
           <SettingsSection
             title="Plugins"
             info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."

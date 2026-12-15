@@ -164,6 +164,28 @@ export type FileRead =
   | { kind: "large"; size: number }
   | { kind: "failed"; error: string };
 
+/**
+ * A provider profile as Settings lists it: one of Paseo's providers, or one built on another (its own label and env),
+ * whether it runs here, and whether its CLI is signed in with that profile's settings ("": Mission cannot tell).
+ */
+export type Profile = {
+  id: string;
+  label: string;
+  /** The provider it is built on (claude, codex); its own id when it is one of Paseo's own. */
+  base: string;
+  custom: boolean;
+  /** As Paseo says: ready, loading, error, unavailable. */
+  status: string;
+  enabled: boolean;
+  signedIn: "yes" | "no" | "";
+  /** How, in the CLI's words: oauth_token, claude.ai, ChatGPT, an API key. */
+  how: string;
+};
+
+export type ProfilesRead =
+  | { kind: "read"; profiles: readonly Profile[] }
+  | { kind: "failed"; error: string };
+
 export type HostRead =
   | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
   | { kind: "failed"; error: string };
@@ -243,5 +265,6 @@ export const paseoApi = rpc({
     output: z.custom<FileRead>(),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
+  "profiles.read": { input: z.object({}), output: z.custom<ProfilesRead>() },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

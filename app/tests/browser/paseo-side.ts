@@ -4,6 +4,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import { profilesRead } from "@/paseo/profiles.server";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
@@ -138,6 +139,7 @@ export function serverSide(fake: Link) {
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,
+          "profiles.read": profilesRead,
         },
       }),
       bridge.live({ serve: true }),
@@ -168,12 +170,14 @@ export async function joined(
     clock?: Clock.Handle;
     /** What the tab's scope observes: a test counts its spans. */
     observe?: Scope.RootOptions["observe"];
+    /** The server's own presets beside its link's: a CLI it runs, say. */
+    server?: Extract<Presets, readonly unknown[]>;
   },
 ) {
   const side = serverSide(fake);
   const server = await createScope({
     capsules: [tab.first(), ...side.capsules, memory.server({ services: side.services })],
-    presets: side.presets,
+    presets: [...side.presets, ...(tab.server ?? [])],
   }).ready;
   const live = await createScope({
     clock: tab.clock,
