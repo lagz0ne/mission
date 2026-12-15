@@ -1,0 +1,108 @@
+// The port over N daemons (server/many-port.ts): the home, a strict daemon beside it and hosts reached through a link.
+// A host that does not answer is named offline and leaves the others readable; a new workspace or worktree goes to the
+// host named in its request, never to the home by mistake. Made-up Paseos (test/fake-paseo.ts).
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { PaseoPort } from "../server/core/port.ts";
+import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
+import { type FakeAgent, type FakeState, type FakeWorkspace, fakePort, loadState } from "./fake-paseo.ts";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z");
+const agent = (id: string, createdAt: string): FakeAgent => ({ id, title: id, status: "idle", labels: {}, metadata: {}, workspaceId: null, cwd: "/w", createdAt, background: false, archivedAt: null });
+const space = (id: string): FakeWorkspace => ({ id, name: id, dir: `/w/${id}`, createdAt: "2026-12-01T00:00:00Z", metadata: {}, background: false, archivedAt: null });
+const down = (p: PaseoPort): PaseoPort => ({ ...p, agents: async () => { throw new Error("host route closed"); }, workspaces: async () => { throw new Error("host route closed"); }, schedules: async () => { throw new Error("host route closed"); } });
+
+function three() {
+  const dir = mkdtempSync(join(tmpdir(), "many-port-"));
+  const st = (agents: FakeAgent[], workspaces: FakeWorkspace[]): FakeState => ({ agents, workspaces, seq: 0, calls: [], schedules: [] });
+  const f = { h: join(dir, "h.json"), b: join(dir, "b.json"), c: join(dir, "c.json") };
+  writeFileSync(f.h, JSON.stringify(st([agent("h-1", "2026-12-10T00:00:00Z")], [space("wks_h")])));
+  writeFileSync(f.b, JSON.stringify(st([agent("b-1", "2026-12-14T00:00:00Z")], [space("wks_b")])));
+  writeFileSync(f.c, JSON.stringify(st([agent("c-1", "2026-12-12T00:00:00Z")], [space("wks_c")])));
+  const H = fakePort(f.h, NOW), B = fakePort(f.b, NOW), C = fakePort(f.c, NOW);
+  return { dir, f, H, B, C, calls: (x: string) => loadState(x).calls, done: () => rmSync(dir, { recursive: true }) };
+}
+
+describe("reads over N", () => {
+  test("all daemons, the home first; ls is the newest first across all", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(t.H, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+      expect((await port.agents("all")).map((x) => x.id)).toEqual(["h-1", "b-1", "c-1"]);
+      expect((await port.agents("ls")).map((x) => x.id)).toEqual(["b-1", "c-1", "h-1"]);
+      expect((await port.workspaces("all")).map((x) => x.id)).toEqual(["wks_h", "wks_b", "wks_c"]);
+    } finally { t.done(); }
+  });
+  test("a host that does not answer: the others are read, it is named offline, and an answer clears it", async () => {
+    const t = three();
+    try {
+      let off = true;
+      const flaky: PaseoPort = { ...t.B, agents: (v) => (off ? down(t.B).agents(v) : t.B.agents(v)) };
+      const m = manyPort(t.H, [{ name: "host b", port: flaky, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+      expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "c-1"]);
+      expect(m.offline()).toEqual(["host b"]);
+      off = false;
+      expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "b-1", "c-1"]);
+      expect(m.offline()).toEqual([]);
+    } finally { t.done(); }
+  });
+  test("a strict daemon that does not answer fails the read, named", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(t.H, [{ name: "the Paseo daemon in /b", port: down(t.B), strict: true }]);
+      await expect(port.agents("all")).rejects.toThrow("the Paseo daemon in /b: host route closed");
+    } finally { t.done(); }
+  });
+  test("the home's failure fails the read", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(down(t.H), [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }]);
+      await expect(port.agents("all")).rejects.toThrow("host route closed");
+    } finally { t.done(); }
+  });
+});
+
+describe("changes over N", () => {
+  test("a change goes to the host that holds the id, with no read before", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(t.H, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+      await port.updateAgent("c-1", { name: "n" });
+      await port.setWorkspaceTitle("wks_b", "T");
+      expect(t.calls(t.f.c).map((c) => c.op)).toEqual(["update"]);
+      expect(t.calls(t.f.b).map((c) => c.op)).toEqual(["ws-title"]);
+      expect(t.calls(t.f.h)).toEqual([]);
+    } finally { t.done(); }
+  });
+  test("a new workspace goes to the host its metadata names; none: the home; an unknown host: an error, not the home", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(t.H, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }]);
+      await port.createWorkspace("/r", "on b", { [HOST_KEY]: "srv_b" });
+      await port.createWorkspace("/r", "at home", {});
+      await expect(port.createWorkspace("/r", "lost", { [HOST_KEY]: "srv_x" })).rejects.toThrow("no host srv_x is connected");
+      expect(t.calls(t.f.b).map((c) => c.title)).toEqual(["on b"]);
+      expect(t.calls(t.f.h).map((c) => c.title)).toEqual(["at home"]);
+    } finally { t.done(); }
+  });
+  test("a worktree goes to the host of its request, and the host word does not travel on", async () => {
+    const t = three();
+    try {
+      const { port } = manyPort(t.H, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }]);
+      // the made-up Paseo makes a real git worktree: a repo with one commit
+      const repo = join(t.dir, "repo"), git = (...a: string[]) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+      mkdirSync(repo);
+      git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "one");
+      const req: HostWorktree = { repo, branch: "m-x", base: "main", fresh: true, host: "srv_b" };
+      await port.createWorktree(req);
+      const [call] = t.calls(t.f.b);
+      expect(call?.op).toBe("wt-create");
+      expect(call && "host" in call).toBe(false);
+      expect(t.calls(t.f.h)).toEqual([]);
+    } finally { t.done(); }
+  });
+});

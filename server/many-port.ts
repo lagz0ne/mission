@@ -1,0 +1,105 @@
+// One port over N Paseo daemons: the home (Mission's daemon) and each other daemon it reaches, on this machine or
+// through a host link (docs/research/hosts.md, Port). Reads give all, the home first; each change goes to the daemon that
+// holds its agent, workspace, schedule or terminal. A new workspace or worktree goes to the host a mission runs on
+// (named by its serverId), else to the home. An id no daemon holds goes to the home, so the failure is the home's.
+// A strict member is one whose missing leads could start a second lead (the other daemon of this machine): a read
+// fails with it. A host is not strict: when it does not answer, a read gives the others and names it offline.
+import type { PaseoPort, View, WorktreeRequest } from "./core/port.ts";
+
+/** A daemon beside the home. name: how a failure names it; serverId: the host it is, when it is one. */
+export interface Member { name: string; port: PaseoPort; strict: boolean; serverId?: string }
+/** The metadata key of a new workspace that names its host (a serverId); a worktree request names it in host. */
+export const HOST_KEY = "mission.host";
+/** A worktree request on a host: the core's request has no host (server/core is stamped), so it rides along as the
+ *  session of a lead does (server/daemon-port.ts). */
+export type HostWorktree = WorktreeRequest & { host?: string };
+
+export interface Many { port: PaseoPort; offline: () => string[] }
+
+export function manyPort(home: PaseoPort, members: Member[]): Many {
+  const all: PaseoPort[] = [home, ...members.map((m) => m.port)];
+  const down = new Set<string>();
+  const agentsAt = new Map<string, PaseoPort>(), spacesAt = new Map<string, PaseoPort>(), plansAt = new Map<string, PaseoPort>(), termsAt = new Map<string, PaseoPort>();
+  const named = (m: Member, err: unknown): Error => new Error(`${m.name}: ${err instanceof Error ? err.message : String(err)}`);
+  /** one list of each daemon: a strict member's failure fails the read, a host's gives none and marks it offline */
+  const lists = async <T>(read: (p: PaseoPort) => Promise<T[]>): Promise<T[][]> => Promise.all([
+    read(home),
+    ...members.map((m) => read(m.port).then((x) => { down.delete(m.name); return x; }, (err: unknown) => {
+      if (m.strict) throw named(m, err);
+      down.add(m.name);
+      return [] as T[];
+    })),
+  ]);
+  /** each id noted where it is: the members' first, so an id on two is the home's (or the first member's) */
+  const note = <T extends { id: string }>(at: Map<string, PaseoPort>, got: T[][]): void => {
+    for (let i = got.length - 1; i >= 0; i--) for (const x of got[i] ?? []) at.set(x.id, all[i] as PaseoPort);
+  };
+  const read = async <T extends { id: string }>(at: Map<string, PaseoPort>, f: (p: PaseoPort) => Promise<T[]>): Promise<T[][]> => { const got = await lists(f); note(at, got); return got; };
+  /** the daemon of an id; a read that fails here leaves the id to the home, whose call says what is wrong */
+  const holder = async <T extends { id: string }>(at: Map<string, PaseoPort>, id: string, f: (p: PaseoPort) => Promise<T[]>): Promise<PaseoPort> => {
+    const seen = at.get(id);
+    if (seen) return seen;
+    note(at, await Promise.all(all.map((p) => f(p).catch(() => [] as T[]))));
+    return at.get(id) ?? home;
+  };
+  /** the daemon of a host's serverId; one that is not in this port is an error, never the home */
+  const hostAt = (serverId: string | undefined): PaseoPort => {
+    if (serverId === undefined || serverId === "") return home;
+    const m = members.find((x) => x.serverId === serverId);
+    if (!m) throw new Error(`no host ${serverId} is connected to this daemon`);
+    return m.port;
+  };
+  const allAgents = (p: PaseoPort) => p.agents("all"), allSpaces = (p: PaseoPort) => p.workspaces("all"), allPlans = (p: PaseoPort) => p.schedules();
+  const agentAt = (id: string) => holder(agentsAt, id, allAgents);
+  const spaceAt = (id: string) => holder(spacesAt, id, allSpaces);
+  const planAt = (id: string) => holder(plansAt, id, allPlans);
+  const noTerminals = (): Error => new Error("this daemon has no terminals");
+  const port: PaseoPort = {
+    agents: async (view: View) => {
+      const flat = (await read(agentsAt, (p) => p.agents(view))).flat();
+      if (view !== "ls") return flat;
+      // "ls": the newest first across all, as one daemon gives it; the same time keeps the order (the home first)
+      return flat.map((x, i) => ({ x, i })).sort((p, q) => Date.parse(q.x.createdAt) - Date.parse(p.x.createdAt) || p.i - q.i).map((e) => e.x);
+    },
+    workspaces: async (view) => (await read(spacesAt, (p) => p.workspaces(view))).flat(),
+    schedules: async () => (await read(plansAt, allPlans)).flat(),
+    // the whole request goes on: a lead on Mission's daemon carries its session in it (server/daemon-port.ts)
+    run: async (req) => (await spaceAt(req.workspace)).run(req),
+    send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
+    updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
+    setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),
+    archiveAgent: async (id) => (await agentAt(id)).archiveAgent(id),
+    createWorkspace: async (dir, title, metadata) => hostAt(typeof metadata?.[HOST_KEY] === "string" ? metadata[HOST_KEY] : undefined).createWorkspace(dir, title, metadata),
+    setWorkspaceMetadata: async (id, metadata) => (await spaceAt(id)).setWorkspaceMetadata(id, metadata),
+    setWorkspaceTitle: async (id, title) => (await spaceAt(id)).setWorkspaceTitle(id, title),
+    archiveWorkspace: async (id) => (await spaceAt(id)).archiveWorkspace(id),
+    createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; return hostAt(host).createWorktree(rest); },
+    pauseSchedule: async (id) => (await planAt(id)).pauseSchedule(id),
+  };
+  const offline = (): string[] => [...down];
+  if (!all.some((p) => p.openTerminal)) return { port, offline };
+  return {
+    offline,
+    port: {
+      ...port,
+      // a terminal opens on the daemon of its workspace; following and killing it go to the daemon that opened it
+      openTerminal: async (req) => {
+        const p = await spaceAt(req.workspaceId);
+        if (!p.openTerminal) throw noTerminals();
+        const id = await p.openTerminal(req);
+        termsAt.set(id, p);
+        return id;
+      },
+      followTerminal: async (id, chunk, signal) => {
+        const p = termsAt.get(id) ?? home;
+        if (!p.followTerminal) throw noTerminals();
+        return p.followTerminal(id, chunk, signal);
+      },
+      killTerminal: async (id) => {
+        const p = termsAt.get(id) ?? home;
+        if (!p.killTerminal) throw noTerminals();
+        return p.killTerminal(id);
+      },
+    },
+  };
+}
