@@ -206,6 +206,35 @@ test("in the chat's box, Ctrl+B still shows and folds the missions; c and ? are 
   await expect.poll(() => shows("[aria-label='Missions menu']")).toBe(false);
   expect(field.value).toBe("");
 
+  // Ctrl+Shift+B is not Ctrl+B: the missions stay folded
+  await userEvent.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+
+  // Ctrl+, from the box stays: a jump to the settings would leave the draft
+  field.focus();
+  await userEvent.keyboard("{Control>},{/Control}");
+  expect(router.state.location.pathname).toBe("/m/mission/app");
+
+  // a held key's repeats are not presses: the missions stay as they are
+  await act(
+    async () =>
+      void field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "b", ctrlKey: true, repeat: true, bubbles: true }),
+      ),
+  );
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+
+  // a terminal keeps every key: Ctrl+B in xterm's textarea folds nothing
+  const term = document.createElement("div");
+  term.className = "xterm";
+  const keyboard = document.createElement("textarea");
+  term.append(keyboard);
+  element.append(term);
+  keyboard.focus();
+  await userEvent.keyboard("{Control>}b{/Control}");
+  expect(shows("[aria-label='Missions menu']")).toBe(false);
+  term.remove();
+
   // c and ? are the text's: typed, and no new mission, no sheet of keys
   field.focus();
   expect(document.activeElement).toBe(field);

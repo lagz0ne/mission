@@ -20,11 +20,12 @@ import {
 
 // The desktop's keys (the human, 12-14: "shortcuts needed"), written once: what runs them (Keys), what the tooltips
 // and the palette show, and the sheet of every key (?) all read this table. As VS Code, Linear and Slack have them:
-// the command menu, the sidebar on B, the next item on Alt and an arrow, a sheet on ?. While typing, a key
-// with ⌘ (Ctrl) still runs: it types nothing, and VS Code's, Slack's and Linear's run from a text field
-// too (the human, 12-15: "in the main chat box ... ctrl - B, I expect it to work"). A key without it (c,
-// ?, Esc, Alt and an arrow) is the text's there: it types or moves the caret. ⌘K is the palette's own,
-// src/shell/index.ts; ⌘F the chat's.
+// the command menu, the sidebar on B, the next item on Alt and an arrow, a sheet on ?. While typing, ⌘B
+// and ⌘. still run: they type nothing, and VS Code's, Slack's and Linear's run from a text field too (the
+// human, 12-15: "in the main chat box ... ctrl - B, I expect it to work"). The rest is the text's there:
+// c, ?, Esc, Alt and an arrow type or move the caret, and ⌘, would leave a draft. "mod" is ⌘ on a Mac only
+// (Ctrl+B is the caret's key there), Ctrl elsewhere. A terminal (xterm) keeps every key. ⌘K is the
+// palette's own, src/shell/index.ts; ⌘F the chat's.
 
 /** Every key: what it is called, and its keys ("mod" is ⌘ on a Mac, Ctrl elsewhere). */
 export const keymap = {
@@ -41,6 +42,9 @@ export const keymap = {
 } as const;
 
 export type KeyName = keyof typeof keymap;
+
+/** The keys that run from a text field too: they type nothing, and lose nothing typed. */
+const whileTyping: readonly KeyName[] = ["menu", "brief"];
 
 /** Reads the table: a key's caps as this machine shows them, and whether a key press is it. */
 export const keys = resource({
@@ -61,8 +65,10 @@ export const keys = resource({
       is: (event: KeyboardEvent, name: KeyName): boolean => {
         const parts: readonly string[] = keymap[name].keys;
         const key = parts.at(-1) ?? "";
+        const mod = parts.includes("mod");
         return (
-          (event.metaKey || event.ctrlKey) === parts.includes("mod") &&
+          (mac ? event.metaKey : event.ctrlKey) === mod &&
+          !(mod && event.shiftKey) &&
           event.altKey === parts.includes("alt") &&
           event.key.toLowerCase() === key.toLowerCase()
         );
@@ -129,15 +135,15 @@ function Keys() {
         hidden
         ref={() => {
           const onKey = (event: KeyboardEvent) => {
-            const typing =
-              event.target instanceof Element &&
-              event.target.closest("input, textarea, select, [contenteditable='true']");
-            // while typing, only a key with ⌘ (Ctrl): is() matches one only when ⌘ is held
-            const chord = event.metaKey || event.ctrlKey;
-            const name =
-              typing && !chord
-                ? undefined
-                : all.names.find((one) => actions[one] && all.is(event, one));
+            if (event.isComposing || event.repeat) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (target?.closest(".xterm")) return;
+
+            const typing = target?.closest("input, textarea, select, [contenteditable='true']");
+            const name = all.names.find(
+              (one) =>
+                actions[one] && (!typing || whileTyping.includes(one)) && all.is(event, one),
+            );
             if (!name) return;
 
             event.preventDefault();
