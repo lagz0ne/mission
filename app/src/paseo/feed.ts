@@ -5,38 +5,14 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { firstItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
+import { finds } from "./find";
 import { homes } from "./homes";
+import { screen } from "./screen";
+import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
-import { subagents, watchSubagents } from "./subagents";
+import { subagents, subagentViews, watchSubagents } from "./subagents";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
-
-/**
- * How the tab shows. A hidden tab follows no agent and draws nothing (Done when 9): the feed stops when the tab
- * hides, and when it shows reads only what came after its cursor, as Paseo's own app catches up. A frame is when
- * the page draws; stream events wait for it.
- */
-export type Screen = {
-  visible(): boolean;
-  watch(listener: () => void): () => void;
-  frame(task: () => void): () => void;
-};
-
-/** The browser's tab. A test gives its own. */
-export const screen = resource({
-  label: "paseo.screen",
-  factory: (): Screen => ({
-    visible: () => document.visibilityState === "visible",
-    watch: (listener) => {
-      document.addEventListener("visibilitychange", listener);
-      return () => document.removeEventListener("visibilitychange", listener);
-    },
-    frame: (task) => {
-      const id = requestAnimationFrame(task);
-      return () => cancelAnimationFrame(id);
-    },
-  }),
-});
 
 /** An item streams until the next item comes or the turn ends; a plugin's transformer is told which. */
 export type Phase = "streaming" | "complete";
@@ -89,6 +65,75 @@ const grows = new Set<TimelineItem["type"]>(["assistant_message", "reasoning"]);
 /** Stream events that end a turn: what streamed is complete. */
 const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
 
+/** How long a chat no view reads keeps its members, as TanStack Query's gcTime: back sooner, it draws at once. */
+const gcTime = 5 * 60_000;
+
+/**
+ * Forgets a chat no view reads once its gc time passes, on the scope's clock: its lines, feed, find, commands and
+ * sub-agents go through their cells' delete, so their readers see it. A follow of the chat that starts first keeps
+ * them; one that starts after loads as a first visit does. Without it, each chat visited stays for the tab's life.
+ */
+export const forget = resource({
+  label: "paseo.chat.forget",
+  depends: {
+    lines: lines.controller,
+    feeds: feeds.controller,
+    finds: finds.controller,
+    slashes: slashes.controller,
+    unslashed: unslashed.controller,
+    subagents: subagents.controller,
+    views: subagentViews.controller,
+  },
+  factory: (cells, { clock, closing }) => {
+    const waits = new Map<string, AbortController>();
+    const without = <T>(all: Readonly<Record<string, T>>, agent: string) =>
+      Object.fromEntries(Object.entries(all).filter(([key]) => key !== agent));
+
+    const self = {
+      // A follow of the chat started: it keeps its members.
+      keep: (agent: string) => {
+        waits.get(agent)?.abort();
+        waits.delete(agent);
+      },
+
+      // The chat's follow ended: its members go after the gc time, unless a follow starts first.
+      leave: (agent: string) => {
+        self.keep(agent);
+        const wait = new AbortController();
+        waits.set(agent, wait);
+        void clock.sleep(gcTime, AbortSignal.any([wait.signal, closing])).then(
+          () => self.drop(agent),
+          () => undefined,
+        );
+      },
+
+      drop: (agent: string) => {
+        waits.delete(agent);
+        batch(() => {
+          self.keyed(agent);
+          if (agent in cells.slashes.get()) cells.slashes.set(without(cells.slashes.get(), agent));
+          if (agent in cells.unslashed.get()) {
+            cells.unslashed.set(without(cells.unslashed.get(), agent));
+          }
+        });
+      },
+
+      // The chat's members in the keyed cells.
+      keyed: (agent: string) => {
+        const mine = <T extends { agent: string }>(all: Iterable<T>) =>
+          Array.from(all).filter((one) => one.agent === agent);
+        for (const line of mine(cells.lines.get())) cells.lines.delete({ agent, id: line.id });
+        for (const one of mine(cells.subagents.get()))
+          cells.subagents.delete({ agent, id: one.id });
+        for (const view of mine(cells.views.get())) cells.views.delete({ agent, id: view.id });
+        cells.feeds.delete({ agent });
+        cells.finds.delete({ agent });
+      },
+    };
+    return self;
+  },
+});
+
 /**
  * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
  * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage).
@@ -104,13 +149,23 @@ export const follow = resource({
     lines: lines.controller,
     feeds: feeds.controller,
     homes: homes.controller,
+    forget,
   },
-  factory: async ({ timeline, stream, screen, seed, lines, feeds, homes }, { config, defer }) => {
+  factory: async (
+    { timeline, stream, screen, seed, lines, feeds, homes, forget },
+    { config, defer },
+  ) => {
     const agent = config.agent;
+    // read again before its gc time: the chat's members stay; let go, they go after it
+    forget.keep(agent);
+    defer(() => forget.leave(agent));
     // an agent on another host: each read and the stream go to it, routed through the daemon
     const home = homes.get()[agent];
     const where = home === undefined ? {} : { server: home };
-    const shown: Line[] = [];
+    // what the chat kept from its last follow, if its gc time has not passed: the first read replaces it
+    const shown: Line[] = [...lines.get()]
+      .filter((line) => line.agent === agent)
+      .sort((a, b) => a.at - b.at);
     let pending: TimelineMessage[] = [];
     let last = 0;
     let epoch = "";

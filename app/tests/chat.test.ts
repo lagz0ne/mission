@@ -1,26 +1,18 @@
 import { exits } from "@tinkered/cli/test";
 import { data } from "@tinkered/core";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import {
-  feeds,
-  follow,
-  lines,
-  order,
-  outline,
-  say,
-  screen,
-  shown,
-  stepsOf,
-  helpersOf,
-  type Screen,
-} from "@/paseo/feed";
+import { feeds, follow, lines, order, outline, say, shown, stepsOf, helpersOf } from "@/paseo/feed";
+import { finds } from "@/paseo/find";
 import type { Host } from "@/paseo/host";
+import { screen, type Screen } from "@/paseo/screen";
+import { slashes, unslashed } from "@/paseo/slash";
 import { running, type Seed } from "@/paseo/state";
+import { subagents } from "@/paseo/subagents";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -200,6 +192,7 @@ async function start(
   tab = fakeScreen(),
   seeded?: Seed,
   observe?: Parameters<typeof joined>[1]["observe"],
+  clock?: Parameters<typeof joined>[1]["clock"],
 ) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
@@ -209,6 +202,7 @@ async function start(
   const live = await joined(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
     observe,
+    clock,
     capsules: [backend],
     presets: [
       preset(backend.daemon, async (): Promise<Daemon> => fake.daemon),
@@ -559,6 +553,106 @@ test("a write that throws in a batch keeps the writes before it, told once, and 
 
   stop();
   chat.release();
+  await live.close();
+});
+
+test("a chat let go is forgotten after its gc time: lines, feed, find, commands and sub-agents go; back sooner, all is kept", async () => {
+  const fake = fakeDaemon();
+  const clock = makeTestClock({ now: 0 });
+  const { live, tab } = await start(fake, fakeScreen(), undefined, undefined, clock);
+  const kept = () => ({
+    lines: [...live.resolve(lines.where({ agent: "a1" })).get()].length,
+    feed: [...live.controller(feeds).get()].filter((one) => one.agent === "a1").length,
+    find: [...live.controller(finds).get()].filter((one) => one.agent === "a1").length,
+    slashes: Object.keys(live.controller(slashes).get()).length,
+    unslashed: Object.keys(live.controller(unslashed).get()).length,
+    subagents: [...live.controller(subagents).get()].filter((one) => one.agent === "a1").length,
+  });
+  const all = { lines: 2, feed: 1, find: 1, slashes: 1, unslashed: 1, subagents: 1 };
+  const none = { lines: 0, feed: 0, find: 0, slashes: 0, unslashed: 0, subagents: 0 };
+
+  const first = openChat(live);
+  await tab.draw();
+  await expect.poll(() => first.order()).toBe("10 11");
+  live
+    .controller(finds)
+    .set({ agent: "a1", query: "", hits: [], at: -1, state: "open", error: "" });
+  live.controller(slashes).set({ a1: [] });
+  live.controller(unslashed).set({ a1: "none" });
+  live.controller(subagents).set({
+    agent: "a1",
+    id: "s1",
+    callId: "",
+    parent: "",
+    provider: "claude",
+    title: "",
+    description: "",
+    subtitle: "",
+    status: "completed",
+    cwd: "",
+    createdAt: "",
+    updatedAt: "",
+  });
+  expect(kept()).toEqual(all);
+  const line10 = () => {
+    const one = live.resolve(lines.of({ agent: "a1", id: "10" })).get();
+    if (!one) throw new Error("no line 10");
+    return one;
+  };
+
+  // let go, back before the gc time: all is kept, and the lines draw at once; the read replaces them, so a line
+  // the daemon no longer gives (an older page read before) goes, and stays nowhere
+  live.controller(lines).set({ ...line10(), id: "5", at: 5 });
+  first.release();
+  clock.advance(4 * 60_000);
+  await tab.draw();
+  expect(kept()).toEqual({ ...all, lines: 3 });
+  const again = openChat(live);
+  expect(again.order()).toBe("5 10 11");
+  await tab.draw();
+  await expect.poll(() => again.order()).toBe("10 11");
+
+  // let go again: the wait starts over, and at its end the chat's members go
+  again.release();
+  clock.advance(4 * 60_000);
+  await tab.draw();
+  expect(kept()).toEqual(all);
+  clock.advance(60_000);
+  await expect.poll(kept).toEqual(none);
+
+  // opened after that: it loads as a first visit does
+  const reads = fake.reads.timeline;
+  const back = openChat(live);
+  await tab.draw();
+  await expect.poll(() => back.order()).toBe("10 11");
+  expect(fake.reads.timeline).toBe(reads + 1);
+
+  back.release();
+  await live.close();
+});
+
+test("a walk through 10 chats leaves no member once the gc time passes", async () => {
+  const fake = fakeDaemon();
+  const clock = makeTestClock({ now: 0 });
+  const { live, tab } = await start(fake, fakeScreen(), undefined, undefined, clock);
+  const count = () =>
+    [...live.controller(lines).get()].length + [...live.controller(feeds).get()].length;
+
+  for (let n = 1; n <= 10; n += 1) {
+    const held = live.resolve(follow({ agent: `a${n}` })).watch(() => undefined);
+    await tab.draw();
+    await expect
+      .poll(() => [...live.resolve(lines.where({ agent: `a${n}` })).get()].length)
+      .toBe(2);
+    held();
+    clock.advance(10_000);
+  }
+  // each chat's two lines and its feed
+  expect(count()).toBe(30);
+
+  clock.advance(5 * 60_000);
+  await expect.poll(count).toBe(0);
+
   await live.close();
 });
 

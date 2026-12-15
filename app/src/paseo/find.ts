@@ -2,7 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import { screen } from "./feed";
+import { screen } from "./screen";
 
 // Find in a chat, as Paseo's own find does: the daemon searches the agent's whole timeline (its user and agent
 // messages, any case) and says where each match is; the chat goes to one at a time, newest first.
