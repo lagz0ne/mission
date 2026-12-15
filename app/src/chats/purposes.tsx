@@ -11,9 +11,7 @@ import { chatsView } from "./threads";
 export function Purposes() {
   const view = useResource(chatsView);
   const words = useData(agents, (list) =>
-    [...new Set(list.filter(view.isChat).map(view.purposeOf).filter(Boolean))]
-      .sort()
-      .join("\n"),
+    [...new Set(list.filter(view.isChat).map(view.purposeOf).filter(Boolean))].sort().join("\n"),
   );
   return (
     <datalist id="chat-purposes">

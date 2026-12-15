@@ -111,9 +111,15 @@ test("an agent is renamed and archived from its menu; archived, the tab goes to 
 });
 
 /** The menu of agent `id` drawn in a tab whose Paseo lists `rows`; `calls` gets each daemon call. */
-async function menuOf(id: string, rows: Parameters<typeof fakeLink>[0], calls: string[]) {
+async function menuOf(
+  id: string,
+  rows: Parameters<typeof fakeLink>[0],
+  calls: string[],
+  down: () => boolean = () => false,
+) {
   const fake = fakeLink(rows, false, {
     call: async (method, args) => {
+      if (down()) throw new Error("Paseo is down");
       calls.push(`${method} ${JSON.stringify(args)}`);
       return undefined;
     },
@@ -155,7 +161,8 @@ test("a chat on no mission gets what it is for from its menu, and loses it; a le
   lead.agent.labels = { role: "lead", project: "mission", mission: "app" };
   const chat = JSON.parse(JSON.stringify(entry));
   chat.agent.labels = { purpose: "notes" };
-  const { host, close } = await menuOf("a1", [chat, lead], calls);
+  let down = false;
+  const { host, close } = await menuOf("a1", [chat, lead], calls, () => down);
 
   const box = () => the(host, 'input[name="purpose"]', HTMLInputElement);
   await expect.poll(() => box().value).toBe("notes");
@@ -174,6 +181,12 @@ test("a chat on no mission gets what it is for from its menu, and loses it; a le
       'updateAgent ["a1",{"labels":{"purpose":"research"}}]',
       'updateAgent ["a1",{"labels":{"purpose":""}}]',
     ]);
+
+  // Paseo down: the purpose stays, and the menu says why
+  down = true;
+  box().value = "later";
+  button(host, "Set").click();
+  await expect.poll(() => host.querySelector('[role="alert"]')?.textContent).toBe("Paseo is down");
   await close();
 
   const other = await menuOf("lead-1", [chat, lead], calls);
