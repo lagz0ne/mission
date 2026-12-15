@@ -421,9 +421,9 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 ## In flight
 In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (bugee runs 13 and 14: /workspaces
 desktop CLS 0.042/0.037, /agents phone 0.028, files Back 0.010), test-load (newest, row-menu x2, stream-shift wait
-on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). Small bug not yet on the road:
-the app asks the timeline of an agent with the id "archived" ("Agent not found: archived" in the daemon log): find
-the link or route that passes it. both-daemons follow-up: make `otherAt` match embed's `running()`.
+on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). both-daemons follow-up: make
+`otherAt` match embed's `running()`. (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
+`/agents/{agent}`; the routes table is first-fit by table order.)
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
@@ -481,6 +481,10 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
 - Paseo closes an idle agent's runtime after 60 minutes (its idle runtime cleanup): status `closed`, not archived,
   and a message wakes it. A closed lead is still the lead; only an archived one is gone, and archived agents leave
   the daemon's list (08d5c51). Do not filter leads by status.
+- Full check from a worktree: `offload --pull app/tinker.graph --pull app/tinker.effects -- bash -c 'cd app && bun install
+  --frozen-lockfile >/dev/null && bun scripts/embed-client.ts && bunx tinker check --write'` (offload installs only at
+  the repo root). A lead in a worktree ships by `git push origin HEAD:main` after a rebase, then the work folder's
+  deploy.sh with that sha (it builds origin/main on the offload box and refuses an older build).
 - Offload (work/perf, 12-14): one full check per change; single test files before it; screenshots and every
   browser or vitest run through offload too, never on this box.
 
