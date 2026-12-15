@@ -1,10 +1,12 @@
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { Config } from "./core/config.ts";
-import type { LeadSession } from "../src/mission/types.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { bothPort, LEAD_POINTER } from "./both-port.ts";
+import { type Config, configPath } from "./core/config.ts";
+import type { LeadSession, RunRequest as LeadRun } from "../src/mission/types.ts";
 import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
@@ -26,11 +28,12 @@ const agentOf = (a: any): PortAgent => ({
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
-export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+/** connectMs: how long the first connect may take (the second daemon of bothDaemons waits less). */
+export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const { createHostClient } = await import("@getpaseo/client/node");
   const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
-  const c: any = createHostClient(where, { clientId: "mission", clientType: "cli", localCredential: secret, connectTimeoutMs: 5000, reconnect: { enabled: false } } as any);
+  const c: any = createHostClient(where, { clientId: "mission", clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
   try { await c.connect(); } catch (err) { await c.close().catch(() => {}); throw new Error(`cannot reach the Paseo daemon at ${where}: ${(err as Error).message}`); }
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
@@ -117,4 +120,84 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
   };
   // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
   return { port, close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+}
+
+type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
+
+/** The home of the other daemon on this machine: the live one (the paseoHome word) when home is Mission's daemon
+ *  (daemonHome), Mission's daemon when home is the live one, and none ("") for any other home: a scratch PASEO_HOME
+ *  never merges with the real daemons. live and own are those two homes. */
+export const otherHomeOf = (home: string, live: string, own: string): string => (resolve(live) === resolve(own) ? "" : resolve(home) === resolve(own) ? live : resolve(home) === resolve(live) ? own : "");
+
+/** The live home and Mission's daemon's home, read from the config file as cmds/mission.ts reads them (for the plugin,
+ *  whose config has no daemon words). */
+export function daemonHomes(env: Record<string, string | undefined>): { live: string; own: string } {
+  const home = env.HOME || homedir(), t = (p: string): string => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
+  const raw: Record<string, unknown> = {};
+  try {
+    const v: unknown = JSON.parse(readFileSync(configPath(env), "utf8"));
+    if (v !== null && typeof v === "object") Object.assign(raw, v);
+  } catch { /* no config file: the defaults */ }
+  const word = (k: string): string => { const v = raw[k]; return typeof v === "string" ? v : ""; };
+  return {
+    live: t(word("paseoHome") || "~/.paseo"),
+    own: t(env.MISSION_DAEMON_HOME || word("daemonHome") || join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon", "home")),
+  };
+}
+
+/** Is a daemon running in this home, as a pid file and its socket tell: paseo.pid names a process that is there, and
+ *  when it listens on a Unix socket, that socket file is there too (a pid of a dead daemon may be another process's now). */
+export function running(home: string): boolean {
+  if (home === "") return false;
+  try {
+    const v: unknown = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8"));
+    const pid = v !== null && typeof v === "object" && "pid" in v ? Number(v.pid) : 0;
+    const listen = v !== null && typeof v === "object" && "listen" in v && typeof v.listen === "string" ? v.listen : "";
+    if (!(pid > 0)) return false;
+    if (listen.startsWith("unix://") && !existsSync(listen.slice("unix://".length))) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch { return false; }
+}
+
+/** A lead's run on a daemon Mission does not own goes as the bash CLI's run: no session (its plugin gives the rules and
+ *  the tools), and the rules back in the first prompt where src/mission/lead-cmds.ts put the pointer to them. The session
+ *  it drops is marked dropped, so spawnLead does not look for its id. */
+export function noSession(p: PaseoPort): PaseoPort {
+  return {
+    ...p,
+    // the request as the mission core makes it (src/mission/types.ts): every field but the session goes on
+    run: (r: LeadRun) => {
+      const { session: s, ...rest } = r;
+      if (s) s.dropped = true;
+      const prompt = s && r.prompt.endsWith(LEAD_POINTER) ? r.prompt.slice(0, r.prompt.length - LEAD_POINTER.length) + s.systemPrompt : r.prompt;
+      return p.run({ ...rest, prompt });
+    },
+  };
+}
+
+/** The port of the command line: the daemon of cfg.paseoHome, as daemonPort gives it, and with it the daemon in
+ *  otherHome when that one runs and connects (server/both-port.ts; it gets 2 s to connect). PASEO_HOST names one daemon:
+ *  no other. When the other is not there, or its socket refuses or is gone, the home alone, and nothing is said; when it
+ *  does not connect otherwise (a timeout), the home alone, and say (the command line's stderr; the plugin gives none) gets one line: a read that misses its leads could
+ *  start a second lead. On each path a lead's run on a daemon Mission does not own drops its session (noSession).
+ *  double: the other is in. open: for the tests. */
+export async function bothDaemons(cfg: Config, otherHome: string, env: Record<string, string | undefined> = process.env, open: typeof daemonPort = daemonPort, say: (line: string) => void = () => {}): Promise<Link & { double: boolean }> {
+  const owned = (h: string, p: PaseoPort): PaseoPort => (existsSync(join(h, ".mission-daemon")) ? p : noSession(p));
+  const one = await open(cfg, env);
+  const alone = { ...one, port: owned(cfg.paseoHome, one.port), double: false };
+  if (env.PASEO_HOST || otherHome === "" || resolve(otherHome) === resolve(cfg.paseoHome) || !existsSync(join(otherHome, "paseo.pid"))) return alone;
+  let two: Link;
+  try { two = await open({ ...cfg, paseoHome: otherHome }, env, 2000); }
+  catch (err) {
+    // a socket that refuses or is gone is a daemon that is not running (a pid and a socket left by a crash): nothing said
+    if (!/\b(ECONNREFUSED|ENOENT)\b/.test(err instanceof Error ? err.message : String(err))) say(`mission: the Paseo daemon in ${otherHome} does not answer: its leads are not shown\n`);
+    return alone;
+  }
+  return {
+    port: bothPort(alone.port, owned(otherHome, two.port), `the Paseo daemon in ${otherHome}`),
+    close: async () => { await Promise.all([one.close(), two.close()]); },
+    alive: () => one.alive() && two.alive(),
+    double: true,
+  };
 }

@@ -26,6 +26,9 @@ export interface Config {
   configFile?: string;
   /** why self is empty: "remote" (PASEO_HOST names another daemon: no session, nothing said), or what to fix */
   selfWhy?: string;
+  /** the home of the other daemon beside this one (the live one or Mission's) when it runs: its agents and workspaces
+   *  are read too (server/both-port.ts); "" or left out: one daemon */
+  otherHome?: string;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -84,8 +87,9 @@ export interface PortAgent {
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 /** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
- *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). */
-export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, { type: "stdio"; command: string; args: string[]; env: Record<string, string> }> }
+ *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). dropped: the port set it, because the
+ *  lead went to a daemon Mission does not own, which got no session (server/daemon-port.ts noSession). */
+export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, { type: "stdio"; command: string; args: string[]; env: Record<string, string> }>; dropped?: boolean }
 export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
 export type View = "ls" | "all";
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }

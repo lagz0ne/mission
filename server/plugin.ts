@@ -13,27 +13,83 @@ import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { missionView } from "../shared/contracts.ts";
 
-type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
+type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
+/** How the plugin opens its link: server/daemon-port.ts bothDaemons (a test gives its own). */
+type Open = (cfg: Config, otherHome: string, env: Record<string, string | undefined>) => Promise<Link>;
+/** The link held: the other home it was opened for ("" for none), when, the calls on it that have not ended, when the
+ *  last one started or ended, and when it was replaced (retired), with the timer that closes it then. */
+type Held = { l: Link; port: PaseoPort; wanted: string; at: number; calls: number; last: number; retired: number; closed: boolean; timer?: ReturnType<typeof setTimeout> };
+/** retryMs: a daemon beside that runs but did not connect is tried again after this long, not at each call. A replaced
+ *  link closes once it has been idle for idleMs (a command holds the port across its calls, as a pool keeps a
+ *  connection), and at the latest capMs after it was replaced (a call that never ends does not keep it). */
+export interface LinkTimes { retryMs: number; idleMs: number; capMs: number }
+const TIMES: LinkTimes = { retryMs: 30_000, idleMs: 60_000, capMs: 600_000 };
 
-export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>): () => void {
+export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>, openLink?: Open, times: LinkTimes = TIMES): () => void {
   // read at each use: a change of the config file needs no reload of the plugin
   const config = (): Config => loadConfig(env);
 
   // The connection to the daemon, made at the first call that needs Paseo. Its code is large (the checks of each
   // message of the daemon), so it loads then, not when the plugin starts. A connection that the client gave up
-  // (it does not come back by itself) is replaced at the next call.
-  let link: Promise<Link> | null = null;
+  // (it does not come back by itself) is replaced at the next call. While Mission's daemon runs beside the one this plugin
+  // is in, the link holds both (server/both-port.ts); else the one daemon, as before. A link whose other daemon started
+  // or stopped since it opened is replaced too. (The plugin's own reads of the agent files, in server/core, read one home.)
+  let link: Promise<Held> | null = null;
+  const besideNow = async (): Promise<string> => {
+    const m = await import("./daemon-port.ts"), cfg = config(), { live, own } = m.daemonHomes(env), other = m.otherHomeOf(cfg.paseoHome, live, own);
+    return !env.PASEO_HOST && m.running(other) ? other : "";
+  };
+  // the replaced links that are not closed yet: the plugin's stop closes them too
+  const retired = new Set<Held>();  const shut = (h: Held): void => {
+    clearTimeout(h.timer);
+    retired.delete(h);
+    if (!h.closed) { h.closed = true; void h.l.close().catch(() => {}); }
+  };
+  // a replaced link closes when it has been idle for idleMs, or capMs after it was replaced: a command of the socket
+  // (server/socket.ts) or a tool may still run on it, with awaits between its calls (server/core/cli.ts)
+  const arm = (h: Held): void => {
+    clearTimeout(h.timer);
+    if (h.closed) return;
+    const now = Date.now(), cap = h.retired + times.capMs - now, idle = h.calls === 0 ? h.last + times.idleMs - now : Infinity;
+    if (Math.min(cap, idle) <= 0) { shut(h); return; }
+    h.timer = setTimeout(() => arm(h), Math.min(cap, idle));
+    const timer: unknown = h.timer;
+    // Node gives an object: unref'd, the timer keeps no process alive
+    if (timer !== null && typeof timer === "object" && "unref" in timer && typeof timer.unref === "function") timer.unref();
+  };
+  const retire = (h: Held): void => { h.retired = Date.now(); retired.add(h); arm(h); };
+  const counted = (h: Held, p: PaseoPort): PaseoPort => {
+    const w = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => {
+      h.calls++; h.last = Date.now();
+      try { return await f(...a); } finally { h.calls--; h.last = Date.now(); if (h.retired > 0) arm(h); }
+    };
+    return {
+      agents: w(p.agents), workspaces: w(p.workspaces), run: w(p.run), send: w(p.send), updateAgent: w(p.updateAgent), setAgentMetadata: w(p.setAgentMetadata),
+      archiveAgent: w(p.archiveAgent), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
+      archiveWorkspace: w(p.archiveWorkspace), createWorktree: w(p.createWorktree), schedules: w(p.schedules), pauseSchedule: w(p.pauseSchedule),
+      ...(p.openTerminal ? { openTerminal: w(p.openTerminal) } : {}), ...(p.followTerminal ? { followTerminal: w(p.followTerminal) } : {}), ...(p.killTerminal ? { killTerminal: w(p.killTerminal) } : {}),
+    };
+  };
+  const open = async (): Promise<Held> => {
+    const wanted = await besideNow(), l = await (openLink ?? (await import("./daemon-port.ts")).bothDaemons)(config(), wanted, env);
+    const h: Held = { l, port: l.port, wanted, at: Date.now(), calls: 0, last: Date.now(), retired: 0, closed: false };
+    h.port = counted(h, l.port);
+    return h;
+  };
+  // kept while it is alive and opened for the daemon beside as it is now; one whose other did not connect, for retryMs
+  const good = async (h: Held): Promise<boolean> => h.l.alive() && h.wanted === (await besideNow()) && (h.l.double || h.wanted === "" || Date.now() - h.at < times.retryMs);
   const paseo = async (): Promise<PaseoPort> => {
     for (let fresh = false; ; fresh = true) {
-      const mine = (link ??= import("./daemon-port.ts").then((m) => m.daemonPort(config(), env)));
-      let l: Link;
-      try { l = await mine; } catch (err) { if (link === mine) link = null; throw err; }
-      if (l.alive() || fresh) return l.port;
+      const mine = (link ??= open());
+      let h: Held;
+      try { h = await mine; } catch (err) { if (link === mine) link = null; throw err; }
+      if (fresh || ((await good(h)) && h.retired === 0)) return h.port;
       if (link === mine) link = null;
-      void l.close();
+      // a dead link of one daemon goes at once, as before; a live one, or one of two, when it is idle
+      if (!h.l.alive() && !h.l.double) shut(h); else retire(h);
     }
   };
-  const drop = (): void => { const old = link; link = null; void old?.then((l) => l.close()).catch(() => {}); };
+  const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
   const tools = TOOLS.map((spec) => defineAgentTool({
     name: spec.name, description: spec.description, input: spec.input,

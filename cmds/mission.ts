@@ -8,7 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { daemonPort } from "../server/daemon-port.ts";
+import { bothDaemons, otherHomeOf, running } from "../server/daemon-port.ts";
 import { daemonTool } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
@@ -66,7 +66,9 @@ const daemonHome = (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "h
 // "daemon": "own" points the command line at that daemon; without it, paseoHome names the daemon (Paseo's own, as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
 if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
-const cfg: Config = {
+// the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
+const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
+const base: Config = {
   projects,
   ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
   lead: env.MISSION_LEAD || (words.lead ?? "claude/claude-opus-5-5"),
@@ -85,6 +87,12 @@ const cfg: Config = {
   selfWhy,
   configFile: file,
 };
+// Both daemons, while the missions move over (server/both-port.ts): the other one is Mission's daemon, or the live one
+// when the home is Mission's. Only when it runs (its paseo.pid names a live process); PASEO_HOST names one daemon. The
+// agent files read its agents folder too (src/mission/ctx.ts agentFiles reads cfg.otherHome).
+const besideHome = otherHomeOf(base.paseoHome, liveHome, daemonHome);
+const otherHome = env.PASEO_HOST || !running(besideHome) ? "" : besideHome;
+const cfg: Config = { ...base, otherHome };
 
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.
 const tr: Record<string, unknown> = {};
@@ -96,7 +104,6 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
   projects: Object.keys(projects),
 };
 if (bad === "" && process.argv[2] === "daemon") {
-  const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
   const w = {
     home: daemonHome,
     server: (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home),
@@ -139,7 +146,9 @@ const daemon = resource({
   label: "host.daemon",
   factory: (): Opener => ({
     open: async () => {
-      const d = await daemonPort({ ...cfg, socket: "" }, env);
+      // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons)
+      // a daemon beside it that runs but does not answer: one line, as its leads are not in the reads
+      const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { process.stderr.write(line); });
       return { port: d.port, close: d.close };
     },
   }),
@@ -169,9 +178,10 @@ else {
     let reader = key === undefined ? "" : id === "" || !/^[\w-]+$/.test(id) ? "none" : "agent";
     if (reader === "agent") {
       try {
-        const root = join(cfg.paseoHome, "agents");
-        for (const d of readdirSync(root)) {
-          const f = join(root, d, `${id}.json`);
+        // the agents folder of the home, and of the other daemon while both run
+        const roots = otherHome === "" ? [join(cfg.paseoHome, "agents")] : [join(cfg.paseoHome, "agents"), join(otherHome, "agents")], files: string[] = [];
+        for (const r of roots) if (existsSync(r)) for (const d of readdirSync(r)) files.push(join(r, d, `${id}.json`));
+        for (const f of files) {
           if (!existsSync(f)) continue;
           const v: unknown = JSON.parse(readFileSync(f, "utf8")), labels: unknown = v !== null && typeof v === "object" && "labels" in v ? v.labels : null;
           const lab: Record<string, unknown> = labels !== null && typeof labels === "object" ? Object.fromEntries(Object.entries(labels)) : {};

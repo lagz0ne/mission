@@ -165,20 +165,25 @@ export const nextGen = operation({
 /** The session of a lead on a daemon Mission owns (its home has the mark of mission daemon, cmds/daemon.ts): the lead
  *  rules as its system prompt, so every harness keeps them past a compaction, and the mission tools as an MCP server
  *  told the lead's id, which Mission chooses (the human's pick, docs/research/embed.md). On another daemon, none: the
- *  old plugin gives the rules there, and the bash CLI's run stays as it was. */
+ *  old plugin gives the rules there, and the bash CLI's run stays as it was. While two daemons run (the config's
+ *  otherHome), a lead may go to either, by its workspace: a session is made when either home is Mission's, and the run on
+ *  a daemon that is not drops it again (server/daemon-port.ts bothDaemons). */
 export const leadSession = operation({
   label: "lead.session",
   depends: { cfg, host: host.required, rules },
   run: (d, { input: m }: { input: Mission }): LeadSession | undefined => {
     const c = d.cfg, [command, ...pre] = c.self ?? [];
-    if (!d.host.get().exists(`${c.paseoHome}/.mission-daemon`)) return undefined;
+    const other = c.otherHome ?? "";
+    let ours = "";
+    for (const x of [c.paseoHome, other]) if (ours === "" && x !== "" && d.host.get().exists(`${x}/.mission-daemon`)) ours = x;
+    if (ours === "") return undefined;
     if (!command) {
       if (c.selfWhy !== "remote") d.host.get().err(`mission: this program cannot be named for the lead's MCP server (${c.selfWhy || "set the config word self"}): no session\n`);
       return undefined;
     }
     const agentId = crypto.randomUUID();
     // the server reads the same daemon home and config as this command: a harness may pass it none of its own env
-    const env: Record<string, string> = { PASEO_AGENT_ID: agentId, PASEO_HOME: c.paseoHome, ...(c.configFile ? { MISSION_CONFIG: c.configFile } : {}) };
+    const env: Record<string, string> = { PASEO_AGENT_ID: agentId, PASEO_HOME: ours, ...(c.configFile ? { MISSION_CONFIG: c.configFile } : {}) };
     return { agentId, systemPrompt: d.rules.run({ input: m }), mcpServers: { mission: { type: "stdio", command, args: [...pre, "mcp"], env } } };
   },
 });
@@ -197,7 +202,8 @@ export const spawnLead = operation({
     let id = "";
     const session = d.leadSession.run({ input: m });
     // with a session the rules are in the system prompt: the first prompt points there instead of carrying them twice.
-    // Only for a harness that takes one: the ACP ones (Copilot, Cursor, Kimi, Kiro, Trae ...) do not (docs/research/embed.md)
+    // Only for a harness that takes one: the ACP ones (Copilot, Cursor, Kimi, Kiro, Trae ...) do not (docs/research/embed.md).
+    // The pointer is server/both-port.ts LEAD_POINTER: a run on a daemon that takes no session puts the rules back there
     const rulesText = session ? d.rules.run({ input: m }) : "";
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes(c.lead.split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
@@ -206,10 +212,11 @@ export const spawnLead = operation({
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
       // a daemon older than the client takes no id from the caller
-      if (session && /caller-selected creation IDs/.test(msg)) h.err("mission: the daemon is older than this command line: mission daemon stop, then mission daemon start\n");
+      if (session && !session.dropped && /caller-selected creation IDs/.test(msg)) h.err("mission: the daemon is older than this command line: mission daemon stop, then mission daemon start\n");
       throw new Die(`paseo run failed for ${m.p}/${m.s}`);
     }
-    if (session && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
+    // a session the port dropped (the lead went to a daemon Mission does not own) has no MCP server to tell
+    if (session && !session.dropped && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
   },

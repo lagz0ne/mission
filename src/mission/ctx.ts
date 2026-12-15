@@ -109,14 +109,18 @@ export const actor = operation({
 });
 
 /** The agent files of the glob $HOME/.paseo/agents/<folder>/<name>, in glob order (the whole path, in the locale order;
- *  no hidden folder). input: the start of the file name ("" for all) and its end. */
+ *  no hidden folder). input: the start of the file name ("" for all) and its end. While two daemons run (cmds/mission.ts
+ *  gives the config the other's home as otherHome), the other's agents folder too. */
 export const agentFiles = operation({
   label: "ctx.agentFiles",
   depends: { cfg, host: host.required, text },
   run: ({ cfg, host, text: t }, { input }: { input: { start: string; end: string } }): string[] => {
-    const h = host.get(), root = `${cfg.paseoHome}/agents`, out: string[] = [];
-    for (const d of (h.list(root) ?? []).filter((x) => !x.startsWith("."))) {
-      for (const n of h.list(`${root}/${d}`) ?? []) if (!n.startsWith(".") && n.startsWith(input.start) && n.endsWith(input.end)) out.push(`${root}/${d}/${n}`);
+    const h = host.get(), out: string[] = [];
+    const other = cfg.otherHome ?? "";
+    for (const root of [cfg.paseoHome, ...(other === "" ? [] : [other])].map((x) => `${x}/agents`)) {
+      for (const d of (h.list(root) ?? []).filter((x) => !x.startsWith("."))) {
+        for (const n of h.list(`${root}/${d}`) ?? []) if (!n.startsWith(".") && n.startsWith(input.start) && n.endsWith(input.end)) out.push(`${root}/${d}/${n}`);
+      }
     }
     return out.sort(t.collate);
   },

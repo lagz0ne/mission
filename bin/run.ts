@@ -42,7 +42,9 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
       paseo: async () => {
         const p = await ask();
         if (p) return p.port;
-        const d = await (await import("../server/daemon-port.ts")).daemonPort(cfg, env); close = d.close; return d.port;
+        // the home's daemon, and Mission's daemon (or the live one) beside it while both run (server/daemon-port.ts bothDaemons)
+        const m = await import("../server/daemon-port.ts"), { live, own } = m.daemonHomes(env), other = m.otherHomeOf(cfg.paseoHome, live, own);
+        const d = await m.bothDaemons(cfg, !env.PASEO_HOST && m.running(other) ? other : "", env); close = d.close; return d.port;
       },
       onOut: o, onErr: e,
     });

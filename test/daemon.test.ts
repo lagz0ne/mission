@@ -342,7 +342,8 @@ describe("mission daemon", () => {
     const bad = go({ daemon: "mine" });
     expect(bad.code).toBe(1);
     expect(bad.err).toContain('"daemon" is "own" or left out, not "mine"');
-  });
+    // five runs of the command line from its source: over 5s on a busy offload host
+  }, 30000);
   test("the runner, in a real Node, against a made-up daemon-control", async () => {
     const w = world(), root = join(w.server, "node_modules", "@getpaseo", "server");
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN, type: "module", exports: { "./daemon-control": "./dc.js", "./configuration": "./cfg.js" } }));
