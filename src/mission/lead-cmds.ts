@@ -443,13 +443,20 @@ export const hostStart = operation({
         await P.setWorkspaceTitle(w, `m: ${key}`);
       }
       h.err(`${had ? "Using" : "Made"} worktree ${dir} on host ${name}\n`);
+      // the mission command there, for checks, scripts and the shell; the token goes with it (server/lead-shim.ts)
+      let shim = "";
+      if (plan.install) {
+        try { shim = plan.install(dir); }
+        catch (err) { throw new Die(`could not put the mission command on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
+      }
       // the gen goes on from the leads before, here and on that host (its archived leads are not in this machine's records)
       const g0 = await d.nextGen.run({ input: m }), gen = String(Math.max(Number(g0.gen), d.hostNote.run({ input: m }).gen + 1)), prev = g0.prev;
       const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
       if (prev !== "") labels.prev = prev.slice(0, 7);
       const rulesText = d.rules.run({ input: m }), prompt = d.takeover.run({ input: m });
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
-      const catchUp = "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n";
+      const catchUp = "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
+        + (shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt);
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { mission: plan.mcp } };
       made = plan.agentId;

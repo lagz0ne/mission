@@ -19,6 +19,7 @@ import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import { hostLeads } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
+import type { SshRun } from "../../server/lead-shim.ts";
 import { leadTokensFile } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -49,7 +50,10 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
     for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read) });
+    // ssh to B: the mission command and the lead's token go there at start, its file goes at retire (server/lead-shim.ts)
+    const sshCalls: { dest: string; script: string; input: string }[] = [];
+    const ssh: SshRun = (dest, script, input) => { sshCalls.push({ dest, script, input }); const down = !!loadState(bState).fail?.read; return { code: down ? 255 : 0, out: down ? "ssh: connect to host hostb: timed out" : "mission-shim-ok" }; };
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, ssh) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -75,6 +79,15 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(loadState(homeState).calls.filter((c) => c.op === "run")).toEqual([]);
     expect(tokens()).toEqual([expect.objectContaining({ mission: "gamma/far", agentId: bRun?.session?.agentId })]);
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: hostb (worktree ');
+    // the mission command and the token file went to B on ssh's stdin, never in a command line; the lead is told where
+    expect(sshCalls.length).toBe(1);
+    const put = sshCalls[0], leadFile = JSON.parse(put?.input.split("\n")[0] ?? "{}");
+    expect(put?.dest).toBe("hostb");
+    expect(leadFile).toMatchObject({ url: "http://127.0.0.1:4567/mcp", token: auth.slice("Bearer ".length), mission: "gamma/far" });
+    expect(String(leadFile.cwd)).toContain("m-far");
+    expect(put?.input).toContain("The mission command on another host");
+    expect(put?.script).not.toContain(auth.slice("Bearer ".length));
+    expect(String(bRun?.prompt ?? "")).toContain("The mission command on this host is ~/.local/share/mission/bin/mission");
 
     // a second start: refused, by the token
     const s2 = await run("start", "gamma/far");
@@ -89,6 +102,8 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(s3.out);
     expect(s3.code).not.toBe(0);
     expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
+    // its file on B goes too
+    expect(sshCalls.at(-1)?.script).toContain("rm -f");
 
     // retire while B answers and its lead is live there (idle): archived on B, the retire ends well. The run on a real
     // host found it ended with a silent exit 1, as dirtyOf looked here for an agent record of the lead there.
@@ -99,6 +114,7 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(loadState(bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toContain(bRun?.session?.agentId);
     expect(rL.out).toContain("retired gamma/far");
     expect(tokens()).toEqual([]);
+    expect(sshCalls.at(-1)?.script).toContain(`${String(bRun?.session?.agentId)}.json`);
     const sL = await run("start", "gamma/far");
     said_all.push(sL.out);
     expect(sL.code).toBe(0);

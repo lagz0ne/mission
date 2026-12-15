@@ -8,6 +8,8 @@ import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/typ
 import { hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import { installShim, removeLeadFiles, SHIM_PATH, type SshRun, sshRun } from "./lead-shim.ts";
+import type { Lead } from "./lead-tokens.ts";
 import { hostsOf } from "./lead-tunnel.ts";
 import type { Member } from "./many-port.ts";
 
@@ -19,7 +21,7 @@ export type HostLead = HostLeadPlan & { mcp: HttpMcp };
 /** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
-export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string }): HostLead {
+export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; ssh?: SshRun }): HostLead {
   const h = hostsOf(o.configFile).find((x) => x.name === o.host);
   if (!h) throw new Error(`no host ${o.host} in the config: add hosts.${o.host} with ssh, serverId and projects`);
   const repo = h.projects?.[o.project];
@@ -34,10 +36,13 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: o.host }, { taken: o.taken });
+  const url = `http://127.0.0.1:${port}/mcp`, ssh = o.ssh ?? sshRun;
+  let put = false;
   return {
     name: o.host, serverId: h.serverId, repo, agentId,
-    mcp: { type: "http", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${token}` } },
-    revoke: () => { store.revoke((l) => l.agentId === agentId && l.mission === o.mission); },
+    mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
+    install: (cwd) => { put = true; installShim(ssh, h.ssh, { agentId, url, token, mission: o.mission, cwd }); return SHIM_PATH; },
+    revoke: () => { store.revoke((l) => l.agentId === agentId && l.mission === o.mission); if (put) removeLeadFiles(ssh, h.ssh, [agentId]); },
   };
 }
 
@@ -50,7 +55,7 @@ export function hostsWithLeads(ledgerDir: string): string[] {
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   return {
     ...base,
@@ -58,8 +63,19 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       const l = store().has((x) => x.mission === mission);
       return l ? { agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) } : null;
     },
-    revokeLeads: (mission) => store().revoke((x) => x.mission === mission),
-    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o }),
+    // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
+    // 401 and the mission command there removes it
+    revokeLeads: (mission) => {
+      const gone: Lead[] = [];
+      store().has((x) => { if (x.mission === mission) gone.push(x); return false; });
+      const n = store().revoke((x) => x.mission === mission);
+      for (const h of hostsOf(configFile)) {
+        const ids = gone.filter((x) => x.serverId === h.serverId).map((x) => x.agentId);
+        if (ids.length > 0) removeLeadFiles(ssh, h.ssh, ids);
+      }
+      return n;
+    },
+    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ssh }),
     ...(reach ? { reachable: reach } : {}),
   };
 }
