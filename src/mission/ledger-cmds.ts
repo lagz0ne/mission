@@ -179,7 +179,9 @@ export const missionPage = operation({
   run: (d, { input: m }: Operation.Ctx<Mission>): { path: string; text: string; items: string[] } => {
     const h = d.host.get(), t = d.text;
     const hit = /Mission page: `([^`\n]*)`/.exec(h.read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
-    const path = hit?.[1] ?? "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
+    // a page in the checkout only: a path from the root of it, none that leaves it (the handoff file is a lead's text)
+    const raw = hit?.[1] ?? "", inside = raw !== "" && !raw.startsWith("/") && !raw.split("/").includes("..");
+    const path = inside ? raw : "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
     const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
     // the list items at the start of a line (- * 1. 1)), none in a fenced block
     const body = sec.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
