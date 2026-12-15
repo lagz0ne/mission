@@ -1,7 +1,7 @@
 # Handoff: bugee
 
 Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missions/bugee.md`.
-Leads so far: paseo-6f70285 (generation 1). Do not resume it.
+Leads so far: paseo-6f70285 (generation 1), then the daemon lead of 12-15 18:22 (generation 2). Do not resume either.
 
 ## Goal
 Kill Mission's bugs round after round: a failing test first, a fix by a subagent in its own worktree, the lead's
@@ -97,11 +97,18 @@ Then, each with a test red before the fix:
   scripts, box load per step, --steps, --scroll-chat, --profile (CPU profile of a step).
 - Flaky under full-check load, each passed 3 of 3 alone: mission-row-shift desktop (held -1: no row found yet; poll for
   the rows before measuring), menu-back (orders 2; see b-row-remount), chat-scroll-shift desktop (once).
-Open: b-feed-slow (Tinker keyed put is O(n^2); Duke picked a bulk setMany, ADR 0211, Core card core/set-many: on that
+Generation 2 (12-15 evening, in its own worktree on the daemon):
+- Run 30 on live 1821 (mission/app 066da33, /agents order): all pass, /agents 0, no long task over 400 ms (run 29: 2 s).
+- b-mem-leak done: tour soak on live 1821, retained heap after gc 30.2, 28.5, 28.6 MB (pre-fix 45.4 to 47.1 growing).
+- b-scroll-row: phone chat-scroll 0.23 was Chrome's column-reverse misreport (a probe of row rects per frame: no read
+  row moves), but three stand-ins were wrong: step lines and a closed Steps run held at 20 px draw 16; a call with a
+  sub-agent card draws 56. Shipped 2d8c5fa..388b2da (live 2026.12.15-1943), test red first, two Fable reviews.
+- Run 32 on live 1943: all pass; Chrome CLS phone chat-scroll 0.14 (another chat, a row shrinking above the view) and
+  phone subagent-find 0.14: judge both with b-sweep-visible before calling them bugs.
+Open: b-sweep-visible (the sweep counts on-screen row moves, not only Chrome's CLS). b-feed-slow (Tinker keyed put is O(n^2); Duke picked a bulk setMany, ADR 0211, Core card core/set-many: on that
   release replace the loop of lines.set in feed.replace with one setMany(rows) and add a timing guard), b-feed-same
   (skip unchanged lines on a re-read: 21.5 to 0.7 ms; changes one test's meaning, needs a yes), b-row-remount (menu rows
-  remount in place on reconnect, no shift), b-mem-leak (measure the human's tab over 30+ min while active; inspect
-  where said silent at 16:00), b-switch-shift (desktop 0.22, not seen since run 24), b-watch (sweep after each ship).
+  remount in place on reconnect, no shift), b-switch-shift (desktop 0.22, not seen since run 24), b-watch (sweep after each ship).
 Upstream (tinkered/issues-zero): the export-in-read Core fix (reset the reading marker before the build span closes) is
   in a patch release to come: then drop the microtask in telemetry/queue.ts and keep tests/telemetry-read.test.ts.
 Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from run 8: paseo.chat.shown about 77
@@ -167,6 +174,14 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - A sweep failure that starts on a build is not always that build's: live data changes too (a new mission without a
   workspace sent the sweep down an old broken path). Bisect with a test before you blame a lead's commits.
 - Count hosts in the sweep by Settings' [data-host] rows, not Open links.
+- The bench config's "mission" target is stale (refuses): export SWEEP_URL=<the live app's own address, from the
+  mission-app unit> before bun scripts/sweep.ts, or every step fails on the relay's ECONNREFUSED.
+- A soak waits on a URL: run it as a plain background job from the worktree's app (bun install there once), never in
+  an offload slot (work/perf 12-15 19:12). Sweeps and test files stay in offload.
+- Chrome's CLS in the chat (column-reverse) is not proof of a move: a row growing above the view reads as 0.2-0.4.
+  Check row rects per frame before calling a chat shift a bug.
+- Ship from the worktree: git push origin HEAD:main, then mission/app's work folder deploy.sh <run> <sha> (it builds
+  origin/main on vibea2 and refuses an older build); then grep the live dist for a string the change added.
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
