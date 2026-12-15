@@ -78,7 +78,7 @@ const upright =
 function KeyName({ project, slug }: MissionKey) {
   return (
     <>
-      <span className="font-normal opacity-65">{project}/</span>
+      <span className="font-normal opacity-75">{project}/</span>
       {slug}
     </>
   );

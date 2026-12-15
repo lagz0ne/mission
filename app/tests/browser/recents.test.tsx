@@ -13,7 +13,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
@@ -156,7 +156,7 @@ test("the Rail shows the three missions opened last, the latest first, no twice;
   await browser.viewport(414, 896);
 });
 
-/** A colour as the page paints it: its sRGB channels and alpha (a canvas reads any CSS colour the same way). */
+/** Colours laid one on another as the page paints them: the sRGB channels seen (a canvas reads any CSS colour). */
 const paint = (layers: { color: string; alpha: number }[]) => {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -171,8 +171,8 @@ const paint = (layers: { color: string; alpha: number }[]) => {
     pen.fillRect(0, 0, 1, 1);
   }
 
-  const [r = 0, g = 0, b = 0, a = 0] = pen.getImageData(0, 0, 1, 1).data;
-  return { rgb: [r, g, b], alpha: a / 255 };
+  const [r = 0, g = 0, b = 0] = pen.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
 };
 
 /** WCAG 2's contrast ratio of two sRGB colours. */
@@ -189,8 +189,8 @@ const contrast = (one: number[], two: number[]) => {
 };
 
 /**
- * Each key on the Rail: how strong its project part and its slug are drawn (colour alpha times opacity), and their
- * contrast with the key's own background (the Rail's card, then the key's own fill).
+ * Each key on the Rail: the contrast of its project part and of its slug with the key's own background (the Rail's
+ * card, then the key's own fill), as the page paints them.
  */
 const strength = (element: HTMLElement) =>
   [...element.querySelectorAll<HTMLElement>("nav[aria-label='Places'] [data-recent]")]
@@ -207,22 +207,18 @@ const strength = (element: HTMLElement) =>
         { color: key.backgroundColor, alpha: 1 },
       ];
 
-      const back = paint(ground).rgb;
-      const slug = paint([{ color: key.color, alpha: 1 }]).alpha;
-      const faded = paint([{ color: part.color, alpha: 1 }]).alpha * Number(part.opacity);
-
+      const back = paint(ground);
       return {
         key: one.dataset.recent,
-        fainter: faded < slug,
         project: contrast(
-          paint([...ground, { color: part.color, alpha: Number(part.opacity) }]).rgb,
+          paint([...ground, { color: part.color, alpha: Number(part.opacity) }]),
           back,
         ),
-        slug: contrast(paint([...ground, { color: key.color, alpha: 1 }]).rgb, back),
+        slug: contrast(paint([...ground, { color: key.color, alpha: 1 }]), back),
       };
     });
 
-test("folded, each of the Rail's three keys draws its project fainter than its slug, still readable, in both looks", async () => {
+test("folded, each of the Rail's three keys draws its project fainter than its slug, still readable, in both looks and on hover", async () => {
   // the human, 12-14: "when the sidebar collapse, and we have 3 entries on the left. Let's make the project name to
   // be in primitive faded"
   localStorage.setItem(
@@ -232,28 +228,30 @@ test("folded, each of the Rail's three keys draws its project fainter than its s
   await browser.viewport(1440, 900);
   const { element, close } = await open("/m/demo/b");
   await expect.poll(() => keys(element)).toEqual(["demo/b (here)", "demo/d", "demo/c"]);
-  const rail = element.querySelector<HTMLElement>("nav[aria-label='Places']");
-  if (!rail) throw new Error("no Rail");
+  const recent = element.querySelector<HTMLElement>("[data-recent='demo/d']");
+  if (!recent) throw new Error("no recent key");
 
   for (const look of ["light", "dark"] as const) {
     document.documentElement.classList.toggle("dark", look === "dark");
-    await browser.screenshot({ path: `../../.shots/rail-${look}.png`, element: rail });
 
-    const seen = strength(element);
-    console.log(look, JSON.stringify(seen));
+    // at rest, then a recent key hovered (the foreground on the accent)
+    await userEvent.unhover(recent);
+    const rest = strength(element);
+    await userEvent.hover(recent);
+    const hovered = strength(element).filter((one) => one.key === "demo/d");
 
-    expect(seen.map((one) => `${one.key} ${one.fainter ? "faded" : "not faded"}`)).toEqual([
-      "demo/b faded",
-      "demo/d faded",
-      "demo/c faded",
-    ]);
-    // the slug as body text (WCAG AA, 4.5:1); the faded project at least as a large text or a part (3:1)
+    const seen = [...rest, ...hovered.map((one) => ({ ...one, key: `${one.key} (hover)` }))];
+    expect(
+      seen.map((one) => `${one.key} ${one.project < one.slug ? "faded" : "not faded"}`),
+    ).toEqual(["demo/b faded", "demo/d faded", "demo/c faded", "demo/d (hover) faded"]);
+    // the slug as body text (WCAG AA, 4.5:1); the faded project of 12 px text near AA still (4:1)
     for (const one of seen) {
       expect(one.slug).toBeGreaterThanOrEqual(4.5);
-      expect(one.project).toBeGreaterThanOrEqual(3);
+      expect(one.project).toBeGreaterThanOrEqual(4);
     }
   }
 
+  await userEvent.unhover(recent);
   document.documentElement.classList.remove("dark");
   await close();
   localStorage.removeItem(recentKey);
