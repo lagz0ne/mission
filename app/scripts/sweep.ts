@@ -1168,8 +1168,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const paths = await folderAt("")
       .locator("li[data-entry]:has(a[href*='/file?'])")
       .evaluateAll((all) => all.map((one) => one.getAttribute("data-entry") ?? ""));
-    const named = paths.filter((one) => !(one.split("/").at(-1) ?? "").startsWith("."));
     const name = (one: string) => one.split("/").at(-1) ?? "";
+    const named = paths.filter((one) => !name(one).startsWith("."));
     return (
       named.find((one) => /^readme/i.test(name(one))) ??
       named.find((one) => name(one).endsWith(".md")) ??
@@ -1276,21 +1276,27 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   let host = "";
 
-  /** Waits for a host's page to be read: its spinner (in the top bar) gone, a head over 0, or why not; 15 s at most. */
+  /**
+   * Waits for a host's page to be read, 15 s at most: why it was not (its alert, said back), or its spinner (in the top
+   * bar) gone or a head over 0, with both heads the same over 3 looks 300 ms apart. The spinner goes when the agents'
+   * watch first answers, maybe before the read brings the workspaces: a steady pair of heads is the read.
+   */
   const hostRead = async (shownHost: ReturnType<Page["locator"]>) => {
-    for (let at = 0; at < 75; at++) {
+    let last = "";
+    let same = 0;
+    for (let at = 0; at < 50; at++) {
       const refused = shownHost.locator("[role='alert']");
-      if (await refused.count()) {
-        throw new Error("the host not read: " + (await refused.innerText()));
-      }
+      if (await refused.count()) return await refused.innerText();
 
       const heads = (await shownHost.locator("h2").allInnerTexts()).join(" ");
       const spinning = await page
         .locator("[data-slot='spinner']")
         .filter({ visible: true })
         .count();
-      if (!spinning || /· [1-9]/.test(heads)) return;
-      await page.waitForTimeout(200);
+      same = heads === last ? same + 1 : 0;
+      last = heads;
+      if ((!spinning || /· [1-9]/.test(heads)) && same >= 2) return "";
+      await page.waitForTimeout(300);
     }
 
     throw new Error("the host still loading after 15 s");
@@ -1300,12 +1306,12 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   const readHostPage = async () => {
     const shownHost = page.locator("[data-host-page]");
     await shownHost.waitFor({ state: "visible", timeout: 10000 });
-    await hostRead(shownHost);
-    // the second list may come a moment after the first
-    await page.waitForTimeout(500);
+    const refused = await hostRead(shownHost);
 
-    const heads = await shownHost.locator("h2").allInnerTexts();
-    const some = (await shownHost.locator("li").count()) > 0;
+    const heads = refused
+      ? ["not read: " + refused]
+      : await shownHost.locator("h2").allInnerTexts();
+    const some = !refused && (await shownHost.locator("li").count()) > 0;
     return { server: (await shownHost.getAttribute("data-host-page")) ?? "", heads, some };
   };
 
@@ -1393,6 +1399,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     const link = page.locator("[data-host-workspaces] a[aria-label^='Files of ']").first();
+    // the workspaces come with the host's read, maybe after its agents
+    await link.waitFor({ state: "attached", timeout: 10000 }).catch(() => undefined);
     if (!(await link.count())) return "skipped: the host lists no workspace";
     return browse(() => link.click());
   });
