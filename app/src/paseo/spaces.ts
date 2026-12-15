@@ -41,6 +41,21 @@ export const spacesShown = resource({
   },
 });
 
+/**
+ * Holds the workspaces from the tab's start to its end, so every screen that reads them finds them `ready`: a brief
+ * draws its workspace over its road at once, from the page's first data or the last answer, also after another screen
+ * (Tinker: hold a remote part before the page reads it). Unheld, the part went with its last reader and came back
+ * `loading`, and the workspace box came in over the road (the sweep, run 26, a phone: 224 px, 0.15).
+ */
+export const holdSpaces = resource({
+  label: "paseo.spaces.held",
+  depends: { shown: spacesShown({}) },
+  factory: ({ shown }, { defer }) => {
+    defer(shown.watch(() => undefined));
+    return true;
+  },
+});
+
 /** Gives a workspace a label (a new name makes the label, in `color`), or takes it off. */
 export const labelSpace = operation({
   label: "paseo.spaces.label",

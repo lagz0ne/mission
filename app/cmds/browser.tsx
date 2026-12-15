@@ -69,9 +69,15 @@ const app = createScope({
     // Paseo through the server: its agents live, and its calls.
     bridge.live({
       read: ws.client,
-      initial: first.agents
-        ? { agents: [{ read: "where", part: {}, members: first.agents }], reach: first.reach }
-        : {},
+      initial: {
+        ...(first.agents
+          ? { agents: [{ read: "where", part: {}, members: first.agents }], reach: first.reach }
+          : {}),
+        // the workspaces too: a brief draws its workspace over its road on its first frame (src/paseo/spaces.ts)
+        ...(first.workspaces
+          ? { workspaces: [{ read: "where", part: {}, members: first.workspaces }] }
+          : {}),
+      },
     }),
     bridge.api({ remote: ws.client }),
     // The link to Mission, for the frame's connection bar: the browser's online and offline events, the live data's
