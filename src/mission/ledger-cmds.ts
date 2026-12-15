@@ -19,12 +19,15 @@ export const append = operation({
   },
 });
 
-/** Runs a check in the mission folder, with the time a check of its proof kind may take. */
+/** Runs a check in the mission folder, with the time a check of its proof kind may take; for a mission whose lead is on
+ *  another host, there, whoever asks (host checkOf). */
 export const runCheck = operation({
   label: "ledger.runCheck",
   depends: { cfg, host: host.required },
-  run: ({ cfg, host }, { input }: { input: { m: Mission; cmd: string; pk: Proof } }): Promise<{ rc: number; out: string }> =>
-    host.get().check(input.m.dir, input.cmd, input.pk === "behavior" ? cfg.checkTimeoutRun : cfg.checkTimeout),
+  run: ({ cfg, host }, { input }: { input: { m: Mission; cmd: string; pk: Proof } }): Promise<{ rc: number; out: string }> => {
+    const h = host.get(), secs = input.pk === "behavior" ? cfg.checkTimeoutRun : cfg.checkTimeout;
+    return h.checkOf ? h.checkOf(`${input.m.p}/${input.m.s}`, input.m.dir, input.cmd, secs) : h.check(input.m.dir, input.cmd, secs);
+  },
 });
 
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not

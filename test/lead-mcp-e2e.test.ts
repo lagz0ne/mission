@@ -78,6 +78,12 @@ test("a remote lead's check never runs on this machine: it goes to the lead's ho
   const res = lines.filter((l) => l.stream === "s9" && l.kind === "result").pop();
   expect(res?.rc).toBe(127);
   expect(String(res?.out)).toContain("the check runs on the lead's host, out of reach");
+  // a check of that mission run from this machine (the human verifying) goes to the lead's host too
+  const mark2 = join(d, "ran-here-2");
+  expect((await call("open", { mission: "demo/one", stream: "s10", text: "another", check: `touch ${mark2}` })).isError).toBe(false);
+  const v = spawnSync(process.execPath, [main, "ledger", "demo/one", "--verify"], { env, cwd: proj, encoding: "utf8" });
+  expect(v.stdout + v.stderr).toContain("s10");
+  expect(existsSync(mark2)).toBe(false);
 }, 60_000);
 
 test("the two words of a remote lead name no mission without its token", () => {

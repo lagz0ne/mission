@@ -9,7 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
-import { remoteCheckHost } from "../server/remote-check.ts";
+import { routedChecks } from "../server/remote-check.ts";
 import { daemonTool } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
@@ -171,11 +171,12 @@ else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves
   const remote = env.MISSION_LEAD && env.MISSION_LEAD_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
-  // its checks run on its host, in its cwd (server/remote-check.ts)
-  const backend = remote === undefined ? disk : resource({
-    label: "host.remote",
+  // the checks of a mission whose lead is on another host run there, whoever asks (server/remote-check.ts); the tokens
+  // file says where that lead is
+  const backend = resource({
+    label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => remoteCheckHost(b, () => hostLink({ ...cfg, socket: "" }, remote.host, env), env.PASEO_AGENT_ID ?? ""),
+    factory: ({ b }) => routedChecks(b, async (m) => { const t = await import("../server/lead-mcp.ts"); return t.tokenStore(t.leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m); }, (sid) => hostLink({ ...cfg, socket: "" }, sid, env)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none

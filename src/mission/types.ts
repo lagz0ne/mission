@@ -67,6 +67,9 @@ export interface Host {
   gitAsync(dir: string, args: string[]): Promise<string | null>;
   /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
+  /** the check of a stream of mission (<project>/<slug>): where its lead works. A lead on another host has it run there
+   *  (server/remote-check.ts); else as check. None: check. */
+  checkOf?(mission: string, dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;

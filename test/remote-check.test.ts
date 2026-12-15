@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { remoteCheckHost, runRemoteCheck, type Terminals } from "../server/remote-check.ts";
+import { routedChecks, runRemoteCheck, type Terminals } from "../server/remote-check.ts";
 import type { Host, PortAgent } from "../src/mission/types.ts";
 
 const dirs: string[] = [];
@@ -84,16 +84,37 @@ test("a lead that is not on its host gets 127 and a reason, and no terminal open
   expect(P.opened).toEqual([]);
 });
 
-test("remoteCheckHost: checks go to the host, the hash of their evidence comes from there, the link is closed", async () => {
+test("routedChecks: a mission with a lead on another host has its checks run there, with the hash from there; others at home", async () => {
   const d = tmp();
   writeFileSync(join(d, "e.txt"), "e");
   let closed = 0;
-  const base = { check: async () => ({ rc: 99, out: "ran at home" }), sha256: () => "home-hash" } as unknown as Host;
-  const h = remoteCheckHost(base, async () => ({ port: fakeHost(d), close: async () => { closed++; } }), "lead-on-b");
-  expect(await h.check("/home-dir", "echo evidence: e.txt", "10")).toEqual({ rc: 0, out: "evidence: e.txt" });
+  const homeRan: string[] = [];
+  const base = { check: async (_d: string, cmd: string) => { homeRan.push(cmd); return { rc: 99, out: "ran at home" }; }, sha256: () => "home-hash" } as unknown as Host;
+  const leadOf = async (m: string) => (m === "demo/far" ? { agentId: "lead-on-b", serverId: "srv-b" } : null);
+  const h = routedChecks(base, leadOf, async () => ({ port: fakeHost(d), close: async () => { closed++; } }));
+  expect(await h.checkOf?.("demo/far", "/home-dir", "echo evidence: e.txt", "10")).toEqual({ rc: 0, out: "evidence: e.txt" });
   expect(h.sha256("/home-dir/e.txt")).toBe(createHash("sha256").update("e").digest("hex"));
-  expect(h.sha256("/home-dir/e.txt")).toBeNull();
+  expect(h.sha256("/home-dir/e.txt")).toBe("home-hash");
   expect(closed).toBe(1);
-  const down = remoteCheckHost(base, async () => { throw new Error("cannot reach host srv-b"); }, "lead-on-b");
-  expect(await down.check("/x", "true", "10")).toEqual({ rc: 127, out: "the check runs on the lead's host, out of reach: cannot reach host srv-b" });
+  expect(await h.checkOf?.("demo/near", "/home-dir", "true", "10")).toEqual({ rc: 99, out: "ran at home" });
+  expect(homeRan).toEqual(["true"]);
+  // check itself (git and setup calls of other commands) stays at home
+  expect(await h.check("/home-dir", "git status", "10")).toEqual({ rc: 99, out: "ran at home" });
+  const down = routedChecks(base, leadOf, async () => { throw new Error("cannot reach host srv-b"); });
+  expect(await down.checkOf?.("demo/far", "/x", "true", "10")).toEqual({ rc: 127, out: "the check runs on the lead's host, out of reach: cannot reach host srv-b" });
+});
+
+test("an exit code cut between two pieces is read whole; a terminal that ends early is no timeout", async () => {
+  let mark = "";
+  const mk = (pieces: (mark: string) => string[], end = ""): Terminals => ({
+    agents: async () => [{ id: "a", title: null, status: "idle", labels: {}, metadata: {}, workspaceId: "w", cwd: "/x", createdAt: "", background: false }],
+    openTerminal: async (r) => { mark = r.args?.[5] ?? ""; return "t"; },
+    followTerminal: async (_id, chunk) => { for (const p of pieces(mark)) chunk(p); return end; },
+    killTerminal: async () => {},
+  });
+  const cut = await runRemoteCheck(mk((m) => [`${m} out\r\n${m}-exit 12`, `4\r\n`]), { agentId: "a", cmd: "x", seconds: "5" });
+  expect(cut).toEqual({ rc: 124, out: "out", sha: null });
+  const early = await runRemoteCheck(mk((m) => [`${m} half\r\n`], "route closed"), { agentId: "a", cmd: "x", seconds: "5" });
+  expect(early.rc).toBe(127);
+  expect(early.out).toBe("half\nthe terminal on the host ended before the check did: route closed");
 });
