@@ -9,6 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
+import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { routedChecks } from "../server/remote-check.ts";
 import { daemonTool } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
@@ -176,7 +177,7 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => routedChecks(b, async (m) => { const t = await import("../server/lead-mcp.ts"); return t.tokenStore(t.leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m); }, (sid) => hostLink({ ...cfg, socket: "" }, sid, env)),
+    factory: ({ b }) => routedChecks(b, async (m) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m), (sid) => hostLink({ ...cfg, socket: "" }, sid, env)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
