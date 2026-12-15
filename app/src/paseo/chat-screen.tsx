@@ -330,11 +330,11 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
           ref={reader.hold}
         >
           {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
-          {/* Its foot (pb-5) is room for the Working strip that floats over it from the composer (working.tsx). */}
+          {/* Its foot (pb-6) is room for the working line's band that floats over it from the composer (working.tsx): h-6 and pb-0.5, less the composer's pt-1. */}
           {/* 30rem on a phone, about 10 words a line; wide, 48rem (the human, 12-14: "squeezed a little bit too much to the middle") */}
           <div
             data-chat-column
-            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-5 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
+            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-6 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
           >
             {feed?.state === "out" ? (
               <Alert>

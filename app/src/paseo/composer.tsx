@@ -83,8 +83,8 @@ export function Composer({ agent }: { agent: string }) {
   return (
     <form
       data-composer
-      // pt-1 sets how far the working line floats up over what lies above (working.tsx); the ask bar's pb-6
-      // (chats/mission-chat.tsx AskBar) is room for it
+      // pt-1 sets how far the working line floats up over what lies above (working.tsx); the chat column's pb-6
+      // (chat-screen.tsx) and the ask bar's pb-6 (chats/mission-chat.tsx AskBar) are room for it
       className="shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
       onSubmit={(event) => {
         event.preventDefault();
