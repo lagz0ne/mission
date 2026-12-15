@@ -452,5 +452,5 @@ hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shel
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
-outside scripts files{14} lines{2710}
+outside scripts files{14} lines{2827}
 outside tests files{131} lines{22922}
