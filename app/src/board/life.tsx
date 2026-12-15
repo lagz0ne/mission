@@ -289,7 +289,7 @@ const footItem =
   "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
 /** A command that cannot be undone (stop, retire): red, its icon too, so it does not read as Start. */
-const danger = "text-destructive [&_svg]:text-destructive!";
+const dangerClass = "text-destructive [&_svg]:text-destructive!";
 
 /** One admin command: an item of the foot's menu, or of the held menu; one that cannot be undone, in red. */
 function Control(props: {
@@ -301,7 +301,7 @@ function Control(props: {
 }) {
   return props.look.kind === "menu" ? (
     <props.look.Item
-      className={cn(props.look.className, props.danger && danger)}
+      className={cn(props.look.className, props.danger && dangerClass)}
       disabled={props.disabled}
       onClick={props.onClick}
     >
@@ -309,7 +309,7 @@ function Control(props: {
     </props.look.Item>
   ) : (
     <DropdownMenuItem
-      className={cn(footItem, props.danger && danger)}
+      className={cn(footItem, props.danger && dangerClass)}
       variant={props.danger ? "destructive" : "default"}
       disabled={props.disabled}
       onClick={props.onClick}
@@ -544,10 +544,31 @@ function FootSaid(props: {
   );
 }
 
+/** The foot's line: how the lead is, and its one menu of commands, busy while one runs. */
+function FootLine(props: {
+  lead: { id: string; status: string } | undefined;
+  busy: boolean;
+  starting: boolean;
+  stopping: boolean;
+  onStart: () => void;
+  onStop: () => void;
+  onRetire: () => void;
+}) {
+  return (
+    <div data-admin-lead className="flex min-w-0 items-center gap-3">
+      <LeadWord status={props.lead?.status ?? ""} />
+      <FootMenu busy={props.busy || props.stopping}>
+        <Commands look={{ kind: "foot" }} {...props} />
+      </FootMenu>
+    </div>
+  );
+}
+
 /**
  * The foot's hold on its question, one ref for each mission (so a draw again keeps it, and React lets it go only when
  * the foot leaves the mission): as it goes, the mission's open question is put away (forgetFoot), so it does not open
- * again on the way back.
+ * again on the way back. Latent: a Suspense above the foot that hides it again (a fallback over shown content) lets
+ * the ref go too, so an open question would be put away then as well.
  */
 const footHold = resource({
   label: "board.footHold",
@@ -593,21 +614,15 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   return (
     <div className="flex flex-col gap-2">
       <span hidden ref={hold.of(key)} />
-      <div data-admin-lead className="flex min-w-0 items-center gap-3">
-        <LeadWord status={lead?.status ?? ""} />
-        <FootMenu busy={busy || halt.status === "pending"}>
-          <Commands
-            look={{ kind: "foot" }}
-            lead={lead}
-            busy={busy}
-            starting={life.status === "pending"}
-            stopping={halt.status === "pending"}
-            onStart={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
-            onStop={() => ask.run({ input: { ask: "stop", key } })}
-            onRetire={() => ask.run({ input: { ask: "retire", key } })}
-          />
-        </FootMenu>
-      </div>
+      <FootLine
+        lead={lead}
+        busy={busy}
+        starting={life.status === "pending"}
+        stopping={halt.status === "pending"}
+        onStart={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
+        onStop={() => ask.run({ input: { ask: "stop", key } })}
+        onRetire={() => ask.run({ input: { ask: "retire", key } })}
+      />
       <SleepHint lead={lead} look={{ kind: "foot" }} />
       <FootSaid stopped={halt.data} ran={retire.data ?? life.data} />
       <FootAsks

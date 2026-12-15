@@ -103,24 +103,20 @@ export async function openMission(
   const asked: string[] = [];
   const stopped: string[] = [];
   const answers: string[] = [];
-  const fake = fakeLink(
+  const listed = (leads: Record<string, string>) =>
     JSON.parse(
       JSON.stringify(
-        Object.entries(given.leads ?? {}).map(([slug, status]) =>
-          lead(`lead-${slug}`, slug, status),
-        ),
+        Object.entries(leads).map(([slug, status]) => lead(`lead-${slug}`, slug, status)),
       ),
-    ),
-    false,
-    {
-      call: async (method, args) => {
-        if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
-        if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
-        stopped.push(String(args[0]));
-        return true;
-      },
+    );
+  const fake = fakeLink(listed(given.leads ?? {}), false, {
+    call: async (method, args) => {
+      if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
+      if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
+      stopped.push(String(args[0]));
+      return true;
     },
-  );
+  });
   const api = board.api({
     implement: {
       "board.read": operation({
@@ -251,6 +247,8 @@ export async function openMission(
     asked,
     stopped,
     answers,
+    /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
+    leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
     close: async () => {
       page.unmount();
       element.remove();

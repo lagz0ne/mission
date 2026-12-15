@@ -2,6 +2,8 @@ import { act } from "react";
 import { expect, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
+import { askFoot, forgetFoot } from "@/board/admin";
+
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // The brief's foot (b-foot-squeeze, the human 12-15: "the footer is very squeezed. Those buttons should be combined to
@@ -151,6 +153,72 @@ test("a stop from the foot that does not go says why under its line", async () =
   await click(named(sure(), "Stop"));
   await expect.poll(() => foot(element).textContent).toContain("Not stopped:");
   expect(foot(element).textContent).toContain("lead-stuck did not stop");
+  expect(stopped).toEqual([]);
+
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("a question left open as the foot goes to another mission is put away: it stays shut on the way back", async () => {
+  await browser.viewport(1440, 900);
+  const { element, router, tab, stopped, close } = await openMission("/m/mission/busy", {
+    missions: [mission("busy", [leg("build", "now")]), mission("alone", [leg("plan", "done")])],
+    leads: { busy: "running" },
+  });
+  const go = (slug: string) =>
+    act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }));
+  await expect
+    .poll(() => foot(element).textContent, { timeout: 10_000 })
+    .toContain("The lead works");
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await click(named(menu(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
+
+  // another mission: the question goes; back, it does not open again
+  await go("alone");
+  await expect.poll(() => foot(element).textContent).toContain("No lead");
+  await expect.poll(asking).toBeNull();
+  await go("busy");
+  await expect.poll(() => foot(element).textContent).toContain("The lead works");
+  expect(asking()).toBeNull();
+  expect(stopped).toEqual([]);
+
+  // the foot put it away as it went: nothing is left for this mission; another mission's question is its own
+  const answers: boolean[] = [];
+  await act(async () => {
+    answers.push(await tab.run(forgetFoot, { input: "mission/busy" }));
+    await tab.run(askFoot, { input: { ask: "stop", key: "mission/other" } });
+    answers.push(await tab.run(forgetFoot, { input: "mission/busy" }));
+    answers.push(await tab.run(forgetFoot, { input: "mission/other" }));
+  });
+  expect(answers).toEqual([false, false, true]);
+
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("a lead gone while Stop's question is open: it says No lead to stop, with only Keep", async () => {
+  await browser.viewport(1440, 900);
+  const { element, stopped, leadsNow, close } = await openMission("/m/mission/busy", {
+    missions: [mission("busy", [leg("build", "now")])],
+    leads: { busy: "running" },
+  });
+  await expect
+    .poll(() => foot(element).textContent, { timeout: 10_000 })
+    .toContain("The lead works");
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await click(named(menu(), "Stop"));
+  await expect.poll(() => sure().textContent).toContain("Stop the lead of mission/busy?");
+
+  await act(async () => leadsNow({}));
+  await expect.poll(() => sure().textContent).toContain("No lead to stop");
+  expect([...sure().querySelectorAll("button")].map((one) => one.textContent?.trim())).toEqual([
+    "Keep",
+  ]);
+  await click(named(sure(), "Keep"));
+  await expect.poll(asking).toBeNull();
   expect(stopped).toEqual([]);
 
   await close();

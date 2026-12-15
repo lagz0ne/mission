@@ -228,3 +228,32 @@ test("The brief on the mission open at a path with a trailing slash shows its br
 
   await close();
 });
+
+test("a lead gone while the held menu's Stop question is open: it says No lead to stop, with only Keep", async () => {
+  const { element, stopped, leadsNow, close } = await openMission("/m/mission/busy", {
+    missions: [mission("busy", [leg("build", "now")]), mission("calm", [leg("build", "now")])],
+    leads: { busy: "running" },
+  });
+  await expect
+    .poll(
+      () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/busy']"),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+
+  const busy = await hold(element, "busy");
+  await expect.poll(() => items(busy()).slice(-2)).toEqual(["Stop", "Stop and retire"]);
+  await click(named(busy(), "Stop"));
+  await expect.poll(() => sure().textContent).toContain("Stop the lead of mission/busy?");
+
+  await act(async () => leadsNow({}));
+  await expect.poll(() => sure().textContent).toContain("No lead to stop");
+  expect([...sure().querySelectorAll("button")].map((one) => one.textContent?.trim())).toEqual([
+    "Keep",
+  ]);
+  await click(named(sure(), "Keep"));
+  await expect.poll(asking).toBeNull();
+  expect(stopped).toEqual([]);
+
+  await close();
+}, 30_000);
