@@ -1,72 +1,102 @@
-// The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a file that a lead on
-// another host runs as `mission`, and the lead's token beside it. Both go to that host over ssh when mission start
-// --host makes the lead, the token on ssh's stdin, never in a command line there or here (other users see those). The
-// shim sends the lead commands to the mission tools at home (server/lead-mcp.ts) through the tunnel. Retire takes the
-// token back first, then removes the file, best effort (a file left behind gets 401, and the shim removes it).
+// The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a lead on another host runs
+// `mission` there, and its token is beside it. Both go to that host over ssh when mission start --host makes the lead,
+// the token on ssh's stdin, never in a command line there or here (other users see those). The command sends the lead
+// commands to the mission tools at home (server/lead-mcp.ts) through the tunnel. Retire takes the token back first, then
+// removes the file, best effort (a file left behind gets home's 401, and the command removes it).
 import { spawnSync } from "node:child_process";
 
-/** Where the shim lives on the host (the checks of server/remote-check.ts put it first on their PATH). */
+/** Where the command lives on the host (the checks of server/remote-check.ts put it first on their PATH). */
 export const SHIM_BIN = "$HOME/.local/share/mission/bin";
 /** The same, as a lead reads it. */
 export const SHIM_PATH = "~/.local/share/mission/bin/mission";
-/** The tokens of the leads on that host: one file a lead, by its agent id, 0600 in a 0700 folder. */
-const LEADS_DIR = '"${XDG_STATE_HOME:-$HOME/.local/state}/mission/leads"';
+/** The tokens of the leads on that host: one file a lead, by its agent id, 0600 in a 0700 folder. A fixed folder: an ssh
+ *  session and an agent there may see other XDG words. */
+const LEADS_DIR = "$HOME/.local/state/mission/leads";
 /** An agent id as Mission makes it (a UUID): the only word of a script here that comes from outside it. */
 const ID = /^[A-Za-z0-9-]{1,80}$/;
+/** The end of the launcher in the install script (a heredoc). */
+const EOF = "MISSION_SHIM_EOF";
 
-/** Runs a script on a host by ssh: its text, the stdin it gets; the exit code and what it said. */
-export type SshRun = (dest: string, script: string, input: string) => { code: number | null; out: string };
+/** Runs a command on a host by ssh (the host's login shell reads it): the command, the stdin it gets; the exit code and
+ *  what it said. */
+export type SshRun = (dest: string, command: string, input: string) => { code: number | null; out: string };
 
 /** ssh as the tunnel runs it (server/lead-tunnel.ts): no prompt, no shared connection, a short wait for a host that is down. */
-export const sshRun: SshRun = (dest, script, input) => {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "LogLevel=ERROR", "--", dest, script], { input, encoding: "utf8", timeout: 30_000 });
+export const sshRun: SshRun = (dest, command, input) => {
+  const r = spawnSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "LogLevel=ERROR", "--", dest, command], { input, encoding: "utf8", timeout: 30_000 });
   return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`.trim() };
 };
 
-/** Puts the shim and this lead's token file on the host. The first line of stdin is the token file; the rest, the shim.
- *  Throws an Error that says what failed. */
-export function installShim(ssh: SshRun, dest: string, lead: { agentId: string; url: string; token: string; mission: string; cwd: string }): void {
-  if (!ID.test(lead.agentId)) throw new Error(`not an agent id: ${lead.agentId}`);
-  const script = [
+/** A script for sh, whatever the login shell of the host is (fish, csh). */
+const viaSh = (script: string): string => `sh -c '${script.replace(/'/g, "'\\''")}'`;
+
+/** The script that puts the command and a lead's token file on the host: the first line of stdin is the token file, the
+ *  rest the command's code. Temp names per process, so two starts at once do not write one file. */
+export function installScript(agentId: string): string {
+  if (!ID.test(agentId)) throw new Error(`not an agent id: ${agentId}`);
+  return [
     "umask 077",
-    `d=${LEADS_DIR}; b="${SHIM_BIN}"`,
+    `d="${LEADS_DIR}"; b="${SHIM_BIN}"`,
     'mkdir -p "$d" "$b" && chmod 700 "$d" || exit 1',
     "IFS= read -r t || exit 1",
-    `printf '%s\\n' "$t" > "$d/.${lead.agentId}.tmp" && mv -f "$d/.${lead.agentId}.tmp" "$d/${lead.agentId}.json" || exit 1`,
-    'cat > "$b/.mission.tmp" && chmod 755 "$b/.mission.tmp" && mv -f "$b/.mission.tmp" "$b/mission" || exit 1',
+    `printf '%s\\n' "$t" > "$d/.${agentId}.$$.tmp" && mv -f "$d/.${agentId}.$$.tmp" "$d/${agentId}.json" || exit 1`,
+    'cat > "$b/.mission.cjs.$$.tmp" && mv -f "$b/.mission.cjs.$$.tmp" "$b/mission.cjs" || exit 1',
+    `cat > "$b/.mission.$$.tmp" <<'${EOF}'`,
+    LAUNCHER,
+    EOF,
+    'chmod 755 "$b/.mission.$$.tmp" && mv -f "$b/.mission.$$.tmp" "$b/mission" || exit 1',
     "echo mission-shim-ok",
   ].join("\n");
+}
+
+/** Puts the command and this lead's token file on the host. Throws an Error that says what failed. */
+export function installShim(ssh: SshRun, dest: string, lead: { agentId: string; url: string; token: string; mission: string; cwd: string }): void {
   const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
-  const r = ssh(dest, script, `${file}\n${SHIM}`);
+  const r = ssh(dest, viaSh(installScript(lead.agentId)), `${file}\n${SHIM}`);
   if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`ssh ${dest}: ${r.out || `exit ${r.code}`}`);
 }
 
-/** Removes the token files of these leads from the host; false when the host did not answer (the shim then removes a
- *  file when home answers 401). */
+/** Removes the token files of these leads from the host; false when the host did not answer (the command there removes
+ *  a file when home answers 401). */
 export function removeLeadFiles(ssh: SshRun, dest: string, agentIds: string[]): boolean {
   const ids = agentIds.filter((x) => ID.test(x));
   if (ids.length === 0) return true;
-  const script = `d=${LEADS_DIR}; rm -f ${ids.map((x) => `"$d/${x}.json"`).join(" ")} && echo mission-shim-ok`;
-  const r = ssh(dest, script, "");
+  const script = `d="${LEADS_DIR}"; rm -f ${ids.map((x) => `"$d/${x}.json"`).join(" ")} && echo mission-shim-ok`;
+  const r = ssh(dest, viaSh(script), "");
   return r.code === 0 && r.out.includes("mission-shim-ok");
 }
 
-/** The shim: sh starts it with bun or node (line 2), which read line 2 as a string and a comment. */
-export const SHIM = String.raw`#!/bin/sh
-':' //; r=$(command -v bun || command -v node) || { echo "mission: this host needs bun or node on PATH for the mission command" >&2; exit 127; }; exec "$r" "$0" "$@"
-// The mission command on another host (mission/hosts, docs/research/hosts-shim.md): the lead commands of a lead that
+/** The launcher, `mission` on the host. */
+export const LAUNCHER = String.raw`#!/bin/sh
+# The mission command on this host (mission/hosts): node 18 or later, else bun without its .env loading, runs
+# mission.cjs beside this file with the words given.
+d=$(dirname "$0")
+if command -v node >/dev/null 2>&1 && node -e 'process.exit(typeof fetch === "function" ? 0 : 1)' 2>/dev/null; then exec node "$d/mission.cjs" "$@"; fi
+if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$d/mission.cjs" "$@"; fi
+echo "mission: this host needs node 18 or later, or bun, on PATH for the mission command" >&2
+exit 127`;
+
+/** The command's code, `mission.cjs` beside the launcher. */
+export const SHIM = String.raw`// The mission command on another host (mission/hosts, docs/research/hosts-shim.md): the lead commands of a lead that
 // runs here, sent to the mission tools at home through the tunnel, with that lead's token; home keeps the one ledger.
-// Line 2 runs this file with bun or node; for them it is a string and a comment. No dependencies: node 18 or bun.
+// CommonJS (.cjs), so node runs it so under any package.json; no dependencies: node 18 or bun (the sh launcher beside it).
 "use strict";
-const { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } = require("node:fs");
+const { readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
 
 const VERSION = "1";
+/** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
+const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
 const READS = ["road", "who", "rules"];
 const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
+/** No answer from home: 75, and the mark a check reads (server/remote-check.ts), so the check is "not run". */
+const notRun = (msg) => {
+  if (process.env.MISSION_NOT_RUN) { try { writeFileSync(process.env.MISSION_NOT_RUN, msg + "\n"); } catch { /* the check reads no mark */ } }
+  return stop(msg + ", not run", 75);
+};
 
 /** The tool's arguments for these words, as cmds/mcp.ts mcp.argv makes the words from them. */
 function parse(argv) {
@@ -74,9 +104,12 @@ function parse(argv) {
   const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"] }[cmd] || [];
   const bools = { road: ["--all"], free: ["--all"], send: ["--ask"] }[cmd] || [];
   const f = {}, p = [];
+  let words = false;
   for (let i = 0; i < rest.length; i++) {
     const w = rest[i];
-    if (takes.includes(w)) { if (i + 1 >= rest.length) stop(w + " needs a value", 2); f[w] = rest[++i]; }
+    if (words) p.push(w);
+    else if (w === "--") words = true;
+    else if (takes.includes(w)) { if (i + 1 >= rest.length) stop(w + " needs a value", 2); f[w] = rest[++i]; }
     else if (bools.includes(w)) f[w] = true;
     else if (w.startsWith("--")) stop(cmd + " has no " + w + " on this host", 2);
     else p.push(w);
@@ -116,7 +149,8 @@ function parse(argv) {
 /** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
  *  worktree holds this folder (reads only: a shell with no lead's id is not that lead). */
 function leadOf() {
-  const dir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "mission", "leads");
+  // a fixed folder, as the install over ssh writes it (an ssh session and the agent may see other XDG words)
+  const dir = join(homedir(), ".local", "state", "mission", "leads");
   const read = (name) => {
     try {
       const v = JSON.parse(readFileSync(join(dir, name), "utf8"));
@@ -130,7 +164,9 @@ function leadOf() {
   let names = [];
   try { names = readdirSync(dir).filter((x) => x.endsWith(".json")); } catch { /* none */ }
   const at = names.map(read).filter((l) => l && typeof l.cwd === "string" && (here === l.cwd || here.startsWith(l.cwd.replace(/\/+$/, "") + "/")));
-  if (at.length > 1) stop("more than one lead works in this folder: set MISSION_LEAD_ID to the lead's id", 1);
+  // a file left by a retire while this host was down, beside the new lead's: the newest is the lead here now
+  const age = (l) => { try { return statSync(l.file).mtimeMs; } catch { return 0; } };
+  at.sort((a, b) => age(b) - age(a));
   if (at.length === 0) stop("no lead of this host works here. The mission command on this host is for a lead started from home (mission start <project>/<slug> --host <name>), in its worktree", 1);
   return { lead: at[0], byId: false };
 }
@@ -142,7 +178,8 @@ async function main(argv) {
   if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
   if (WRITES.includes(cmd) && !byId) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: road, who and rules, or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
-  const read = READS.includes(cmd), ms = read ? 60000 : 900000;
+  if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
+  const read = READS.includes(cmd), ms = read ? READ_MS : 900000;
   let res;
   for (let tries = 0; ; tries++) {
     try {
@@ -152,21 +189,19 @@ async function main(argv) {
       const why = (e && e.cause && e.cause.code) || (e && e.name) || String(e);
       if (read && tries === 0) continue;
       const late = why === "TimeoutError" && !read;
-      const msg = late ? "no answer from home within " + ms / 1000 + " s (" + cmd + " may have run: read the road before you run it again)" : "home not reached (" + why + ")";
-      if (process.env.MISSION_NOT_RUN) { try { writeFileSync(process.env.MISSION_NOT_RUN, msg + "\n"); } catch { /* the check reads no mark */ } }
-      return stop(msg + ", not run", 75);
+      return notRun(late ? "no answer from home within " + ms / 1000 + " s (" + cmd + " may have run: read the road before you run it again)" : "home not reached (" + why + ")");
     }
   }
+  const text = await res.text();
   if (res.status === 401) {
+    // only home's own answer: another program on that port (the tunnel down) is not home, and the file stays
+    if (!text.includes("no lead has this token")) return notRun("the port of home answered 401, not as home does (is the tunnel up?)");
     try { rmSync(lead.file, { force: true }); } catch { /* gone */ }
     return stop("this lead's token is taken back at home (the lead is retired): its file here is removed", 1);
   }
-  const text = await res.text();
-  if (res.status >= 500) {
-    const msg = "home answered " + res.status;
-    if (process.env.MISSION_NOT_RUN) { try { writeFileSync(process.env.MISSION_NOT_RUN, msg + "\n"); } catch { /* none */ } }
-    return stop(msg + ", not run", 75);
-  }
+  if (res.status >= 500) return notRun("home answered " + res.status);
+  // a mission command home does not speak: no answer to the question, so a check did not run
+  if (res.status === 400 && text.includes("start the lead again")) return notRun(text.slice(0, 300));
   let j = null;
   try { j = JSON.parse(text); } catch { /* below */ }
   if (res.status !== 200 || !j) return stop("home answered " + res.status + ": " + text.slice(0, 300), 1);

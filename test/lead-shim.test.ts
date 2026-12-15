@@ -4,8 +4,8 @@
 // a write of the same lead (a check of close that reads the road); a revoked token removes its file; home not reached
 // is "not run" (75 and the mark file), never a pass or a fail.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,10 +15,12 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
-import { SHIM } from "../server/lead-shim.ts";
+import { installShim, removeLeadFiles, type SshRun } from "../server/lead-shim.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "lead-shim-")), wt = join(dir, "wt"), state = join(dir, "state"), bin = join(dir, "mission");
-const leads = join(state, "mission", "leads");
+const dir = mkdtempSync(join(tmpdir(), "lead-shim-")), wt = join(dir, "wt"), bin = join(dir, ".local", "share", "mission", "bin", "mission");
+const leads = join(dir, ".local", "state", "mission", "leads");
+/** ssh to the host, here: the command as the host's login shell gets it, with this test's HOME */
+const ssh: SshRun = (_dest, command, input) => { const r = spawnSync("sh", ["-c", command], { input, encoding: "utf8", env: { HOME: dir, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
 const tokens = tokenStore(join(dir, "tokens.json"));
 const ran: string[][] = [];
 let hold: (() => void) | null = null;
@@ -35,22 +37,29 @@ const leadFile = (id: string, token: string, u = url): void => writeFileSync(joi
 
 beforeAll(async () => {
   mkdirSync(join(wt, "sub"), { recursive: true });
-  mkdirSync(leads, { recursive: true });
-  writeFileSync(bin, SHIM);
-  chmodSync(bin, 0o755);
   srv = await serveLeadMcp({ tokens, scope: await scope });
   url = `http://127.0.0.1:${srv.port}/mcp`;
-  leadFile("agent-on-b", tokens.mint({ mission: "proj/remote", agentId: "agent-on-b", serverId: "srv_b", name: "hostb" }));
+  // as start --host does it: the command and the lead's token over "ssh" stdin
+  installShim(ssh, "hostb", { agentId: "agent-on-b", url, token: tokens.mint({ mission: "proj/remote", agentId: "agent-on-b", serverId: "srv_b", name: "hostb" }), mission: "proj/remote", cwd: wt });
 });
 afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(dir, { recursive: true, force: true }); });
 
 /** Runs the shim as a lead's shell on the host would: env over a clean one with bun on PATH. */
 const shim = (argv: string[], env: Record<string, string> = { MISSION_LEAD_ID: "agent-on-b" }, cwd = wt): Promise<{ code: number | null; out: string; err: string }> => new Promise((done) => {
-  const p = spawn(bin, argv, { cwd, env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, XDG_STATE_HOME: state, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(bin, argv, { cwd, env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let out = "", err = "";
   p.stdout.on("data", (b: Buffer) => { out += b.toString(); });
   p.stderr.on("data", (b: Buffer) => { err += b.toString(); });
   p.on("close", (code) => done({ code, out, err }));
+});
+
+test("the install over ssh: the command 0755, the token file 0600 in a 0700 folder; the removal takes the file", () => {
+  expect(statSync(bin).mode & 0o777).toBe(0o755);
+  expect(statSync(join(leads, "agent-on-b.json")).mode & 0o777).toBe(0o600);
+  expect(statSync(leads).mode & 0o777).toBe(0o700);
+  leadFile("agent-gone", "tok");
+  expect(removeLeadFiles(ssh, "hostb", ["agent-gone", "not an id; rm -rf /"])).toBe(true);
+  expect(existsSync(join(leads, "agent-gone.json"))).toBe(false);
 });
 
 test("each lead command goes to its tool and comes back as the same words", async () => {
@@ -70,6 +79,7 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     [["who", "a.ts"], ["who", "a.ts"]],
     [["rules", "proj/remote"], ["rules", "proj/remote"]],
     [["send", "proj/other", "hello there", "--ask"], ["send", "proj/other", "hello there", "--ask"]],
+    [["log", "proj/remote", "s1", "--", "--x is a text"], ["log", "proj/remote", "s1", "--x is a text"]],
   ];
   for (const [words, want] of cases) {
     ran.length = 0;
@@ -84,7 +94,10 @@ test("with node and no bun on the host, the same", async () => {
   const node = Bun.which("node");
   if (node === null || dirname(node) === dirname(process.execPath)) { expect(node === null || dirname(node) === dirname(process.execPath)).toBe(true); return; }
   ran.length = 0;
+  // a package.json of type module above the command does not make node read it as a module
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}');
   const r = await shim(["road", "proj/remote", "--all"], { MISSION_LEAD_ID: "agent-on-b", PATH: `${dirname(node)}:/usr/bin:/bin` });
+  rmSync(join(dir, "package.json"));
   expect(r).toEqual({ code: 0, out: "ran road proj/remote --all\n", err: "" });
   expect(ran).toEqual([["road", "proj/remote", "--all"]]);
 });
@@ -119,6 +132,19 @@ test("a shell with no lead's id reads in the lead's worktree and writes nothing;
   const elsewhere = await shim(["road", "proj/remote"], {}, dir);
   expect(elsewhere.code).toBe(1);
   expect(elsewhere.err).toContain("no lead of this host works here");
+  // a .env in the worktree does not make a shell the lead (bun loads none here)
+  writeFileSync(join(wt, ".env"), "MISSION_LEAD_ID=agent-on-b\nPASEO_AGENT_ID=agent-on-b\n");
+  const dotenv = await shim(["log", "proj/remote", "s1", "x"], {}, wt);
+  rmSync(join(wt, ".env"));
+  expect(dotenv.code).toBe(1);
+  expect(dotenv.err).toContain("only the lead does");
+  // a file left by a retire while the host was down, beside the lead's: the newest is the lead here
+  leadFile("agent-stale", "tok-stale");
+  utimesSync(join(leads, "agent-stale.json"), new Date("2026-01-01"), new Date("2026-01-01"));
+  const newest = await shim(["road", "proj/remote"], {}, wt);
+  rmSync(join(leads, "agent-stale.json"));
+  expect(newest.code).toBe(0);
+  ran.length = 0;
   const inCheck = await shim(["log", "proj/remote", "s1", "x"], { MISSION_LEAD_ID: "agent-on-b", MISSION_IN_CHECK: "1" });
   expect(inCheck.code).toBe(1);
   expect(inCheck.err).toContain("a check only reads");
@@ -143,6 +169,25 @@ test("a revoked token: the shim says so and removes the lead's file", async () =
   expect(r.err).toContain("token is taken back");
   expect(existsSync(join(leads, "agent-old.json"))).toBe(false);
 });
+
+test("home that hangs, or another program on its port: 75 and the mark; the token file stays", async () => {
+  const hung = await new Promise<{ port: number; close: () => void }>((done) => { const s = createServer(() => { /* never answers */ }); s.listen(0, "127.0.0.1", () => { const a = s.address(); done({ port: typeof a === "object" && a !== null ? a.port : 0, close: () => s.close() }); }); });
+  leadFile("agent-hung", "tok-hung", `http://127.0.0.1:${hung.port}/mcp`);
+  const mark = join(dir, "not-run-hung");
+  const t0 = Date.now();
+  const r = await shim(["road", "proj/remote"], { MISSION_LEAD_ID: "agent-hung", MISSION_NOT_RUN: mark, MISSION_SHIM_READ_MS: "500" });
+  hung.close();
+  expect(r.code).toBe(75);
+  expect(Date.now() - t0).toBeLessThan(8000);
+  expect(readFileSync(mark, "utf8")).toContain("home not reached");
+  const other = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response('{"error":"unauthorized"}', { status: 401 }) });
+  leadFile("agent-other", "tok-other", `http://127.0.0.1:${other.port}/mcp`);
+  const o = await shim(["road", "proj/remote"], { MISSION_LEAD_ID: "agent-other" });
+  await other.stop(true);
+  expect(o.code).toBe(75);
+  expect(o.err).toContain("not as home does");
+  expect(existsSync(join(leads, "agent-other.json"))).toBe(true);
+}, 20_000);
 
 test("home not reached: 75 and the mark for the check, never a pass or a fail", async () => {
   const free = await new Promise<number>((done) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const a = s.address(); s.close(() => done(typeof a === "object" && a !== null ? a.port : 0)); }); });

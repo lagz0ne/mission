@@ -48,6 +48,8 @@ const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const SHIM_VERSION = "1";
 const MAX_BODY = 1 << 20;
 const MAX_BATCH = 16;
+/** The reads of one lead that may run at once (writes run one at a time). */
+const MAX_READS = 4;
 
 /** Where the running lead MCP says its port and each host's tunnel (mission start reads it for a lead on a host). */
 export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-mcp.json`;
@@ -134,6 +136,15 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     chains.set(who, next.then(() => {}, () => {}));
     return next;
   };
+  /** the reads of each lead that run at once, at most MAX_READS: each runs a mission process here */
+  const reads = new Map<string, { n: number; wait: (() => void)[] }>();
+  const reading = async <T>(who: string, f: () => Promise<T>): Promise<T> => {
+    const s = reads.get(who) ?? { n: 0, wait: [] };
+    reads.set(who, s);
+    while (s.n >= MAX_READS) await new Promise<void>((go) => { s.wait.push(go); });
+    s.n++;
+    try { return await f(); } finally { s.n--; s.wait.shift()?.(); if (s.n === 0 && s.wait.length === 0) reads.delete(who); }
+  };
   /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
   const running = new Map<string, AbortController>();
   const answer = async (lead: Lead, who: string, m: unknown): Promise<object | null> => {
@@ -159,7 +170,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
       const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
-      return await (t?.writes === true ? inTurn(who, go) : go());
+      return await (t?.writes === true ? inTurn(who, go) : reading(who, go));
     } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {
@@ -197,7 +208,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       if (Array.isArray(m)) {
         // a batch is 2025-03-26 only; from 2025-06-18 one message is one POST
         if (version !== "2025-03-26" || m.length === 0 || m.length > MAX_BATCH) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : m.length > MAX_BATCH ? `at most ${MAX_BATCH} in a batch` : `no batch in ${version}` } }); return; }
-        const got = (await Promise.all(m.map((x) => answer(lead, who, x)))).filter((a) => a !== null);
+        // in the order they came: a read after a write in one batch sees that write
+        const got: object[] = [];
+        for (const x of m) { const a = await answer(lead, who, x); if (a !== null) got.push(a); }
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }

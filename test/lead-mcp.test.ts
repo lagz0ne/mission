@@ -38,6 +38,12 @@ describe("the run as it was, for the mission command on the lead's host", () => 
     const j = (await r.json()) as { result: { _meta?: { mission?: unknown } } };
     expect(j.result._meta?.mission).toEqual({ exit: 0, out: "ran road proj/remote", err: "" });
   });
+  test("a batch runs in the order it came: a read after a write sees it", async () => {
+    ran.length = 0;
+    const r = await post([{ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "log", arguments: { mission: "proj/remote", stream: "s1", text: "a" } } }, { jsonrpc: "2.0", id: 22, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } }], { "mcp-protocol-version": "2025-03-26" });
+    expect(r.status).toBe(200);
+    expect(ran.map((x) => x.argv[0])).toEqual(["log", "road"]);
+  });
   test("a mission command of another version is told to start the lead again", async () => {
     const r = await post({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } }, { "x-mission-shim": "0" });
     expect(r.status).toBe(400);

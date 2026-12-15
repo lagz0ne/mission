@@ -6,8 +6,8 @@ the lead commands home over the tunnel, as kubectl sends to one API server with 
 fresh Fable agent on 12-15; its changes are folded in below.
 
 ## The model
-- One static file, `~/.local/share/mission/bin/mission` on the host, `#!/usr/bin/env bun` and valid under node 18+.
-  No per-lead data in it. `start --host` installs it over ssh when its hash differs.
+- The command on the host, `~/.local/share/mission/bin/mission`, with no per-lead data in it; `start --host` puts it
+  there over ssh each time (see As built).
 - One token file per lead: `${XDG_STATE_HOME:-~/.local/state}/mission/leads/<agentId>.json` (0600, in a 0700 folder):
   `{url, token, mission, cwd}`. Written over ssh stdin, never in a terminal's argv (other users there see argv).
 - Lookup: `MISSION_LEAD_ID` (exported by remote-check's script), then `PASEO_AGENT_ID`, then the file whose cwd
@@ -24,6 +24,22 @@ fresh Fable agent on 12-15; its changes are folded in below.
 - remote-check's script exports PATH (the shim's folder first), MISSION_LEAD_ID, MISSION_IN_CHECK, MISSION_NOT_RUN.
 - Retire revokes the token, then removes the file over ssh, best effort.
 - Multiple hosts: nothing new. `hosts` in the config is a map, one tunnel and fixed port each; tokens name their host.
+
+## As built (12-15), after a second Fable review
+- Two files: `mission`, an sh launcher (node 18 or later first, else `bun --no-env-file`, so a worktree's .env does
+  not reach it), and `mission.cjs` (CommonJS by its name, so a `"type": "module"` package.json above does not break
+  node). The install runs under `sh -c` whatever the login shell is, with temp names per process.
+- The token folder is fixed, `~/.local/state/mission/leads`: an ssh session and an agent may see other XDG words.
+- A read waits 10 s, twice; a home that hangs is "not run" well inside a check's 90 s.
+- A 401 removes the token file only when home says "no lead has this token"; another program on that port is "not
+  run", and the file stays. A shim version home does not speak is "not run" too.
+- A lead's reads run at once, at most 4 (each runs a mission process at home); its writes one at a time; a batch in
+  the order it came.
+- `--` ends the flags, for a text that starts with `--`. Several token files for one folder (one left by a retire
+  while the host was down): the newest is the lead.
+- Not built yet: the `ledger` and `leg_show` tools (the shim says "run it at home"), and refusing a write while
+  a call of the same lead runs: a check's writes are refused instead (MISSION_IN_CHECK); a hook's write waits behind
+  that lead's running close.
 
 ## Options not taken
 - A `/cli` endpoint that takes argv: exact parity for free, but a second guarded surface.
