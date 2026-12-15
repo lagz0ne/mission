@@ -68,9 +68,16 @@ own; the human picks; then plan the build.
 - draft-hosts (7d0def0): docs/missions/hosts.md, Mission across machines, a draft for the human.
 
 ## In flight
-- b-compact: idle compaction per provider in Mission's plugin (server/compact.ts, server/plugin.ts): a live /compact
-  probe on a scratch daemon, then the watcher (Claude 50 min / 200k tokens, Codex 25 min, unmeasured), leads only,
-  once per idle gap.
+- The go (ask-move, 12-15 ~05:55 UTC) ran: the server 0.21.0 in Mission's daemon folder, the bin built at 03e57ff
+  (backup mission.bak.20261215), `mission daemon start` (parity: ON PAR; plugins and relay loaded), mission-app
+  restarted, `"daemon": "own"` first in the config (backup config.json.bak.20261215). Undo: restore the bin backup,
+  drop the daemon word, `mission daemon stop`, restart mission-app.
+- The trial: mission/hosts generation 2 runs on Mission's daemon; its mission tools work (open, verify, close, send);
+  its hosts probe passed. Generation 1 landed on the live daemon by mistake: from inside a lead, PASEO_HOME won over
+  the daemon word. Fixed in 65bfecb (cmds/mission.ts: with daemon: own, the home is Mission's daemon; 604 tests pass).
+- b-compact: the hub owns the idle-compact plugin (hub request hq-hil: provider based, Claude 50 min / 200k, Codex
+  26 min / 100k, others off). When it lands: restart the plugin on both daemons, see one compaction. Mission's own
+  watcher was dropped (Mission's plugin is not loaded in either daemon).
 
 - b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
 - **The human, 2026-12-14 (ask-parity): "carry over all, relay included".** b-parity (418a2d7): each `mission daemon
@@ -80,20 +87,19 @@ own; the human picks; then plan the build.
 - b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
 
 ## Next steps
-1. b-switch is done: the command line (14343a4) and the app's server (0c394cb, mission/app) reach Mission's daemon
-   with daemon: own. b-hosts: Paseo's connected hosts work on it with no code of ours (scripts/hosts-smoke.ts, fbc9e99).
-2. ask-move: the go (asked 12-15). Steps: `npm install --prefix ~/.local/share/mission-daemon/server
-   @getpaseo/server@0.21.0`, `dist/mission daemon start` (real HOME), `MISSION_DAEMON=own MISSION_SELF=<bin>
-   dist/mission new <project>/<slug> "..."`, the human pairs the Paseo app; check genui, Paseo tools, mission tools,
-   hooks in that lead; restart mission-app; then move missions one by one. With b-both the daemon word only picks
-   where new missions start; running ones stay where they are until moved.
-3. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
-   @getpaseo/server@<client version>`; b-switch or b-docs adds it.
+1. ask-reinstall: install the bin again from main (65bfecb), backup mission.bak.20261215b. Until then, from inside a
+   lead run `env -u PASEO_HOME mission new|start ...` so the mission starts on Mission's daemon.
+2. Move missions one by one as they park: handoff, streams logged, `mission retire`, `mission start`.
+3. Leads on Mission's daemon need it up: `mission daemon start` after a reboot (no service unit yet).
+4. Tell mission/app: app/src/paseo/own.server.ts prefers PASEO_HOME for the daemon beside its own.
+5. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
+   @getpaseo/server@<client version>`.
 
 ## Waiting on the human
-- ask-move: the go (install the server and the new bin with a backup, mission daemon start, restart mission-app, pair
-  the app, daemon: own, then park and start each mission as it parks). Pick: yes.
-- ask-hosts-page: docs/missions/hosts.md as written. Pick: yes, started after the migration.
+- ask-reinstall: the bin with 65bfecb. Pick: yes (the auto-mode check refused it as a second change to the bin).
+- ask-pair: the app paired with Mission's daemon; genui in mission/hosts' chat.
+- ask-verify-escape: `mission ledger --verify` doubles backslashes in checks (bash parity). Pick: run checks as
+  written everywhere; needs the human's yes (bash CLI output rule).
 
 ## How
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
