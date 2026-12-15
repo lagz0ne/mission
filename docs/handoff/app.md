@@ -382,6 +382,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   the ring, Working, the turn's time, "· N jobs", then SubagentList as a facet ("› 1 sub-agent running · 4 done",
   its words truncate so the line never wraps on a phone). Its rows open over the chat from the line (absolute, no
   room taken); a tapped row, Escape or a press outside shuts them. chat-screen.tsx no longer draws SubagentList.
+- Host page and folders (12-15, leg host-empty, 9c98567, from bugee's sweep run 11): HostView has `read` (a host.read
+  landed) and `out` (the agents' watch lost the host) apart from `state`; only the read marks it read. The page draws
+  its lists once read, both at once (a spinner till then), and says "No workspaces/agents on this host." readFolder
+  keeps a folder's entries while it reads again (Back shows the list at once); an empty folder says so. An offline
+  host stays unlinked on purpose: nothing on it to read.
 - Files (12-14, leg p2-rest, 731bb50): a workspace row has Files: /workspaces/<id>/files?path= lists a folder (Paseo's
   listDirectory through daemon.call), /workspaces/<id>/file?path= shows one file: file.read on the server calls
   readFile (at most 256 KB; its bytes do not survive JSON) and sends text, or bytes/large/failed. Reads run from stable
