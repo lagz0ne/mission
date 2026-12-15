@@ -268,6 +268,51 @@ describe("mission daemon", () => {
     const said = "daemon: already running · pid 1 · /s\ndaemon: its config changed since it started: mission daemon stop, then start, to use it\n";
     for (let i = 0; i < 2; i++) { const ch = io(); expect(await daemonCmd(["start"], { ...w, from }, {}, ch.io, running)).toBe(0); expect(ch.o.out).toBe(said); }
   });
+  test("the hosts go along once, to a new home only, checked by the pinned server first; from then on they are its own", async () => {
+    const row = { registrationId: "r1", serverId: "srv_1", label: "a host", connection: "ssh://a-host", enabled: true, status: "online", error: null, lastOnlineAt: null, nextRetryAt: null, targetDescription: "a-host", metadata: {}, source: { id: "owner", key: "k" } };
+    const live = (hosts: string) => {
+      const w = world(), from = join(w.home, "..", "live");
+      mkdirSync(from, { recursive: true });
+      writeFileSync(join(from, "config.json"), JSON.stringify({ pluginsEnabled: true }));
+      writeFileSync(join(from, "hosts.json"), hosts, { mode: 0o600 });
+      return { w, from };
+    };
+    const seen: string[] = [];
+    const ok: Runner = async (_n, args) => {
+      if (args[0] === "--version") return { code: 0, stdout: "v24.1.0\n", stderr: "" };
+      if (args[3] === "check") seen.push(readFileSync(join(args[4] ?? "", "hosts.json"), "utf8"));
+      return { code: 0, stdout: `${JSON.stringify({ ok: true, spawned: true, pid: 1, listen: "/s" })}\n`, stderr: "" };
+    };
+    const { w, from } = live(JSON.stringify([row]));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    expect(seen.map((s) => JSON.parse(s))).toEqual([[row]]);
+    expect(JSON.parse(readFileSync(join(w.home, "hosts.json"), "utf8"))).toEqual([row]);
+    expect(statSync(join(w.home, "hosts.json")).mode & 0o777).toBe(0o600);
+    // not a new home: a daemon that runs, or ran, owns its hosts (Paseo writes the file over on its next change)
+    rmSync(join(w.home, "hosts.json"));
+    expect(await daemonCmd(["start"], { ...w, from }, {}, io().io, ok)).toBe(0);
+    expect(existsSync(join(w.home, "hosts.json"))).toBe(false);
+    // a live file that cannot be read: nothing is written, and the start after the fix copies it
+    for (const [hosts, why] of [["{", "not valid JSON"], ["{}", "not a JSON list"]]) {
+      const b = live(hosts), no = io();
+      expect(await daemonCmd(["start"], { ...b.w, from: b.from }, {}, no.io, ok)).toBe(1);
+      expect(no.o.err).toBe(`mission daemon: cannot copy the hosts from ${join(b.from, "hosts.json")}: ${why}\n`);
+      expect(existsSync(join(b.w.home, "hosts.json"))).toBe(false);
+      expect(existsSync(join(b.w.home, "config.json"))).toBe(false);
+      writeFileSync(join(b.from, "hosts.json"), JSON.stringify([row]));
+      expect(await daemonCmd(["start"], { ...b.w, from: b.from }, {}, io().io, ok)).toBe(0);
+      expect(JSON.parse(readFileSync(join(b.w.home, "hosts.json"), "utf8"))).toEqual([row]);
+    }
+    // rows the pinned server would not read (another Paseo): nothing is written; the reason names paths, no values
+    const c = live(JSON.stringify([{ label: "x", connection: "ssh://x" }])), no = io();
+    const refuse: Runner = async (_n, args) => args[0] === "--version"
+      ? { code: 0, stdout: "v24.1.0\n", stderr: "" }
+      : { code: 1, stdout: `${JSON.stringify({ ok: false, hosts: true, error: "- 0.serverId: Invalid input: expected string, received undefined" })}\n`, stderr: "" };
+    expect(await daemonCmd(["start"], { ...c.w, from: c.from }, {}, no.io, refuse)).toBe(1);
+    expect(no.o.err).toBe(`mission daemon: the hosts of ${c.from} do not fit Paseo ${PIN}; nothing changed:\n- 0.serverId: Invalid input: expected string, received undefined\n`);
+    expect(existsSync(join(c.w.home, "hosts.json"))).toBe(false);
+    expect(existsSync(join(c.w.home, "config.json"))).toBe(false);
+  });
   test("a live config the pinned server refuses (another Paseo) is never written, and the one there stays", async () => {
     const w = world(), from = join(w.home, "..", "live");
     mkdirSync(from, { recursive: true });

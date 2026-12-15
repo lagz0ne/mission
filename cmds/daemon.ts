@@ -48,7 +48,16 @@ try {
     // the config of the folder home, read as the daemon reads it: Paseo's strict schema; nothing is written
     const { loadConfig } = await import("@getpaseo/server/configuration");
     loadConfig(home);
-    out({ ok: true });
+    // the hosts beside it, if any, as the daemon reads its saved rows (connected-hosts); a path and a reason, never a value
+    const { existsSync, readFileSync } = await import("node:fs");
+    const hf = home + "/hosts.json";
+    let bad = "";
+    if (existsSync(hf)) {
+      const { z } = await import("zod"), { HostSummarySchema } = await import("@getpaseo/protocol/hosts");
+      const r = z.array(HostSummarySchema.extend({ connection: z.string() })).safeParse(JSON.parse(readFileSync(hf, "utf8")));
+      if (!r.success) bad = r.error.issues.map((i) => "- " + i.path.join(".") + ": " + i.message).join("\\n");
+    }
+    if (bad !== "") { out({ ok: false, hosts: true, error: bad }); process.exitCode = 1; } else out({ ok: true });
   } else if (op === "stop") {
     const r = await stopDaemonInstance(home, { timeoutMs: Number(ms), force: force === "force" });
     out({ ok: true, action: r.action, pid: r.pid, forced: r.forced });
@@ -227,6 +236,20 @@ const prepare = operation({
         live = v;
       }
     }
+    // the live hosts, for a new home (no config yet; 12-15: Settings > Hosts was empty after the switch): read before
+    // anything is written, so a refused start copies them at the next one. Paseo reads hosts.json once, when it starts,
+    // and writes it over on its next change: a copy into the home of a daemon that runs, or ran, would be lost, so a home
+    // with a config owns its hosts
+    let hostsText: string | null = null;
+    if (live !== null && !existsSync(join(home, "config.json"))) {
+      const lh = join(from, "hosts.json");
+      let rows: unknown, has = false;
+      try { rows = JSON.parse(readFileSync(lh, "utf8")); has = true; } catch (e) { const c = code(e); if (c !== "ENOENT") throw new Refused(`cannot copy the hosts from ${lh}: ${c ?? "not valid JSON"}`); }
+      if (has) {
+        if (!Array.isArray(rows)) throw new Refused(`cannot copy the hosts from ${lh}: not a JSON list`);
+        hostsText = `${JSON.stringify(rows, null, 2)}\n`;
+      }
+    }
     mkdirSync(home, { recursive: true, mode: 0o700 });
     chmodSync(home, 0o700);
     d.files.put(home, MARK, "This folder is the Paseo home of mission daemon.\n");
@@ -247,14 +270,17 @@ const prepare = operation({
         try {
           mkdirSync(check, { mode: 0o700 });
           writeFileSync(join(check, "config.json"), text, { mode: 0o600 });
+          if (hostsText !== null) writeFileSync(join(check, "hosts.json"), hostsText, { mode: 0o600 });
           const c = await run(node, ["--input-type=module", "-e", RUNNER, "check", check, "", "0", ""], server, env);
           try { said = JSON.parse(c.stdout.trim().split("\n").pop() ?? ""); } catch { said = { ok: false, error: `the check ended with ${c.code}` }; }
         } finally { rmSync(check, { recursive: true, force: true }); }
+        if (said.ok !== true && said.hosts === true) throw new Refused(`the hosts of ${from} do not fit Paseo ${PIN}; nothing changed:\n${String(said.error ?? "").trim()}`);
         if (said.ok !== true) {
           // Paseo names the keys and the kinds (a model name at most, never a login); its line names the folder of the check
           const why = String(said.error ?? "").replace(/^\[Config\] Invalid config in [^\n]*:\n?/, "").trim();
           throw new Refused(`the config of ${from} does not fit Paseo ${PIN}; nothing changed:\n${why}`);
         }
+        if (hostsText !== null) d.files.put(home, "hosts.json", hostsText);
         const no = d.files.replace(home, text);
         if (no !== "") throw new Refused(no);
       }

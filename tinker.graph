@@ -61,10 +61,10 @@ ctx.worktreeOf exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{|| 
 ctx.worktreeSetup exits{value} faults{} reads{?} writes{?} calls{ctx.checkoutOf} uses{} tree{if ctx.checkoutOf if ??(?:)} own{3} depth{2} reach{1} weight{17}
 daemon.carriedConfig exits{value} faults{} reads{} writes{} calls{} uses{daemon.words} tree{for(?? for(?: ?:) if ?: if for(if else)) ?: ?: ?:} own{24} depth{3} reach{0} weight{24}
 daemon.childEnv exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(&& if)} own{4} depth{2} reach{0} weight{4}
-daemon.cmd exits{value} faults{} reads{} writes{} calls{daemon.childEnv,daemon.nodeOk,daemon.prepare} uses{daemon.io,daemon.runner,daemon.words} tree{?? && ||(?:) if for(if) .filter .map || if if catch(if) && && if && if(?:) if ?? catch daemon.childEnv if daemon.nodeOk if if(daemon.prepare ??) ?: ?: ?? catch if(?:) ?: if(?: catch if else(catch && if)) else(?:(?:)) else else else catch(if ?:)} own{61} depth{5} reach{5} weight{203}
+daemon.cmd exits{value} faults{} reads{} writes{} calls{daemon.childEnv,daemon.nodeOk,daemon.prepare} uses{daemon.io,daemon.runner,daemon.words} tree{?? && ||(?:) if for(if) .filter .map || if if catch(if) && && if && if(?:) if ?? catch daemon.childEnv if daemon.nodeOk if if(daemon.prepare ??) ?: ?: ?? catch if(?:) ?: if(?: catch if else(catch && if)) else(?:(?:)) else else else catch(if ?:)} own{61} depth{5} reach{5} weight{233}
 daemon.homeConfig exits{value} faults{} reads{} writes{} calls{} uses{daemon.words} tree{} own{0} depth{0} reach{0} weight{0}
 daemon.nodeOk exits{value} faults{} reads{} writes{} calls{} uses{} tree{if || &&} own{3} depth{1} reach{0} weight{3}
-daemon.prepare exits{value} faults{} reads{} writes{} calls{daemon.carriedConfig,daemon.homeConfig} uses{daemon.files,daemon.runner,daemon.words} tree{if(||) ?: && if(catch(if(??)) if(catch if)) for(if) catch if(?: if catch daemon.carriedConfig if(?? catch if(??) if) if if if catch(??)) else(daemon.homeConfig if) else(daemon.homeConfig catch if)} own{56} depth{4} reach{2} weight{94}
+daemon.prepare exits{value} faults{} reads{} writes{} calls{daemon.carriedConfig,daemon.homeConfig} uses{daemon.files,daemon.runner,daemon.words} tree{if(||) ?: && if(catch(if(??)) if(catch if)) && if(catch(if(??)) if(if)) for(if) catch if(?: if catch daemon.carriedConfig if(if ?? catch && if(??) if(??) if if) if if if catch(??)) else(daemon.homeConfig if) else(daemon.homeConfig catch if)} own{78} depth{4} reach{2} weight{116}
 doctor.audit exits{value} faults{} reads{?} writes{} calls{agents.keyOf,doctor.wsName} uses{mission.text} tree{.filter .map .filter(&&) for(||) for(if .sort .map(??) ?? doctor.wsName ??) for(agents.keyOf if(||)) for(if || ||(.find .sort) .map(doctor.wsName) doctor.wsName ??) for(?? ?? ?: if doctor.wsName agents.keyOf && if .filter(&&) if(?: && if(.map) else(if) else) agents.keyOf if(if(?? ??) else)) for(agents.keyOf if doctor.wsName if(if else) .filter(&&(&&)) for(||)) for(|| if .some if doctor.wsName)} own{65} depth{4} reach{2} weight{75}
 doctor.lines exits{value} faults{} reads{} writes{} calls{} uses{} tree{if .map(?:)} own{3} depth{2} reach{0} weight{3}
 doctor.wsName exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: || ?:} own{3} depth{1} reach{0} weight{3}
@@ -127,10 +127,10 @@ copy .filter(&&(ledger.proven)) board.row ledger.road
 copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 outside . files{3} lines{24}
-outside app files{339} lines{45064}
+outside app files{340} lines{45328}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
 outside scripts files{18} lines{1452}
-outside server files{33} lines{2943}
+outside server files{33} lines{2973}
 outside shared files{1} lines{21}
-outside test files{47} lines{5282}
+outside test files{47} lines{5340}
