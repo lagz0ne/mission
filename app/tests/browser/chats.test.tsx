@@ -450,11 +450,13 @@ test("on a phone, the bar's button over the brief: the menu shows, the chat asid
   if (!link) throw new Error("no line for mission/old");
   const box = link.getBoundingClientRect();
   const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  expect(hit !== null && link.contains(hit)).toBe(true);
+  // the line's own, not the chat's: what a finger there hits
+  expect(hit?.closest("[data-chat-pane]") ?? null).toBeNull();
+  expect(hit?.closest("li[data-mission='mission/old']") ?? null).not.toBeNull();
   expect(pane.getBoundingClientRect().left).toBeGreaterThanOrEqual(strip.getBoundingClientRect().left);
 
-  // a tap on the line goes there, the chat sliding back over the menu
-  link.click();
+  // a tap on the line goes there, the chat sliding back over the menu (a real click: the sweep's timed out here)
+  await userEvent.click(link, { timeout: 3000 });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
   expect(element.querySelector("[data-swipe][data-menu]")).toBeNull();
 
