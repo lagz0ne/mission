@@ -28,8 +28,11 @@ const away = 100;
 const settle = "transform 220ms cubic-bezier(0.23, 1, 0.32, 1)";
 
 /**
- * A picture loads when it comes near the screen, not with the chat. A tap shows it over the whole screen, on dark, as
- * a phone's photo viewer: a pinch zooms it, a finger moves it, a double tap zooms there, a pull down lets it go
+ * A picture loads when it comes near the screen, not with the chat. Its place is taken before it loads, at the height
+ * the chat shows a picture at (24rem; a smaller one sits in it at its own size): a chat's lines are drawn only near the
+ * view, so the picture comes in sight of the reader, and grew its row there by its height (b-chat-scroll-shift, as
+ * web.dev's layout shift guidance: give a picture its room before it loads). A tap shows it over the whole screen, on
+ * dark, as a phone's photo viewer: a pinch zooms it, a finger moves it, a double tap zooms there, a pull down lets it go
  * (the stage's ref, below); a link opens it at full size (the human, 12-13: "not clickable to zoom and see", then
  * "a modal view so can capture pinch").
  */
@@ -40,7 +43,13 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
         aria-label={alt ? `Open ${alt}` : "Open the picture"}
         className="block cursor-zoom-in"
       >
-        <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" />
+        <img
+          src={src}
+          alt={alt ?? ""}
+          loading="lazy"
+          decoding="async"
+          className="h-96 w-auto object-scale-down object-left"
+        />
       </DialogTrigger>
       <DialogContent
         data-picture
