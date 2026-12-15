@@ -494,4 +494,5 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
     moved: moved < 1,
   }).toEqual({ first: true, skipped: true, older: true, up: true, read: true, moved: true });
   expect(shift.seen.total).toBeLessThan(0.01);
-});
+  // ~13 s alone on a free box (main, 12-15), past the 15 s default when a full check shares it: room for that.
+}, 60_000);

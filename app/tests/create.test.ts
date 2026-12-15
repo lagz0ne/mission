@@ -78,4 +78,5 @@ test("a mission that mission new just made is on the menu, at its top, before mi
   await tab.close();
   await server.close();
   rmSync(dir, { recursive: true });
-});
+  // 0.5 s alone; its scope setup passed 5 s once under a full check on a shared box (12-15).
+}, 30_000);
