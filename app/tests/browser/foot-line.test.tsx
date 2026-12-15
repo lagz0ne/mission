@@ -1,6 +1,17 @@
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser";
+
+import { paseo } from "@/paseo";
+import type { Link } from "@/paseo/bridge.server";
+import { ChatBody } from "@/paseo/chat-screen";
+import type { Daemon } from "@/paseo/daemon";
+
+import { fakeLink, joined } from "./paseo-side";
 
 import { click, leg, mission, openMission } from "./mission-screen";
 
@@ -69,4 +80,136 @@ test("an ask and finished sub-agents over the composer: each its own line, neith
   expect(hit && ask.contains(hit)).toBe(true);
 
   await close();
+});
+
+/** A lead whose chat is long text and whose sub-agents are done, in the chat's own screen (no mission, no ask). */
+async function longChat() {
+  const said = "Said at some length to fill the chat, and then some more of it. ";
+  const entry = JSON.parse(
+    JSON.stringify({
+      agent: {
+        id: "a1",
+        title: "m: create/zero-issues",
+        status: "idle",
+        provider: "claude",
+        workspaceId: "w1",
+        cwd: "/repo",
+        createdAt: "2026-12-11T10:00:00Z",
+        updatedAt: "2026-12-11T12:00:00Z",
+        requiresAttention: false,
+        labels: {},
+        pendingPermissions: [],
+      },
+      project: { projectName: "create" },
+    }),
+  );
+  const daemon: Daemon = {
+    catalog: async () => [],
+    plugins: async () => [],
+    invoke: async () => undefined,
+    subscribe: () => () => {
+      throw new Error("no subscriptions in this test");
+    },
+    api: () =>
+      JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+  };
+  const link: Link = fakeLink([entry], false, {
+    timeline: async () =>
+      JSON.parse(
+        JSON.stringify({
+          entries: Array.from({ length: 12 }, (_, at) => ({
+            seqStart: at + 1,
+            timestamp: `t${at + 1}`,
+            item: { type: "assistant_message", text: `Line ${at + 1}. ${said.repeat(5)}` },
+          })),
+          endCursor: { epoch: "e1", seq: 12 },
+          reset: false,
+          hasOlder: false,
+        }),
+      ),
+    call: async (_method, args) =>
+      JSON.parse(
+        JSON.stringify({
+          parentAgentId: args[0],
+          subagents: [11, 12, 13].map((minute) => ({
+            ...done(`d${minute}`, minute),
+            parentAgentId: "a1",
+          })),
+          error: null,
+        }),
+      ),
+    observe: (_method, _args, listener) => {
+      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      return () => undefined;
+    },
+  }).link;
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column";
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <header className="h-12 shrink-0">create/zero-issues</header>
+        <ChatBody agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+  const end = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    await live.close();
+  };
+  return { host, end };
+}
+
+/** Where a tap along the line's middle, from the chat column's left edge to its right, lands on a row of the chat. */
+function under(line: Element, column: Element) {
+  const [band, edges] = [box(line), box(column)];
+  const y = band.top + band.height / 2;
+  const hits: string[] = [];
+  for (let x = edges.left + 4; x < edges.right - 4; x += 16) {
+    const hit = document.elementFromPoint(x, y);
+    // the chat's own foot, its empty room, is no text: a row of the chat is
+    const row = hit?.closest("[data-scroller] [data-chat-column] > *");
+    if (row) hits.push(`${Math.round(x)}: ${hit.textContent?.slice(0, 20)}`);
+  }
+  return hits;
+}
+
+test("no ask: the working line never shows the chat's text through it, at the chat's foot or scrolled up", async () => {
+  await browser.viewport(414, 896);
+  const { host, end } = await longChat();
+  await expect.poll(() => host.querySelector("[data-work-line] [data-subagents] summary")?.textContent, {
+    timeout: 10_000,
+  }).toBe("3 sub-agents done");
+  await expect.poll(() => host.textContent).toContain("Line 12.");
+  const line = host.querySelector("[data-work-line]");
+  const column = host.querySelector("[data-chat-column]");
+  const scroller = host.querySelector("[data-scroller]");
+  if (!line || !column || !(scroller instanceof HTMLElement)) throw new Error("no chat or line");
+  const last = [...column.querySelectorAll("p")].findLast((one) => one.textContent?.startsWith("Line 12."));
+  if (!last) throw new Error("no last line of text");
+
+  // at the foot: the last row's text lies wholly over the line
+  expect(box(line).top).toBeGreaterThanOrEqual(box(last).bottom);
+  // the line is what a tap at its middle lands on, and across the chat's width nothing of the chat is under it
+  const middle = box(line);
+  const hit = document.elementFromPoint(middle.left + 20, middle.top + middle.height / 2);
+  expect(hit && line.contains(hit)).toBe(true);
+  expect(under(line, column)).toEqual([]);
+
+  // scrolled up, as the sweep's screen was: the chat's text passes under the line, and does not show through it
+  scroller.scrollBy(0, -150);
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(under(line, column)).toEqual([]);
+  expect(getComputedStyle(line).backgroundColor).toBe(getComputedStyle(document.body).backgroundColor);
+
+  await end();
 });
