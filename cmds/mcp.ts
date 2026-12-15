@@ -231,7 +231,10 @@ const handle = operation({
         if (t.writes && !env.PASEO_AGENT_ID) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
         const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
-        return reply(m.id, said(text === "" ? `exit ${r.code}` : text, r.code !== 0));
+        // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both
+        // streams and ends with the code, as the command here does (mission/hosts, the shim)
+        const meta = env.MISSION_LEAD ? { _meta: { mission: { exit: r.code, out: r.out, err: r.err } } } : {};
+        return reply(m.id, { ...said(text === "" ? `exit ${r.code}` : text, r.code !== 0), ...meta });
       }
       case undefined:
       default: return error(m.id, -32601, `no method ${String(m.method)}`);

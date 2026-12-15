@@ -32,6 +32,19 @@ const call = async (name: string, args: Record<string, unknown>) => {
   return (await r.json()) as { result: { content: { text: string }[]; isError: boolean } };
 };
 
+describe("the run as it was, for the mission command on the lead's host", () => {
+  test("a tool's answer carries the exit code, out and err of the run; mission mcp on stdio does not (no MISSION_LEAD)", async () => {
+    const r = await post({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } });
+    const j = (await r.json()) as { result: { _meta?: { mission?: unknown } } };
+    expect(j.result._meta?.mission).toEqual({ exit: 0, out: "ran road proj/remote", err: "" });
+  });
+  test("a mission command of another version is told to start the lead again", async () => {
+    const r = await post({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } }, { "x-mission-shim": "0" });
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(await r.json())).toContain("start the lead again");
+  });
+});
+
 describe("who gets in", () => {
   test("no token, a wrong token, a revoked token: 401", async () => {
     expect((await fetch(url, { method: "POST", body: "{}" })).status).toBe(401);

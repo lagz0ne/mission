@@ -44,6 +44,8 @@ export interface LeadMcpOptions {
 export interface LeadMcp { port: number; close(): Promise<void> }
 
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+/** The version of the mission command on other hosts this server speaks (server/lead-shim.ts sends it). */
+const SHIM_VERSION = "1";
 const MAX_BODY = 1 << 20;
 const MAX_BATCH = 16;
 
@@ -153,7 +155,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     running.set(key, stop);
     try {
       // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
-      return await inTurn(who, () => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD: lead.mission, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } })));
+      const go = (): Promise<object | null> => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD: lead.mission, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } }));
+      // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
+      // road (the mission command on its host) would else wait for the close that waits for it
+      const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
+      return await (t?.writes === true ? inTurn(who, go) : go());
     } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {
@@ -181,6 +187,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const version = String(req.headers["mcp-protocol-version"] ?? "2025-03-26");
       if (!VERSIONS.includes(version)) { send(res, 400, { error: `MCP-Protocol-Version ${version} is not one of ${VERSIONS.join(", ")}` }); return; }
       const who = lead.agentId + " " + lead.serverId;
+      // the mission command on the lead's host says its version; one this server does not speak is told how to update
+      const shim = req.headers["x-mission-shim"];
+      if (shim !== undefined && shim !== SHIM_VERSION) { send(res, 400, { error: `the mission command on host ${lead.name ?? lead.serverId} is version ${String(shim)}; home speaks ${SHIM_VERSION}: start the lead again from home to put the new one there` }); return; }
       const text = await body(req);
       if (text === null) { send(res, 413, { error: "the request is too big" }); return; }
       let m: unknown;
