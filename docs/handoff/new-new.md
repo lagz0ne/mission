@@ -9,32 +9,37 @@ A + on each project head in the missions menu opens New mission for that project
 long run, and if it works in its own worktree (the default) or in the main checkout; the app marks both, quietly.
 
 ## Done
-- The mission page, agreed (leg `page`).
+- Page agreed (leg `page`).
+- CLI, both homes, shipped a281b11..f1d570e: `mission new ... [--main] [--long]`, worktree by default in any git
+  project of its own, the ledger (`checkout: main`, `worktree...`, `run: long`) wins over the config, road
+  ends "◎ rounds" with the bar on the round that is now. Live: the bin built from 03e57ff, installed 12-15 05:55 by
+  mission/embed (probe: `mission new x/y --lnog z` says "unknown flag").
 
-## In flight
-In the ledger: `mission ledger mission/new-new --verify`. Take leg `where` first: the command line and its
-ledger lines (`checkout: main`, `run: long`) are what the app's marks and the dialog read.
+## In flight (local commits on m-new-new, not shipped)
+- Marks: board fields `long`/`main` (app/src/board/ledgers.server.ts, contract.ts), `Marks` in mission-row.tsx
+  (row, quiet; header in mission-chat.tsx h1, agreed with bugee and non-mission-chat), `HowItRuns` in brief-more.tsx.
+  Tests: app/tests/board.test.ts (last test), app/tests/browser/marks.test.tsx. Pass on offload.
+- WIP plus: menu-groups.tsx (+ in place of the count), app/src/board/new-for.ts (`newFor`, `pickNewFor`).
 
 ## Next steps
-1. Leg `where`: worktree by default for every git project; `--main`; a ledger line wins over the config.
-   `server/core/lead-cmds.ts` `worktree()`, `server/core/ctx.ts` `worktreeOf`. The port in
-   `src/mission/` is mission/embed's: agree with it first.
-2. Leg `long`: `--long`, the lead's first words, the road's "◎ rounds". Golden tests in `test/golden/`.
-3. Leg `plus`: rebase on mission/bugee's b-new-timeout and b-foot-menu shas first (it sends them), then
-   `menu-groups.tsx` (the + in place of the count), `life.tsx` NewMission (a picked project, two choices),
-   `new-mission.ts` (the flags).
-4. Leg `marks`: mission-row, brief-more, the chat's header. Muted icons, no colour, no motion.
+1. Wait for mission/bugee: b-new-timeout and the Tinker 0.48 bump (app/package.json), and b-term-oom
+   (terminal.test.tsx OOM fails every app tinker check). Rebase onto them (graph conflicts: take main's, regenerate).
+2. life.tsx NewMission: ProjectField defaults to `newFor`; clear it on close; two choices (Runs: Until done | Long
+   run; Where: Worktree | Main checkout). new-mission.ts: pass --long/--main. create.test.tsx cases.
+3. Full app check, cross-review (Fable; codex has no login), ship, check the live app commit.
 
 ## Waiting on the human
 - none.
 
 ## Traps
-- Two homes of the command line: `server/core/` (live plugin) and `src/mission/` (Tinker port). Change both.
-- The bash CLI's output must not change except where the page says (the flags, the ledger lines, "◎ rounds").
+- offload installs only the root bun.lock: app runs need `cd app && bun install --frozen-lockfile`.
+- No `--host` pin (work/perf 12-15 06:15). Precheck `tinker check --no-tests` (with `tinker graph --write`) first.
+- App style (`vp check`) fails on clean main too (71 files on offload): not a signal for a change.
+- Run `mission who` on every file before editing it (cmds/mission.ts is mission/embed's).
+- The check script: ~/work/tmp/2026-12-15-new-new-run/app-checks.sh (resumable; delete a .done file to rerun a step).
 
 ## How
 - Ship: `git fetch`, `git rebase origin/main`, then `git push origin HEAD:main` from the worktree.
-- Full checks through `offload` (`offload -- bun test` at the root; `offload -- bun run check` in `app/`).
 
 ## Start here
 1. Read this file and the mission page.
