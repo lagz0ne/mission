@@ -365,11 +365,12 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
             <Newest agent={agent} away={feed?.away ?? false} />
           </div>
         </div>
+        {/* bottom-8: clear of the working line's band, which floats over the chat's foot from the composer (working.tsx) */}
         <Tip label="Go to the newest" side="top">
           <button
             type="button"
             aria-label="Go to the newest"
-            className="absolute bottom-3 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
+            className="absolute bottom-8 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
             onClick={(event) =>
               event.currentTarget.parentElement
                 ?.querySelector("[data-scroller]")

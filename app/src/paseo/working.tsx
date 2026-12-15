@@ -30,7 +30,10 @@ export function Working({ agent }: { agent: string }) {
     <div className="relative -mb-1.5 h-0">
       <div
         data-work-line
-        className="absolute bottom-0 left-0 flex max-w-full items-center gap-2.5 rounded-full bg-background/90 px-3 pb-0.5 text-xs text-muted-foreground tabular-nums empty:hidden"
+        // a band as wide as the chat's column, solid: the chat's text scrolls under it and never shows through or
+        // beside it (b-foot-line, sweep runs 22-23); a backing moves nothing as the line comes and goes, where room
+        // kept for it in the chat would move the chat, and would not help once the chat is scrolled up
+        className="absolute right-0 bottom-0 left-0 flex items-center gap-2.5 bg-background px-3 pb-0.5 text-xs text-muted-foreground tabular-nums empty:hidden"
       >
         {/* one line always: the sub-agents' words give way first (subagent-list.tsx) */}
         {since === null ? null : <Strip agent={agent} since={since} />}
