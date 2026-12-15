@@ -8,7 +8,16 @@ import { expect, test } from "vite-plus/test";
 import { inspect } from "@/inspect";
 import { inspectBook } from "@/inspect/book";
 import { asks } from "@/inspect/contract";
-import { answerer, reactOf, scopeOf, storageOf, summary, whereOf, workerOf } from "@/inspect/tab";
+import {
+  answerer,
+  memoryOf,
+  reactOf,
+  scopeOf,
+  storageOf,
+  summary,
+  whereOf,
+  workerOf,
+} from "@/inspect/tab";
 
 // A tab's side of an inspection: what each collector finds in a real browser, and the answerer, which answers the
 // asks for this tab or every tab, once each, and leaves the others.
@@ -39,7 +48,7 @@ const keep = operation({
   },
 });
 
-test("each collector reads the tab: storage, worker, scope, React, where; a value is summed up to a depth", async () => {
+test("each collector reads the tab: storage, worker, scope, React, where, memory; a value is summed up to a depth", async () => {
   const tab = await createScope({ capsules: [exits({ store: localStorage }), inspectBook] }).ready;
   localStorage.setItem("inspect-test.kept", "yes");
   await tab.run(bump);
@@ -64,6 +73,24 @@ test("each collector reads the tab: storage, worker, scope, React, where; a valu
   ]);
   expect(await tab.run(reactOf, { input: { filter: "" } })).toEqual([{ depth: 0, name: "Probe" }]);
   expect(await tab.run(whereOf, { input: { filter: "" } })).toMatchObject({ url: location.href, online: true });
+
+  // memory: Chromium's heap, the elements and the chat's rows; the measure needs a cross-origin isolated tab
+  const rows = document.createElement("div");
+  rows.innerHTML = "<p data-at='1'></p><p data-at='2'></p>";
+  host.append(rows);
+  const memory = await tab.run(memoryOf, { input: { filter: "" } });
+  expect(memory).toEqual({
+    heap: {
+      usedJSHeapSize: expect.any(Number),
+      totalJSHeapSize: expect.any(Number),
+      jsHeapSizeLimit: expect.any(Number),
+    },
+    elements: document.getElementsByTagName("*").length,
+    rows: 2,
+    measured: null,
+    note: "measureUserAgentSpecificMemory needs a cross-origin isolated tab; this one is not",
+  });
+  expect(memory.heap?.usedJSHeapSize).toBeGreaterThan(0);
 
   // a loop shows once; past the depth, a count or a mark; a function by its name
   const loop: Record<string, unknown> = { name: "loop", run: function go() {}, deep: { list: [1, 2] } };
@@ -105,7 +132,9 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   list.set({ tab: "*", id: "a1", what: "where", filter: "" });
   list.set({ tab: "someone-else", id: "a2", what: "where", filter: "" });
   list.set({ tab: me.tab, id: "a3", what: "storage", filter: "nothing-here" });
-  await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3"]);
+  list.set({ tab: me.tab, id: "a4", what: "memory", filter: "" });
+  await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3", "a4"]);
+  expect(took.find((one) => one.id === "a4")?.body).toMatchObject({ rows: 0, measured: null });
   expect(took.find((one) => one.id === "a3")).toEqual({
     tab: me.tab,
     id: "a3",
@@ -115,7 +144,7 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   // a change to the list does not answer an ask twice
   list.delete({ tab: "someone-else", id: "a2" });
   await new Promise((done) => setTimeout(done, 100));
-  expect(took).toHaveLength(2);
+  expect(took).toHaveLength(3);
 
   await tab.close();
   await server.close();

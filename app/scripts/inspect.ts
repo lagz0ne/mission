@@ -4,7 +4,8 @@
 //
 //   bun scripts/inspect.ts <what> [filter] [--tab <id>] [--wait <ms>]
 //
-// what: where (every tab: its id, address, view, build), storage, worker, scope, react.
+// what: where (every tab: its id, address, view, build), storage, worker, scope, react, memory (the JS heap in
+// Chromium or Edge, the elements and the chat's rows; the whole tab's bytes only when it is cross-origin isolated).
 // filter: a key (storage), a cell's label (scope), a component's name (react); none for all.
 // --tab: one tab's id from `where`; by default every tab answers.
 // The socket: APP_INSPECT_SOCKET, else mission-app/inspect.sock in XDG_RUNTIME_DIR.

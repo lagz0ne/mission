@@ -193,6 +193,41 @@ export const whereOf = operation({
   }),
 });
 
+/** Chromium's heap as `performance.memory` tells it (Edge too); no other browser has it. */
+const heapSaid = z.object({
+  usedJSHeapSize: z.number(),
+  totalJSHeapSize: z.number(),
+  jsHeapSizeLimit: z.number(),
+});
+
+/** What `measureUserAgentSpecificMemory` answers: every byte of the tab's pages and workers. */
+const measureSaid = z.object({ bytes: z.number() });
+
+/**
+ * How much the tab holds: Chromium's JS heap (null in another browser), its elements, the chat's rows ([data-at]), and
+ * the whole tab's bytes when the tab is cross-origin isolated (else null, and the note says so): the measure waits for
+ * the next collection, up to 20 s.
+ */
+export const memoryOf = operation({
+  label: "inspect.memory",
+  input: narrow,
+  run: async () => {
+    const heap = heapSaid.safeParse(Reflect.get(performance, "memory"));
+    const measure: unknown = Reflect.get(performance, "measureUserAgentSpecificMemory");
+    const can = crossOriginIsolated && typeof measure === "function";
+    const said = can ? measureSaid.safeParse(await Reflect.apply(measure, performance, [])) : null;
+    return {
+      heap: heap.success ? heap.data : null,
+      elements: document.getElementsByTagName("*").length,
+      rows: document.querySelectorAll("[data-at]").length,
+      measured: said?.success ? { bytes: said.data.bytes } : null,
+      note: can
+        ? ""
+        : "measureUserAgentSpecificMemory needs a cross-origin isolated tab; this one is not",
+    };
+  },
+});
+
 /**
  * Answers the asks for this tab (or every tab) as they come: each one once, with what its collector found. The
  * tab's id is new at each load.
@@ -207,6 +242,7 @@ export const answerer = resource({
     scope: scopeOf,
     react: reactOf,
     where: whereOf,
+    memory: memoryOf,
   },
   factory: ({ asks, answer, ...collectors }, { defer }) => {
     const tab = crypto.randomUUID();

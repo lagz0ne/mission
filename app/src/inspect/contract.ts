@@ -5,8 +5,11 @@ import { z } from "zod/mini";
 // read live (as the board's missions); the tab it names (or every tab, "*") answers with a call. Read only: what the
 // tab holds, never code to run. The operator asks on the server's own machine (inspect.server.ts).
 
-/** What a tab can be asked: its storage, its service worker, its scope's cells, its React tree, where it is. */
-export const what = z.enum(["storage", "worker", "scope", "react", "where"]);
+/**
+ * What a tab can be asked: its storage, its service worker, its scope's cells, its React tree, where it is, and how much
+ * memory it holds.
+ */
+export const what = z.enum(["storage", "worker", "scope", "react", "where", "memory"]);
 
 /** One ask: to one tab by its id, or "*" to every tab; `filter` narrows it (a key, a label, a component's name). */
 export const ask = z.object({
