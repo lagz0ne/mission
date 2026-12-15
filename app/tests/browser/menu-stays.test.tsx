@@ -12,7 +12,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -166,6 +166,11 @@ const open = async (path: string) => {
   const chat = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
+    // shown, as the app's route has it (src/routes.tsx): the recents, and another mission shuts the menu over the chat
+    onEnter: ({ params, pathname }) =>
+      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
+    onStay: ({ params, pathname }) =>
+      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
     component: () => <MissionChat {...chat.useParams()} />,
   });
   const router = createRouter({
@@ -183,21 +188,40 @@ const open = async (path: string) => {
     );
   });
 
-  return {
-    element,
-    router,
-    close: async () => {
-      page.unmount();
-      element.remove();
-      await tab.close();
-      await server.close();
-    },
+  // shut once, by the test or at its end (a failed test leaves no page behind to answer the next one's keys)
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+
+    page.unmount();
+    element.remove();
+    await tab.close();
+    await server.close();
   };
+  onTestFinished(close);
+
+  return { element, router, close };
 };
 
 /** Whether a node shows (not display: none). */
 const shows = (node: Element | null | undefined) =>
   node ? getComputedStyle(node).display !== "none" : false;
+
+/** A key pressed on the page (src/shell/keys.tsx). */
+const press = (key: string, more: KeyboardEventInit = {}) =>
+  act(async () => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+    document.body.dispatchEvent(event);
+  });
+
+/** The next mission by its key (Alt+Down), or the one before (Alt+Up) at the end of the menu's order. */
+const step = async (router: { state: { location: { pathname: string } } }) => {
+  const from = router.state.location.pathname;
+  await press("ArrowDown", { altKey: true });
+  if (router.state.location.pathname === from) await press("ArrowUp", { altKey: true });
+  await expect.poll(() => router.state.location.pathname).not.toBe(from);
+};
 
 /** What a test reads on a tab's page: the menu, its fold, the Rail's toggle, a mission's line, the panes' widths. */
 const parts = (element: HTMLElement) => ({
@@ -207,6 +231,8 @@ const parts = (element: HTMLElement) => ({
   key: () => element.querySelector("[data-rail-mission]")?.checkVisibility() ?? false,
   toggle: () =>
     element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']"),
+  railKey: () =>
+    element.querySelector<HTMLElement>("[data-rail-mission] button[aria-current='page']"),
   line: (slug: string) =>
     element.querySelector<HTMLElement>(
       `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
@@ -232,7 +258,7 @@ test("opened by hand, the missions menu stays open when a mission is picked and 
   // the Rail's toggle opens it: a column, the chat and its brief still side by side beside it, none squeezed
   await act(async () => one.toggle()?.click());
   await expect.poll(() => shows(one.menu())).toBe(true);
-  expect(one.fold()).toBe("over");
+  expect(one.fold()).toBe("open");
   expect(one.width("[aria-label='Missions menu']")).toBe(320);
   expect(one.width("[data-chat-pane]")).toBe(1440 - 48 - 320 - 448);
   expect(one.width("[data-brief-pane]")).toBe(448);
@@ -311,5 +337,65 @@ test("between md and lg, the menu opened by hand lies over the chat and a pick s
 
   localStorage.removeItem(menuKey);
   await again.close();
+  await browser.viewport(414, 896);
+});
+
+test("over the chat only below lg, and only until the mission changes: Ctrl+B and the Rail's key at 1440 and at 900; a menu opened wide folds when narrowed", async () => {
+  localStorage.removeItem(menuKey);
+  await browser.viewport(1440, 900);
+  const first = await open("/m/mission/app");
+  const one = parts(first.element);
+  await expect.poll(() => shows(one.chat()), { timeout: 10_000 }).toBe(true);
+
+  // Ctrl+B wide: a column; narrowed to 900, it folds (no overlay over the chat), open kept, the Rail's key shows
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  await browser.viewport(900, 900);
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  expect(one.fold()).toBe("open");
+  expect(one.key()).toBe(true);
+
+  // at 900, from open: Ctrl+B shows it over the chat; again, it folds
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  expect([one.fold(), one.place()]).toEqual(["over", "fixed"]);
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  expect(one.fold()).toBe("shut");
+
+  // over, widened to 1440: a column; Ctrl+B from over folds it; from shut it opens; from open it folds
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => one.fold()).toBe("over");
+  await browser.viewport(1440, 900);
+  expect([shows(one.menu()), one.place()]).toEqual([true, "relative"]);
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => one.fold()).toBe("shut");
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => one.fold()).toBe("open");
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => one.fold()).toBe("shut");
+
+  // kept open, at 900: the Rail's key shows it over the chat; the next mission by its key shuts it, open kept
+  await press("b", { ctrlKey: true });
+  await browser.viewport(900, 900);
+  await expect.poll(() => one.key()).toBe(true);
+  await act(async () => one.railKey()?.click());
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  expect([one.fold(), one.place()]).toEqual(["over", "fixed"]);
+  await step(first.router);
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  expect(one.fold()).toBe("open");
+
+  // over again, then back in the tab's history: another mission, it shuts
+  await press("b", { ctrlKey: true });
+  await expect.poll(() => one.fold()).toBe("over");
+  await act(async () => first.router.history.back());
+  await expect.poll(() => first.router.state.location.pathname).toBe("/m/mission/app");
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  expect(one.fold()).toBe("open");
+  expect(localStorage.getItem(menuKey)).toBe("open");
+
+  localStorage.removeItem(menuKey);
+  await first.close();
   await browser.viewport(414, 896);
 });
