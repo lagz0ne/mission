@@ -368,10 +368,11 @@ test("scrolled up with the view's middle in a gap between lines, what the human 
 
 /** What style.css gives a line off screen (no stylesheet in a test): the browser skips it, held at a guess of its size. */
 const skips = [
-  ...["auto_1.25rem", "auto_3rem", "auto_6rem"].map(
+  ...["auto_1rem", "auto_3rem", "auto_6rem"].map(
     (size) =>
       `.${CSS.escape(`[contain-intrinsic-size:${size}]`)} { contain-intrinsic-size: ${size.replace("_", " ")} }`,
   ),
+  `.${CSS.escape("has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]")}:has([data-subagent]) { contain-intrinsic-size: auto 3.5rem }`,
   `.${CSS.escape("[content-visibility:auto]")} { content-visibility: auto }`,
   `.${CSS.escape("has-[details[open]]:[content-visibility:visible]")}:has(details[open]) { content-visibility: visible }`,
 ].join("\n");

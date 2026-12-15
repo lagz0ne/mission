@@ -581,11 +581,12 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
     case "gone":
       return null;
     case "plain":
-      // off screen, a step's line is held at about its one line of type, a message's at about three
+      // off screen, a step's line is held at its one line of type (1rem), a call that launched a sub-agent at that line
+      // and its shut card (3.5rem), a message at about three lines
       return (
         <div
           data-at={id}
-          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
+          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           <Plain line={view.line} />
         </div>
