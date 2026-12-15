@@ -695,7 +695,7 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
 
 /**
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in
- * the dialog is picked, else the one a + on a project's head picked (newFor).
+ * the dialog is picked; a + on a project's head picks its own (newFor), and a project made after it wins again.
  */
 function ProjectField() {
   const lines = useData(order({ project: "all" }));
@@ -714,7 +714,7 @@ function ProjectField() {
         key={`${list.made}:${picked}`}
         name="project"
         required
-        defaultValue={list.made || picked || undefined}
+        defaultValue={picked || list.made || undefined}
         className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
       >
         {projects.map((one) => (

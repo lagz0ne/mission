@@ -17,7 +17,7 @@ import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { newFor, pickNewFor } from "@/board/new-for";
-import { failWords, making, newMission, setNewOpen, waitStep } from "@/board/new-mission";
+import { failWords, making, newMission, openAnyway, setNewOpen, waitStep } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -280,7 +280,7 @@ const picked = () =>
 // will trigger the new mission for the corresponding project; ... mission can be long run ... and mission can be onto
 // main or onto worktree, by default wt."
 test("a + on a project's head opens the dialog on that project; until done in a worktree is picked; a long run in the main checkout says so to mission new; shut, the pick goes", async () => {
-  const { server, tab, element, page } = await mount();
+  const { server, tab, router, element, page, fake } = await mount();
   server.controller(missions).set({ ...row("other"), project: "zeta" });
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
 
@@ -311,6 +311,20 @@ test("a + on a project's head opens the dialog on that project; until done in a 
 
   held.get("held-long")?.({ kind: "ran", code: 1, out: "", err: "taken\n" });
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+
+  // the dialog shuts by itself once the mission is ready: the pick goes too
+  await act(async () => expect(await tab.run(pickNewFor, { input: "mission" })).toBe("mission"));
+  await fill(form(), "fresh-p", "a goal");
+  fake.tell({ kind: "upsert", entry: lead("fresh-p") });
+  server.controller(missions).set(row("fresh-p"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh-p");
+  expect(tab.controller(newFor).get()).toBe("");
+
+  // and on Open anyway
+  await act(async () => expect(await tab.run(pickNewFor, { input: "zeta" })).toBe("zeta"));
+  const anyway = await tab.run(openAnyway, { input: { project: "zeta", slug: "other" } });
+  expect(anyway).toEqual({ project: "zeta", slug: "other" });
+  expect(tab.controller(newFor).get()).toBe("");
 
   await act(async () => page.unmount());
   element.remove();

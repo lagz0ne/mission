@@ -17,6 +17,7 @@ import { z } from "zod/mini";
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { NewMission } from "@/board/life";
+import { newFor, pickNewFor } from "@/board/new-for";
 import { readProjects } from "@/board/project-list";
 import { Admin } from "@/chats/admin";
 import { BriefMore } from "@/chats/brief-more";
@@ -452,6 +453,9 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
   const select = () => dialog()?.querySelector<HTMLSelectElement>('select[name="project"]');
   // the config's projects, a project with no mission yet too, with the ones with missions
   await expect.poll(() => [...(select()?.options ?? [])].map((one) => one.value)).toEqual(["mission", "tools"]);
+  // a + on a project's head picked tools: the dialog is on it; a project made here wins over it (new-new)
+  await act(async () => expect(await tab.run(pickNewFor, { input: "tools" })).toBe("tools"));
+  await expect.poll(() => select()?.value).toBe("tools");
 
   const form = () => document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
   // its form loads with the dialog, not at start
@@ -483,6 +487,7 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
   await make({ name: "fresh-app" });
   await expect.poll(said).toBe("fresh-app is a project, in /dev/fresh-app.");
   await expect.poll(() => select()?.value).toBe("fresh-app");
+  expect(tab.controller(newFor).get()).toBe("");
   expect(added).toEqual(["fresh-app /dev/fresh-app"]);
   expect(placedAsks.at(-1)).toBe('createProjectDirectory {"parentPath":"/dev","name":"fresh-app"}');
 

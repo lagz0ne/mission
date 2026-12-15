@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { bridge } from "@/paseo/bridge";
 
 import { board } from "./index";
+import { newFor } from "./new-for";
 import { projectList } from "./project-list";
 
 // A new project from Mission (the human, 12-13: "We'll need to be able to create new project ... Make use of what's
@@ -56,12 +57,17 @@ export const placeProject = operation({
   },
 });
 
-/** Makes a project: Paseo's folder first, then Mission's config; the dialog's project picks it. */
+/** Makes a project: Paseo's folder first, then Mission's config; the dialog's project picks it, over a + pick. */
 export const makeProject = operation({
   label: "board.project.make",
   input,
-  depends: { place: placeProject, add: board.api["project.add"], list: projectList.controller },
-  run: async ({ place, add, list }, { input }) => {
+  depends: {
+    place: placeProject,
+    add: board.api["project.add"],
+    list: projectList.controller,
+    newFor: newFor.controller,
+  },
+  run: async ({ place, add, list, newFor }, { input }) => {
     const placedAt = await place.run({ input });
     if (placedAt.kind === "failed") return placedAt;
 
@@ -70,6 +76,7 @@ export const makeProject = operation({
 
     const now = list.get();
     list.set({ ...now, names: [...now.names.filter((one) => one !== added.name), added.name].sort(), made: added.name });
+    newFor.set("");
     return { kind: "made", name: added.name, dir: added.dir } as const;
   },
 });

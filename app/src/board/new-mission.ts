@@ -225,8 +225,8 @@ const runNew = operation({
 const waitReady = operation({
   label: "board.waitReady",
   input: z.object({ project: z.string(), slug: z.string(), known: z.array(z.string()) }),
-  depends: { open: newOpen.controller, stepTo, waitStep, go },
-  run: async ({ open, stepTo, waitStep, go }, { input }) => {
+  depends: { open: newOpen.controller, newFor: newFor.controller, stepTo, waitStep, go },
+  run: async ({ open, newFor, stepTo, waitStep, go }, { input }) => {
     const { project, slug, known } = input;
     for (const step of ["lead", "board"] as const) {
       stepTo.run({ input: { project, slug, step, failed: false } });
@@ -242,6 +242,7 @@ const waitReady = operation({
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {
       open.set(false);
+      newFor.set("");
       go(`/m/${project}/${slug}`);
     }
     return { kind: "ready" } as const;
@@ -332,10 +333,11 @@ export const newMission = operation({
 export const openAnyway = operation({
   label: "board.openAnyway",
   input: mission,
-  depends: { making: making.controller, open: newOpen.controller, go },
-  run: ({ making, open, go }, { input }) => {
+  depends: { making: making.controller, open: newOpen.controller, newFor: newFor.controller, go },
+  run: ({ making, open, newFor, go }, { input }) => {
     making.set(null);
     open.set(false);
+    newFor.set("");
     go(`/m/${input.project}/${input.slug}`);
     return input;
   },
