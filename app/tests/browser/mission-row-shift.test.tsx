@@ -1,0 +1,145 @@
+import { act } from "react";
+import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
+
+import type { Mission } from "@/board/contract";
+
+import { leg, mission, openMission } from "./mission-screen";
+
+// The missions menu draws in place (mission/bugee, 12-15: on a phone a row not drawn yet held 81 px, a drawn one 65). A
+// row is drawn only near the view (content-visibility), and holds a guessed height until then; a guess taller than the
+// row moves every row under it as the rows draw. So every row the menu can draw is the guess's height: a lead at work,
+// one that waits, none; the marks of a long run and the main checkout; an ask with more waiting; a long slug; no focus;
+// a long road; a long line; on a phone and on a desktop, before and after the last row scrolls into view.
+
+/** A mission with this focus: its leg, its line, how many more wait. */
+const focused = (one: Mission, leg: string, text: string, more = 0): Mission => ({
+  ...one,
+  focus: { leg, text, more },
+});
+
+/** The row's shape, by its place: what its mission is (its lead comes from `leads`). */
+const shapeOf = (at: number, slug: string): Mission =>
+  [
+    focused(mission(slug, [leg("build", "now")]), "build", "works on the build"),
+    focused(mission(slug, [leg("build", "now")]), "build", "waits for its turn"),
+    focused(mission(slug, [leg("build", "done")]), "build", "built"),
+    {
+      ...focused(mission(slug, [leg("build", "now")]), "build", "a long run"),
+      long: true,
+      main: true,
+    },
+    focused(
+      mission(slug, [leg("build", "done"), leg("check", "ask", "which way?")]),
+      "check",
+      "which way?",
+      3,
+    ),
+    focused(
+      mission(`${slug}-a-mission-slug-long-enough-to-run-past-the-room-a-menu-line-has-for-it`, [
+        leg("build", "now"),
+      ]),
+      "build",
+      "works",
+    ),
+    focused(mission(slug, [leg("build", "now")]), "", ""),
+    focused(mission(slug, [leg("build", "now")]), "build", ""),
+    focused(
+      mission(
+        slug,
+        Array.from({ length: 20 }, (_, at) =>
+          leg(`leg${at}`, at < 15 ? "done" : at === 15 ? "now" : "next"),
+        ),
+      ),
+      "leg15",
+      "a long road",
+    ),
+    focused(
+      mission(slug, [leg("build", "now")]),
+      "a-long-leg-name",
+      "a focus line long enough to run past the room the menu gives it, and on, and on, and on",
+    ),
+  ][at % 10] ?? mission(slug, []);
+
+/** Four of each shape, in turn; each first one's lead at work, each second's waiting. */
+const missions = Array.from({ length: 40 }, (_, at) => shapeOf(at, `m${at}`));
+
+const leads = Object.fromEntries(
+  missions.flatMap((one, at) =>
+    at % 10 === 0 ? [[one.slug, "running"]] : at % 10 === 1 ? [[one.slug, "idle"]] : [],
+  ),
+);
+
+/** Two frames: what a change drew is on the page. */
+const frames = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+/** A row's height but the line under it, as laid out (a phone's menu is drawn scaled as it slides). */
+const heightOf = (one: Element) =>
+  one instanceof HTMLElement
+    ? one.offsetHeight - Number.parseFloat(getComputedStyle(one).borderBottomWidth)
+    : -1;
+
+test.each([
+  ["phone", 390, 844],
+  ["desktop below lg", 1024, 768],
+  ["desktop", 1440, 900],
+])(
+  "on a %s the missions menu draws in place: no layout shift as its rows draw; every row the height a row not drawn yet holds, before and after it scrolls into view",
+  async (view, width, height) => {
+    await browser.viewport(width, height);
+    // what moved, from before the menu's first frame
+    const seen: number[] = [];
+    const keep = (entries: PerformanceEntryList) => {
+      for (const one of entries) seen.push(Number(Reflect.get(one, "value")));
+    };
+    const watch = new PerformanceObserver((list) => keep(list.getEntries()));
+    watch.observe({ type: "layout-shift" });
+
+    // a mission with no lead open: the menu is a column beside its chat on a desktop
+    const { element, close } = await openMission("/m/mission/m2", { missions, leads });
+    const rows = () => [
+      ...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]"),
+    ];
+    await expect.poll(() => rows().length, { timeout: 10_000 }).toBe(40);
+    // the leads' dots, and each line's held menu (loaded on its own)
+    await expect
+      .poll(() => element.querySelectorAll("[aria-label='Lead running']").length, {
+        timeout: 10_000,
+      })
+      .toBe(4);
+    await frames();
+    await frames();
+    keep(watch.takeRecords());
+    watch.disconnect();
+    const total = seen.reduce((sum, one) => sum + one, 0);
+
+    // the last row is far below the view, not drawn: the height a row holds until it draws
+    const last = () => rows().at(-1) ?? element;
+    const held = heightOf(last());
+    // read again each time: a line's held menu, once loaded, draws its line anew
+    const off = () =>
+      rows()
+        .map((one) => [one.getAttribute("data-mission") ?? "", heightOf(one)] as const)
+        .filter(([, one]) => one !== held);
+    const before = off();
+
+    // scrolled into view, the last draws; it and every row are still that height
+    await act(async () => last().scrollIntoView());
+    await frames();
+    await frames();
+    const drawn = heightOf(last());
+    const after = off();
+
+    console.info("mission-row-shift", view, JSON.stringify({ total, held, drawn, before, after }));
+    expect({ shift: total < 0.001, held, drawn, before, after }).toEqual({
+      shift: true,
+      // two lines of 20 px, 4 between, and the row's padding
+      held: 64,
+      drawn: 64,
+      before: [],
+      after: [],
+    });
+    await close();
+  },
+);
