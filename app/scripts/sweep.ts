@@ -1482,8 +1482,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   });
 
   await step("agents-archived", async () => {
-    await page.locator("a[aria-label='Archived agents']").first().click();
-    await page.waitForURL((url) => url.pathname === "/agents/archived", { timeout: 10000 });
+    await page.goto(app + "/agents/archived", { waitUntil: "load", timeout: 30000 });
     const list = page.locator("form[role='search']").locator("..");
     await list.locator("ul, p").first().waitFor({ state: "visible", timeout: 15000 });
     await readIn(list, "the archived agents");
@@ -1491,10 +1490,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const count = await list.locator("li").count();
     const far = count ? await scrollDownUp("form[role='search'] ~ ul li") : -1;
     const said = count ? "" : " (" + (await list.locator("p").first().innerText()) + ")";
-    await page.goBack();
-    await page.waitForURL((url) => url.pathname === "/agents", { timeout: 10000 });
     // each row's one button is Resume, a write: none is opened
-    return count + " archived" + said + " (scrolled to " + far + "); none opened; back";
+    return count + " archived" + said + " (scrolled to " + far + "); none opened";
   });
 
   await step("workspaces-list", async () => {
@@ -1506,7 +1503,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       .waitFor({ state: "visible", timeout: 15000 })
       .catch(() => undefined);
     const count = await rows.count();
-    if (!count) return "no workspaces listed";
+    if (!count) {
+      // a pass only when the page says so, with no alert
+      const none = await page.getByText("No workspaces yet.", { exact: true }).count();
+      const alerts = await page.locator("[role='alert']").count();
+      if (!none || alerts) throw new Error('no workspace rows, and no "No workspaces yet."');
+      return "no workspaces yet";
+    }
 
     const far = await scrollDownUp("li[data-space]");
     const files = rows.first().locator("a[aria-label^='Files of ']");
@@ -1528,13 +1531,36 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   // Round 4: eb4db5c hides each provider's env in the daemon's config. Settings and each plugin's settings screen, read
   // only: no switch, select or button is touched. The page's text must show no secret in clear.
 
-  /** Secrets as they would show in clear: a key or token value, not its name or a hidden marker. */
+  /**
+   * A secret's shapes, by kind: a value as a provider or a host issues it, or a secret's name with a value after it (an
+   * env line). The server's marker ("(hidden by Mission)") has spaces and brackets, so it is never a value here.
+   */
+  const secretKinds: readonly (readonly [string, RegExp])[] = [
+    ["an Anthropic key", /sk-ant-[\w-]{8,}/],
+    ["an OpenAI project key", /sk-proj-[\w-]{8,}/],
+    ["a GitHub token", /\bghp_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}/],
+    ["an AWS key id", /\bAKIA[0-9A-Z]{16}\b/],
+    ["a JWT", /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{4,}/],
+    ["a Bearer token", /\bBearer\s+[\w.~+/=-]{16,}/],
+    ["a password in a URL", /\b[a-z][\w+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
+    [
+      "a secret's name with its value",
+      /\b[A-Z0-9_]*(?:_KEY|SECRET|_PAT|AUTH|CREDENTIAL|PASSWORD|TOKEN)[A-Z0-9_]*["']?\s*[=:]?\s*["']?[^\s"'()]{12,}/,
+    ],
+    [
+      "a secret's name with its value",
+      /\b(?:api[_-]?key|secret|token|password|credential)["']?\s*[=:]\s*["']?[^\s"'()]{12,}/i,
+    ],
+  ];
+
+  /** The kind of the first secret the page shows in clear (its text, its fields' values); "" for none. Never a part of it. */
   const secretShown = async () => {
     const text = await page.locator("body").innerText();
-    const found = text.match(
-      /sk-ant-[\w-]{8,}|(?:token|secret|api[_-]?key|password)["']?\s*[=:]\s*["']?[\w./+-]{12,}/i,
-    );
-    return found ? found[0].slice(0, 12) + "…" : "";
+    const fields = await page
+      .locator("input:not([type='password']), textarea")
+      .evaluateAll((all) => all.map((one) => ("value" in one ? String(one.value) : "")));
+    const seen = [text, ...fields].join("\n");
+    return secretKinds.find(([, shape]) => shape.test(seen))?.[0] ?? "";
   };
 
   /** The plugin settings screens Settings links to (only those of a plugin that runs in this tab). */
@@ -1561,7 +1587,10 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   await step("plugin-settings", async () => {
     if (!pluginScreens.length) {
       // a plugin runs in a tab only once its switch is on, a write in the tab the sweep never makes
-      return "skipped: no plugin runs in this tab, so Settings links no plugin screen";
+      return (
+        "skipped: no plugin runs in a fresh tab (none approved), so Settings links no plugin screen; " +
+        "the daemon config's env hiding (eb4db5c) is NOT covered by this sweep"
+      );
     }
 
     const seen: string[] = [];
