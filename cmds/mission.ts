@@ -8,7 +8,8 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { bothDaemons, otherHomeOf, running } from "../server/daemon-port.ts";
+import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
+import { remoteCheckHost } from "../server/remote-check.ts";
 import { daemonTool } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
@@ -167,16 +168,22 @@ let code = 1;
 const argv = process.argv.slice(2);
 if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
 else {
-  const app = mission({ cfg, host: hostOf({ backend: disk }), paseo: paseoLink({ opener: daemon }) });
+  // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
+  // file has that lead, so two words in the environment name no mission by themselves
+  const remote = env.MISSION_LEAD && env.MISSION_LEAD_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
+  // its checks run on its host, in its cwd (server/remote-check.ts)
+  const backend = remote === undefined ? disk : resource({
+    label: "host.remote",
+    depends: { b: disk },
+    factory: ({ b }) => remoteCheckHost(b, () => hostLink({ ...cfg, socket: "" }, remote.host, env), env.PASEO_AGENT_ID ?? ""),
+  });
+  const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
   const t = tele === null ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
   // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program
   const clock = env.MISSION_NOW ? makeTestClock({ now: Number(env.MISSION_NOW) * 1000 }) : undefined;
   const live = await createScope({ clock, capsules: t === null ? [app] : [t, app] }).ready;
   try {
-    // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
-    // file has that lead, so two words in the environment name no mission by themselves
-    const remote = env.MISSION_LEAD && env.MISSION_LEAD_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
     code = await live.run(app.main, { input: { argv, agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}) } });
   } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.

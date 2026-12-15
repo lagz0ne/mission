@@ -122,12 +122,12 @@ describe("what a lead may do", () => {
     expect((await call("road", { mission: "proj/other" })).result.isError).toBe(false);
     expect(ran.map((r) => r.argv[0])).toEqual(["send", "road"]);
   });
-  test("a call that runs a check is refused until checks run on the lead's host; open with no check runs", async () => {
+  test("a call that runs a check goes to the CLI (it runs the check on the lead's host)", async () => {
     ran.length = 0;
-    expect((await call("open", { mission: "proj/remote", stream: "s2", text: "t", check: "true" })).result.content[0]?.text).toContain("leg b-checks");
-    expect((await call("close", { mission: "proj/remote", stream: "s2", text: "done" })).result.isError).toBe(true);
-    expect((await call("open", { mission: "proj/remote", stream: "s3", text: "t" })).result.isError).toBe(false);
-    expect(ran.map((r) => r.argv[0])).toEqual(["open"]);
+    expect((await call("open", { mission: "proj/remote", stream: "s2", text: "t", check: "true" })).result.isError).toBe(false);
+    expect((await call("close", { mission: "proj/remote", stream: "s2", text: "done" })).result.isError).toBe(false);
+    expect(ran.map((r) => r.argv[0])).toEqual(["open", "close"]);
+    expect(ran[0]?.env.MISSION_LEAD_HOST).toBeTruthy();
   });
   test("a notification or an answer from the client gets 202; a batch only in 2025-03-26; a version it does not speak: 400", async () => {
     expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);

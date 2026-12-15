@@ -3,7 +3,7 @@
 // its road, claims a file, and is refused another mission's ledger. No daemon: the tools used here need none.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -66,6 +66,18 @@ test("a claim in its own mission works; another mission's ledger is refused at t
   expect(whoLead.stdout).toContain("live (the lead of demo/one, on another host)");
   const gone = spawnSync(process.execPath, [main, "who", "@paseo-remote-@hostx"], { env, cwd: proj, encoding: "utf8" });
   expect(gone.stdout).toContain("are free");
+}, 60_000);
+
+test("a remote lead's check never runs on this machine: it goes to the lead's host (none here, so it fails)", async () => {
+  const mark = join(d, "ran-here");
+  const o = await call("open", { mission: "demo/one", stream: "s9", text: "a slice with a check", check: `touch ${mark}` });
+  expect(o).toEqual({ text: "ledger demo/one: open s9 (check: proxy, fails first: yes)", isError: false });
+  expect((await call("close", { mission: "demo/one", stream: "s9", text: "done" })).isError).toBe(false);
+  expect(existsSync(mark)).toBe(false);
+  const lines = readFileSync(join(ledgers, "demo", "one.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+  const res = lines.filter((l) => l.stream === "s9" && l.kind === "result").pop();
+  expect(res?.rc).toBe(127);
+  expect(String(res?.out)).toContain("the check runs on the lead's host, out of reach");
 }, 60_000);
 
 test("the two words of a remote lead name no mission without its token", () => {

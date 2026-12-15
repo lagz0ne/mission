@@ -30,13 +30,29 @@ const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w
 
 /** connectMs: how long the first connect may take (the second daemon of bothDaemons waits less). */
 export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+  const c = await daemonClient(cfg, env, connectMs);
+  // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
+  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+}
+
+/** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
+ *  closes both. */
+export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+  const c = await daemonClient(cfg, env, 5000);
+  try {
+    const l = await hostPort(c, serverId);
+    return { port: l.port, alive: l.alive, close: async () => { await l.close(); await c.close().catch(() => {}); } };
+  } catch (err) { await c.close().catch(() => {}); throw err; }
+}
+
+/** A connected client of the daemon of cfg.paseoHome (PASEO_HOST wins), as the paseo CLI reaches it. */
+async function daemonClient(cfg: Config, env: Record<string, string | undefined>, connectMs: number): Promise<any> {
   const { createHostClient } = await import("@getpaseo/client/node");
   const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
   const c: any = createHostClient(where, { clientId: "mission", clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
   try { await c.connect(); } catch (err) { await c.close().catch(() => {}); throw new Error(`cannot reach the Paseo daemon at ${where}: ${(err as Error).message}`); }
-  // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
-  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return c;
 }
 
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */

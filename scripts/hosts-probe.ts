@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 
 import { hostPort, portOn } from "../server/daemon-port.ts";
 import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
+import { runRemoteCheck } from "../server/remote-check.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
@@ -127,6 +128,11 @@ try {
       await step("manyPort workspaces: B's workspace through A", () => m.port.workspaces("all"), (l) => l.some((x) => x.dir === repo), (l) => `${l.length} workspaces`);
       await step("manyPort schedules: B's list through A (routed, not in PaseoApi)", () => m.port.schedules(), (l) => Array.isArray(l) && m.offline().length === 0, (l) => `${l.length} schedules, offline ${JSON.stringify(m.offline())}`);
       await step("manyPort send: to B's agent, by its id", () => m.port.send(agent.id, "a message through manyPort", { steer: false, from: "" }));
+      // a check of B's lead, as the CLI runs it for a remote lead (server/remote-check.ts): in its cwd on B, its real exit
+      // code, and the evidence file hashed on B
+      const evSha = new Bun.CryptoHasher("sha256").update("x").digest("hex");
+      await step("remote check: B's lead's check runs on B in its cwd through A", () => runRemoteCheck(hp.port, { agentId: agent.id, cmd: "printf x > probe-ev.txt; git rev-parse --is-inside-work-tree; echo evidence: probe-ev.txt; exit 3", seconds: "20" }),
+        (r) => r.rc === 3 && r.out === "true\nevidence: probe-ev.txt" && r.sha === evSha, (r) => `rc ${r.rc}, out ${JSON.stringify(r.out)}, evidence hashed on B ${r.sha === evSha}`);
       const wt = await step("manyPort createWorktree with host B: made by B's daemon", () => { const req: HostWorktree = { repo, branch: "probe-many", base: "main", fresh: true, host: selfB.serverId }; return m.port.createWorktree(req); },
         (w) => w.dir.startsWith(join(homes.b, "worktrees")), (w) => `in B's worktrees ${w.dir.startsWith(join(homes.b, "worktrees"))}`);
       if (wt) cleanup.unshift(["archive the manyPort worktree", () => b.api.workspaces.archive(wt.id)]);

@@ -2,8 +2,8 @@
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
 // machine reaches it through a tunnel (leg b-tunnel). Each request carries a lead's token, and the token, never the
 // caller, says who asks: its mission, its agent id and the host it runs on. The tools and their text are those of
-// mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. A check would
-// run on this machine, so a call that runs one is refused until checks run on the lead's host (leg b-checks).
+// mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
+// on its own host, in a terminal there (server/remote-check.ts), never on this machine.
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -94,8 +94,7 @@ const MISSION = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
  *  checkoutOf): a remote lead may not write them, or it would choose the folder where this machine runs git. */
 const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:)/i;
 
-/** Why this lead may not make this call, or "". A check runs on this machine, so every call that runs one is refused
- *  until checks run on the lead's host (leg b-checks). */
+/** Why this lead may not make this call, or "". */
 export function refusal(lead: Lead, m: Msg): string {
   if (m.method !== "tools/call") return "";
   const name = m.params?.name, raw = m.params?.arguments;
@@ -105,8 +104,6 @@ export function refusal(lead: Lead, m: Msg): string {
   if ("mission" in a && (typeof a.mission !== "string" || !MISSION.test(a.mission))) return "mission: a mission is <project>/<slug>, letters, digits, . _ -";
   if (t.writes && t.name !== "send" && a.mission !== lead.mission) return `mission: a lead on host ${lead.serverId} writes only its own mission, ${lead.mission}`;
   if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return "mission: worktree, checkout and run lines of the mission note are the tool's own";
-  const runsCheck = (t.name === "open" && typeof a.check === "string" && a.check !== "") || t.name === "close";
-  if (runsCheck) return "mission: a check of a lead on another host runs on that host, and that is not built yet (leg b-checks): open the stream without a check, and close it later";
   return "";
 }
 
