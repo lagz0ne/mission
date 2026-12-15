@@ -413,9 +413,18 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   stayed "open" until TCP gave up. src/shell/wake.ts pings `link.ping` on a tab show, online, pageshow and
   navigator.connection change, and every 20 s while the tab shows; no answer in 2 s runs `ws.client.reset`, and the
   watches open at once on a new socket. The chat feed and the sub-agent watch now retry from 250 ms (was 1 s).
+- Chats swipe (12-15, leg chats-swipe; the human: "Non mission chat should be having same swiping gesture"): on a phone
+  (below sm) /chats/<agent> lays its chat (ChatStrip, data-swipe) over the chats menu (data-under), as a mission's
+  chat lies over the missions menu, with the same swipe.ts moves: drag + fold/spring on the chat, pull/drop and shut
+  on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`.
+In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (bugee runs 13 and 14: /workspaces
+desktop CLS 0.042/0.037, /agents phone 0.028, files Back 0.010), test-load (newest, row-menu x2, stream-shift wait
+on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). Small bug not yet on the road:
+the app asks the timeline of an agent with the id "archived" ("Agent not found: archived" in the daemon log): find
+the link or route that passes it. both-daemons follow-up: make `otherAt` match embed's `running()`.
+Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in

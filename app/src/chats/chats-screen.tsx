@@ -1,18 +1,23 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
+import type { ReactNode } from "react";
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ChatScreen } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { NewAgent } from "@/paseo/new-agent";
 
+import { swipe } from "./swipe";
 import { chatGroups, chatsView } from "./threads";
 
 // The chats on no mission, their own place (the human, 12-15: "there should be a new item on the sidebar, that'll be
 // for those chats, still be able to group by projects. The rest, render and everything, I guess they are the same"):
 // a menu of them by Paseo project beside the chat, drawn as any agent's chat is (src/paseo/chat-screen.tsx). Wide, the
-// menu is a column beside the chat; on a phone the menu is the page, and a chat is a page over it with the way back.
+// menu is a column beside the chat; on a phone the menu is the page, and a chat lies over it with the way back. The
+// chat swipes as a mission's does (the human, 12-15: "Non mission chat should be having same swiping gesture"): a swipe
+// right shows the menu under it, the chat kept at the right edge; a swipe left on the menu, a tap on that edge or on a
+// chat's row brings it back (src/chats/swipe.ts).
 
 /** An agent's state as a dot: running, waits on the human, failed, or at rest. */
 const dots: Record<string, string> = {
@@ -56,16 +61,39 @@ function ChatRow({ chat }: { chat: Agent }) {
   );
 }
 
-/** The chats on no mission by project; a chat in no project last. `open`: a chat is on screen (a phone hides the menu). */
+/**
+ * The chats on no mission by project; a chat in no project last. `open`: a chat is on screen; on a phone the menu then
+ * lies under it, hidden until the chat moves (style.css, data-under), and a finger to the left takes the chat back.
+ */
 function ChatsMenu({ open }: { open: boolean }) {
   const groups = useData(chatGroups({}));
+  const swiper = useResource(swipe);
   return (
     <nav
       aria-label="Chats menu"
+      data-under={open ? "" : undefined}
       className={cn(
         "flex min-h-0 flex-col border-r bg-background sm:w-(--menu-w,20rem) sm:shrink-0 sm:bg-card",
-        open ? "max-sm:hidden" : "max-sm:flex-1",
+        open
+          ? "max-sm:invisible max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:right-14 max-sm:pt-[env(safe-area-inset-top)]"
+          : "max-sm:flex-1",
       )}
+      // the chat is the menu's next sibling (ChatsScreen)
+      onTouchStartCapture={swiper.begin}
+      onTouchMove={(event) => {
+        const strip = event.currentTarget.nextElementSibling;
+        if (strip instanceof HTMLElement) swiper.pull(event, strip);
+      }}
+      onTouchEnd={(event) => {
+        const strip = event.currentTarget.nextElementSibling;
+        if (strip instanceof HTMLElement) swiper.drop(event, strip);
+      }}
+      onClickCapture={(event) => {
+        // a chat's row goes to it: the chat slides back over the menu as it goes
+        if (event.target instanceof Element && event.target.closest("a")) {
+          swiper.shut(event.currentTarget.nextElementSibling);
+        }
+      }}
     >
       <div className="flex h-12 shrink-0 items-center border-b pr-2 pl-4 text-sm sm:h-11">
         <Link
@@ -100,22 +128,58 @@ function ChatsMenu({ open }: { open: boolean }) {
   );
 }
 
+/**
+ * The chat over the menu on a phone, as a mission's chat lies over the missions menu: back (a swipe right) the chat
+ * follows the finger and rests at the right edge, the menu under it; a tap on that edge brings it back. Wide, the menu
+ * is a column beside it: a finger moves nothing aside.
+ */
+function ChatStrip({ children }: { children: ReactNode }) {
+  const swiper = useResource(swipe);
+  return (
+    <div
+      data-swipe
+      className="relative z-10 flex min-w-0 flex-1 touch-pan-y flex-col bg-background"
+      onTouchStart={(event) => {
+        if (!matchMedia("(min-width: 40rem)").matches) swiper.begin(event);
+      }}
+      onTouchMove={(event) => swiper.drag(event, true)}
+      onTouchEnd={(event) => swiper.fold(event, true) || swiper.spring(event)}
+      onClickCapture={(event) => {
+        // with the menu open, a tap on the chat at the edge brings it back, and does nothing else
+        if (!event.currentTarget.hasAttribute("data-menu")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        swiper.shut(event.currentTarget);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** The chats' place: the menu, and beside it the chat on screen, or a word to pick one. */
 export function ChatsScreen({ agent = "" }: { agent?: string }) {
+  if (agent !== "") {
+    return (
+      <div className="flex min-h-0 flex-1">
+        <ChatsMenu open />
+        <ChatStrip>
+          <ChatScreen agent={agent} home="chats" />
+        </ChatStrip>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1">
-      <ChatsMenu open={agent !== ""} />
-      <div className={cn("flex min-w-0 flex-1 flex-col", agent === "" && "max-sm:hidden")}>
-        {agent === "" ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>Chats</EmptyTitle>
-              <EmptyDescription>Pick a chat from the menu, or start a new one.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ChatScreen agent={agent} home="chats" />
-        )}
+      <ChatsMenu open={false} />
+      <div className="flex min-w-0 flex-1 flex-col max-sm:hidden">
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>Chats</EmptyTitle>
+            <EmptyDescription>Pick a chat from the menu, or start a new one.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </div>
     </div>
   );

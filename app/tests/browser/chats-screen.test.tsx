@@ -179,6 +179,22 @@ const groupsIn = (element: Element) =>
     [...section.querySelectorAll("[data-chat]")].map((chat) => chat.getAttribute("data-chat")),
   ]);
 
+const finger = (target: Element, x: number, y: number) =>
+  new Touch({ identifier: 1, target, clientX: x, clientY: y });
+
+/** A finger from x0 to x1 at one height, in four steps 40 ms apart (a calm move, not a flick), then up. */
+const sweep = async (target: Element, x0: number, x1: number) => {
+  target.dispatchEvent(
+    new TouchEvent("touchstart", { bubbles: true, touches: [finger(target, x0, 400)] }),
+  );
+  for (const step of [0.25, 0.5, 0.75, 1]) {
+    await new Promise((done) => setTimeout(done, 40));
+    const at = finger(target, x0 + (x1 - x0) * step, 400);
+    target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at] }));
+  }
+  target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+};
+
 /** The bar's text over the chat on screen. */
 const barOf = (element: Element) => element.querySelector("main header")?.textContent ?? "";
 
@@ -238,14 +254,55 @@ test("on a phone the chats' menu is the page, and a chat a page over it with its
   await userEvent.click(rowIn(element, "a2"));
   await expect.poll(() => router.state.location.pathname).toBe("/chats/a2");
   await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Why is it slow");
-  // the menu steps aside; the bar's way back goes to the chats
-  expect(getComputedStyle(menu() ?? document.body).display).toBe("none");
+  // the menu lies under the chat, out of sight; the bar's way back goes to the chats
+  expect(getComputedStyle(menu() ?? document.body).visibility).toBe("hidden");
   const back = element.querySelector<HTMLAnchorElement>(
     "main header a[aria-label='Back to the chats']",
   );
   if (!back) throw new Error("no way back to the chats");
   await userEvent.click(back);
   await expect.poll(() => router.state.location.pathname).toBe("/chats");
+
+  await close();
+});
+
+test("on a phone a chat swipes as a mission's: right shows the menu under it, the chat at the edge; left, a tap, a row bring it back", async () => {
+  await browser.viewport(414, 896);
+  const { element, router, close } = await open("/chats/a2");
+  const menu = () => element.querySelector(menuSel) ?? document.body;
+  const strip = () => element.querySelector("[data-swipe]") ?? document.body;
+  const shift = () => Math.round(strip().getBoundingClientRect().left);
+
+  await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Why is it slow");
+  expect(getComputedStyle(menu()).visibility).toBe("hidden");
+
+  // a swipe right: the chat rests at the right edge (56 px of it in sight), the menu under it
+  const text = element.querySelector("main header h1") ?? strip();
+  await sweep(text, 40, 300);
+  await expect.poll(() => strip().hasAttribute("data-menu")).toBe(true);
+  await expect.poll(shift).toBe(414 - 56);
+  await expect.poll(() => getComputedStyle(menu()).visibility).toBe("visible");
+
+  // a swipe left on the menu takes the chat back
+  await sweep(rowIn(element, "a1"), 300, 40);
+  await expect.poll(() => strip().hasAttribute("data-menu")).toBe(false);
+  await expect.poll(shift).toBe(0);
+  await expect.poll(() => getComputedStyle(menu()).visibility).toBe("hidden");
+
+  // open again; a tap on the chat at the edge brings it back and goes nowhere
+  await sweep(text, 40, 300);
+  await expect.poll(shift).toBe(414 - 56);
+  strip().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await expect.poll(shift).toBe(0);
+  expect(router.state.location.pathname).toBe("/chats/a2");
+
+  // open again; a tap on another chat's row goes to it, the chat sliding back over the menu
+  await sweep(text, 40, 300);
+  await expect.poll(shift).toBe(414 - 56);
+  await userEvent.click(rowIn(element, "a1"));
+  await expect.poll(() => router.state.location.pathname).toBe("/chats/a1");
+  await expect.poll(shift).toBe(0);
+  await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Fix the docs");
 
   await close();
 });
