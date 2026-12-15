@@ -31,21 +31,23 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
   const origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
   try {
     for (const d of [join(proj, "docs", "handoff"), join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
-    for (const s of ["far", "fail"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
-    // B's clone of the project, with origin/main
+    // the project here and B's clone of it, both of one origin whose main has the handoffs
     const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
     spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+    rmSync(proj, { recursive: true, force: true });
+    spawnSync("git", ["clone", "-q", origin, proj]);
+    mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+    for (const s of ["far", "fail"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
-    writeFileSync(join(bRepo, "README"), "b\n");
-    git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "one"); git(bRepo, "push", "-q", "origin", "HEAD:main"); git(bRepo, "fetch", "-q");
     const cfgFile = join(dir, "config.json");
-    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", projects: { gamma: bRepo } } } }));
+    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
     // the lead MCP runs here, with the tunnel to B on port 4567 there
     writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
     const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
     for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -85,6 +87,23 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(s3.out);
     expect(s3.code).not.toBe(0);
     expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
+
+    // retire when B answers but its lead is archived there already: nothing to archive, said, the retire ends well
+    const st1 = loadState(bState); for (const a of st1.agents) a.archivedAt = "2026-12-15T09:59:00Z"; st1.fail = {}; writeFileSync(bState, JSON.stringify(st1));
+    const r0 = await run("retire", "gamma/far");
+    said_all.push(r0.out);
+    expect(r0.code).toBe(0);
+    expect(r0.out).toContain("was not there to archive");
+    expect(tokens()).toEqual([]);
+
+    // the next start goes to B again, by the note, with the next gen
+    const s5 = await run("start", "gamma/far");
+    said_all.push(s5.out);
+    expect(s5.code).toBe(0);
+    const runs = loadState(bState).calls.filter((c) => c.op === "run");
+    expect(runs.length).toBe(2);
+    expect(runs[1]?.labels?.gen).toBe("2");
+    expect(loadState(bState).calls.filter((c) => c.op === "wt-create" && c.branch === "m-far").length).toBe(1);
 
     // retire with B offline: token back, the lead there not archived, said, a retire that did not finish
     const st2 = loadState(bState); st2.fail = { read: "connection closed", archive: "connection closed" }; writeFileSync(bState, JSON.stringify(st2));

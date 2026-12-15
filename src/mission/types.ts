@@ -87,6 +87,8 @@ export interface Host {
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan;
+  /** whether the host (its serverId) answers through the home daemon's host link now */
+  reachable?(serverId: string): Promise<boolean>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;

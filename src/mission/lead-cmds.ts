@@ -389,38 +389,49 @@ export const noHandoff = operation({
   },
 });
 
-/** The host a mission's lead works on, by its last "host: <name>" line in the mission note; "" or "here": this machine. */
+/** The host a mission's lead works on, by its last "host: <name>" line in the mission note ("" or "here": this machine),
+ *  and the gen of the lead that line started there (0: none said). */
 export const hostNote = operation({
   label: "lead.hostNote",
   depends: { text, lfile, hasData, readLedger },
-  run: (d, { input: m }: Operation.Ctx<Mission>): string => {
+  run: (d, { input: m }: Operation.Ctx<Mission>): { name: string; gen: number } => {
     const f = d.lfile.run({ input: m });
-    if (!d.hasData.run({ input: f })) return "";
+    if (!d.hasData.run({ input: f })) return { name: "", gen: 0 };
     const l = d.text.last(d.readLedger.run({ input: f }).filter((x) => x.stream === "-" && x.kind === "step" && /^host: \S/.test(d.text.S(x.text))));
-    const name = l ? (/^host: (\S+)/.exec(d.text.S(l.text))?.[1] ?? "") : "";
-    return name === "here" ? "" : name;
+    const s = l ? d.text.S(l.text) : "", name = /^host: (\S+)/.exec(s)?.[1] ?? "", gen = Number(/; gen (\d+)\)$/.exec(s)?.[1] ?? "0");
+    return { name: name === "here" ? "" : name, gen };
   },
 });
 
-/** The metadata of a mission's workspace on another host: the host (server/many-port.ts HOST_KEY) and the mission. Not
- *  the mission tag of a workspace here, so retire and the lookups of this machine leave it alone (its worktree there
- *  holds the lead's work); the next start on that host takes it again. */
+/** The metadata of a mission's workspace on another host: the host (the many port's HOST_KEY, server/many-port.ts, here
+ *  again as the core does not read server/) and the mission. Not the mission tag of a workspace here, so retire and the
+ *  lookups of this machine leave it alone (its worktree there holds the lead's work); the next start there takes it. */
 const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
+/** the harnesses that take a system prompt, and so the rules there and the MCP servers of a session (docs/research/embed.md) */
+const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
 
 /** start on another host (docs/research/hosts.md): the worktree of the project's clone there, made by that host's
  *  daemon through the host link, and the lead there with the mission tools over HTTP through the tunnel (its token in
- *  its session, never printed). A start that fails after the token is minted takes it back. */
+ *  its session, never printed). A start that fails after the token is minted takes it back, and the lead too when the
+ *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, rules, takeover, meta, mtag },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, takeover, mtag, git: worktreeGit },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
+    if (!TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "")) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
+    // the handoff the new lead reads is on origin/main, where its worktree there starts
+    const stale = await d.git.freshMain(m.dir);
+    if (stale !== "") throw new Die(stale);
+    if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `origin/main:docs/handoff/${m.s}.md`])) ?? "").trim() === "") throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
     let plan: HostLeadPlan;
     try { plan = h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
     catch (err) { throw new Die(err instanceof Error ? err.message : String(err)); }
+    let made = "";
+    const P = await d.paseo.get().open().catch((err: unknown) => { plan.revoke(); throw err; });
     try {
-      const P = await d.paseo.get().open(), branch = `m-${m.s}`;
+      const branch = `m-${m.s}`;
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
       let w = had?.id ?? "", dir = had?.dir ?? "";
       if (!had) {
@@ -432,26 +443,35 @@ export const hostStart = operation({
         await P.setWorkspaceTitle(w, `m: ${key}`);
       }
       h.err(`${had ? "Using" : "Made"} worktree ${dir} on host ${name}\n`);
-      const { gen, prev } = await d.nextGen.run({ input: m });
+      // the gen goes on from the leads before, here and on that host (its archived leads are not in this machine's records)
+      const g0 = await d.nextGen.run({ input: m }), gen = String(Math.max(Number(g0.gen), d.hostNote.run({ input: m }).gen + 1)), prev = g0.prev;
       const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
       if (prev !== "") labels.prev = prev.slice(0, 7);
       const rulesText = d.rules.run({ input: m }), prompt = d.takeover.run({ input: m });
-      const first = prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
+      // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
+      const catchUp = "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n";
+      const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt);
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { mission: plan.mcp } };
+      made = plan.agentId;
       let id = "";
       try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it
-        await P.archiveAgent(id).catch(() => "");
-        throw new Die(`the daemon of host ${name} gave the lead id ${id}, not ${plan.agentId}: its token would not fit, so it is archived`);
+        made = id;
+        throw new Die(`the daemon of host ${name} gave the lead id ${id}, not ${plan.agentId}: its token would not fit`);
       }
       await d.mtag.run({ input: { m, id, gen, prev, w } });
-      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host: ${name} (worktree ${dir} there)` } } });
+      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host: ${name} (worktree ${dir} there; gen ${gen})` } } });
       h.say(id);
       return 0;
     } catch (err) {
       plan.revoke();
+      // a lead the daemon there made (or may have made, when the run's answer was lost) goes too, as it has no tools
+      if (made !== "") {
+        const gone = await P.archiveAgent(made).then(() => true, () => false);
+        h.err(gone ? `mission: the lead ${made.slice(0, 7)} on host ${name} is archived, as the start did not finish\n` : `mission: the start did not finish; if host ${name} made the lead ${made.slice(0, 7)}, archive it there (its token is taken back)\n`);
+      }
       throw err;
     }
   },
@@ -465,8 +485,8 @@ export const cmdStart = operation({
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
-    if (given === "" || rest.some((x, i) => i !== at && i !== at + 1)) throw new Die("start takes <project/slug> [--host <name>|here]");
-    const onHost = given === null ? d.hostNote.run({ input: m }) : given === "here" ? "" : given;
+    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
+    const onHost = given === null ? d.hostNote.run({ input: m }).name : given === "here" ? "" : given;
     const free0 = onHost !== "" ? await d.lock.run({ input: m }) : null;
     if (free0) {
       try {
@@ -708,8 +728,10 @@ export const cmdRetire = operation({
     const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
-    // a lead on a host that did not answer: not archived; say so, and how, and end as a retire that did not finish
-    if (far !== null && !ids.includes(far.agentId)) throw new Die(`the lead on host ${far.name} (${far.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Archive it on ${far.name} when the host is back, from the Paseo app (Settings > Hosts lists it).`);
+    // a lead on a host that did not answer: not archived; say so, and how, and end as a retire that did not finish. One
+    // that host does not have (archived there already): nothing to archive
+    if (far !== null && !ids.includes(far.agentId) && (await h.reachable?.(far.serverId).catch(() => false))) h.say(`the lead on host ${far.name} (${far.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`);
+    else if (far !== null && !ids.includes(far.agentId)) throw new Die(`the lead on host ${far.name} (${far.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Archive it on ${far.name} when the host is back, from the Paseo app (Settings > Hosts lists it).`);
   },
 });
 

@@ -2,6 +2,8 @@
 // per lead through the ssh tunnel; the human clones each repo once per host). What mission start needs for it: the
 // host's serverId and its clone of the project (the config file), the tunnel's port there (the running lead MCP's state
 // file), and a token for the new lead. The lead's session has the mission tools as an HTTP MCP server at that port.
+import { readFileSync } from "node:fs";
+
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/types.ts";
 import { hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
@@ -24,6 +26,9 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   if (!repo) throw new Error(`host ${o.host} has no clone of ${o.project} in the config: clone it there once, then add hosts.${o.host}.projects.${o.project} = "<its path there>"`);
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the lead MCP does not run here: start it (mission lead-mcp), then start the lead again");
+  // the lead's url holds the port: a tunnel that came back on another port would leave it without its tools
+  if (!h.port) throw new Error(`host ${o.host} needs a fixed tunnel port for its leads: add hosts.${o.host}.port (a free port there, such as 47100), restart mission lead-mcp, then start the lead again`);
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(o.host)) throw new Error(`a host name is letters, digits, . _ - (not ${o.host})`);
   const port = st.hosts[o.host]?.remotePort ?? 0;
   if (port === 0) throw new Error(`the tunnel to ${o.host} is down (the lead MCP is trying again): check ssh ${h.ssh}, then start the lead again`);
   const agentId = o.agentId ?? crypto.randomUUID();
@@ -45,7 +50,7 @@ export function hostsWithLeads(ledgerDir: string): string[] {
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   return {
     ...base,
@@ -55,20 +60,46 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string): Ho
     },
     revokeLeads: (mission) => store().revoke((x) => x.mission === mission),
     hostLead: (o) => hostLead({ ledgerDir, configFile, ...o }),
+    ...(reach ? { reachable: reach } : {}),
   };
 }
 
-/** The hosts a command's Paseo port takes beside the home (server/many-port.ts): those with a lead now, and with all of
- *  the config's when the command (argv) starts a lead (start, new: it may go to one). Each a lenient member, by a link of its
- *  own; a host whose link does not open is left out and named. */
+/** The host of a mission, by the last "host: <name>" line of its ledger's note ("" for none or here). */
+function hostOfLedger(ledgerDir: string, key: string): string {
+  let name = "";
+  try {
+    for (const raw of readFileSync(`${ledgerDir}/${key}.jsonl`, "utf8").split("\n")) {
+      if (!raw.includes('"host: ')) continue;
+      const l: unknown = JSON.parse(raw);
+      const text = l !== null && typeof l === "object" && "stream" in l && l.stream === "-" && "kind" in l && l.kind === "step" && "text" in l && typeof l.text === "string" ? l.text : "";
+      const m = /^host: (\S+)/.exec(text);
+      if (m) name = m[1] === "here" ? "" : m[1] ?? "";
+    }
+  } catch { /* no ledger */ }
+  return name;
+}
+
+/** How long a host's link may take to open before the command goes on without it. */
+const LINK_MS = 8000;
+
+/** The hosts a command's Paseo port takes beside the home (server/many-port.ts): those with a lead now (a token), and the
+ *  one a start goes to (--host <name>, else the mission's host note). Each a lenient member, by a link of its own; a host
+ *  whose link does not open in time is left out and named. A command with none of these opens no route. */
 export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
   const conf = hostsOf(o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
-  if (o.argv[0] === "start" || o.argv[0] === "new") for (const h of conf) want.add(h.serverId);
+  if (o.argv[0] === "start" && o.argv[1]) {
+    const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
+    const h = conf.find((x) => x.name === named && named !== "here");
+    if (h) want.add(h.serverId);
+  }
   const members: Member[] = [], offline: string[] = [], closers: (() => Promise<void>)[] = [];
   await Promise.all([...want].map(async (sid) => {
     const name = conf.find((h) => h.serverId === sid)?.name ?? sid.slice(0, 12);
+    const link = hostLink({ ...cfg, socket: "" }, sid, env);
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), LINK_MS); });
     try {
-      const l = await hostLink({ ...cfg, socket: "" }, sid, env);
+      const l = await Promise.race([link, late]);
+      if (l === null) { offline.push(name); void link.then((x) => x.close(), () => {}); return; }
       members.push({ name: `host ${name}`, port: l.port, strict: false, serverId: sid });
       closers.push(l.close);
     } catch { offline.push(name); }

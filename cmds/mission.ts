@@ -183,7 +183,7 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(routedChecks(b, async (m) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m), (sid) => hostLink({ ...cfg, socket: "" }, sid, env)), cfg.ledgerDir, cfg.configFile ?? ""),
+    factory: ({ b }) => hostLeads(routedChecks(b, async (m) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((l) => l.mission === m), (sid) => hostLink({ ...cfg, socket: "" }, sid, env)), cfg.ledgerDir, cfg.configFile ?? "", (sid) => hostLink({ ...cfg, socket: "" }, sid, env).then(async (l) => { await l.close(); return true; }, () => false)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
