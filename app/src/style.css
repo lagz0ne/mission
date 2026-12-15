@@ -191,9 +191,13 @@ body:has([data-moved]) [data-under] {
   visibility: visible;
 }
 /* The menu opened from the brief (the bar's button, swipe.ts open): the chat aside would lie over the menu, so it waits
-   in the strip at the right edge as from the chat; shut, it slides aside again (sweep runs 21-23, brief-commits). */
+   in the strip at the right edge as from the chat; shut, it slides aside again (sweep runs 21-23, brief-commits).
+   No transition here: the pane's own 200 ms one also moves translate, so the opaque chat would sweep across the brief
+   and the menu as it went in; it snaps into the strip and moves with the strip's own slide. data-menu is set only by
+   the menu's moves (swipe.ts open, fold, drop), so the brief's own open and shut keep the pane's slide. */
 [data-swipe][data-menu] [data-chat-pane] {
   translate: none;
+  transition: none;
 }
 
 /* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
