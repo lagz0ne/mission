@@ -90,7 +90,8 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   const { leg, text, more } = mission.focus;
   return (
     <>
-      <span className={cn("flex min-w-0 items-baseline gap-2", quiet && "text-muted-foreground")}>
+      {/* a line's height with no line said, so every row is one height */}
+      <span className={cn("flex min-h-5 min-w-0 items-baseline gap-2", quiet && "text-muted-foreground")}>
         <span className="max-w-[35%] shrink-0 truncate font-mono text-xs text-muted-foreground">
           {leg}
         </span>
@@ -218,7 +219,9 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
       className={cn(
         // held, the line's own menu opens (row-menu.tsx): not the phone's menu for a link, nor a selection
         "[-webkit-touch-callout:none] select-none",
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm [contain-intrinsic-size:auto_3.75rem] [content-visibility:auto] hover:bg-muted/60",
+        // drawn only near the view; until then it holds its content's height (two lines of 1.25rem, 0.25rem between),
+        // not the row's: its padding comes on top
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm [contain-intrinsic-size:auto_2.75rem] [content-visibility:auto] hover:bg-muted/60",
         // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
         "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
