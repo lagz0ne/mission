@@ -10,13 +10,16 @@ export type Book = {
   runs: { label: string; at: number }[];
 };
 
-/** The book, made at the first write. */
+/** The book, made at the start, so no first write lands inside a resource's read (WriteInRead). */
 export const book = data<Book | null>({ label: "inspect.book", initial: null });
 
 /** How many runs the book keeps. */
 const kept = 60;
 
-const meta = { role: "state", explain: "What the tab's cells hold and what ran, for an inspection" } as const;
+const meta = {
+  role: "state",
+  explain: "What the tab's cells hold and what ran, for an inspection",
+} as const;
 
 /** Keeps the book in the tab: install it first, so it sees the writes of the start. */
 export const inspectBook = capsule({
@@ -24,6 +27,11 @@ export const inspectBook = capsule({
   exports: { book },
   governance: true,
   hooks: {
+    async start(event) {
+      const cell = event.load(book, meta);
+      if (cell.get() === null) cell.set({ cells: new Map(), runs: [] });
+      await event.next();
+    },
     write(event) {
       event.next();
       if (isEventFor(event, book)) return;
@@ -31,7 +39,8 @@ export const inspectBook = capsule({
       const cell = event.load(book, meta);
       const now: Book = cell.get() ?? { cells: new Map(), runs: [] };
       if (now.cells.size === 0 && now.runs.length === 0) cell.set(now);
-      if (!now.cells.has(event.target.label)) now.cells.set(event.target.label, event.load(event.target, meta));
+      const label = event.target.label;
+      if (!now.cells.has(label)) now.cells.set(label, event.load(event.target, meta));
     },
     run(event) {
       // an inspection's own runs are not the tab's work
