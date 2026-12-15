@@ -83,7 +83,7 @@ export function WorkspacesScreen() {
                     />
                     <div className="min-w-0 flex-1">
                       <SpaceName space={one} />
-                      <SpaceFacts space={one} />
+                      <SpaceFacts space={one} line />
                     </div>
                     <FilesLink space={one} />
                     <TerminalsLink space={one} />
@@ -203,19 +203,23 @@ function SpaceName({ space }: { space: Workspace }) {
   );
 }
 
-/** Its branch, its lines added and removed, whether it has changes, its labels. */
-function SpaceFacts({ space }: { space: Workspace }) {
+/**
+ * Its branch, its lines added and removed, whether it has changes, its labels. `line`: on one line of one height,
+ * empty or full (a list's row holds that height before it draws): the branch shortens, what does not fit is cut.
+ */
+function SpaceFacts({ space, line = false }: { space: Workspace; line?: boolean }) {
   const changed = space.additions + space.deletions > 0;
+  const flow = line ? "min-h-4 overflow-hidden" : "flex-wrap gap-y-1";
   return (
-    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-      {space.branch ? <span className="truncate font-mono">{space.branch}</span> : null}
+    <p className={`flex items-center gap-x-2.5 text-xs text-muted-foreground ${flow}`}>
+      {space.branch ? <span className="min-w-0 truncate font-mono">{space.branch}</span> : null}
       {changed ? (
-        <span className="tabular-nums">
+        <span className="shrink-0 tabular-nums">
           <span className="text-leg-done">+{space.additions}</span>{" "}
           <span className="text-signal">−{space.deletions}</span>
         </span>
       ) : null}
-      {space.dirty && !changed ? <span>changes</span> : null}
+      {space.dirty && !changed ? <span className="shrink-0">changes</span> : null}
       {space.labels.map((name) => (
         <Chip key={name} name={name} />
       ))}
@@ -227,7 +231,7 @@ function SpaceFacts({ space }: { space: Workspace }) {
 function Chip({ name }: { name: string }) {
   const color = useData(bridge.live.labels.where({ name }))[0]?.color ?? "";
   return (
-    <span data-label={name} className="inline-flex items-center gap-1 text-foreground">
+    <span data-label={name} className="inline-flex shrink-0 items-center gap-1 text-foreground">
       <span className={`size-1.5 rounded-full ${swatch[color] ?? "bg-muted-foreground"}`} />
       {name}
     </span>
