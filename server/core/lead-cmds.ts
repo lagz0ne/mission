@@ -1,11 +1,11 @@
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
-import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
@@ -120,6 +120,11 @@ const worktreeStatus = (home: string, m: Mission): string => {
   const st = gitOut(m.wt, ["status", "--porcelain"], 10_000);
   const [behind, ahead] = lr.length === 2 ? lr : ["?", "?"], at = home !== "" && m.wt.startsWith(home + "/") ? "~" + m.wt.slice(home.length) : m.wt;
   return `        worktree ${at} on ${m.br || "?"} · ${ahead} ahead, ${behind} behind origin/main · ${st === null ? "?" : nonEmpty(st).length} uncommitted`;
+};
+/** A git repo of its own at dir, not a folder inside a larger one, with origin/main: a mission there may get a worktree. */
+const ownRepo = (dir: string): boolean => {
+  const top = (gitOut(dir, ["rev-parse", "--show-toplevel"]) ?? "").trim(), real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+  return top !== "" && real(top) === real(dir) && gitOut(dir, ["rev-parse", "--verify", "--quiet", "origin/main"]) !== null;
 };
 /** The worktrees git knows of a repo, with their branch; not the repo's own folder (git lists it first). */
 const gitWorktrees = (repo: string): { dir: string; branch: string }[] =>
@@ -251,7 +256,9 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
  *  cannot change its folder); the ledger notes the worktree as made, not as the mission's, so nothing moves under it.
  *  The next start takes the worktree on m-<slug> with the workspace Paseo made for it, as after a start that stopped. */
 export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
-  const m = split(c, a[0]), key = `${m.p}/${m.s}`, w = c.cfg.worktrees?.[m.p], branch0 = `m-${m.s}`;
+  const m = split(c, a[0]), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+  // any git project of its own may have one now (new-new); the config gives its setup
+  const w = c.cfg.worktrees?.[m.p] ?? (m.s !== "reporter" && ownRepo(m.dir) ? { setup: "" } : undefined);
   if (!w || m.s === "reporter") die(`${m.p} has no worktrees in the config`);
   if (m.wt) die(`${key} works in its worktree already: ${m.wt}`);
   if (!existsSync(lfile(c, m)) && !existsSync(`${m.dir}/docs/handoff/${m.s}.md`)) die(`no mission ${key}: it has no ledger and no handoff`);
@@ -282,24 +289,37 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     return 0;
   } finally { await free(); }
 }
-/** new <project/slug> "<goal>" [--main]: a mission with no handoff file yet. It works in a worktree of its own in any
+/** What a long run's lead reads first, before the page (new-new). */
+const LONG_WORDS = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
+/** new <project/slug> "<goal>" [--main] [--long]: a mission with no handoff file yet. It works in a worktree of its own in any
  *  git project with origin/main (the setup from the config, or none), unless --main or the config sets the project to
- *  false: then in the project folder, and the ledger says so, so a later start keeps it there (new-new). */
+ *  false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it goes
+ *  on round after round; the ledger says so, and its lead's first words ask for its rounds, not Done when. A mission
+ *  that has a ledger (a lead before) stays where it is: as its ledger says, or as the config says for one from before
+ *  new-new (new-new). */
 export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
   let m = split(c, a[0]);
-  const rest = a.slice(1).filter((x) => x !== "--main"), main = rest.length !== a.length - 1;
+  const flags: string[] = a.slice(1).filter((x) => x === "--main" || x === "--long"), rest = a.slice(1).filter((x) => !flags.includes(x));
+  const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
   const free = await lock(c, m);
   try {
     const P = await c.paseo();
     if (await taken(c, P, m)) return 1;
+    if (odd !== undefined) die(`unknown flag: ${odd} (new takes --main and --long)`);
     if (!rest[0]) die("give the goal");
-    const w = c.cfg.worktrees?.[m.p] ?? null;
-    const git = m.s !== "reporter" && !m.wt && gitOut(m.dir, ["rev-parse", "--verify", "--quiet", "origin/main"]) !== null;
-    if (main || (c.cfg.mainOnly ?? []).includes(m.p)) {
-      if ((w || git) && !m.wt) { append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: "checkout: main" }); c.e(`Works in the main checkout: ${m.dir}`); }
-    } else if (w || git) m = await worktree(c, P, m, w ?? { setup: "" });
+    const w = c.cfg.worktrees?.[m.p] ?? null, at = existsSync(lfile(c, m)) ? checkoutOf(c, m) : null;
+    if (at === "worktree" && main) die(`${m.p}/${m.s} works in a worktree, its ledger says; --main does not move it`);
+    // folder: the project folder with no line, as before; main: the project folder, and the ledger says so
+    const can = w !== null || (at === null && ownRepo(m.dir));
+    const where = m.s === "reporter" || m.wt || at === "main" ? "folder" : at === "worktree" ? "worktree"
+      : !can ? "folder" : main || (c.cfg.mainOnly ?? []).includes(m.p) ? "main" : "worktree";
+    if (where === "main") { append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: "checkout: main" }); c.e(`Works in the main checkout: ${m.dir}`); }
+    if (where === "worktree") m = await worktree(c, P, m, at === "worktree" ? undefined : (w ?? { setup: "" }));
+    let led = "";
+    try { led = readFileSync(lfile(c, m), "utf8"); } catch { /* none yet */ }
+    if (long && !led.includes('"text":"run: long"')) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: "run: long" });
     await spawn(c, P, m, "1", "", `${m.s}: ${rest[0]}.
-Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
+${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
 ${rules(m)}`);
     return 0;
   } finally { await free(); }

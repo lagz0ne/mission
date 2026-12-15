@@ -564,6 +564,25 @@ describe("worktrees: a squash ship counts as landed (MT2, Fable 12-11)", () => {
   }
 });
 
+describe("a long run's road (new-new)", () => {
+  test("the binary: the bar counts the round it is on, and the road ends in its rounds", async () => {
+    world(false);
+    const env = { MISSION_CONFIG: join(ROOT, "config.json") }, run = (argv: string[]) => runApp({ argv, env }, NOW);
+    mkdirSync(join(ROOT, "ledgers", "gamma"), { recursive: true });
+    writeFileSync(LEDGER, JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "human", stream: "-", kind: "step", text: "run: long" }) + "\n");
+    for (const argv of [["r1", "done", "round 1"], ["a", "done", "one", "--under", "r1"], ["r2", "now", "round 2"], ["b", "done", "two", "--under", "r2"], ["c", "now", "three", "--under", "r2"], ["d", "next", "four", "--under", "r2"]])
+      expect((await run(["leg", K, ...argv])).code).toBe(0);
+    const road = (await run(["road", K])).stdout;
+    expect(road).toContain("█░░  r2: 1 of 3 legs done");
+    expect(road).toContain("◎  rounds Long run: round after round, in the mission page");
+    // a road that is not a long run is as before
+    writeFileSync(LEDGER, readFileSync(LEDGER, "utf8").split("\n").filter((l) => !l.includes("run: long")).join("\n"));
+    const plain = (await run(["road", K])).stdout;
+    expect(plain).toContain("3 of 6 legs done");
+    expect(plain).toContain("◎  end");
+  });
+});
+
 describe("new: a worktree by default, or the main checkout (new-new)", () => {
   /** The world's config with gamma's worktrees as given; undefined: none. */
   const cfgWith = (worktrees?: unknown): Record<string, string> => {
@@ -629,6 +648,71 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       const s = await run(env, ["start", K]);
       expect(s.code).toBe(0);
       expect(s.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/main`);
+    });
+
+    test(`${name}: new on a parked mission stays where its ledger, or the config before new-new, put it`, async () => {
+      world(false);
+      const env = cfgWith();
+      // a mission from before: a ledger with neither line, in a git project not in the config
+      mkdirSync(join(ROOT, "ledgers", "gamma"), { recursive: true });
+      writeFileSync(LEDGER, JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "human", stream: "-", kind: "step", text: "old" }) + "\n");
+      const r = await run(env, ["new", K, "a goal"]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).not.toContain("Made worktree");
+      expect(readFileSync(LEDGER, "utf8")).not.toContain("checkout: main");
+      expect(lead().cwd).toBe(G);
+    });
+
+    test(`${name}: new --main on a mission whose ledger says worktree is refused; a ledger that says main stays there`, async () => {
+      world(false);
+      const env = cfgWith();
+      mkdirSync(join(ROOT, "ledgers", "gamma"), { recursive: true });
+      writeFileSync(LEDGER, JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "human", stream: "-", kind: "step", text: `worktree gone: ${WT}` }) + "\n");
+      const no = await run(env, ["new", K, "--main", "a goal"]);
+      expect(no.code).toBe(1);
+      expect(no.stderr).toContain(`${K} works in a worktree, its ledger says; --main does not move it`);
+      writeFileSync(LEDGER, JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "human", stream: "-", kind: "step", text: "checkout: main" }) + "\n");
+      const r = await run(env, ["new", K, "a goal"]);
+      expect(r.code).toBe(0);
+      expect(existsSync(WT)).toBe(false);
+      expect(lead().cwd).toBe(G);
+    });
+
+    test(`${name}: a project folder inside a larger repo gets no worktree; an unknown flag is refused`, async () => {
+      world(false);
+      const sub = join(G, "sub");
+      mkdirSync(join(sub, "docs", "handoff"), { recursive: true });
+      const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8")), f = join(ROOT, "config-sub.json");
+      writeFileSync(f, JSON.stringify({ ...cfg, projects: { ...cfg.projects, delta: sub } }));
+      const env = { MISSION_CONFIG: f };
+      const odd = await run(env, ["new", "delta/inner", "--lnog", "a goal"]);
+      expect(odd.code).toBe(1);
+      expect(odd.stderr).toContain("unknown flag: --lnog (new takes --main and --long)");
+      const r = await run(env, ["new", "delta/inner", "a goal"]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).not.toContain("Made worktree");
+      expect(JSON.parse(readFileSync(STATE, "utf8")).agents.find((a: any) => a.labels?.mission === "inner").cwd).toBe(sub);
+    });
+
+    test(`${name}: mission worktree moves a main mission of a git project not in the config`, async () => {
+      world(false);
+      const env = cfgWith();
+      expect((await run(env, ["new", K, "--main", "a goal"])).code).toBe(0);
+      const r = await run(env, ["worktree", K]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(`Made worktree ${WT} on m-wtm`);
+    });
+
+    test(`${name}: new --long says so in the ledger, once, and the road ends in its rounds`, async () => {
+      world(false);
+      const env = cfgWith();
+      const r = await run(env, ["new", K, "--long", "kill bugs, round after round"]);
+      expect(r.code).toBe(0);
+      expect(readFileSync(LEDGER, "utf8").split("\n").filter((l) => l.includes('"text":"run: long"')).length).toBe(1);
+      expect((await run(env, ["leg", K, "r1", "now", "round 1"])).code).toBe(0);
+      const road = await run(env, ["road", K]);
+      expect(road.stdout).toContain("  ◎  rounds Long run: round after round, in the mission page");
+      expect(road.stdout).not.toContain("Done when");
     });
   }
 });

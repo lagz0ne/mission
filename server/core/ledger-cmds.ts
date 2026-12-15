@@ -249,7 +249,9 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
     }
     for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(txt(x.last), 40), 41)} [${ptag(x)}]`);
   }
-  out.push(`  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);
+  // a long run (new-new): its ledger says "run: long"; its road ends in its rounds, not in Done when
+  const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
+  out.push(long ? `  ◎  ${pad("rounds", w)} Long run: round after round, in ${missionPage(m)}` : `  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);
   if (R.some(done)) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
   const lost = O.filter((x) => home(x) === "").map((x) => x.stream);
   if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);

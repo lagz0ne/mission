@@ -409,12 +409,18 @@ export const roadLines = operation({
     const homes = new Map(O.map((x) => [x.stream, d.homeOf.run({ input: { x, R, cur } })]));
     const pv = new Set(R.filter((l) => l.state === "done" && d.proven.run({ input: { st, leg: l.leg } })).map((l) => l.leg));
     const hw = new Set(R.filter((l) => l.state === "done" && !pv.has(l.leg) && d.humanWord.run({ input: l })).map((l) => l.leg));
-    const done = R.filter((l) => l.state === "done"), n = R.length;
+    const done = R.filter((l) => l.state === "done");
     const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
     // depth (12-14): the leg each leg is under on this road (a leg on the trunk, as in legs), and the legs under each
     const par = new Map(R.filter((g) => g.under != null && R.some((p) => p.leg === g.under && (p.under == null || !R.some((q) => q.leg === p.under)))).map((g) => [g.leg, t.S(g.under)]));
     const kids = new Map<string, Leg[]>();
     for (const g of R) { const p = par.get(g.leg); if (p !== undefined) kids.set(p, [...(kids.get(p) ?? []), g]); }
+    // a long run (new-new): its ledger says "run: long". Its bar counts the round it is on (the last leg with legs under
+    // it that is not done, else the last such leg), not legs of all time; its road ends in its rounds, not Done when
+    const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
+    const rounds = long ? R.filter((g) => (kids.get(g.leg) ?? []).length > 0) : [];
+    const round = rounds.filter((g) => g.state !== "done").pop() ?? rounds[rounds.length - 1];
+    const bar = round ? (kids.get(round.leg) ?? []) : R, bd = bar.filter((l) => l.state === "done").length, inBar = (x: string): boolean => bar.some((l) => l.leg === x);
     const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg) + (par.has(l.leg) ? 2 : 0)))), ind = " ".repeat(6 + w), indK = "  │" + " ".repeat(3 + w);
     const busy = [...homes.values()];
     const old = t.sortBy(done.filter((l) => !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
@@ -434,7 +440,8 @@ export const roadLines = operation({
     const mp = hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
       `${ps} · road · ${t.mdhm(clock.currentTimeMillis())} UTC`,
-      `${t.rep("█", done.length)}${t.rep("░", n - done.length)}  ${done.length} of ${n} legs done · ${pv.size} proven by a run` + (hw.size > 0 ? ` · ${hw.size} your word` : "")
+      `${t.rep("█", bd)}${t.rep("░", bar.length - bd)}  ${round ? `${round.leg}: ` : ""}${bd} of ${bar.length} legs done · ${[...pv].filter(inBar).length} proven by a run`
+        + ([...hw].filter(inBar).length > 0 ? ` · ${[...hw].filter(inBar).length} your word` : "")
         + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
         + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
       "",
@@ -477,7 +484,7 @@ export const roadLines = operation({
       const sib = up === undefined ? [] : (kids.get(up) ?? []).filter((k) => !hide.includes(k.leg));
       if (sib.length > 0 && sib[sib.length - 1]?.leg === g.leg) out.push("  ├─╯");
     }
-    out.push(`  ◎  ${t.pad("end", w)} Done when, in ${mp}`);
+    out.push(long ? `  ◎  ${t.pad("rounds", w)} Long run: round after round, in ${mp}` : `  ◎  ${t.pad("end", w)} Done when, in ${mp}`);
     if (done.length > 0) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
     const lost = O.filter((x) => homes.get(x.stream) === "").map((x) => x.stream);
     if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
