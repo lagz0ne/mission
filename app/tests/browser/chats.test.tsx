@@ -945,7 +945,7 @@ test("wide, a handle on a pane's edge resizes it: arrows step it, a double click
   await menu.close();
 });
 
-test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the next mission, ? every key; none while typing; a tooltip names an icon and its key", async () => {
+test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the next mission, ? every key; while typing, only the ones with Ctrl; a tooltip names an icon and its key", async () => {
   localStorage.removeItem(menuKey);
   localStorage.removeItem(briefKey);
   await browser.viewport(1440, 900);
@@ -971,11 +971,15 @@ test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the
   await press(".", { ctrlKey: true });
   await expect.poll(() => element.querySelector("[data-brief-strip]")).toBeNull();
 
-  // typing, a key is the text's: nothing folds
+  // typing, a key with Ctrl still runs: the missions open, and fold again; one without it is the text's
   const box = element.querySelector("textarea");
   if (!box) throw new Error("no box");
   await press("b", { ctrlKey: true }, box);
-  expect(shows("[aria-label='Missions menu']")).toBe(false);
+  await expect.poll(() => shows("[aria-label='Missions menu']")).toBe(true);
+  await press("b", { ctrlKey: true }, box);
+  await expect.poll(() => shows("[aria-label='Missions menu']")).toBe(false);
+  await press("?", { shiftKey: true }, box);
+  expect(document.querySelector("[role='dialog'][aria-label='Keys']")).toBeNull();
 
   // Alt+Down and Alt+Up: the next mission in the menu's order (its groups, each mission at its place), and back; at
   // the top, Up stays

@@ -20,8 +20,11 @@ import {
 
 // The desktop's keys (the human, 12-14: "shortcuts needed"), written once: what runs them (Keys), what the tooltips
 // and the palette show, and the sheet of every key (?) all read this table. As VS Code, Linear and Slack have them:
-// the command menu, the sidebar on B, the next item on Alt and an arrow, a sheet on ?. A key in a text field is the
-// text's: none of these runs while typing (⌘K is the palette's own, src/shell/index.ts; ⌘F the chat's).
+// the command menu, the sidebar on B, the next item on Alt and an arrow, a sheet on ?. While typing, a key
+// with ⌘ (Ctrl) still runs: it types nothing, and VS Code's, Slack's and Linear's run from a text field
+// too (the human, 12-15: "in the main chat box ... ctrl - B, I expect it to work"). A key without it (c,
+// ?, Esc, Alt and an arrow) is the text's there: it types or moves the caret. ⌘K is the palette's own,
+// src/shell/index.ts; ⌘F the chat's.
 
 /** Every key: what it is called, and its keys ("mod" is ⌘ on a Mac, Ctrl elsewhere). */
 export const keymap = {
@@ -129,7 +132,12 @@ function Keys() {
             const typing =
               event.target instanceof Element &&
               event.target.closest("input, textarea, select, [contenteditable='true']");
-            const name = typing ? undefined : all.names.find((one) => actions[one] && all.is(event, one));
+            // while typing, only a key with ⌘ (Ctrl): is() matches one only when ⌘ is held
+            const chord = event.metaKey || event.ctrlKey;
+            const name =
+              typing && !chord
+                ? undefined
+                : all.names.find((one) => actions[one] && all.is(event, one));
             if (!name) return;
 
             event.preventDefault();
