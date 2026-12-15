@@ -1350,21 +1350,43 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return { server: (await shownHost.getAttribute("data-host-page")) ?? "", heads, some };
   };
 
-  await step("host-page", async () => {
+  /** Every host Settings lists, by its status ("3 hosts: 2 online, 1 offline"); "" for none. An offline one has no Open. */
+  const listHosts = async () => {
+    const rows = page.locator("[data-host]");
+    await rows
+      .first()
+      .waitFor({ state: "attached", timeout: 10000 })
+      .catch(() => undefined);
+    const states = await rows.evaluateAll((all) =>
+      all.map(
+        (one) => one.querySelector("[data-host-status]")?.getAttribute("data-host-status") ?? "?",
+      ),
+    );
+    const tally = [...new Set(states)]
+      .map((state) => states.filter((one) => one === state).length + " " + state)
+      .join(", ");
+    return states.length ? states.length + " hosts: " + tally : "";
+  };
+
+  /** To Settings as the human goes: its link when one shows, else its address. */
+  const toSettings = async () => {
     const settings = await shown(page, "a[href='/settings']");
     if (settings) await settings.click();
     else await page.goto(app + "/settings", { waitUntil: "load", timeout: 30000 });
     await page.waitForURL((url) => url.pathname === "/settings", { timeout: 10000 });
+  };
+
+  await step("host-page", async () => {
+    await toSettings();
+
+    const listed = await listHosts();
+    if (!listed) return "skipped: Settings lists no host";
 
     const open = page.locator("a[aria-label^='Open '][href^='/hosts/']");
-    await open
-      .first()
-      .waitFor({ state: "attached", timeout: 10000 })
-      .catch(() => undefined);
     const hosts = await open.count();
-    if (!hosts) return "skipped: Settings lists no host";
+    if (!hosts) return listed + "; none to open";
 
-    // each host in turn, until one lists a workspace or an agent; Settings again between them
+    // each host that opens in turn, until one lists a workspace or an agent; Settings again between them
     const seen: string[] = [];
     for (let at = 0; at < hosts && !host; at++) {
       // the host's status, from its own row in Settings
@@ -1382,7 +1404,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       else if (at < hosts - 1) await page.goBack();
     }
 
-    return hosts + " hosts; " + seen.join("; ");
+    return listed + "; " + seen.join("; ");
   });
 
   await step("host-chat", async () => {
