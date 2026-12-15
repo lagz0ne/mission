@@ -112,8 +112,9 @@ export function SubagentList({ agent }: { agent: string }) {
 
                   // a card shut to its one line opens, so its Open can take the keys
                   card.setAttribute("open", "");
-                  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-                  card.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+                  // a jump, as Find's is: a smooth scroll passes rows never drawn, which grow as it goes, and lands far off
+                  // (b-jump-shift)
+                  card.scrollIntoView({ block: "center" });
                   // the keys go on from the card; the scroll is done already
                   card.querySelector("button")?.focus({ preventScroll: true });
                   // one light per card: a tap again starts it again (its timer is the card's own animation)

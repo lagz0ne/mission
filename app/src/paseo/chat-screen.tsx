@@ -182,8 +182,9 @@ const reading = resource({
       scroller: HTMLElement | null;
       lines: { line: Element; top: number }[];
       own: number;
+      at: number;
       frame: number;
-    } = { scroller: null, lines: [], own: Number.NaN, frame: 0 };
+    } = { scroller: null, lines: [], own: Number.NaN, at: Number.NaN, frame: 0 };
     const self = {
       // a line's place from the top of the held scroller
       place: (line: Element) =>
@@ -233,6 +234,7 @@ const reading = resource({
         const line = self.pick();
         const near = line ? [line, line.previousElementSibling, line.nextElementSibling] : [];
         held.lines = near.flatMap((one) => (one ? [{ line: one, top: self.place(one) }] : []));
+        held.at = scroller.scrollTop;
       },
 
       soon: () => {
@@ -249,15 +251,17 @@ const reading = resource({
         cancelAnimationFrame(held.frame);
         held.frame = 0;
         held.lines = [{ line, top: self.place(line) }];
+        held.at = scroller.scrollTop;
       },
 
-      // the list grew: the first held line still in the page goes back to its place; the scroller resized, or no held
-      // line is left: the places are taken again
+      // the list grew: the first held line still in the page goes back to its place; the scroller resized, no held line
+      // is left, or the view moved since the places were taken (a jump: Find, a link to a line; b-jump-shift): the places
+      // are taken again, so a jump is never scrolled back to where the reader was
       keep: (changed: ResizeObserverEntry[]) => {
         const scroller = held.scroller;
         const grew = changed.some((one) => one.target !== scroller);
         const kept = held.lines.find((one) => one.line.isConnected);
-        if (!scroller || !grew || !kept) {
+        if (!scroller || !grew || !kept || scroller.scrollTop !== held.at) {
           cancelAnimationFrame(held.frame);
           held.own = Number.NaN;
           self.mark();
@@ -269,6 +273,7 @@ const reading = resource({
 
         scroller.scrollTop += moved;
         held.own = scroller.scrollTop;
+        held.at = scroller.scrollTop;
       },
 
       hold: (scroller: HTMLDivElement | null) => {
