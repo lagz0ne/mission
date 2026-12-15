@@ -682,7 +682,8 @@ export function Worktree({
         ) : null}
         {busy ? <Spinner /> : null}
         <span className="text-xs text-muted-foreground">
-          {worktreeHints[state].replace("{branch}", branch)}
+          {/* A function, not a string: replace reads $' $` $& in a string as patterns, and a branch may hold them. */}
+          {worktreeHints[state].replace("{branch}", () => branch)}
         </span>
       </div>
       {life.data ? <Said ran={life.data} /> : null}
