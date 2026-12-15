@@ -104,6 +104,9 @@ const reads = new Set([
   // Settings' profiles (profiles.server.ts): the daemon's getProvidersSnapshot and getDaemonConfig, and per profile
   // `claude auth status --json` or `codex login status`; each only says, none signs in or out or writes
   "profiles.read",
+  // the socket's ping (src/shell/wake.ts): the server answers "pong" and does nothing else; dropped, the tab resets
+  // its socket every 20 s, which is not what a human's tab sees
+  "link.ping",
 ]);
 
 /** What "daemon.observe" may watch: the daemon's lists and events, never a plugin's own calls (observePluginRpc). */
