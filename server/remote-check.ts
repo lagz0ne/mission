@@ -34,7 +34,7 @@ export type Terminals = Pick<PaseoPort, "agents" | "openTerminal" | "followTermi
 /** Runs one check in a terminal of the lead (agentId) on the host P reaches; host: its name, for the lines. As a check at
  *  home: the same timeout, rc 124 a timeout. notRun: the check did not run, or its end was not seen (no lead there, the
  *  terminal went first). */
-export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: string; seconds: string; host: string }): Promise<CheckRun> {
+export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: string; seconds: string; host: string; graceMs?: number }): Promise<CheckRun> {
   const { openTerminal, followTerminal, killTerminal } = P;
   if (!openTerminal || !followTerminal || !killTerminal) return { rc: 127, out: "", notRun: `host ${a.host} has no terminals, not run` };
   const lead = (await P.agents("all")).find((x) => x.id === a.agentId);
@@ -44,7 +44,7 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
   const id = await openTerminal.call(P, { cwd: lead.cwd, workspaceId: lead.workspaceId, name: `check: ${a.cmd}`.slice(0, 60), command: "bash", args: ["-c", REMOTE_SCRIPT, "mission", a.cmd, String(secs), mark, a.agentId] });
   // the whole line: a code cut between two pieces is not read short
   const exit = new RegExp(`(?:^|\\n)${mark}-exit \\d+\\n`);
-  const late = AbortSignal.timeout((secs + 60) * 1000), seen = new AbortController();
+  const grace = a.graceMs ?? 60_000, late = AbortSignal.timeout(secs * 1000 + grace), seen = new AbortController();
   let screen = "", tail = "", ended = "";
   try {
     ended = await followTerminal.call(P, id, (piece) => {
@@ -68,27 +68,25 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
   // the check asked home and got no answer: what it read is not known, so no result
   if (rc !== null && home !== "") return { rc: 127, out: text, notRun: `host ${a.host}: the check's mission command did not reach home (${home}), not run` };
   if (rc !== null) return { rc, out: text, ...evidence };
-  if (late.aborted) return { rc: 124, out: text || `no exit code from the terminal on host ${a.host} within ${secs + 60} s` };
+  // no exit line in the check's time and a minute more: the far timeout would have said 124 itself, so the link stalled;
+  // what the check did is not known (Fable 12-15)
+  if (late.aborted) return { rc: 127, out: text, notRun: `host ${a.host}: no exit code from the terminal within ${secs + Math.round(grace / 1000)} s (the link stalled), not run` };
   return { rc: 127, out: text, notRun: `host ${a.host}: the terminal ended before the check did${ended && ended !== "stopped" ? ` (${ended})` : ""}, not run` };
 }
 
-/** A lead of this mission on another host: its agent id there, the host's serverId and name (the lead MCP's tokens file). */
-export interface FarLead { agentId: string; serverId: string; name?: string }
 type Link = { port: Terminals; close: () => Promise<void> };
 
-/** The host of every command: as the disk, but the checks of a mission whose lead is on another host run there, whoever
- *  asks (that lead, a lead here, the human verifying). Other calls of check (git, setup) stay here. leadOf: that lead, or
- *  null; open: a way to that host (a new one for each check, closed after it). */
-export function routedChecks(base: Host, leadOf: (mission: string) => Promise<FarLead | null>, open: (serverId: string) => Promise<Link>): Host {
+/** The host of every command, with checkOn: a check of a lead on another host, run there (ledger.checkRoute says when).
+ *  open: a way to that host (a new one for each check, closed after it); one that fails or does not open in time is "host
+ *  offline, not run". */
+export function remoteChecks(base: Host, open: (serverId: string) => Promise<Link>): Host {
   return {
     ...base,
-    checkOf: async (mission, dir, cmd, seconds) => {
-      const lead = await leadOf(mission).catch(() => null);
-      if (lead === null) return base.check(dir, cmd, seconds);
-      const name = lead.name || lead.serverId.slice(0, 12);
+    checkOn: async (far, cmd, seconds) => {
+      const name = far.name || far.serverId.slice(0, 12);
       let link: Link;
-      try { link = await open(lead.serverId); } catch { return { rc: 127, out: "", notRun: `host ${name} offline, not run` }; }
-      try { return await runRemoteCheck(link.port, { agentId: lead.agentId, cmd, seconds, host: name }); }
+      try { link = await open(far.serverId); } catch { return { rc: 127, out: "", notRun: `host ${name} offline, not run` }; }
+      try { return await runRemoteCheck(link.port, { agentId: far.agentId, cmd, seconds, host: name }); }
       catch (e) { return { rc: 127, out: "", notRun: `host ${name}: ${e instanceof Error ? e.message : String(e)}, not run` }; }
       finally { await link.close(); }
     },

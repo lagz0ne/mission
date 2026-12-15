@@ -8,7 +8,7 @@ import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
 import { text } from "./text.ts";
-import type { CheckRun } from "./types.ts";
+import type { CheckRun, FarLeadInfo } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -20,14 +20,47 @@ export const append = operation({
   },
 });
 
-/** Runs a check in the mission folder, with the time a check of its proof kind may take; for a mission whose lead is on
- *  another host, there, whoever asks (host checkOf). */
+/** Where a check of a stream runs (mission/hosts; docs/research/hosts.md, Trust: a lead on another host runs nothing on
+ *  this machine). remote: its mission has a lead on another host now (a token), there, whoever asks. notRun: no lead
+ *  there now, but the mission works on another host (its last host note), or a lead on another host wrote this check
+ *  (its line is by paseo-<id7>@<host>): it does not run here, and no result is written. local: in the mission folder. */
+export type CheckRoute = { kind: "local" } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
+export const checkRoute = operation({
+  label: "ledger.checkRoute",
+  depends: { host: host.required, lfile, hasData, readLedger },
+  run: (d, { input }: { input: { m: Mission; stream: string; cmd: string } }): CheckRoute => {
+    const { m, stream, cmd } = input, key = `${m.p}/${m.s}`;
+    const far = d.host.get().farLeadOf?.(key) ?? null;
+    if (far !== null) return { kind: "remote", far };
+    const f = d.lfile.run({ input: m }), lines = d.hasData.run({ input: f }) ? d.readLedger.run({ input: f }) : [];
+    let at = "", by = "";
+    for (const l of lines) {
+      const x = typeof l.text === "string" && l.stream === "-" && l.kind === "step" ? /^host: (\S+)/.exec(l.text) : null;
+      if (x) at = x[1] === "here" ? "" : x[1] ?? "";
+      // who wrote the check of the stream: the last line of it that set one. Fail closed: no compare of the text, so a
+      // check a far lead wrote never runs here by a newline or a space more (Fable 12-15)
+      if (l.stream === stream && typeof l.check === "string") by = String(l.by ?? "");
+    }
+    if (at !== "") return { kind: "notRun", why: `the lead of ${key} works on host ${at} and holds no token now: its checks run there, not here, not run` };
+    // a lead on another host writes as paseo-<id7>@<host name>: any @ is one
+    const wrote = by.includes("@") ? by.slice(by.lastIndexOf("@") + 1) || "?" : "";
+    if (wrote !== "") return { kind: "notRun", why: `a lead on host ${wrote} wrote this check: it runs only there, not here, not run` };
+    return { kind: "local" };
+  },
+});
+
+/** Runs a check of a stream where checkRoute says, with the time a check of its proof kind may take. */
 export const runCheck = operation({
   label: "ledger.runCheck",
-  depends: { cfg, host: host.required },
-  run: ({ cfg, host }, { input }: { input: { m: Mission; cmd: string; pk: Proof } }): Promise<CheckRun> => {
-    const h = host.get(), secs = input.pk === "behavior" ? cfg.checkTimeoutRun : cfg.checkTimeout;
-    return h.checkOf ? h.checkOf(`${input.m.p}/${input.m.s}`, input.m.dir, input.cmd, secs) : h.check(input.m.dir, input.cmd, secs);
+  depends: { cfg, host: host.required, checkRoute },
+  run: (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof } }): Promise<CheckRun> => {
+    const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
+    const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd } });
+    switch (r.kind) {
+      case "local": return h.check(input.m.dir, input.cmd, secs);
+      case "remote": return h.checkOn ? h.checkOn(r.far, input.cmd, secs) : Promise.resolve({ rc: 127, out: "", notRun: `this command line reaches no other host (the lead is on host ${r.far.name}), not run` });
+      case "notRun": return Promise.resolve({ rc: 127, out: "", notRun: r.why });
+    }
   },
 });
 
@@ -110,7 +143,7 @@ export const ladd = operation({
         pk = d.pkind.run({ input: chk });
         if (pk === "todo") base = "todo";
         else {
-          const r = await d.runCheck.run({ input: { m, cmd: chk, pk } }), rc = r.rc;
+          const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk } }), rc = r.rc;
           // not run (its host is offline): no baseline; the line says so
           if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
           if (base === "ok" && bok === "") throw new Die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
@@ -127,7 +160,7 @@ export const ladd = operation({
     if (kind === "close" && stream !== "-") {
       const run = chk !== "" ? chk : cur;
       if (run !== "" && !run.startsWith("tool:")) {
-        const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, cmd: run, pk: k } });
+        const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, stream, cmd: run, pk: k } });
         if (r.notRun) { d.host.get().out(`check at close [${k}]: ${r.notRun}. No result is written: run it when the host is back (mission ledger ${m.p}/${m.s} --verify).\n`); return; }
         const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", r } });
         d.host.get().out(`check at close [${k}]: ${r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail"}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}\n`);
@@ -159,7 +192,7 @@ export const cmdLedger = operation({
         // and "read -r", which doubled a backslash, so a check that passed at close failed at verify)
         const dwx = DW.test(x.stream), chk = x.check;
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
-        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, cmd: chk, pk } });
+        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk } });
         if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
         const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } }) : "";
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);

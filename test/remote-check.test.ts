@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { routedChecks, runRemoteCheck, type Terminals } from "../server/remote-check.ts";
+import { remoteChecks, runRemoteCheck, type Terminals } from "../server/remote-check.ts";
 import type { Host, PortAgent } from "../src/mission/types.ts";
 
 const dirs: string[] = [];
@@ -94,24 +94,33 @@ test("a lead that is not on its host: not run, and no terminal opens", async () 
   expect(P.opened).toEqual([]);
 });
 
-test("routedChecks: a mission with a lead on another host has its checks run there; others here; an unreachable host runs nothing", async () => {
+test("remoteChecks: checkOn runs a far lead's check on its host; a host that does not open runs nothing", async () => {
   const d = tmp();
   writeFileSync(join(d, "e.txt"), "e");
   let closed = 0;
   const homeRan: string[] = [];
   const base = { check: async (_d: string, cmd: string) => { homeRan.push(cmd); return { rc: 99, out: "ran at home" }; }, sha256: () => "home-hash" } as unknown as Host;
-  const leadOf = async (m: string) => (m === "demo/far" ? { agentId: "lead-on-b", serverId: "srv-b-0123456789", name: "hostb" } : null);
-  const h = routedChecks(base, leadOf, async () => ({ port: fakeHost(d), close: async () => { closed++; } }));
-  expect(await h.checkOf?.("demo/far", "/home-dir", "echo evidence: e.txt", "10")).toEqual({ rc: 0, out: "evidence: e.txt", evidence: { path: `hostb:${realpathSync(d)}/e.txt`, sha256: createHash("sha256").update("e").digest("hex") } });
+  const far = { agentId: "lead-on-b", serverId: "srv-b-0123456789", name: "hostb" };
+  const h = remoteChecks(base, async () => ({ port: fakeHost(d), close: async () => { closed++; } }));
+  expect(await h.checkOn?.(far, "echo evidence: e.txt", "10")).toEqual({ rc: 0, out: "evidence: e.txt", evidence: { path: `hostb:${realpathSync(d)}/e.txt`, sha256: createHash("sha256").update("e").digest("hex") } });
   expect(closed).toBe(1);
-  expect(await h.checkOf?.("demo/near", "/home-dir", "true", "10")).toEqual({ rc: 99, out: "ran at home" });
-  expect(homeRan).toEqual(["true"]);
   // check itself (git and setup calls of other commands) stays here
   expect(await h.check("/home-dir", "git status", "10")).toEqual({ rc: 99, out: "ran at home" });
-  const down = routedChecks(base, leadOf, async () => { throw new Error("cannot reach host srv-b"); });
-  expect(await down.checkOf?.("demo/far", "/x", "true", "10")).toEqual({ rc: 127, out: "", notRun: "host hostb offline, not run" });
-  expect(homeRan).toEqual(["true", "git status"]);
+  const down = remoteChecks(base, async () => { throw new Error("cannot reach host srv-b"); });
+  expect(await down.checkOn?.(far, "true", "10")).toEqual({ rc: 127, out: "", notRun: "host hostb offline, not run" });
+  expect(homeRan).toEqual(["git status"]);
 });
+
+test("a link that stalls (no exit line, no end) is not run, not a timeout", async () => {
+  const stalled: Terminals = {
+    agents: async () => [{ id: "a", title: null, status: "idle", labels: {}, metadata: {}, workspaceId: "w", cwd: "/x", createdAt: "", background: false }],
+    openTerminal: async () => "t",
+    followTerminal: (_id, chunk, signal) => new Promise<string>((done) => { chunk("some output\r\n"); signal.addEventListener("abort", () => done("stopped"), { once: true }); }),
+    killTerminal: async () => {},
+  };
+  const r = await runRemoteCheck(stalled, { agentId: "a", cmd: "x", seconds: "1", host: "hostb", graceMs: 200 });
+  expect(r).toEqual({ rc: 127, out: "", notRun: "host hostb: no exit code from the terminal within 1 s (the link stalled), not run" });
+}, 10_000);
 
 test("an exit code cut between two pieces is read whole; a terminal that ends early is not run, no timeout", async () => {
   let mark = "";

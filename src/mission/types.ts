@@ -82,13 +82,18 @@ export interface Host {
   gitAsync(dir: string, args: string[]): Promise<string | null>;
   /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
-  /** the check of a stream of mission (<project>/<slug>): where its lead works. A lead on another host has it run there
-   *  (server/remote-check.ts); else as check. None: check. */
-  checkOf?(mission: string, dir: string, cmd: string, seconds: string): Promise<CheckRun>;
+  /** runs a check on the host of a lead there, in its cwd (server/remote-check.ts); where a check runs is the operation
+   *  ledger.checkRoute's to say. None: this command line reaches no other host. */
+  checkOn?(far: FarLeadInfo, cmd: string, seconds: string): Promise<CheckRun>;
   /** the lead of mission on another host, as its token says (server/host-start.ts); null: none. No host words: none. */
   farLeadOf?(mission: string): FarLeadInfo | null;
   /** takes back the tokens of the leads of mission on other hosts; gives how many */
   revokeLeads?(mission: string): number;
+  /** the leads of mission on other hosts that a retire could not archive (their host did not answer): kept, so the host
+   *  stays in the reads and the next retire archives them; start refuses while there is one */
+  parkedOf?(mission: string): FarLeadInfo[];
+  park?(mission: string, far: FarLeadInfo): void;
+  unpark?(agentId: string): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan;

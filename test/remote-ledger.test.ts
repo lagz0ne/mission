@@ -15,7 +15,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { disk } from "../cmds/host.ts";
 import { type Opener, paseoLink } from "../cmds/link.ts";
 import { loadConfig } from "../server/core/config.ts";
-import { routedChecks, type Terminals } from "../server/remote-check.ts";
+import { remoteChecks, type Terminals } from "../server/remote-check.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Host } from "../src/mission/types.ts";
@@ -48,11 +48,14 @@ test("a remote mission's checks run on its host: ok, fail, offline is not run; a
     writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { gamma: proj }, ledgerDir: led }));
     writeFileSync(join(dir, "paseo.json"), JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "", offline = false;
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => routedChecks(
-      { ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } },
-      async (m) => (m === "gamma/far" ? { agentId: "lead-on-b", serverId: "srv-b", name: "hostb" } : null),
-      async () => { if (offline) throw new Error("no route"); return { port: hostB(b), close: async () => {} }; },
-    ) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({
+      ...remoteChecks(
+        { ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } },
+        async () => { if (offline) throw new Error("no route"); return { port: hostB(b), close: async () => {} }; },
+      ),
+      // the tokens file, as server/host-start.ts reads it: gamma/far has its lead on host b
+      farLeadOf: (m: string) => (m === "gamma/far" ? { agentId: "lead-on-b", serverId: "srv-b", name: "hostb" } : null),
+    }) });
     const port = fakePort(join(dir, "paseo.json"), NOW);
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: join(dir, "config.json") });
