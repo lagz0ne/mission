@@ -1,7 +1,7 @@
 // mission start on another host (src/mission/lead-cmds.ts hostStart, server/host-start.ts): a made-up home daemon and a
 // made-up host B behind a many port, as the command line has them. The lead goes to B with the mission tools over HTTP
 // and a token; a second start is refused while the token holds; a start that fails takes its token back; retire while
-// B answers archives the lead there; retire with B
+// B answers archives the lead there, and one whose archive fails there says to archive it by hand; retire with B
 // offline takes the token back, says the lead there was not archived and ends as a retire that did not finish; start
 // --host here goes back to this machine. The token is never printed.
 import { expect, test } from "bun:test";
@@ -103,6 +103,23 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(sL.out);
     expect(sL.code).toBe(0);
 
+    // the archive on B fails while B answers: the token is back already, so the message says to archive it there by
+    // hand; once that is done, retire again ends well
+    const stF = loadState(bState); for (const a of stF.agents) a.status = "idle"; stF.fail = { archive: "agent busy" }; writeFileSync(bState, JSON.stringify(stF));
+    const rF = await run("retire", "gamma/far");
+    said_all.push(rF.out);
+    expect(rF.code).not.toBe(0);
+    expect(rF.out).toContain("could not archive the lead on host hostb");
+    expect(rF.out).toContain("archive it on hostb");
+    expect(tokens()).toEqual([]);
+    const stH = loadState(bState); for (const a of stH.agents) a.archivedAt = "2026-12-15T09:58:00Z"; stH.fail = {}; writeFileSync(bState, JSON.stringify(stH));
+    const rF2 = await run("retire", "gamma/far");
+    said_all.push(rF2.out);
+    expect(rF2.code).toBe(0);
+    const sM = await run("start", "gamma/far");
+    said_all.push(sM.out);
+    expect(sM.code).toBe(0);
+
     // retire when B answers but its lead is archived there already: nothing to archive, said, the retire ends well
     const st1 = loadState(bState); for (const a of st1.agents) a.archivedAt = "2026-12-15T09:59:00Z"; st1.fail = {}; writeFileSync(bState, JSON.stringify(st1));
     const r0 = await run("retire", "gamma/far");
@@ -116,8 +133,8 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(s5.out);
     expect(s5.code).toBe(0);
     const runs = loadState(bState).calls.filter((c) => c.op === "run");
-    expect(runs.length).toBe(3);
-    expect(runs[2]?.labels?.gen).toBe("3");
+    expect(runs.length).toBe(4);
+    expect(runs[3]?.labels?.gen).toBe("4");
     expect(loadState(bState).calls.filter((c) => c.op === "wt-create" && c.branch === "m-far").length).toBe(1);
 
     // retire with B offline: token back, the lead there not archived, said, a retire that did not finish

@@ -692,7 +692,12 @@ export const cmdRetire = operation({
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
       let at = "";
-      try { at = await P.archiveAgent(id); } catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not archive lead ${id.slice(0, 7)}`); }
+      try { at = await P.archiveAgent(id); } catch (err) {
+        h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        // the lead on another host: its token is taken back already, so a retire run again does not see it
+        if (far !== null && id === far.agentId) throw new Die(`could not archive the lead on host ${far.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here, and a retire run again does not see it: archive it on ${far.name} from the Paseo app (Settings > Hosts lists it), then run retire again.`);
+        throw new Die(`could not archive lead ${id.slice(0, 7)}`);
+      }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
