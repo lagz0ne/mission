@@ -37,10 +37,11 @@ async function besideWith(env: Record<string, string>) {
   return at;
 }
 
-/** A daemon's home with its pid file, as a running one leaves it. */
-function running(home: string, listen: string) {
+/** A daemon's home with its pid file, as a running one leaves it: a live pid (this test's), and its socket file. */
+function running(home: string, listen: string, pid = process.pid) {
   mkdirSync(home, { recursive: true });
-  writeFileSync(`${home}/paseo.pid`, JSON.stringify({ pid: 1, listen }));
+  writeFileSync(`${home}/paseo.pid`, JSON.stringify({ pid, listen }));
+  if (listen.startsWith("unix://")) writeFileSync(listen.slice("unix://".length), "");
   return home;
 }
 
@@ -193,4 +194,32 @@ test("while both run, the daemon beside the home one is linked too, when its pid
     credential: "",
   });
   expect(await besideWith({ MISSION_DAEMON: "own", HOME: `${root}/nobody` })).toBeNull();
+});
+
+test("the daemon beside counts only as embed's running() says: a live pid, its socket there, two homes, no PASEO_HOST", async () => {
+  const nobody = `${root}/nobody`;
+  // a pid file a dead daemon left: its pid names no process
+  const dead = running(`${root}/dead`, "127.0.0.1:7001", 2 ** 22 + 7);
+  expect(await besideWith({ MISSION_DAEMON_HOME: dead, HOME: nobody })).toBeNull();
+  // a pid file with no pid
+  const bare = `${root}/no-pid`;
+  mkdirSync(bare, { recursive: true });
+  writeFileSync(`${bare}/paseo.pid`, JSON.stringify({ listen: "127.0.0.1:7002" }));
+  expect(await besideWith({ MISSION_DAEMON_HOME: bare, HOME: nobody })).toBeNull();
+  // its unix socket is gone: the pid may be another process's now
+  const gone = running(`${root}/gone`, `unix://${root}/gone.sock`);
+  rmSync(`${root}/gone.sock`);
+  expect(await besideWith({ MISSION_DAEMON_HOME: gone, HOME: nobody })).toBeNull();
+
+  const own = running(`${root}/alive`, `unix://${root}/alive.sock`);
+  expect(await besideWith({ MISSION_DAEMON_HOME: own, HOME: nobody })).toMatchObject({
+    listen: `unix://${root}/alive.sock`,
+  });
+  // PASEO_HOST names one daemon: none beside it
+  expect(
+    await besideWith({ MISSION_DAEMON_HOME: own, HOME: nobody, PASEO_HOST: "h:1" }),
+  ).toBeNull();
+  // the live home and Mission's are one folder: one daemon, none beside it
+  const one = config("one-home", { paseoHome: own });
+  expect(await besideWith({ MISSION_DAEMON_HOME: own, MISSION_CONFIG: one })).toBeNull();
 });

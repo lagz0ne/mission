@@ -21,8 +21,8 @@ const words = z.object({
   profilesHome: z.catch(z.string(), ""),
 });
 
-/** The pid file a running daemon writes in its home: where it listens. */
-const pidFile = z.object({ listen: z.string() });
+/** The pid file a running daemon writes in its home: its process and where it listens. */
+const pidFile = z.object({ pid: z.catch(z.number(), 0), listen: z.string() });
 
 /** The disk, loaded when the server first reads a file: a page that imports the server's side (a browser test) has none. */
 export const fsModule = resource({
@@ -106,24 +106,87 @@ export const daemonAt = operation({
   },
 });
 
+/** The process table, loaded at first use: a page that imports the server's side (a browser test) has none. */
+export const processModule = resource({
+  label: "module:node:process",
+  factory: async () => {
+    const { default: process } = await import("node:process");
+    return { process };
+  },
+});
+
+/** A path's presence, loaded at first use. */
+export const fsSyncModule = resource({
+  label: "module:node:fs",
+  factory: async () => {
+    const { existsSync } = await import("node:fs");
+    return { existsSync };
+  },
+});
+
 /**
- * The daemon beside the home one, while both run: its pid file is there. Mission's own when the home is PASEO_URL's;
- * PASEO_URL's (its home: PASEO_HOME, else the config's paseoHome, else ~/.paseo) when the home is Mission's own; listen ""
- * says: at the url. Null: none runs beside it.
+ * Does a daemon run, as embed's `running()` (server/daemon-port.ts) tells: its pid names a process that is there, and
+ * when it listens on a Unix socket, that socket file is there too (a dead daemon's pid may be another process's now).
+ */
+export const aliveAt = operation({
+  label: "paseo.own.alive",
+  depends: { proc: processModule, fs: fsSyncModule },
+  run: async ({ proc, fs }, { input }: { input: { pid: number; listen: string } }) => {
+    const unix = input.listen.startsWith("unix://") ? input.listen.slice("unix://".length) : "";
+    if (!(input.pid > 0) || (unix !== "" && !fs.existsSync(unix))) return false;
+    try {
+      return proc.process.kill(input.pid, 0);
+    } catch {
+      return false;
+    }
+  },
+});
+
+/** The live home and Mission's daemon's home, as embed's `daemonHomes` reads them, and whether the home is the own one. */
+export const homesOf = operation({
+  label: "paseo.own.homes",
+  depends: { env: daemonEnv, configWords, ownHome },
+  run: async ({ env, configWords, ownHome }) => {
+    const said = await configWords.run();
+    const tilde = (path: string) => path.replace(/^~(?=\/|$)/, env.HOME ?? "").replace(/\/+$/, "");
+    return {
+      live: tilde(env.PASEO_HOME || said.paseoHome || "~/.paseo"),
+      own: tilde(ownHome.run({ input: said.daemonHome })),
+      homeIsOwn: (env.MISSION_DAEMON || said.daemon) === "own",
+    };
+  },
+});
+
+/**
+ * The home of the daemon beside the home one, as embed's `otherHomeOf`: PASEO_URL's (PASEO_HOME, else the config's
+ * paseoHome, else ~/.paseo) when the home is Mission's own, Mission's own when the home is PASEO_URL's. "" for none:
+ * PASEO_HOST names one daemon, or the two homes are one folder.
+ */
+export const besideHome = operation({
+  label: "paseo.own.besideHome",
+  depends: { env: daemonEnv, homesOf },
+  run: async ({ env, homesOf }) => {
+    const { live, own, homeIsOwn } = await homesOf.run();
+    const none = Boolean(env.PASEO_HOST) || live === own;
+    return { dir: none ? "" : homeIsOwn ? live : own, homeIsOwn };
+  },
+});
+
+/**
+ * The daemon beside the home one, while both run: its home (besideHome) has a pid file of a daemon that runs (aliveAt).
+ * Mission's own when the home is PASEO_URL's; PASEO_URL's when the home is Mission's own, listen "" says: at the url.
+ * Null: none runs beside it.
  */
 export const otherAt = operation({
   label: "paseo.own.other",
-  depends: { env: daemonEnv, configWords, ownHome, textOf, jsonOf },
-  run: async ({ env, configWords, ownHome, textOf, jsonOf }) => {
-    const said = await configWords.run();
-    const homeIsOwn = (env.MISSION_DAEMON || said.daemon) === "own";
-    const dir = homeIsOwn
-      ? (env.PASEO_HOME || said.paseoHome || "~/.paseo").replace(/^~(?=\/|$)/, env.HOME ?? "")
-      : ownHome.run({ input: said.daemonHome });
+  depends: { besideHome, textOf, jsonOf, aliveAt },
+  run: async ({ besideHome, textOf, jsonOf, aliveAt }) => {
+    const { dir, homeIsOwn } = await besideHome.run();
+    if (dir === "") return null;
     const pid = pidFile.safeParse(
       jsonOf.run({ input: await textOf.run({ input: `${dir}/paseo.pid` }) }),
     );
-    if (!pid.success) return null;
+    if (!pid.success || !(await aliveAt.run({ input: pid.data }))) return null;
 
     return homeIsOwn
       ? { listen: "", credential: "" }
