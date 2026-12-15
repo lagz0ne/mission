@@ -408,6 +408,11 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   ref callbacks (filesKit, as terminalKit.list): a resource factory that writes during render fails with WriteInRead.
 - Commits (12-14, leg p2-rest, dbeee2e): beside Changes in the brief's workspace line (commits-list.tsx, commits.ts):
   listCheckoutCommits when opened; a commit opens its files, a file reads getCommitFileDiff and draws with DiffLines.
+- Fast reconnect (12-15, leg fast-reconnect; the human: "The reconnection of app is pretty slow, and we need it to be
+  very fast"): Tinker's ws client has no liveness check, so a socket that died unseen (a phone asleep, Wi-Fi to cell)
+  stayed "open" until TCP gave up. src/shell/wake.ts pings `link.ping` on a tab show, online, pageshow and
+  navigator.connection change, and every 20 s while the tab shows; no answer in 2 s runs `ws.client.reset`, and the
+  watches open at once on a new socket. The chat feed and the sub-agent watch now retry from 250 ms (was 1 s).
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.

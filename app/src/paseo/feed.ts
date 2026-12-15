@@ -470,13 +470,13 @@ export const follow = resource({
         retry = undefined;
       },
 
-      // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, at
-      // once and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile.
+      // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, after
+      // 250 ms and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile.
       lost: (mine: number) => {
         if (mine !== opened) return;
 
         clearTimeout(retry);
-        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
+        const wait = Math.min(30_000, 250 * 2 ** Math.min(tries, 7));
         tries += 1;
         retry = setTimeout(() => {
           if (mine === opened && screen.visible()) void feed.open();

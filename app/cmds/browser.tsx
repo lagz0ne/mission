@@ -24,6 +24,7 @@ import { connection, workerProbe } from "@/shell/connection";
 import { stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
 import { lastChatKey } from "@/shell/state";
+import { link, wake } from "@/shell/wake";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -77,6 +78,10 @@ const app = createScope({
     // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
     workerProbe(),
     connection({ probe: workerProbe.ask }),
+    // The wake check: a ping when the tab shows, the network comes back or changes, and every 20 s while it shows; no
+    // answer in 2 s drops a socket that died unseen, and a new one opens at once (src/shell/wake.ts).
+    link.api({ remote: ws.client }),
+    wake({ drop: ws.client.reset }),
     // Push: the server's key, and this device kept or dropped.
     push.api({ remote: ws.client }),
     // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).

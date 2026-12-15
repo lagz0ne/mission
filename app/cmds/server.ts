@@ -27,6 +27,7 @@ import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/p
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
+import { link, pong } from "@/shell/wake";
 
 import { pages, shellPage } from "./pages";
 
@@ -97,6 +98,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       inspect.api,
       inspect.live,
       builds.live,
+      link.api,
     ],
     origin,
   });
@@ -212,6 +214,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The build it serves, live: a tab on another one offers the update (src/shell/build.ts). None in dev.
       buildServer({ page: servedPage }),
       builds.live({ serve: true, onStart }),
+      // The socket's ping: a tab that woke asks it, and drops a socket with no answer (src/shell/wake.ts).
+      link.api({ implement: { "link.ping": pong }, onStart }),
       // The gate: a password the server makes at the first start, kept in the machine's config.
       gate({ env, say: stdout }),
       ...firstScreens.capsules,

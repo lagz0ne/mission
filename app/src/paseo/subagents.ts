@@ -729,14 +729,14 @@ export const watchSubagents = resource({
           .catch(() => undefined)
           .then(self.lost),
 
-      // 1 s, then slower, at most 30 s: each try since a watch last came in waits twice as long.
+      // 250 ms, then slower, at most 30 s: each try since a watch last came in waits twice as long.
       wait: () => {
-        const wait = Math.min(30_000, 1000 * 2 ** Math.min(tries, 5));
+        const wait = Math.min(30_000, 250 * 2 ** Math.min(tries, 7));
         tries += 1;
         return wait;
       },
 
-      // A lost watch (offline, a sleep, a server restart) opens again after 1 s, then slower, at most every 30 s.
+      // A lost watch (offline, a sleep, a server restart) opens again after 250 ms, then slower, at most every 30 s.
       lost: () => {
         if (left.signal.aborted) return;
 
