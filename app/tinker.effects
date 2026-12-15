@@ -41,9 +41,12 @@ ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.retired value writes{}
 ledgers.stateOf value writes{}
+lifecycle.goesOn stop writes{}
+lifecycle.goesOn wait writes{}
 lifecycle.program value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
+lifecycle.watch value writes{}
 page.addProject added writes{}
 page.addProject failed writes{}
 page.config value writes{}
@@ -62,9 +65,13 @@ paseo.archived.load listed writes{paseo.archived}
 paseo.attachment value writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
+paseo.chat.models.load failed writes{paseo.chat.unlisted}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
+paseo.chat.slashes.load failed writes{paseo.chat.unslashed}
+paseo.chat.warm warmed writes{paseo.chat.unlisted,paseo.chat.unslashed}
+paseo.composer.files.read failed writes{}
 paseo.host.rule value writes{}
 paseo.host.target socket writes{}
 paseo.host.target ssh writes{}
@@ -180,6 +187,8 @@ push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
 shell.flipPalette value writes{shell.palette}
+shell.keepChat kept writes{}
+shell.keepRecent value writes{shell.recents}
 shell.keptActiveDays value writes{shell.activeDays}
 shell.keptBrief value writes{shell.briefOpen}
 shell.keptFaces value writes{shell.codeFace,shell.textFace}
@@ -192,6 +201,7 @@ shell.keptTheme value writes{shell.dark}
 shell.pick value writes{shell.project}
 shell.setActiveDays value writes{shell.activeDays}
 shell.setBrief value writes{shell.briefOpen}
+shell.setChat value writes{shell.chat}
 shell.setCodeFace value writes{shell.codeFace}
 shell.setKeySheet value writes{shell.keySheet}
 shell.setMenu value writes{shell.menu}
@@ -200,4 +210,5 @@ shell.setPalette value writes{shell.palette}
 shell.setPane value writes{shell.panes}
 shell.setTextFace value writes{shell.textFace}
 shell.setTip value writes{shell.tip}
+shell.showMission value writes{shell.chat,shell.menu,shell.recents}
 shell.toggleTheme value writes{shell.dark}
