@@ -233,7 +233,7 @@ const handle = operation({
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both
         // streams and ends with the code, as the command here does (mission/hosts, the shim)
-        const meta = env.MISSION_LEAD ? { _meta: { mission: { exit: r.code, out: r.out, err: r.err } } } : {};
+        const meta = env.MISSION_FAR_MISSION ? { _meta: { mission: { exit: r.code, out: r.out, err: r.err } } } : {};
         return reply(m.id, { ...said(text === "" ? `exit ${r.code}` : text, r.code !== 0), ...meta });
       }
       case undefined:
@@ -369,8 +369,35 @@ const serve = operation({
   },
 });
 
+/** A lead on another host as its token names it (server/lead-tokens.ts Lead). */
+export interface FarCaller { mission: string; agentId: string; serverId: string; name?: string }
+/** A mission as a lead names it: <project>/<slug>, no path in it (as server/lead-tokens.ts MISSION). */
+const MISSION_KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+/** The lines of the mission note that the tool itself writes and reads back (src/mission/ctx.ts worktreeOf, worktreeMade,
+ *  checkoutOf): a lead on another host may not write them, or it would choose the folder where this machine runs git. */
+const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:|host:)/i;
+export type Refusal = { kind: "ok" } | { kind: "badMission"; text: string } | { kind: "notOwn"; text: string } | { kind: "toolLine"; text: string };
+
+/** Whether a lead on another host may make this call (server/lead-mcp.ts asks before each one): the trust boundary of the
+ *  lead MCP (docs/research/hosts.md, Trust). A call that is not a tool call, or names no tool, is the handler's to answer. */
+const refusal = operation({
+  label: "mcp.refusal",
+  depends: { words },
+  run: (d, { input }: Operation.Ctx<{ lead: FarCaller; m: Msg }>): Refusal => {
+    const { lead, m } = input;
+    if (m.method !== "tools/call") return { kind: "ok" };
+    const raw = m.params?.arguments, a = d.words.isRecord(raw) ? raw : {};
+    const t = TOOLS.find((x) => x.name === m.params?.name);
+    if (!t) return { kind: "ok" };
+    if ("mission" in a && (typeof a.mission !== "string" || !MISSION_KEY.test(a.mission))) return { kind: "badMission", text: "mission: a mission is <project>/<slug>, letters, digits, . _ -" };
+    if (t.writes && t.name !== "send" && a.mission !== lead.mission) return { kind: "notOwn", text: `mission: a lead on host ${lead.name ?? lead.serverId} writes only its own mission, ${lead.mission}` };
+    if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return { kind: "toolLine", text: "mission: worktree, checkout, run and host lines of the mission note are the tool's own" };
+    return { kind: "ok" };
+  },
+});
+
 /** The server and its parts, as the cmd installs them; a test swaps the runner and the wire. */
 export const mcpTool = capsule({
   label: "mcp",
-  exports: { serve, handle, argv, runner, wire },
+  exports: { serve, handle, argv, runner, wire, refusal },
 });

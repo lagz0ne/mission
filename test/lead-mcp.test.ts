@@ -2,7 +2,7 @@
 // a check is refused until it runs on the lead's host, and only local requests with a known token get in. The runner of
 // mission mcp is swapped: the test sees the words and the environment each tool would run with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,7 +33,7 @@ const call = async (name: string, args: Record<string, unknown>) => {
 };
 
 describe("the run as it was, for the mission command on the lead's host", () => {
-  test("a tool's answer carries the exit code, out and err of the run; mission mcp on stdio does not (no MISSION_LEAD)", async () => {
+  test("a tool's answer carries the exit code, out and err of the run; mission mcp on stdio does not (no MISSION_FAR_MISSION)", async () => {
     const r = await post({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } });
     const j = (await r.json()) as { result: { _meta?: { mission?: unknown } } };
     expect(j.result._meta?.mission).toEqual({ exit: 0, out: "ran road proj/remote", err: "" });
@@ -100,6 +100,30 @@ describe("the token store", () => {
     expect(() => tokens.mint({ mission: "proj/remote", agentId: "", serverId: "srv_b" })).toThrow("needs");
     expect(() => tokens.mint({ mission: "proj/../x", agentId: "a1", serverId: "srv_b" })).toThrow("needs");
   });
+  test("no file is no leads; a file that cannot be read, is not JSON or has no leads is an error, never no leads", () => {
+    expect(tokenStore(join(dir, "none.json")).has(() => true)).toBe(null);
+    writeFileSync(join(dir, "bad.json"), "{not json");
+    expect(() => tokenStore(join(dir, "bad.json")).has(() => true)).toThrow("is not JSON");
+    writeFileSync(join(dir, "empty.json"), "{}");
+    expect(() => tokenStore(join(dir, "empty.json")).find("x")).toThrow("has no leads");
+    writeFileSync(join(dir, "list.json"), '{"leads": []}');
+    expect(() => tokenStore(join(dir, "list.json")).find("x")).toThrow("has no leads");
+    writeFileSync(join(dir, "oddpark.json"), '{"leads": {}, "parked": [null, 3, {"mission": "p/m", "agentId": "a", "serverId": "s", "at": ""}]}');
+    expect(tokenStore(join(dir, "oddpark.json")).parked(() => true).map((l) => l.agentId)).toEqual(["a"]);
+    mkdirSync(join(dir, "adir.json"));
+    expect(() => tokenStore(join(dir, "adir.json")).has(() => true)).toThrow("cannot be read");
+  });
+  test("a parked lead is kept with no token until unparked; a token beside it stays", () => {
+    const t = tokenStore(join(dir, "park.json"));
+    const kept = t.mint({ mission: "proj/k", agentId: "agent-k", serverId: "srv_b" });
+    t.park({ mission: "proj/p", agentId: "agent-p", serverId: "srv_b", name: "b" });
+    t.park({ mission: "proj/p", agentId: "agent-p", serverId: "srv_b", name: "b" });
+    expect(t.parked((l) => l.mission === "proj/p").map((l) => [l.agentId, l.name])).toEqual([["agent-p", "b"]]);
+    expect(t.find(kept)?.agentId).toBe("agent-k");
+    t.unpark("agent-p");
+    expect(t.parked(() => true)).toEqual([]);
+    expect(t.find(kept)?.agentId).toBe("agent-k");
+  });
 });
 
 describe("what a lead may do", () => {
@@ -115,8 +139,8 @@ describe("what a lead may do", () => {
     expect(r.result.isError).toBe(false);
     expect(ran[0]?.argv).toEqual(["log", "proj/remote", "s1", "started"]);
     expect(ran[0]?.env.PASEO_AGENT_ID).toBe("agent-on-b");
-    expect(ran[0]?.env.MISSION_LEAD_HOST).toBe("srv_b");
-    expect(ran[0]?.env.MISSION_LEAD).toBe("proj/remote");
+    expect(ran[0]?.env.MISSION_FAR_HOST).toBe("srv_b");
+    expect(ran[0]?.env.MISSION_FAR_MISSION).toBe("proj/remote");
   });
   test("a write to another mission is refused and runs nothing", async () => {
     ran.length = 0;
@@ -146,7 +170,7 @@ describe("what a lead may do", () => {
     expect((await call("open", { mission: "proj/remote", stream: "s2", text: "t", check: "true" })).result.isError).toBe(false);
     expect((await call("close", { mission: "proj/remote", stream: "s2", text: "done" })).result.isError).toBe(false);
     expect(ran.map((r) => r.argv[0])).toEqual(["open", "close"]);
-    expect(ran[0]?.env.MISSION_LEAD_HOST).toBeTruthy();
+    expect(ran[0]?.env.MISSION_FAR_HOST).toBeTruthy();
   });
   test("a notification or an answer from the client gets 202; a batch only in 2025-03-26; a version it does not speak: 400", async () => {
     expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
@@ -158,6 +182,22 @@ describe("what a lead may do", () => {
     expect((await post(Array.from({ length: 17 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" })))).status).toBe(400);
     expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "1999-01-01" })).status).toBe(400);
     expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "2025-06-18" })).status).toBe(200);
+  });
+  test("a call queued behind one during which the lead is retired does not run", async () => {
+    const t = tokenStore(join(dir, "queued.json"));
+    const tok = t.mint({ mission: "proj/q", agentId: "agent-q", serverId: "srv_b" });
+    const seen: string[] = [];
+    // the first call takes the token back, as a retire here does while the call runs
+    const revoking: Run = async (argv) => { seen.push(argv[0] ?? ""); t.revoke((l) => l.agentId === "agent-q"); return { code: 0, out: "", err: "" }; };
+    const s3 = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => revoking)] }).ready;
+    const srv3 = await serveLeadMcp({ tokens: t, scope: s3 });
+    try {
+      const body = [1, 2].map((id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "log", arguments: { mission: "proj/q", stream: "s", text: String(id) } } }));
+      const r = await fetch(`http://127.0.0.1:${srv3.port}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok}` }, body: JSON.stringify(body) });
+      const out = JSON.stringify(await r.json());
+      expect(seen).toEqual(["log"]);
+      expect(out).toContain("token is taken back");
+    } finally { await srv3.close(); await s3.close(); }
   });
   test("a cancel of the lead ends its running call", async () => {
     let seen: AbortSignal | undefined;

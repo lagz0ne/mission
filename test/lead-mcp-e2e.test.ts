@@ -87,7 +87,7 @@ test("a remote lead's check never runs on this machine: it goes to the lead's ho
 }, 60_000);
 
 test("the two words of a remote lead name no mission without its token", () => {
-  for (const words of [{ MISSION_LEAD: "demo/one", MISSION_LEAD_HOST: "srv_x", PASEO_AGENT_ID: "remote-b1" }, { MISSION_LEAD: "demo/one", MISSION_LEAD_HOST: "srv_b", PASEO_AGENT_ID: "someone-else" }]) {
+  for (const words of [{ MISSION_FAR_MISSION: "demo/one", MISSION_FAR_HOST: "srv_x", PASEO_AGENT_ID: "remote-b1" }, { MISSION_FAR_MISSION: "demo/one", MISSION_FAR_HOST: "srv_b", PASEO_AGENT_ID: "someone-else" }]) {
     const r = spawnSync(process.execPath, [main, "log", "demo/one", "s1", "forged"], { env: { ...env, ...words }, cwd: proj, encoding: "utf8" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("Your mission is none");

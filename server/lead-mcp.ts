@@ -5,7 +5,7 @@
 // mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
 // on its own host, in a terminal there (server/remote-check.ts), never on this machine.
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { createScope } from "@tinkered/core";
@@ -14,24 +14,7 @@ import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
-import { type Lead, MISSION, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
-
-/** The lines of the mission note that the tool itself writes and reads back (src/mission/ctx.ts worktreeOf, worktreeMade,
- *  checkoutOf): a remote lead may not write them, or it would choose the folder where this machine runs git. */
-const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:|host:)/i;
-
-/** Why this lead may not make this call, or "". */
-export function refusal(lead: Lead, m: Msg): string {
-  if (m.method !== "tools/call") return "";
-  const name = m.params?.name, raw = m.params?.arguments;
-  const a: Record<string, unknown> = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const t = TOOLS.find((x) => x.name === name);
-  if (!t) return "";
-  if ("mission" in a && (typeof a.mission !== "string" || !MISSION.test(a.mission))) return "mission: a mission is <project>/<slug>, letters, digits, . _ -";
-  if (t.writes && t.name !== "send" && a.mission !== lead.mission) return `mission: a lead on host ${lead.serverId} writes only its own mission, ${lead.mission}`;
-  if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return "mission: worktree, checkout, run and host lines of the mission note are the tool's own";
-  return "";
-}
+import { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
 
 type Scope = Awaited<ReturnType<typeof createScope>["ready"]>;
 export interface LeadMcpOptions {
@@ -58,9 +41,23 @@ export interface LeadState { pid: number; port: number; hosts: TunnelState }
 /** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
 export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
-  const other = readLeadState(o.ledgerDir);
-  if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
+  // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
+  // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
+  const lock = `${file}.lock`;
+  const take = (): boolean => { try { mkdirSync(lock); return true; } catch { return false; } };
+  const free = (): void => { try { rmdirSync(lock); } catch { /* gone */ } };
+  if (!take()) {
+    let old = false;
+    try { old = Date.now() - statSync(lock).mtimeMs > 60_000; } catch { /* gone: take it */ old = true; }
+    if (old) free();
+    if (!old || !take()) throw new Error(`a lead MCP is starting for this ledger dir (${lock}: a lock left by one that died goes after a minute)`);
+  }
+  let s: LeadMcp;
+  try {
+    const other = readLeadState(o.ledgerDir);
+    if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
+    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
+  } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let closed = false;
   const save = (): void => {
@@ -79,7 +76,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     tunnels.close();
     await s.close();
     throw e;
-  }
+  } finally { free(); }
   return {
     port: s.port,
     state: () => ({ pid: process.pid, port: s.port, hosts }),
@@ -95,6 +92,12 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   const { pid, port, hosts } = raw;
   if (typeof pid !== "number" || typeof port !== "number" || hosts === null || typeof hosts !== "object") return null;
   try { process.kill(pid, 0); } catch (e) { if (e instanceof Error && "code" in e && e.code === "ESRCH") return null; }
+  // a number taken again by another program after a crash: not a lead MCP (Linux names the program; elsewhere trust the pid)
+  if (pid !== process.pid) {
+    let cmd: string | null = null;
+    try { cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8"); } catch { /* no /proc */ }
+    if (cmd !== null && !cmd.includes("lead-mcp")) return null;
+  }
   const out: TunnelState = {};
   for (const [name, v] of Object.entries(hosts)) {
     if (v !== null && typeof v === "object" && "serverId" in v && "remotePort" in v && typeof v.serverId === "string" && typeof v.remotePort === "number") out[name] = { serverId: v.serverId, remotePort: v.remotePort };
@@ -114,10 +117,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   return 0;
 }
 
-/** The lead on another host that the environment names (MISSION_LEAD, MISSION_LEAD_HOST, PASEO_AGENT_ID), when the
+/** The lead on another host that the environment names (MISSION_FAR_MISSION, MISSION_FAR_HOST, PASEO_AGENT_ID), when the
  *  tokens file has that lead; else none: the two words name no mission by themselves. */
 export function remoteCaller(ledgerDir: string, env: Record<string, string | undefined>): { mission: string; host: string; name: string } | undefined {
-  const mission = env.MISSION_LEAD ?? "", host = env.MISSION_LEAD_HOST ?? "", id = env.PASEO_AGENT_ID ?? "";
+  const mission = env.MISSION_FAR_MISSION ?? "", host = env.MISSION_FAR_HOST ?? "", id = env.PASEO_AGENT_ID ?? "";
   if (mission === "" || host === "" || id === "") return undefined;
   const l = tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission && x.serverId === host && x.agentId === id);
   return l ? { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8) } : undefined;
@@ -147,7 +150,8 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   };
   /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
   const running = new Map<string, AbortController>();
-  const answer = async (lead: Lead, who: string, m: unknown): Promise<object | null> => {
+  /** still: the token still names this lead (a call that waited in the queue may find it taken back) */
+  const answer = async (lead: Lead, who: string, m: unknown, still: () => boolean): Promise<object | null> => {
     if (m === null || typeof m !== "object" || Array.isArray(m)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     const x = m as Msg;
     // an answer from the client (no method) is taken and not answered
@@ -159,14 +163,19 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       }
       return null;
     }
-    const no = refusal(lead, x);
-    if (no !== "") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no }], isError: true } };
+    const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
+    if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
     const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
     if (running.has(key)) return { jsonrpc: "2.0", id: x.id, error: { code: -32600, message: `id ${JSON.stringify(x.id)} is pending already` } };
     running.set(key, stop);
     try {
       // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
-      const go = (): Promise<object | null> => (stop.signal.aborted ? Promise.resolve(null) : scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD: lead.mission, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } }));
+      const go = (): Promise<object | null> => {
+        if (stop.signal.aborted) return Promise.resolve(null);
+        // a write that waited behind another while a retire took the token back: not made, nor a send as nobody
+        if (!still()) return Promise.resolve({ jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: "mission: this lead's token is taken back (the lead is retired): not run" }], isError: true } });
+        return scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId }, signal: stop.signal } });
+      };
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
       const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
@@ -192,7 +201,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       if ((req.url ?? "").split("?")[0] !== "/mcp") { send(res, 404, { error: "no such path: /mcp" }); return; }
       if (req.method !== "POST") { send(res, 405, { error: "POST only" }, { allow: "POST" }); return; }
       const auth = req.headers.authorization ?? "", token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-      const lead = o.tokens.find(token);
+      const lead = o.tokens.find(token), still = (): boolean => o.tokens.find(token) !== null;
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
       // a version the server does not speak is a 400 (Streamable HTTP); no header: 2025-03-26, as the spec says
       const version = String(req.headers["mcp-protocol-version"] ?? "2025-03-26");
@@ -210,11 +219,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (version !== "2025-03-26" || m.length === 0 || m.length > MAX_BATCH) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : m.length > MAX_BATCH ? `at most ${MAX_BATCH} in a batch` : `no batch in ${version}` } }); return; }
         // in the order they came: a read after a write in one batch sees that write
         const got: object[] = [];
-        for (const x of m) { const a = await answer(lead, who, x); if (a !== null) got.push(a); }
+        for (const x of m) { const a = await answer(lead, who, x, still); if (a !== null) got.push(a); }
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }
-      const a = await answer(lead, who, m);
+      const a = await answer(lead, who, m, still);
       if (a === null) send(res, 202); else send(res, 200, a);
     } catch (err) {
       if (!res.headersSent) send(res, 500, { jsonrpc: "2.0", id: null, error: { code: -32603, message: String(err) } });
