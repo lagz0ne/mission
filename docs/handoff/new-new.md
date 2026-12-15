@@ -27,8 +27,7 @@ long run, and if it works in its own worktree (the default) or in the main check
   Full app tinker check OK on vibea2; Fable review: two pick bugs, fixed with tests (91c6e6a).
 
 ## Next steps
-1. mission/app deploys main at or after c4f542a (asked 12-15 11:36). Then check the live build contains c4f542a
-   (`git merge-base --is-ancestor c4f542a <live sha>`), close leg `ship`, free the claims.
+- None: every leg is done. Live in build 2026.12.15-1145 (fe4ba0d, contains c4f542a). The human retires the mission.
 
 ## Waiting on the human
 - none.
