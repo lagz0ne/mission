@@ -246,6 +246,7 @@ view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
+view src/chats/chats-screen.tsx#ChatsMenu reads{?} runs{}
 view src/chats/menu-groups.tsx#ProjectGroup reads{} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/mission-chat.tsx#AskBar reads{board.answered.get,board.missions.of} runs{}
@@ -410,4 +411,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2257}
-outside tests files{112} lines{18244}
+outside tests files{114} lines{18516}
