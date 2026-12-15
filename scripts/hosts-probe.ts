@@ -10,6 +10,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { hostPort, portOn } from "../server/daemon-port.ts";
+import { HOST_KEY, manyPort } from "../server/many-port.ts";
+
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
 const base = join(env.XDG_CACHE_HOME || join(env.HOME || homedir(), ".cache"), "mission", "hosts-probe");
@@ -115,6 +118,31 @@ try {
       await step("terminal kill through A", () => term.kill());
     }
   }
+  // Mission's own port over A and B (server/many-port.ts, server/daemon-port.ts hostPort): B as a host member
+  if (agent) {
+    const hp = await step("hostPort: a whole DaemonClient on B's route through A", () => hostPort(a.c, selfB.serverId), (h) => h.alive());
+    if (hp) {
+      const m = manyPort(portOn(a.c), [{ name: "host b", port: hp.port, strict: false, serverId: selfB.serverId }]);
+      await step("manyPort agents: B's agent through A", () => m.port.agents("all"), (l) => l.some((x) => x.id === agent.id), (l) => `${l.length} agents`);
+      await step("manyPort workspaces: B's workspace through A", () => m.port.workspaces("all"), (l) => l.some((x) => x.dir === repo), (l) => `${l.length} workspaces`);
+      await step("manyPort schedules: B's list through A (routed, not in PaseoApi)", () => m.port.schedules(), (l) => Array.isArray(l), (l) => `${l.length} schedules`);
+      await step("manyPort send: to B's agent, by its id", () => m.port.send(agent.id, "a message through manyPort", { steer: false, from: "" }));
+      const wt = await step("manyPort createWorktree with host B: made by B's daemon", () => m.port.createWorktree({ repo, branch: "probe-many", base: "main", fresh: true, host: selfB.serverId } as never),
+        (w) => w.dir.startsWith(join(homes.b, "worktrees")), (w) => `in B's worktrees ${w.dir.startsWith(join(homes.b, "worktrees"))}`);
+      if (wt) cleanup.unshift(["archive the manyPort worktree", () => b.api.workspaces.archive(wt.id)]);
+      const other = join(base, "second-on-b");
+      mkdirSync(other, { recursive: true });
+      const wsId = await step("manyPort createWorkspace with mission.host B: on B, not on A", () => m.port.createWorkspace(other, "probe second", { [HOST_KEY]: selfB.serverId }));
+      if (wsId) {
+        cleanup.unshift(["archive the manyPort workspace", () => b.api.workspaces.archive(wsId)]);
+        const [onB, onA] = await Promise.all([b.api.workspaces.list(), a.api.workspaces.list()]);
+        line(JSON.stringify(onB).includes(wsId) && !JSON.stringify(onA).includes(wsId), "the new workspace is B's own and not A's");
+      }
+      await hp.close();
+      const after = await step("manyPort with B's route closed: the read still answers", () => m.port.agents("all"), () => true, (l) => `${l.length} agents`);
+      line(after !== undefined && m.offline().includes("host b"), `manyPort offline names B: ${JSON.stringify(m.offline())}`);
+    }
+  }
   await step("agent archive through A", async () => { if (!agent) throw new Error("no agent"); const r = await agent.archive(); archived = true; return r; }, (r) => !!r.archivedAt);
 } catch (e) {
   bad++;
@@ -124,6 +152,7 @@ try {
   for (const o of opened) await o.c.close().catch(() => {});
   for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
   rmSync(repo, { recursive: true, force: true });
+  rmSync(join(base, "second-on-b"), { recursive: true, force: true });
   rmSync(join(homes.b, "worktrees"), { recursive: true, force: true });
 }
 console.log(bad === 0 ? "PASS" : `FAIL: ${bad}`);
