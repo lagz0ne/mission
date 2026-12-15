@@ -1,0 +1,279 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { boardApi, missions, type Mission } from "@/board/contract";
+import { MissionChat } from "@/chats/mission-chat";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+import { Desk } from "@/shell/keys";
+import { Rail } from "@/shell/rail";
+import { menuKey } from "@/shell/state";
+
+import "@/style.css";
+
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
+
+// The human (12-15): "when the sidebar is opened, selecting the entry on the mission list should not collapse it".
+// Opened by hand, the missions menu stays open when a mission is picked, as a sidebar does in VS Code, Slack and
+// Linear: it folds only when the person folds it. Two made-up missions, each with a lead, so the menu would fold by
+// itself beside either one's chat.
+
+const mission = (slug: string): Mission => ({
+  project: "mission",
+  slug,
+  legs: [
+    { leg: "plan", state: "done", text: "plan text", since: "2026-12-11T10:00:00Z" },
+    { leg: "build", state: "now", text: "build text", since: "2026-12-11T10:00:00Z" },
+  ],
+  state: "now",
+  last: "2026-12-11T12:00:00Z",
+  focus: { leg: "build", text: "building", more: 0 },
+});
+
+const row = (id: string, slug: string) => ({
+  agent: {
+    id,
+    title: `m: mission/${slug}`,
+    status: "running",
+    provider: "claude",
+    workspaceId: "w1",
+    cwd: "/repo",
+    createdAt: "2026-12-11T10:00:00Z",
+    updatedAt: "2026-12-11T12:00:00Z",
+    labels: { role: "lead", project: "mission", mission: slug },
+  },
+  project: { projectName: "mission" },
+});
+
+const link = fakeLink(JSON.parse(JSON.stringify([row("lead-1", "app"), row("lead-2", "web")])));
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** The board's calls, for the progress a chat shows: no page, no worktrees; the others are not asked here. */
+const api = board.api({
+  implement: {
+    "board.read": operation({
+      label: "test.menuStays.read",
+      input: boardApi["board.read"].input,
+      run: () => ({ projects: [], asks: [] }),
+    }),
+    "mission.read": operation({
+      label: "test.menuStays.detail",
+      input: boardApi["mission.read"].input,
+      run: () => ({ kind: "missing" }) as const,
+    }),
+    "ask.answer": operation({
+      label: "test.menuStays.answer",
+      input: boardApi["ask.answer"].input,
+      run: () => ({ kind: "noted" }) as const,
+    }),
+    "mission.run": operation({
+      label: "test.menuStays.run",
+      input: boardApi["mission.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
+    "projects.read": operation({
+      label: "test.menuStays.projects",
+      input: boardApi["projects.read"].input,
+      run: () => ({ projects: [], parent: "" }),
+    }),
+    "project.add": operation({
+      label: "test.menuStays.addProject",
+      input: boardApi["project.add"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
+    "mission.page": operation({
+      label: "test.menuStays.page",
+      input: boardApi["mission.page"].input,
+      run: (_, { input }) =>
+        ({
+          page: "",
+          path: `docs/missions/${input.slug}.md`,
+          worktree: "off",
+          branch: "",
+        }) as const,
+    }),
+  },
+});
+
+/** A tab on a server with missions app and web, each with a lead, on `path`; the Rail beside, as the app's Frame. */
+const open = async (path: string) => {
+  const paseoSide = serverSide(link.link);
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      api,
+      ...paseoSide.capsules,
+      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
+    ],
+    presets: paseoSide.presets,
+  }).ready;
+  const write = server.controller(missions);
+  write.set(mission("app"));
+  write.set(mission("web"));
+
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      board.api({ remote: memory.client }),
+      ...tabSide(),
+      shell({ store: localStorage }),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+
+  const root = createRootRoute({
+    component: () => (
+      <Desk>
+        <div className="group/frame flex h-dvh">
+          <Rail />
+          <main className="flex min-w-0 flex-1 flex-col">
+            <Outlet />
+          </main>
+        </div>
+      </Desk>
+    ),
+  });
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/m/$project/$slug",
+    component: () => <MissionChat {...chat.useParams()} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([chat]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  await act(async () => {
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    );
+  });
+
+  return {
+    element,
+    router,
+    close: async () => {
+      page.unmount();
+      element.remove();
+      await tab.close();
+      await server.close();
+    },
+  };
+};
+
+test("opened by hand, the missions menu stays open when a mission is picked and over a reload; folded by hand, a pick keeps it folded; below lg its overlay shuts on a pick, the choice kept", async () => {
+  localStorage.removeItem(menuKey);
+  await browser.viewport(1440, 900);
+  const first = await open("/m/mission/app");
+  const shows = (node: Element | null | undefined) =>
+    node ? getComputedStyle(node).display !== "none" : false;
+  const parts = (element: HTMLElement) => ({
+    menu: () => element.querySelector("[aria-label='Missions menu']"),
+    toggle: () =>
+      element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']"),
+    line: (slug: string) =>
+      element.querySelector<HTMLElement>(
+        `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
+      ),
+    here: (slug: string) =>
+      element.querySelector(`[data-brief-pane] [data-admin='mission/${slug}']`),
+    width: (selector: string) =>
+      element.querySelector(selector)?.getBoundingClientRect().width ?? 0,
+  });
+  const one = parts(first.element);
+
+  // a lead's chat and its brief: the menu folds by itself
+  await expect
+    .poll(() => shows(first.element.querySelector("[data-chat-pane]")), { timeout: 10_000 })
+    .toBe(true);
+  await expect.poll(() => shows(one.menu())).toBe(false);
+
+  // the Rail's toggle opens it: a column, the chat and its brief still side by side beside it, none squeezed
+  await act(async () => one.toggle()?.click());
+  await expect.poll(() => shows(one.menu())).toBe(true);
+  expect(one.menu()?.getAttribute("data-fold")).toBe("open");
+  expect(one.width("[aria-label='Missions menu']")).toBe(320);
+  expect(one.width("[data-chat-pane]")).toBe(1440 - 48 - 320 - 448);
+  expect(one.width("[data-brief-pane]")).toBe(448);
+
+  // a pick of another mission's line: that mission is on screen, the menu still shows
+  await act(async () => one.line("web")?.click());
+  await expect.poll(() => first.router.state.location.pathname).toBe("/m/mission/web");
+  await expect.poll(() => one.here("web")).not.toBeNull();
+  expect(shows(one.menu())).toBe(true);
+  expect(one.menu()?.getAttribute("data-fold")).toBe("open");
+
+  // 1280 wide, still a column: the chat keeps the room, its brief goes under it (the two do not fit beside it)
+  await browser.viewport(1280, 900);
+  expect(shows(one.menu())).toBe(true);
+  expect(one.width("[data-chat-pane]")).toBe(1280 - 48 - 320);
+  await browser.viewport(1440, 900);
+  await first.close();
+
+  // a reload keeps it open
+  const again = await open("/m/mission/web");
+  const two = parts(again.element);
+  await expect
+    .poll(() => shows(again.element.querySelector("[data-chat-pane]")), { timeout: 10_000 })
+    .toBe(true);
+  expect(shows(two.menu())).toBe(true);
+  expect(two.menu()?.getAttribute("data-fold")).toBe("open");
+
+  // the toggle folds it; a pick then keeps it folded
+  await act(async () => two.toggle()?.click());
+  await expect.poll(() => shows(two.menu())).toBe(false);
+  expect(two.menu()?.getAttribute("data-fold")).toBe("shut");
+  await act(async () => two.line("app")?.click());
+  await expect.poll(() => again.router.state.location.pathname).toBe("/m/mission/app");
+  expect(shows(two.menu())).toBe(false);
+  expect(two.menu()?.getAttribute("data-fold")).toBe("shut");
+
+  // between md and lg, open is an overlay over the chat: a pick shuts it, as a drawer does; the tab keeps it open
+  await browser.viewport(900, 900);
+  await act(async () => two.toggle()?.click());
+  await expect.poll(() => shows(two.menu())).toBe(true);
+  const over = two.menu();
+  expect(over ? getComputedStyle(over).position : "").toBe("fixed");
+  await act(async () => two.line("web")?.click());
+  await expect.poll(() => again.router.state.location.pathname).toBe("/m/mission/web");
+  await expect.poll(() => shows(two.menu())).toBe(false);
+  expect(localStorage.getItem(menuKey)).toBe("open");
+
+  localStorage.removeItem(menuKey);
+  await again.close();
+  await browser.viewport(414, 896);
+});
