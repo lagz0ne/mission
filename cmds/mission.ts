@@ -135,7 +135,7 @@ if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
 // until a signal; port: a fixed one, else any free one (the line it prints names it)
 if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
   const { runLeadMcp } = await import("../server/lead-mcp.ts");
-  process.exit(await runLeadMcp(cfg.ledgerDir, Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout)));
+  process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile, Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout)));
 }
 
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends

@@ -6,13 +6,14 @@
 // run on this machine, so a call that runs one is refused until checks run on the lead's host (leg b-checks).
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 
 import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
 
 /** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
  *  when it was made. */
@@ -123,9 +124,33 @@ const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const MAX_BODY = 1 << 20;
 const MAX_BATCH = 16;
 
-/** mission lead-mcp: serve on loopback until a signal; says the port it took. The exit code. */
-export async function runLeadMcp(ledgerDir: string, port: number, say: (line: string) => void): Promise<number> {
-  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(ledgerDir)), port });
+/** Where the running lead MCP says its port and each host's tunnel (mission start reads it for a lead on a host). */
+export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-mcp.json`;
+export interface LeadState { pid: number; port: number; hosts: TunnelState }
+
+/** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
+export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void> }> {
+  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
+  const file = leadStateFile(o.ledgerDir);
+  let hosts: TunnelState = {};
+  const save = (): void => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts }, null, 2)}\n`, { mode: 0o600 });
+    renameSync(tmp, file);
+  };
+  const tunnels = keepTunnels(hostsOf(o.configFile), s.port, (st) => { hosts = st; save(); }, o.ssh ? { ssh: o.ssh } : {});
+  hosts = tunnels.state();
+  save();
+  return {
+    port: s.port,
+    state: () => ({ pid: process.pid, port: s.port, hosts }),
+    close: async () => { tunnels.close(); await s.close(); rmSync(file, { force: true }); },
+  };
+}
+
+/** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */
+export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void): Promise<number> {
+  const s = await startLeadMcp({ ledgerDir, configFile, port });
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   await new Promise<void>((done) => { for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => done()); });
   await s.close();
