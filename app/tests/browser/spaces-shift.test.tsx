@@ -6,7 +6,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { preset } from "@tinkered/core/testing";
+import { createScope } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,12 +15,13 @@ import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
+import { workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { WorkspacesScreen } from "@/paseo/spaces-screen";
 
 import "@/style.css";
 
-import { fakeLink, joined } from "./paseo-side";
+import { fakeLink, joined, serverSide, tabSide } from "./paseo-side";
 
 // The Workspaces list draws in place (the sweep, run 24, desktop: 0.332). A row is drawn only near the view
 // (content-visibility), and a row not drawn yet holds its place at a guessed height: a guess 20 px taller than the row
@@ -38,12 +40,13 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-/** A row's facts, by its place in its project: a branch and lines; a long branch; labels; none at all. */
+/** A row's facts, by its place in its project: a branch and lines; a long branch and five labels; labels; none at all. */
 const factsOf = (at: number) =>
   [
     { branch: `leg-${at}`, diffStat: { additions: at, deletions: 1 } },
     {
       branch: `feature/${at}-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it`,
+      labels: ["ui", "review", "backend", "urgent", "later"],
     },
     { branch: `leg-${at}`, labels: ["ui", "review", "backend", "urgent", "later"] },
     {},
@@ -163,12 +166,38 @@ test.each([
     const drawn = heightOf(last);
     const after = off();
 
-    console.info("spaces-shift", view, JSON.stringify({ total, seen, held, drawn, before, after }));
-    expect({ shift: total < 0.001, drawn, before, after }).toEqual({
+    // a long branch beside five labels keeps six characters of it, all of it in its tip; the facts' tip names every label
+    const probe = document.createElement("span");
+    probe.className = "absolute font-mono text-xs";
+    probe.textContent = "000000";
+    host.append(probe);
+    const six = probe.getBoundingClientRect().width;
+    probe.remove();
+    const crowded = host.querySelector("[data-space=w1]");
+    const branch = crowded?.querySelector("p span.font-mono");
+    const kept = (branch?.getBoundingClientRect().width ?? 0) >= six - 0.5;
+    const tips = {
+      branch: branch?.getAttribute("title"),
+      labels: branch?.parentElement?.getAttribute("title"),
+    };
+
+    console.info(
+      "spaces-shift",
+      view,
+      JSON.stringify({ total, seen, held, drawn, before, after, six, kept, tips }),
+    );
+    expect({ shift: total < 0.001, held, drawn, before, after, kept, tips }).toEqual({
       shift: true,
-      drawn: held,
+      // a name line and a line of facts, and the row's padding
+      held: 56,
+      drawn: 56,
       before: [],
       after: [],
+      kept: true,
+      tips: {
+        branch: "feature/1-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it",
+        labels: "Labels: ui, review, backend, urgent, later",
+      },
     });
 
     await act(async () => page.unmount());
@@ -177,15 +206,38 @@ test.each([
   },
 );
 
-/** The Workspaces screen and a screen away from it, on a tab whose daemon lists these workspaces. */
-async function away(listed: typeof spaces) {
+/**
+ * The Workspaces screen and a screen away from it, on a tab joined to a server whose daemon lists these workspaces;
+ * `served` false: a server that serves no Paseo, so the tab's read of them is refused.
+ */
+async function away(listed: typeof spaces, served = true) {
   const fake = fakeLink([], false, {}, listed);
+  const side = serverSide(fake.link);
+  const server = await createScope({
+    capsules: served
+      ? [
+          exits({ store: localStorage }),
+          ...side.capsules,
+          memory.server({ services: side.services }),
+        ]
+      : [exits({ store: localStorage }), memory.server({ services: [] })],
+    presets: served ? side.presets : [],
+  }).ready;
+  // the server has read the daemon's list, as a live server long has
+  if (served) {
+    await expect.poll(() => [...server.controller(workspaces).get()].length).toBe(listed.length);
+  }
+
   const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [backend],
+  const live = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      ...tabSide(),
+      backend,
+    ],
     presets: [preset(backend.daemon, async () => daemon)],
-  });
+  }).ready;
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
@@ -194,8 +246,6 @@ async function away(listed: typeof spaces) {
     ]),
     history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
   });
-  // the server has read the daemon's list (the fake tells it a tick after its watch), as a live server long has
-  await new Promise((done) => setTimeout(done, 30));
   const host = document.createElement("div");
   host.className = "flex flex-col";
   host.style.cssText = "position:fixed;inset:0";
@@ -223,8 +273,9 @@ async function away(listed: typeof spaces) {
     await act(async () => page.unmount());
     host.remove();
     await live.close();
+    await server.close();
   };
-  return { host, router, texts, close };
+  return { host, router, texts, server, close };
 }
 
 test('the workspaces list says "No workspaces yet." only once its answer is in and empty: never as it opens, nor after Back', async () => {
@@ -256,4 +307,31 @@ test('the workspaces list says "No workspaces yet." only once its answer is in a
   await expect.poll(() => none.host.textContent).toContain("No workspaces yet.");
   expect(none.host.querySelectorAll("li[data-space]").length).toBe(0);
   await none.close();
+});
+
+test("the workspaces list keeps its rows when the link to the server goes; a read refused with none says so", async () => {
+  const { host, server, close } = await away(spaces);
+  const shown = () => host.querySelectorAll("li[data-space]").length;
+  const state = () => host.querySelector("[data-spaces]")?.getAttribute("data-spaces");
+  await expect.poll(shown).toBe(36);
+  expect(state()).toBe("ready");
+
+  // the server goes (a deploy, a phone asleep): the list it drew stays
+  await server.close();
+  await expect.poll(state, { timeout: 10_000 }).toBe("fault");
+  await frames();
+  expect(shown()).toBe(36);
+  expect(host.textContent).not.toContain("did not load");
+  await close();
+
+  // a server that refuses the read, with nothing drawn: the list says why
+  const refused = await away(spaces, false);
+  await expect
+    .poll(() => refused.host.querySelector("[data-spaces]")?.getAttribute("data-spaces"), {
+      timeout: 10_000,
+    })
+    .toBe("fault");
+  expect(refused.host.textContent).toContain("The workspaces did not load.");
+  expect(refused.host.textContent).not.toContain("No workspaces yet.");
+  await refused.close();
 });
