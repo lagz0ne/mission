@@ -324,7 +324,14 @@ function AskBar({ project, slug, lead }: Key & { lead: string }) {
   if (asks.length === 0) return null;
 
   return (
-    <ol data-ask-bar aria-label="Asks" className="shrink-0 divide-y border-t">
+    <ol
+      data-ask-bar
+      aria-label="Asks"
+      // the working line (paseo/working.tsx) floats from the composer over the room just above it, which is the chat's
+      // foot when no ask is there; with an ask, the bar keeps the line's room under its lines, so the ask stays in
+      // sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each other)
+      className="shrink-0 divide-y border-t in-[[data-chat-pane]:has([data-work-line]:not(:empty))]:pb-6"
+    >
       {asks.map((leg) => (
         <AskLine
           key={leg.leg}
