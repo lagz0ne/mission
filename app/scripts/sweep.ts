@@ -543,9 +543,11 @@ const probe = String.raw`(() => {
   // each line's move from one frame to the next: the moves of its edges that were in the view
   const edgesOf = (was, now) => {
     const all = [];
-    for (const [line, edges] of now.lines) {
-      const before = was.lines.get(line);
-      if (!before) continue;
+    for (const [line, before] of was.lines) {
+      // a line that left the view (or the page) since: measured where it went, so a jump larger than the view counts
+      const box = now.lines.has(line) || !line.isConnected ? null : line.getBoundingClientRect();
+      const edges = now.lines.get(line) ?? (box && box.height > 0 ? [box.top, box.bottom] : null);
+      if (!edges) continue;
       const seen = [0, 1].filter((at) => before[at] >= was.top && before[at] <= was.bottom).map((at) => edges[at] - before[at]);
       if (seen.length) all.push({ line, seen });
     }
@@ -557,19 +559,19 @@ const probe = String.raw`(() => {
     const lines = edgesOf(was, now);
     const sorted = lines.flatMap((one) => one.seen).sort((a, b) => a - b);
     const whole = was.at === now.at ? 0 : (sorted[Math.floor(sorted.length / 2)] ?? 0);
-    return lines.map(({ line, seen }) => ({ line, d: seen.reduce((a, b) => (Math.abs(b - whole) < Math.abs(a - whole) ? b : a)) }));
+    return { whole, all: lines.map(({ line, seen }) => ({ line, d: seen.reduce((a, b) => (Math.abs(b - whole) < Math.abs(a - whole) ? b : a)) })) };
   };
   const keep = (was, now) => {
-    const all = moves(was, now);
+    const { whole, all } = moves(was, now);
     if (!all.length) return;
     s.move.frames++;
     const own = performance.now() - input < 500;
     if (!own) s.move.quiet++;
-    // the same scroll top: the largest move; a scroll: the spread of the moves, the line farthest from the least
-    const same = was.at === now.at;
-    const least = Math.min(...all.map((one) => one.d));
-    const far = all.reduce((a, b) => (Math.abs(same ? b.d : b.d - least) > Math.abs(same ? a.d : a.d - least) ? b : a));
-    const px = Math.round(Math.abs(same ? far.d : Math.max(...all.map((one) => one.d)) - least) * 10) / 10;
+    // the same scroll top: the largest move; a scroll: the spread of the moves (a pure scroll: 0); the line named is the
+    // one farthest from how the view moved as a whole
+    const ds = all.map((one) => one.d);
+    const far = all.reduce((a, b) => (Math.abs(b.d - whole) > Math.abs(a.d - whole) ? b : a));
+    const px = Math.round((was.at === now.at ? Math.abs(far.d) : Math.max(...ds) - Math.min(...ds)) * 10) / 10;
     if (own) s.move.inputPx = Math.max(s.move.inputPx, px);
     else if (was.at >= -1 && px > s.move.pinnedPx) { s.move.pinnedPx = px; s.move.pinnedRow = label(far.line); }
     else if (was.at < -1 && px > s.move.scrolledUpPx) { s.move.scrolledUpPx = px; s.move.row = label(far.line); }
