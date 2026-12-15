@@ -7,7 +7,7 @@ import { linkRounds } from "@/shell/connection";
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // The brief (b-detail, the human 12-14: "the mission detail page is being over functions"): no sheet of all legs; the
-// foot is one admin line (no lead: start one, retire; a lead: stop its turn, retire); the worktree and the page at
+// foot is one admin line, the lead's word and one menu (no lead: start one, retire; a lead: stop its turn, retire); the worktree and the page at
 // the end of the brief; the asks a flat stack, as the road's groups.
 
 const foot = (element: HTMLElement) =>
@@ -19,7 +19,21 @@ const words = (within: Element) =>
 const sure = () =>
   document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
 
-test("no lead: the foot is one line, start a lead or retire; no sheet of all legs; the worktree and the page in the brief; asks a flat stack", async () => {
+/** The foot's open menu (one shutting may still be on its way out), and its items' words. */
+const menu = () =>
+  document.querySelector<HTMLElement>("[role='menu']:not([data-closed])") ?? document.body;
+
+const items = () =>
+  [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
+
+/** Opens the foot's one menu, Actions, and picks `name`. */
+const pick = async (element: HTMLElement, name: string) => {
+  await click(named(foot(element), "Actions"));
+  await expect.poll(() => named(menu(), name)).toBeDefined();
+  await click(named(menu(), name));
+};
+
+test("no lead: the foot is one line, its menu start a lead or retire; no sheet of all legs; the worktree and the page in the brief; asks a flat stack", async () => {
   const { element, asked, close } = await openMission("/m/mission/alone", {
     missions: [
       mission("alone", [
@@ -31,8 +45,8 @@ test("no lead: the foot is one line, start a lead or retire; no sheet of all leg
   const brief = () => element.querySelector("[data-brief]");
   await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("Which logo?");
 
-  // the foot: no lead, Start a lead, Retire; nothing else (no road line, no page, no worktree)
-  await expect.poll(() => words(foot(element))).toEqual(["Start a lead", "Retire"]);
+  // the foot: no lead, and one menu; nothing else (no road line, no page, no worktree)
+  await expect.poll(() => words(foot(element))).toEqual(["Actions"]);
   expect(foot(element).textContent).toContain("No lead");
   // no way to the sheet of all legs: not the foot's line, not the bar's button
   expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
@@ -60,10 +74,10 @@ test("no lead: the foot is one line, start a lead or retire; no sheet of all leg
     "14px",
   );
 
-  // the foot's actions run: a lead starts; retire after a yes
-  await click(named(foot(element), "Start a lead"));
+  // the foot's actions run, from its menu: a lead starts; retire after a yes
+  await pick(element, "Start a lead");
   await expect.poll(() => asked).toContain("start mission/alone");
-  await click(named(foot(element), "Retire"));
+  await pick(element, "Retire");
   await expect.poll(() => named(sure(), "Retire")).toBeDefined();
   await click(named(sure(), "Retire"));
   await expect.poll(() => asked).toContain("retire mission/alone");
@@ -71,26 +85,30 @@ test("no lead: the foot is one line, start a lead or retire; no sheet of all leg
   await close();
 });
 
-test("a lead: the foot is Stop and Retire; Stop stops a running turn, and is off while the lead is idle", async () => {
+test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a running turn, and is off while the lead is idle", async () => {
   const { element, router, stopped, close } = await openMission("/m/mission/busy", {
     missions: [mission("busy", [leg("build", "now")]), mission("calm", [leg("build", "now")])],
     leads: { busy: "running", calm: "idle" },
   });
   await expect
-    .poll(() => words(foot(element)), { timeout: 10_000 })
-    .toEqual(["Stop", "Stop and retire"]);
+    .poll(() => foot(element).textContent, { timeout: 10_000 })
+    .toContain("The lead works");
+  expect(words(foot(element))).toEqual(["Actions"]);
   expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
-  await click(named(foot(element), "Stop"));
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await click(named(menu(), "Stop"));
+  await expect.poll(() => named(sure(), "Stop")).toBeDefined();
+  await click(named(sure(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
 
   await act(() =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "calm" } }),
   );
-  await expect.poll(() => words(foot(element))).toEqual(["Stop", "Retire"]);
-  const stop = named(foot(element), "Stop");
-  expect(stop?.hasAttribute("disabled") || stop?.getAttribute("aria-disabled") === "true").toBe(
-    true,
-  );
+  await expect.poll(() => foot(element).textContent).toContain("The lead waits");
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Retire"]);
+  expect(named(menu(), "Stop")?.getAttribute("aria-disabled")).toBe("true");
 
   await close();
 });
@@ -187,7 +205,7 @@ test("a read of the worktree and the page that fails says so in its own place, n
   await expect.poll(() => unread()?.textContent, { timeout: 10_000 }).toContain("Not read");
   expect(brief().textContent).toContain("Which logo?");
   expect(element.textContent).not.toContain("Something went wrong");
-  expect(words(foot(element))).toEqual(["Start a lead", "Retire"]);
+  expect(words(foot(element))).toEqual(["Actions"]);
 
   // Read again: the worktree and the page read now
   await click(named(unread() ?? brief(), "Read again"));

@@ -1,6 +1,6 @@
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Archive, Check, Circle, Play, Plus, Square, X } from "lucide-react";
+import { Archive, Check, ChevronUp, Circle, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { Tip } from "@/components/tip";
@@ -12,7 +12,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +22,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,8 +36,10 @@ import { stop } from "@/paseo/feed";
 
 import {
   adminFailed,
+  askFoot,
   askRetire,
   failAdmin,
+  footAsked,
   retireAsked,
   startFromMenu,
   stopFromMenu,
@@ -102,28 +109,6 @@ function RetireQuestion(props: {
         </AlertDialogCancel>
       </AlertDialogFooter>
     </AlertDialogContent>
-  );
-}
-
-/**
- * Retire, after a yes: its leads archived, its streams parked, its claims freed. With a lead at work it says so, and
- * the lead stops its turn first (retire.ts).
- */
-export function Retire(props: {
-  project: string;
-  slug: string;
-  working: boolean;
-  disabled: boolean;
-  onYes: () => void;
-}) {
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger render={<Button size="sm" variant="plain" disabled={props.disabled} />}>
-        <Archive />
-        {props.working ? "Stop and retire" : "Retire"}
-      </AlertDialogTrigger>
-      <RetireQuestion {...props} />
-    </AlertDialog>
   );
 }
 
@@ -250,16 +235,20 @@ type MenuItem = ComponentType<{
 }>;
 
 /**
- * Where the lead's admin shows: the brief's foot (buttons), or a mission's held menu, with its item and the item's
- * class (src/board/row-menu.tsx: the menu loads on first use, so its parts come from it). The menu shuts as an item
- * runs, so there its commands keep why they failed (admin.ts).
+ * Where the lead's admin shows: the brief's foot (its one menu, `Actions`), or a mission's held menu, with its item and
+ * the item's class (src/board/row-menu.tsx: the menu loads on first use, so its parts come from it). Both are menus
+ * that shut as an item runs: the foot keeps what a command said under its line; a held menu keeps why one failed at
+ * the menu's foot (admin.ts).
  */
 export type Look = { kind: "foot" } | { kind: "menu"; Item: MenuItem; className: string };
 
-/** One admin control: a small button at the foot, an item in the held menu. */
+/** The class of the foot menu's items: a line of 40 px a finger can take, its icon before its words; off, faded. */
+const footItem =
+  "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
+
+/** One admin command: an item of the foot's menu, or of the held menu. */
 function Control(props: {
   look: Look;
-  primary?: boolean;
   disabled: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -273,57 +262,58 @@ function Control(props: {
       {props.children}
     </props.look.Item>
   ) : (
-    <Button
-      size="sm"
-      variant={props.primary ? "primary" : "plain"}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
+    <DropdownMenuItem className={footItem} disabled={props.disabled} onClick={props.onClick}>
       {props.children}
-    </Button>
+    </DropdownMenuItem>
   );
 }
 
-/** Stops the lead's running turn, as the composer's stop does; off while it is idle. */
-function StopLead(props: { mission: string; agent: string; working: boolean; look: Look }) {
-  const { agent, working, look } = props;
-  const halt = useRun(stop);
-  // in the menu, which shuts as it runs, a stop that failed says why at the menu's foot (admin.ts)
-  const fromMenu = useRun(stopFromMenu);
+/**
+ * The commands for a mission's lead, one list for the brief's foot and a mission's held menu (the human, 12-14: "only
+ * the stop and retire or creating lead stuff"): no lead, start one; a lead, stop its running turn (off while it is
+ * idle). Retire either way; a lead at work stops its turn first (retire.ts).
+ */
+function Commands(props: {
+  look: Look;
+  lead: { id: string; status: string } | undefined;
+  busy: boolean;
+  starting: boolean;
+  stopping: boolean;
+  onStart: () => void;
+  onStop: () => void;
+  onRetire: () => void;
+}) {
+  const working = props.lead?.status === "running";
   return (
     <>
-      <Control
-        look={look}
-        disabled={!working || halt.status === "pending"}
-        onClick={() =>
-          look.kind === "menu"
-            ? fromMenu.run({ input: { mission: props.mission, agent } })
-            : halt.run({ input: { agent } })
-        }
-      >
-        <Square className="fill-current" />
-        Stop
+      {props.lead ? (
+        <Control look={props.look} disabled={!working || props.stopping} onClick={props.onStop}>
+          <Square className="fill-current" />
+          Stop
+        </Control>
+      ) : (
+        <Control look={props.look} disabled={props.busy} onClick={props.onStart}>
+          {props.starting ? <Spinner /> : <Play />}
+          Start a lead
+        </Control>
+      )}
+      <Control look={props.look} disabled={props.busy} onClick={props.onRetire}>
+        <Archive />
+        {working ? "Stop and retire" : "Retire"}
       </Control>
-      {halt.data?.kind === "failed" ? (
-        <span className="text-xs text-destructive">Not stopped: {halt.data.error}</span>
-      ) : null}
     </>
   );
 }
 
-/** What a command said, under the foot's line; the held menu has shut by then. */
-function SaidLine({ ran, look }: { ran: Ran | undefined; look: Look }) {
-  return ran && look.kind === "foot" ? (
-    <div className="basis-full">
-      <Said ran={ran} />
-    </div>
-  ) : null;
+/** What a command said, under the foot's line. */
+function SaidLine({ ran }: { ran: Ran | undefined }) {
+  return ran ? <Said ran={ran} /> : null;
 }
 
 /**
- * What to do with a mission's lead, one place for the brief's foot and a mission's held menu (the human, 12-14: "only
- * the stop and retire or creating lead stuff"; "add administrative command to menu off mission item"): no lead, start
- * one; a lead, stop its running turn. Retire either way, after a yes; a lead at work stops its turn first (retire.ts).
+ * What to do with a mission's lead, in its held menu ("add administrative command to menu off mission item"). The menu
+ * shuts as an item runs: a start or a stop that failed says why at the menu's foot, and retire's question stands
+ * outside the menu (RetireAsk).
  */
 export function LeadControls({
   project,
@@ -332,7 +322,7 @@ export function LeadControls({
 }: {
   project: string;
   slug: string;
-  look: Look;
+  look: Extract<Look, { kind: "menu" }>;
 }) {
   const lead = useData(agents, (list) =>
     list.find(
@@ -344,69 +334,167 @@ export function LeadControls({
   );
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
-  const life = useRun(board.api["mission.run"]);
-  // in the menu, which shuts as it runs, a start that failed says why at the menu's foot (admin.ts)
-  const fromMenu = useRun(startFromMenu);
-  const retire = useRun(retireMission);
+  const start = useRun(startFromMenu);
+  const halt = useRun(stopFromMenu);
 
-  const working = lead?.status === "running";
-  const busy = life.status === "pending" || retire.status === "pending";
   return (
     <>
-      {lead ? (
-        <StopLead mission={key} agent={lead.id} working={working} look={look} />
-      ) : (
-        <Control
-          look={look}
-          primary
-          disabled={busy}
-          onClick={() =>
-            look.kind === "menu"
-              ? fromMenu.run({ input: { project, slug } })
-              : life.run({ input: { project, slug, goal: "", command: "start" } })
-          }
-        >
-          {life.status === "pending" ? <Spinner /> : <Play />}
-          Start a lead
-        </Control>
-      )}
-      {look.kind === "menu" ? (
-        // the question stands outside the menu (RetireAsk), so the menu shuts as it opens
-        <Control look={look} disabled={busy} onClick={() => ask.run({ input: key })}>
-          <Archive />
-          {working ? "Stop and retire" : "Retire"}
-        </Control>
-      ) : (
-        <Retire
-          project={project}
-          slug={slug}
-          working={working}
-          disabled={busy}
-          onYes={() => retire.run({ input: { project, slug } })}
-        />
-      )}
+      <Commands
+        look={look}
+        lead={lead}
+        busy={start.status === "pending"}
+        starting={start.status === "pending"}
+        stopping={halt.status === "pending"}
+        onStart={() => start.run({ input: { project, slug } })}
+        onStop={() => halt.run({ input: { mission: key, agent: lead?.id ?? "" } })}
+        onRetire={() => ask.run({ input: key })}
+      />
       <SleepHint lead={lead} look={look} />
-      <SaidLine ran={retire.data ?? life.data} look={look} />
     </>
   );
 }
 
-/** The brief's foot: how the lead is, in a word, and what to do with it (LeadControls). */
-export function LeadAdmin({ project, slug }: { project: string; slug: string }) {
-  const status = useData(
-    agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.status ?? "",
-  );
+/** Stop's question: the lead's turn ends, its chat stays; Keep (in focus) or Stop. */
+function StopQuestion(props: { project: string; slug: string; onYes: () => void }) {
   return (
-    <div data-admin-lead className="flex flex-wrap items-center gap-3">
-      <LeadWord status={status} />
-      <LeadControls project={project} slug={slug} look={{ kind: "foot" }} />
+    <AlertDialogContent size="sm">
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          Stop the lead of {props.project}/{props.slug}?
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          It stops the turn it is on now. Its chat and its work so far stay; a message starts it
+          again.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Keep</AlertDialogCancel>
+        <AlertDialogCancel variant="danger" onClick={props.onYes}>
+          Stop
+        </AlertDialogCancel>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  );
+}
+
+/**
+ * The foot's questions, outside its menu (it shuts as an item runs; Base UI opens a dialog from a menu this way): stop
+ * the lead's turn, or retire. Each asks first, with Keep in focus; shut, the question is put away (askFoot).
+ */
+function FootAsks(props: {
+  project: string;
+  slug: string;
+  working: boolean;
+  onStop: () => void;
+  onRetire: () => void;
+}) {
+  const key = `${props.project}/${props.slug}`;
+  const asked = useData(footAsked, (now) => (now.key === key ? now.ask : ""));
+  const ask = useRun(askFoot);
+  return (
+    <>
+      <AlertDialog
+        open={asked === "stop"}
+        onOpenChange={(open) => (open ? undefined : ask.run({ input: { ask: "", key: "" } }))}
+      >
+        <StopQuestion project={props.project} slug={props.slug} onYes={props.onStop} />
+      </AlertDialog>
+      <AlertDialog
+        open={asked === "retire"}
+        onOpenChange={(open) => (open ? undefined : ask.run({ input: { ask: "", key: "" } }))}
+      >
+        <RetireQuestion
+          project={props.project}
+          slug={props.slug}
+          working={props.working}
+          onYes={props.onRetire}
+        />
+      </AlertDialog>
+    </>
+  );
+}
+
+/**
+ * The foot's one menu button (as GitHub's and Vercel's actions menus): 40 px tall, it opens the commands over the
+ * foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks).
+ */
+function FootMenu({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button size="lg" variant="plain" className="shrink-0" />}>
+        Actions
+        <ChevronUp />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="min-w-48">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Under the foot's line: a stop that failed, and what a command said. */
+function FootSaid(props: {
+  stopped: { kind: string; error?: string } | undefined;
+  ran: Ran | undefined;
+}) {
+  return (
+    <>
+      {props.stopped?.kind === "failed" ? (
+        <span className="text-xs text-destructive">Not stopped: {props.stopped.error}</span>
+      ) : null}
+      <SaidLine ran={props.ran} />
+    </>
+  );
+}
+
+/**
+ * The brief's foot (the human, 12-15: "the footer is very squeezed. Those buttons should be combined to one with
+ * selectable options"): how the lead is, in a dot and a word, and one menu of what to do with it, on one line. Its
+ * commands run here, so what they said shows under the line once the menu has shut.
+ */
+export function LeadAdmin({ project, slug }: { project: string; slug: string }) {
+  const lead = useData(agents, (list) =>
+    list.find(
+      (agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug,
+    ),
+  );
+  const key = `${project}/${slug}`;
+  const ask = useRun(askFoot);
+  const life = useRun(board.api["mission.run"]);
+  const retire = useRun(retireMission);
+  const halt = useRun(stop);
+
+  const working = lead?.status === "running";
+  const busy = life.status === "pending" || retire.status === "pending";
+  return (
+    <div className="flex flex-col gap-2">
+      <div data-admin-lead className="flex min-w-0 items-center gap-3">
+        <LeadWord status={lead?.status ?? ""} />
+        <FootMenu>
+          <Commands
+            look={{ kind: "foot" }}
+            lead={lead}
+            busy={busy}
+            starting={life.status === "pending"}
+            stopping={halt.status === "pending"}
+            onStart={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
+            onStop={() => ask.run({ input: { ask: "stop", key } })}
+            onRetire={() => ask.run({ input: { ask: "retire", key } })}
+          />
+        </FootMenu>
+      </div>
+      <SleepHint lead={lead} look={{ kind: "foot" }} />
+      <FootSaid stopped={halt.data} ran={retire.data ?? life.data} />
+      <FootAsks
+        project={project}
+        slug={slug}
+        working={working}
+        onStop={() => halt.run({ input: { agent: lead?.id ?? "" } })}
+        onRetire={() => retire.run({ input: { project, slug } })}
+      />
     </div>
   );
 }

@@ -285,6 +285,19 @@ const click = async (one: HTMLElement | null | undefined) => {
   await act(async () => one.click());
 };
 
+/** An item of the open menu (one shutting may still be on its way out), by its words. */
+const menuItem = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>("[role='menu']:not([data-closed]) [role='menuitem']")].find(
+    (one) => one.textContent?.trim() === name,
+  );
+
+/** Opens a foot's one menu, Actions, and picks `name`. */
+const pick = async (within: ParentNode, name: string) => {
+  await click(button(within, "Actions"));
+  await expect.poll(() => menuItem(name)).toBeDefined();
+  await click(menuItem(name));
+};
+
 test("a lead starts where none runs, a mission retires after a yes, and a new mission opens its chat", async () => {
   const { server, tab, element, page } = await mount(() => (
     <>
@@ -298,27 +311,30 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
 
   const lead = (slug: string) =>
     element.querySelector(`[data-admin="mission/${slug}"]`) ?? document.createElement("section");
-  await expect.poll(() => button(lead("alone"), "Start a lead")).toBeDefined();
+  await expect.poll(() => lead("sleepy").textContent).toContain("Its lead sleeps");
 
-  // A lead that sleeps is still the lead: no second one starts.
-  expect(button(lead("sleepy"), "Start a lead")).toBeUndefined();
-  expect(lead("sleepy").textContent).toContain("Its lead sleeps");
+  // A lead that sleeps is still the lead: its menu has no Start a lead, so no second one starts.
+  await click(button(lead("sleepy"), "Actions"));
+  await expect.poll(() => menuItem("Stop")).toBeDefined();
+  expect(menuItem("Start a lead")).toBeUndefined();
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await expect.poll(() => document.querySelector("[role='menu']:not([data-closed])")).toBeNull();
 
   // No lead: a new one starts, and the app says what the command said.
   expect(lead("alone").textContent).toContain("No lead");
-  await click(button(lead("alone"), "Start a lead"));
+  await pick(lead("alone"), "Start a lead");
   await expect
     .poll(() => lead("alone").querySelector("[data-said]")?.textContent)
     .toContain("lead-9");
   expect(asked).toEqual(['start mission/alone ""']);
 
   // A lead that waits: retire asks first; Keep does nothing, Retire runs it and shows why it did not go.
-  await click(button(lead("app"), "Retire"));
+  await pick(lead("app"), "Retire");
   const sure = () => document.querySelector('[data-slot="alert-dialog-content"]') ?? document.body;
   await expect.poll(() => sure().textContent).toContain("Retire mission/app?");
   await click(button(sure(), "Keep"));
   expect(asked).toHaveLength(1);
-  await click(button(lead("app"), "Retire"));
+  await pick(lead("app"), "Retire");
   await expect.poll(() => button(sure(), "Retire")).toBeDefined();
   await click(button(sure(), "Retire"));
   const said = () => lead("app").querySelector("[data-said]");
@@ -329,7 +345,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
 
   // A lead at work: stop and retire, after a yes; its turn stops first, then the mission retires.
   expect(lead("busy").textContent).toContain("The lead works");
-  await click(button(lead("busy"), "Stop and retire"));
+  await pick(lead("busy"), "Stop and retire");
   await expect.poll(() => sure().textContent).toContain("Stop and retire mission/busy?");
   await click(button(sure(), "Stop and retire"));
   await expect
@@ -341,7 +357,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   expect(went).toEqual(["/"]);
 
   // No lead: it retires too, beside a start; a command that could not run says why.
-  await click(button(lead("alone"), "Retire"));
+  await pick(lead("alone"), "Retire");
   await expect.poll(() => sure().textContent).toContain("Retire mission/alone?");
   await click(button(sure(), "Retire"));
   await expect

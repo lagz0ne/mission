@@ -23,6 +23,26 @@ export const askRetire = operation({
   },
 });
 
+/**
+ * The question the brief's foot has open, and its mission (`<project>/<slug>`): stop the lead's turn, or retire. Its
+ * menu shuts as an item runs, so the question stands outside it, as retire's does from a held menu; none, ask "".
+ */
+export const footAsked = data<{ ask: "" | "stop" | "retire"; key: string }>({
+  label: "board.footAsked",
+  initial: { ask: "", key: "" },
+});
+
+/** Opens a question of the brief's foot (stop or retire, of a mission), or shuts it (ask ""). */
+export const askFoot = operation({
+  label: "board.askFoot",
+  input: z.object({ ask: z.enum(["", "stop", "retire"]), key: z.string() }),
+  depends: { asked: footAsked.controller },
+  run: ({ asked }, { input }) => {
+    asked.set(input);
+    return input;
+  },
+});
+
 /** What the last admin command from a held menu said when it failed, `<project>/<slug>: <why>`; "" for none. */
 export const adminFailed = data<string>({ label: "board.adminFailed", initial: "" });
 
@@ -47,7 +67,8 @@ export const startFromMenu = operation({
   depends: { run: board.api["mission.run"], failed: adminFailed.controller },
   run: async ({ run, failed }, { input }) => {
     const ran = await run.run({ input: { ...input, goal: "", command: "start" } });
-    const why = ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
+    const why =
+      ran.kind === "failed" ? ran.why : ran.code === 0 ? "" : `${ran.err}${ran.out}`.trim();
     if (why) failed.set(`${input.project}/${input.slug}: ${why}`);
 
     return { kind: "ran", ran } as const;
