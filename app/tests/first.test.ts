@@ -9,7 +9,7 @@ import { board } from "@/board";
 import { firstData, firstPage } from "@/first.server";
 import { gate } from "@/gate.server";
 import type { Link } from "@/paseo/bridge.server";
-import { agents } from "@/paseo/contract";
+import { agents, workspaces } from "@/paseo/contract";
 
 import { fakeLink, serverSide } from "./browser/paseo-side";
 
@@ -39,6 +39,26 @@ const page = JSON.parse(
   }),
 );
 
+/** A workspace a mission's lead works in, as the daemon lists it. */
+const space = JSON.parse(
+  JSON.stringify({
+    id: "w1",
+    projectId: "p1",
+    projectDisplayName: "mission",
+    projectRootPath: "/repo",
+    workspaceDirectory: "/repo/m-system",
+    projectKind: "git",
+    workspaceKind: "worktree",
+    name: "m-system",
+    title: "m: mission/system",
+    status: "idle",
+    branch: "m-system",
+    createdAt: "2026-12-13T08:00:00Z",
+    updatedAt: "2026-12-13T09:00:00Z",
+    metadata: { mission: { key: "mission/system" } },
+  }),
+);
+
 const shell = '<!doctype html><html><body><div id="app"></div></body></html>';
 
 /** The first data in a page the op answered: the JSON in its script tag, and the page as text. */
@@ -57,7 +77,7 @@ async function server(timeline: Link["timeline"], password: string | null = null
   const file = (await mkdtemp(tmpdir() + "/mission-first-")) + "/app-password";
   if (password !== null) await Bun.write(file, password + "\n");
 
-  const side = serverSide(fakeLink([entry], false, { timeline }).link);
+  const side = serverSide(fakeLink([entry], false, { timeline }, [space]).link);
   const scope = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
@@ -69,10 +89,11 @@ async function server(timeline: Link["timeline"], password: string | null = null
     presets: side.presets,
   }).ready;
   await expect.poll(() => scope.resolve(agents.where({})).get().length).toBe(1);
+  await expect.poll(() => scope.resolve(workspaces.where({})).get().length).toBe(1);
   return scope;
 }
 
-test("a chat's page carries the agents, the reach and the chat's newest items, its script safe", async () => {
+test("a chat's page carries the agents, the workspaces, the reach and the chat's newest items, its script safe", async () => {
   const scope = await server(async () => page);
 
   const reply = await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() });
@@ -83,6 +104,8 @@ test("a chat's page carries the agents, the reach and the chat's newest items, i
   expect(first).toMatchObject({
     missions: [],
     agents: [{ id: "a1", title: "m: </script><b>" }],
+    // the brief draws its workspace with its road, before the socket opens
+    workspaces: [{ id: "w1", mission: "mission/system", branch: "m-system" }],
     reach: "on",
     chat: { agent: "a1", page: { entries: [{ seqStart: 10 }] } },
   });

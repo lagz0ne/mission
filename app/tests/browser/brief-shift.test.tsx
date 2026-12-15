@@ -5,8 +5,9 @@ import { page as browser } from "vite-plus/test/browser/context";
 import { leg, mission, openMission } from "./mission-screen";
 
 // A mission's brief draws in place on a phone (the sweep, run 26, brief-commits on a phone: 0.15; mission-row-shift at
-// 390x844: the Lead foot and the Mission page fold 72 px down as the brief drew). From its first frame to settled, no
-// part of the brief moves: no section comes in above another one already drawn, and none is drawn then gone.
+// 390x844: the Lead foot and the Mission page fold 72 px down as the brief drew). The tab starts from the page's first
+// data, as the app's, and the socket's answer on the workspaces comes late: the brief's first frame has its workspace
+// and its road, and from there to settled no part of it moves, none is drawn then gone. Away and back, it draws at once.
 
 /** Two frames: what a change drew is on the page. */
 const frames = () =>
@@ -44,6 +45,12 @@ const legs = [
   leg("panels", "done"),
   leg("look", "done"),
 ];
+
+/** The brief's sections, as drawn now. */
+const sections = () =>
+  [...document.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
+    (one) => one.getAttribute("aria-label") ?? "",
+  );
 
 /** A node's name in the brief: its label, or its tag and data mark. */
 const nameOf = (node: unknown) => {
@@ -91,25 +98,23 @@ test.each([
     const watch = new PerformanceObserver((list) => keep(list.getEntries()));
     watch.observe({ type: "layout-shift" });
 
-    // each section the brief drew, however briefly: one drawn, then gone, is a flash
+    // each section the brief drew, however briefly: one drawn, then gone, is a flash; and what its first frame had
     const drawn = new Set<string>();
-    const look = { on: true };
-    const sections = () =>
-      [...document.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
-        (one) => one.getAttribute("aria-label") ?? "",
-      );
+    const look = { on: true, first: [""] };
     const each = () => {
       if (!look.on) return;
+      if (look.first[0] === "" && document.querySelector("[data-brief]")) look.first = sections();
       for (const one of sections()) drawn.add(one);
       requestAnimationFrame(each);
     };
     requestAnimationFrame(each);
 
     const slug = "system";
-    const { element, router, close } = await openMission(`/m/mission/${slug}`, {
+    const { element, router, told, close } = await openMission(`/m/mission/${slug}`, {
       missions: [mission(slug, legs), mission("other", legs)],
       spaces: withSpace ? [space(slug)] : [],
-      // the workspaces' answer comes after the brief's first frames, as over a phone's link
+      first: true,
+      // the socket's answer on the workspaces comes after the brief's first frames, as over a phone's link
       spacesLate: 300,
       fill: true,
     });
@@ -118,6 +123,9 @@ test.each([
       ? ["Workspace", "Road", "Where it works"]
       : ["Road", "Where it works"];
     await expect.poll(sections, { timeout: 10_000 }).toEqual(settled);
+    // the late answer came, and lands while the brief is watched
+    await expect.poll(() => told.late, { timeout: 10_000 }).toBeGreaterThan(0);
+    await new Promise((done) => setTimeout(done, 400));
     // the worktree's row, read with the page
     await expect
       .poll(() => element.querySelector("[aria-label='Where it works']")?.textContent ?? "", {
@@ -137,12 +145,19 @@ test.each([
       width,
       height,
       withSpace,
-      JSON.stringify({ total, seen, drawn: [...drawn] }),
+      JSON.stringify({ total, seen, drawn: [...drawn], first: look.first, told }),
     );
-    expect({ shift: total < 0.001, seen, drawn: [...drawn].sort() }).toEqual({
+    expect({
+      shift: total < 0.001,
+      seen,
+      drawn: [...drawn].sort(),
+      // the page read may come a frame later: Where it works lands whole under the road
+      first: look.first.filter((one) => one !== "Where it works"),
+    }).toEqual({
       shift: true,
       seen: [],
       drawn: [...settled].sort(),
+      first: settled.filter((one) => one !== "Where it works"),
     });
 
     // the workspaces' answer in, another mission's brief draws on its first frame: no wait for them again
@@ -159,21 +174,31 @@ test.each([
     expect(sections().slice(0, 2)).toEqual(
       withSpace ? ["Workspace", "Road"] : ["Road", "Where it works"],
     );
+
+    // another screen (the brief gone), then this brief again: drawn at once, the workspaces still held
+    await act(async () => router.navigate({ to: "/" }));
+    await frames();
+    expect(element.querySelector("[data-brief]")).toBeNull();
+    await act(async () =>
+      router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
+    );
+    await frames();
+    expect(sections().slice(0, 2)).toEqual(
+      withSpace ? ["Workspace", "Road"] : ["Road", "Where it works"],
+    );
   },
 );
 
 test("a brief whose workspaces cannot be read still draws: no blank brief", async () => {
   await browser.viewport(390, 844);
-  const { element, close } = await openMission("/m/mission/system", {
+  const { told, close } = await openMission("/m/mission/system", {
     missions: [mission("system", legs)],
     spaces: [space("system")],
     spacesRefused: true,
     fill: true,
   });
   onTestFinished(close);
-  const sections = () =>
-    [...element.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
-      (one) => one.getAttribute("aria-label") ?? "",
-    );
   await expect.poll(sections, { timeout: 10_000 }).toEqual(["Road", "Where it works"]);
+  // the read was refused, not just slow
+  expect(told.refused).toBeGreaterThan(0);
 });

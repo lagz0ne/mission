@@ -11,11 +11,15 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { expect } from "vite-plus/test";
 
 import { board } from "@/board";
 import { boardApi, missions, type Leg, type Mission } from "@/board/contract";
+import { menus } from "@/board/order";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
+import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
@@ -107,6 +111,11 @@ export async function openMission(
     spacesRefused?: boolean;
     /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
     fill?: boolean;
+    /**
+     * The tab starts from the page's first data, as the app's (cmds/browser.tsx, src/first.server.ts): the missions,
+     * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
+     */
+    first?: boolean;
   },
 ) {
   const pageFails = { left: given.pageFails ?? 0 };
@@ -222,20 +231,41 @@ export async function openMission(
   }).ready;
   const write = server.controller(missions);
   for (const one of given.missions) write.set(one);
+  // the server has read the daemon, as a live server long has, before a page asks it
+  const spaces = server.resolve(workspaces.where({}));
+  await expect.poll(() => spaces.get().length).toBe(given.spaces?.length ?? 0);
+
+  const slow =
+    given.spacesLate || given.spacesRefused
+      ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
+      : { peer: server, told: { late: 0, refused: 0 } };
+  // what the page carries, as the server's firstPage puts it in
+  const first = {
+    agents: [{ read: "where", part: {}, members: server.resolve(agents.where({})).get() }] as const,
+    workspaces: [{ read: "where", part: {}, members: spaces.get() }] as const,
+  };
+  const paseoTab = given.first
+    ? [
+        bridge.live({ read: memory.client, initial: first }),
+        bridge.api({ remote: memory.client }),
+        menus.live({ read: memory.client }),
+        menus.api({ remote: memory.client }),
+      ]
+    : tabSide();
 
   const backend = paseo({ store: localStorage, go: () => undefined });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
-      memory.client({
-        peer:
-          given.spacesLate || given.spacesRefused
-            ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
-            : server,
+      memory.client({ peer: slow.peer }),
+      board.live({
+        read: memory.client,
+        initial: given.first
+          ? { missions: [{ read: "where", part: {}, members: given.missions }] }
+          : {},
       }),
-      board.live({ read: memory.client }),
       board.api({ remote: memory.client }),
-      ...tabSide(),
+      ...paseoTab,
       shell({ store: localStorage }),
       backend,
     ],
@@ -286,6 +316,8 @@ export async function openMission(
     asked,
     stopped,
     answers,
+    /** How many answers on the workspaces came late, and how many reads of them were refused. */
+    told: slow.told,
     /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
     leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
     close: async () => {
@@ -306,12 +338,10 @@ const bound = (target: object, key: string | symbol) => {
 /**
  * The server as a tab over a slow link sees it: each answer on the workspaces (their stream and its state) comes `ms`
  * late, or none comes (`refused`); the rest at once. The memory wire runs a stream in a session of the peer, its
- * answers given to `push`.
+ * answers given to `push`. `told` counts each, so a test sees that it matched: a wire that changed would match none.
  */
-function late<Peer extends object>(
-  server: Peer,
-  { ms, refused }: { ms: number; refused: boolean },
-): Peer {
+function late<Peer extends object>(server: Peer, { ms, refused }: { ms: number; refused: boolean }) {
+  const told = { late: 0, refused: 0 };
   const slowed = (run: (...args: unknown[]) => unknown) => (op: unknown, call: unknown) => {
     const input: unknown = Reflect.get(Object(call), "input");
     const push: unknown = Reflect.get(Object(input), "push");
@@ -319,19 +349,24 @@ function late<Peer extends object>(
 
     if (typeof push !== "function" || !/workspace/i.test(said)) return run(op, call);
     // refused: the stream is not served (the wire reads it as missing)
-    if (refused) return Promise.resolve(false);
+    if (refused) {
+      told.refused += 1;
+      return Promise.resolve(false);
+    }
+
     return run(op, {
       ...Object(call),
       input: {
         ...Object(input),
-        push: (told: unknown) => {
-          setTimeout(() => push(told), ms);
+        push: (answer: unknown) => {
+          told.late += 1;
+          setTimeout(() => push(answer), ms);
           return true;
         },
       },
     });
   };
-  return new Proxy(server, {
+  const peer = new Proxy(server, {
     get: (target, key) => {
       const value = bound(target, key);
       if (key !== "createSession" || typeof value !== "function") return value;
@@ -347,6 +382,7 @@ function late<Peer extends object>(
       };
     },
   });
+  return { peer, told };
 }
 
 /** A button, a link or a menu item by its words, in `within`. */
