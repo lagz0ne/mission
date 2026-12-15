@@ -1653,7 +1653,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     ["a password in a URL", /\b[a-z][\w+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
     [
       "a secret's name with its value",
-      /\b[A-Z0-9_]*(?:_KEY|SECRET|_PAT|AUTH|CREDENTIAL|PASSWORD|TOKEN)[A-Z0-9_]*["']?\s*[=:]?\s*["']?[^\s"'()]{12,}/,
+      /\b[A-Z0-9_]*(?:_KEY|SECRET|_PAT|AUTH|CREDENTIAL|PASSWORD|TOKEN)[A-Z0-9_]*["']?\s*[=:]\s*["']?[^\s"'()]{12,}/,
     ],
     [
       "a secret's name with its value",
@@ -1692,6 +1692,12 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return plugins + " plugins that may run here; " + screens + "; no secret in clear";
   });
 
+  /** A Profiles write tried on the live link (sent, or dropped by the relay): its call's name, or "". */
+  const profileWrite = () => {
+    const one = [...sent.keys(), ...dropped].join("\n").match(/profiles\.(add|signin)/);
+    return one ? one[0] : "";
+  };
+
   await step("profiles", async () => {
     const section = page.locator("[data-profiles]");
     await section.scrollIntoViewIfNeeded({ timeout: 10000 });
@@ -1702,10 +1708,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       page.locator("[data-profile]").evaluateAll((all) =>
         all.map((one) => {
           const text = one.textContent ?? "";
-          const signed = /signed in/.test(text) ? "in" : /signed out/.test(text) ? "out" : "-";
-          return (one.getAttribute("data-profile") ?? "") + ":" + signed;
+          return /signed in/.test(text) ? "in" : /signed out/.test(text) ? "out" : "-";
         }),
       );
+    // counts only: which profiles there are is the machine's, not the report's
+    const tally = (states: string[]) =>
+      states.length +
+      " profiles: " +
+      states.filter((one) => one === "in").length +
+      " signed in, " +
+      states.filter((one) => one === "out").length +
+      " signed out, " +
+      states.filter((one) => one === "-").length +
+      " unknown";
     const first = await rows();
     const again = page.getByRole("button", { name: "Read the profiles again" });
     await again.click();
@@ -1723,8 +1738,10 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     // the Add profile form writes the daemon's config, a Sign in starts a login: seen, never typed in or tapped
     const form = await page.getByRole("button", { name: "Add profile" }).count();
     const signIns = await page.locator("[data-profiles] button[aria-label^='Sign in to ']").count();
-    const wrote = [...sent.keys(), ...dropped].find((one) => /profiles\.(add|signin)/.test(one));
-    if (wrote) throw new Error("a write left the page: " + wrote.slice(0, 40));
+    const wrote = profileWrite();
+    if (wrote) {
+      throw new Error("a write was tried: " + wrote);
+    }
     // an account's email is a personal fact: named, never kept
     const email = /[\w.+-]+@[\w-]+\.[\w.-]+/.test(said)
       ? "; an email shows in clear (not kept)"
@@ -1740,9 +1757,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       signIns +
       " Sign in buttons seen, none tapped";
     return (
-      first.join(", ") +
+      tally(first) +
       "; read again: " +
-      second.join(", ") +
+      tally(second) +
       (alerts ? "; an alert" : "") +
       email +
       untouched
@@ -1781,11 +1798,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 };
 
 /**
- * The soak's tour: up to ten chats, mission chats first and the agents' chats after, with /m/mission/app last when it is
- * there; each opened in the app (its router, as a click would, not a new load) and read for 30 s. Read only.
+ * The soak's tour: up to ten chats, mission chats first and the agents' chats after, with `end` (--tour-end, a chat's
+ * path) last when the page links it; each opened in the app (its router, as a click would, not a new load) and read for
+ * 30 s. Read only.
  */
 const tour = async (
   page: Page,
+  end: string,
   visits: { path: string; s: number; shown: string; rows: number }[],
   began: number,
   sample: () => Promise<void>,
@@ -1798,12 +1817,12 @@ const tour = async (
         "[...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') || '').filter((h) => /^\\/(m\\/[^/]+\\/[^/]+|agents\\/(?!archived)[^/]+)$/.test(h))",
       ),
     );
-  const unique = [...new Set(found)].filter((one) => one !== "/m/mission/app");
+  const unique = [...new Set(found)].filter((one) => one !== end);
   const chosen = [
     ...unique.filter((one) => one.startsWith("/m/")).slice(0, 4),
     ...unique.filter((one) => one.startsWith("/agents/")),
   ].slice(0, 9);
-  const paths = [...chosen, "/m/mission/app"];
+  const paths = found.includes(end) ? [...chosen, end] : chosen;
 
   for (const path of paths) {
     await page.evaluate(
@@ -1850,7 +1869,8 @@ const heard = (cdp: CDPSession, began: number) => {
 };
 
 /**
- * A soak (--soak "/m/mission/app=20,/settings=10"): each path opened at the human's desktop size and left alone for its
+ * A soak (--soak "/m/<project>/<slug>=20,/settings=10,tour=10"): each path opened at --soak-size (WxH, else the
+ * desktop view's size) and left alone for its
  * minutes, every 30 s the page's metrics (CDP Performance) and the chat's rows and elements; a heap snapshot (after a
  * collection) at minute 2, half way and at the end, for the three-snapshot technique. Read only, as the sweep.
  */
@@ -1900,7 +1920,7 @@ const soak = async (context: BrowserContext, path: string, minutes: number, name
   };
 
   const snapshot = async () => {
-    const file = out + "/" + name + "-" + (snaps.length + 1) + ".heapsnapshot";
+    const file = heapDir + "/" + name + "-" + (snaps.length + 1) + ".heapsnapshot";
     const writer = Bun.file(file).writer();
     const chunk = (said: { chunk: string }) => void writer.write(said.chunk);
     cdp.on("HeapProfiler.addHeapSnapshotChunk", chunk);
@@ -1915,23 +1935,27 @@ const soak = async (context: BrowserContext, path: string, minutes: number, name
     console.error(name, "snapshot", snaps.length, "at", Math.round((Date.now() - began) / 1000));
   };
 
-  await page.goto(app + start, { waitUntil: "load", timeout: 30000 });
-  if (touring) await tour(page, visits, began, sample);
+  // whatever throws: what was sampled is written
+  try {
+    await page.goto(app + start, { waitUntil: "load", timeout: 30000 });
+    if (touring) await tour(page, tourEnd, visits, began, sample);
 
-  while (Date.now() - began < total * 60000) {
+    while (Date.now() - began < total * 60000) {
+      await sample();
+      const due = snaps.length < at.length && Date.now() - began >= (at[snaps.length] ?? 0) - 15000;
+      if (due) await snapshot();
+      await page.waitForTimeout(30000);
+    }
+
     await sample();
-    const due = snaps.length < at.length && Date.now() - began >= (at[snaps.length] ?? 0) - 15000;
-    if (due) await snapshot();
-    await page.waitForTimeout(30000);
+    if (snaps.length < at.length) await snapshot();
+  } finally {
+    await Bun.write(
+      out + "/" + name + "-series.json",
+      JSON.stringify({ series, visits, agentsHeard }, null, 1),
+    );
+    await page.close();
   }
-
-  await sample();
-  if (snaps.length < at.length) await snapshot();
-  await Bun.write(
-    out + "/" + name + "-series.json",
-    JSON.stringify({ series, visits, agentsHeard }, null, 1),
-  );
-  await page.close();
   return { path, minutes, samples: series.length, snaps, visits };
 };
 
@@ -1969,12 +1993,31 @@ const soaks = flag("soak", "")
     return { path, minutes: Number(minutes) };
   });
 
+/** The tour's last chat (--tour-end, a chat's path); none by default. */
+const tourEnd = flag("tour-end", "");
+
+/** The soak's window, --soak-size WxH; else the desktop view's. */
+const [soakWidth = 0, soakHeight = 0] = flag("soak-size", "").split("x").map(Number);
+
+const soakSize =
+  soakWidth > 0 && soakHeight > 0
+    ? { width: soakWidth, height: soakHeight }
+    : viewports.desktop.viewport;
+
+/** Where the heap snapshots go: they hold what the page held, so only this user reads them. */
+const heapDir = out + "/heap";
+
+// three snapshots, the first at minute 2: a soak needs 3 minutes at least
+const short = soaks.find((one) => !Number.isFinite(one.minutes) || one.minutes < 3);
+if (short) throw new Error("--soak: " + short.path + " needs 3 or more minutes");
+
 // whatever throws: the browser shuts, the relay stops and the report is written
 try {
-  // a soak: each path in its own context at once, at the human's window (1248 x 708)
+  // a soak: each path in its own context at once, at --soak-size; the heap snapshots in a folder only this user reads
+  if (soaks.length) await mkdir(heapDir, { recursive: true, mode: 0o700 });
   report.soaks = await Promise.all(
     soaks.map(async (one, at) => {
-      const context = await browser.newContext({ viewport: { width: 1248, height: 708 } });
+      const context = await browser.newContext({ viewport: soakSize });
       if (proxy) {
         await context.addCookies([
           { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
