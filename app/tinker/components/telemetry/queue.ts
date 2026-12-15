@@ -57,6 +57,8 @@ export const queue = resource({
     const stopRequests = new AbortController();
     let state: "open" | "closing" | "closed" = "open";
     let publishing = true;
+    /** A status write waits for the end of the task that queued it. */
+    let statusDue = false;
     let failed = false;
 
     const owned = {
@@ -125,7 +127,19 @@ export const queue = resource({
         consoleLines = [];
         consoleBytes = 0;
       },
+      /**
+       * A span can end inside a resource read (a keyed build is a span), and a write there raises
+       * `WriteInRead`; so the status goes after it, one write for all records queued till then.
+       */
       publishQueued() {
+        if (publishing && !statusDue) {
+          statusDue = true;
+          queueMicrotask(() => owned.publishStatus());
+        }
+        if (state === "open" && owned.full()) pending ??= owned.flush(early);
+      },
+      publishStatus() {
+        statusDue = false;
         if (publishing) {
           const previous = health.get();
           health.set(
@@ -134,7 +148,6 @@ export const queue = resource({
               : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
           );
         }
-        if (state === "open" && owned.full()) pending ??= owned.flush(early);
       },
       /** A full batch waits that no request holds. */
       full() {

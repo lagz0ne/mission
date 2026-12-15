@@ -4,9 +4,10 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
-import { inspectBook } from "@/inspect/book";
 import { httpBackend } from "~/components/http";
 import { exportHealth, telemetry } from "~/components/telemetry";
+
+import { inspectBook } from "@/inspect/book";
 
 /** What the route takes, as far as this test reads it. */
 const posted = z.object({ traces: z.array(z.unknown()), logs: z.array(z.unknown()) });
