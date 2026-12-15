@@ -40,9 +40,9 @@ const tones: Readonly<Record<string, string>> = {
 
 /** Paseo's workspaces, by project, the newest change first. */
 export function WorkspacesScreen() {
-  // nothing until the answer is in: an answer not read yet is no empty list
+  // nothing until the answer is in: an answer not read yet is no empty list; a fault keeps the rows it had
   const shown = useData(spacesShown({}));
-  const list = [...(shown.kind === "ready" ? shown.rows : [])].sort((a, b) =>
+  const list = [...(shown.kind === "loading" ? [] : shown.rows)].sort((a, b) =>
     a.updatedAt < b.updatedAt ? 1 : -1,
   );
   const out = useData(bridge.live.reach, (state) => state === "out");
@@ -52,15 +52,20 @@ export function WorkspacesScreen() {
       <TopBar>
         <Heading>Workspaces</Heading>
       </TopBar>
-      <div className="min-h-0 flex-1 overflow-auto pb-6">
+      <div data-spaces={shown.kind} className="min-h-0 flex-1 overflow-auto pb-6">
         {out ? (
           <Alert className="mx-6 mt-4 w-auto max-sm:mx-4">
             <AlertDescription>Paseo is out of reach.</AlertDescription>
           </Alert>
         ) : null}
-        {shown.kind !== "ready" || list.length ? null : (
+        {shown.kind === "ready" && !list.length ? (
           <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No workspaces yet.</p>
-        )}
+        ) : null}
+        {shown.kind === "fault" && !list.length ? (
+          <p className="px-6 py-8 text-sm text-destructive max-sm:px-4">
+            The workspaces did not load.
+          </p>
+        ) : null}
         {projects.map((project) => (
           <section key={project} aria-label={project}>
             <h2 className="px-6 pt-5 pb-1.5 text-xs font-medium text-muted-foreground max-sm:px-4">
@@ -210,9 +215,11 @@ function SpaceName({ space }: { space: Workspace }) {
 function SpaceFacts({ space, line = false }: { space: Workspace; line?: boolean }) {
   const changed = space.additions + space.deletions > 0;
   const flow = line ? "min-h-4 overflow-hidden" : "flex-wrap gap-y-1";
+  // on one line the labels that do not fit are cut: its tip names them all
+  const tip = line && space.labels.length ? `Labels: ${space.labels.join(", ")}` : undefined;
   return (
-    <p className={`flex items-center gap-x-2.5 text-xs text-muted-foreground ${flow}`}>
-      {space.branch ? <span className="min-w-0 truncate font-mono">{space.branch}</span> : null}
+    <p title={tip} className={`flex items-center gap-x-2.5 text-xs text-muted-foreground ${flow}`}>
+      <Branch name={space.branch} />
       {changed ? (
         <span className="shrink-0 tabular-nums">
           <span className="text-leg-done">+{space.additions}</span>{" "}
@@ -224,6 +231,17 @@ function SpaceFacts({ space, line = false }: { space: Workspace; line?: boolean 
         <Chip key={name} name={name} />
       ))}
     </p>
+  );
+}
+
+/** Its branch, shortened on one line but never under six characters; its whole name in its tip. None: nothing. */
+function Branch({ name }: { name: string | null }) {
+  if (!name) return null;
+
+  return (
+    <span title={name} className="min-w-[6ch] truncate font-mono">
+      {name}
+    </span>
   );
 }
 

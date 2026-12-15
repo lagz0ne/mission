@@ -26,8 +26,8 @@ const all = bridge.live.workspaces.where({});
 
 /**
  * What the Workspaces screen lists: `loading` until the server's answer is in (as it opens, and again after Back: the
- * last reader let the part go), `fault` when it cannot answer, else `ready` with every workspace. Only a `ready` with
- * none is "No workspaces yet."
+ * last reader let the part go), `fault` when it cannot answer (the rows it had stay: a deploy or a phone asleep drops
+ * the link a while), else `ready` with every workspace. Only a `ready` with none is "No workspaces yet."
  */
 export const spacesShown = resource({
   label: "paseo.spaces.shown",
@@ -35,7 +35,7 @@ export const spacesShown = resource({
   depends: { rows: all, state: bridge.live.status(all) },
   factory: ({ rows, state }) => {
     const now = state.get()?.status;
-    if (now === "fault") return { kind: "fault" } as const;
+    if (now === "fault") return { kind: "fault", rows: rows.get() } as const;
     if (now !== "ready") return { kind: "loading" } as const;
     return { kind: "ready", rows: rows.get() } as const;
   },
