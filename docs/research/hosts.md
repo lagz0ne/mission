@@ -27,13 +27,13 @@ Which calls work routed (proven by `scripts/hosts-probe.ts`, B's agent is Paseo'
 | Call through A | Result |
 |---|---|
 | `workspaces.open` of a repo on B | works |
-| `agents.create` with `worktree: {mode: "branch-off"}`, `systemPrompt`, `metadata` | works; B's daemon makes the worktree in B's `worktrees/` |
+| `agents.create` with `worktree: {mode: "branch-off"}`, `systemPrompt`, `metadata` | works; the agent runs in a worktree of the repo, on the new branch, in B's `worktrees/` |
 | `agents.create` with `mcpServers` | reaches B's daemon, which checks it against the provider (`mock` refuses: "does not support MCP servers") |
-| a turn (`run`), `send`, `waitForFinish` | works |
-| `timeline.refetch` | works (has the prompt sent from A) |
+| a turn (`run`), `send`, `waitForFinish` | works: both end `idle` |
+| `timeline.refetch` | works: has both messages sent from A |
 | `setMetadata` on the agent | works; B's own list shows it |
 | `agents.list` | works |
-| `terminals.create` (`bash -c`), `capture`, `kill` | works: output and an exit marker read back |
+| `terminals.create` (`bash -c` in the agent's worktree), `capture`, `kill` | works: the check's output and its real exit code (3) read back after a marker with a nonce |
 | `archive` of the agent | works |
 | schedules, workspace title, a streamed terminal follow | not run. `PaseoApi` has no schedules (`C/index.d.ts`, PaseoApi); `server/daemon-port.ts` uses the low-level `DaemonClient` for them, and `C/hosts/index.d.ts` exports `createHostChannelTransport`, which can carry a whole `DaemonClient` over the route |
 
@@ -42,16 +42,20 @@ finish watch is not restored after it.
 
 Options:
 - **A. `bothPort` grown to N**: the home port plus one port per online host, each a `DaemonClient` over
-  `createHostChannelTransport`, so `server/daemon-port.ts` serves it unchanged. The id maps of `server/both-port.ts` stay;
-  a lead goes to the daemon of its workspace, as today.
+  `createHostChannelTransport`. Changes it needs: `server/daemon-port.ts` builds its own client today (`:33`-`36`), so its
+  mapping takes a client from outside; `server/both-port.ts` makes every new workspace and worktree at home, so
+  `createWorkspace` and `createWorktree` take the host the mission runs on. The id maps stay; a lead goes to the daemon
+  of its workspace, as today.
 - B. A second port written on `PaseoApi`: fewer internals, but no schedules and a second adapter to keep.
 - C. A client per daemon held by the command line (kubeconfig style): ruled out in embed.md (a credential per client).
 
 Offline hosts: today a failing other daemon fails each read ("a list that misses a daemon's leads could start a second
 lead", `server/both-port.ts`). With N hosts that turns one offline machine into a stop for every mission. Change: a read
 gives the online hosts and names the offline ones; only a start of a lead on an offline host's mission is refused.
+Claims too: `src/mission/claims.ts` (`liveLeads`, from the agent files of this machine) treats a claim with no live lead
+here as free. A remote lead needs a liveness that knows its host: live, offline (its claims hold), or gone.
 
-**Pick: A.** It reuses `daemon-port.ts` whole and keeps one routing rule. A remote write that lost its link is looked at
+**Pick: A.** It reuses the mapping of `daemon-port.ts` and keeps one routing rule. A remote write that lost its link is looked at
 before it is sent again (the lead rules already say "check the real state before any retry").
 
 ## Ledger and claims for a remote lead
