@@ -71,11 +71,14 @@ function MissionsToggle() {
 const upright =
   "block max-h-48 overflow-hidden rounded-md px-1.5 py-2 text-xs text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] hover:bg-accent";
 
-/** A mission's name: its project quiet, its slug. */
+/**
+ * A mission's name: its project faded against its own key's colour (the human, 12-14: "make the project name to be in
+ * primitive faded"), so it is quieter in the key on screen, in the recent ones and on hover; then its slug.
+ */
 function KeyName({ project, slug }: MissionKey) {
   return (
     <>
-      <span className="font-normal text-muted-foreground">{project}/</span>
+      <span className="font-normal opacity-65">{project}/</span>
       {slug}
     </>
   );
@@ -90,7 +93,7 @@ function RecentKey({ project, slug }: MissionKey) {
         params={{ project, slug }}
         data-recent={`${project}/${slug}`}
         aria-label={`${project}/${slug}`}
-        className={cn(upright, "text-muted-foreground hover:text-foreground")}
+        className={cn(upright, "text-foreground/80 hover:text-foreground")}
       >
         <KeyName project={project} slug={slug} />
       </Link>
