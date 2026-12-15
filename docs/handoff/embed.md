@@ -76,6 +76,10 @@ own; the human picks; then plan the build.
 - The trial: mission/hosts generation 2 runs on Mission's daemon; its mission tools work (open, verify, close, send);
   its hosts probe passed. Generation 1 landed on the live daemon by mistake: from inside a lead, PASEO_HOME won over
   the daemon word. Fixed in 65bfecb (cmds/mission.ts: with daemon: own, the home is Mission's daemon; 604 tests pass).
+- b-hosts-carry (21afa53): Settings > Hosts was empty after the switch (the parity carry missed hosts.json). The
+  three live hosts were added on Mission's daemon by hand (`paseo host add <connection> --label <l> --home <own home>`),
+  all online; `mission daemon start` now carries hosts.json to a new home, checked by the pinned server's schema. A
+  host added later on the live daemon does not follow: add it in Mission's app.
 - b-compact: the hub owns the idle-compact plugin (hub request hq-hil: provider based, Claude 50 min / 200k, Codex
   26 min / 100k, others off). When it lands: restart the plugin on both daemons, see one compaction. Mission's own
   watcher was dropped (Mission's plugin is not loaded in either daemon).
