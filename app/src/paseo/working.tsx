@@ -16,8 +16,10 @@ import { SubagentList } from "./subagent-list";
 /**
  * Over the message box, one line: while the agent works the turning ring, the turn's time and its jobs; then its
  * sub-agents, while it works and after. It floats over the foot of the chat from a place of no height (its gap in the
- * column taken back), so a turn that starts or ends, or a list that opens, moves neither the chat nor the box. With
- * nothing to say, the line is not drawn.
+ * column taken back), so a turn that starts or ends, or a list that opens, moves neither the chat nor the box. One
+ * exception: over a mission's ask bar (chats/mission-chat.tsx AskBar), the bar keeps room under its asks (its pb-6)
+ * only while this line is drawn, so the line coming or going grows or shrinks the bar by that room. With nothing to
+ * say, the line is not drawn. Its height (subagent-list.tsx's h-6) and the composer's pt-1 set how much room it needs.
  */
 export function Working({ agent }: { agent: string }) {
   const since = useData(agents, (list) => {
