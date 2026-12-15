@@ -112,9 +112,28 @@ describe("what a lead may do", () => {
     expect((await call("open", { mission: "proj/remote", stream: "s3", text: "t" })).result.isError).toBe(false);
     expect(ran.map((r) => r.argv[0])).toEqual(["open"]);
   });
-  test("a notification gets 202; a batch gets its answers", async () => {
+  test("a notification or an answer from the client gets 202; a batch only in 2025-03-26; a version it does not speak: 400", async () => {
     expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    expect((await post({ jsonrpc: "2.0", id: 9, result: {} })).status).toBe(202);
     const b = await (await post([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json() as unknown[];
     expect(b.length).toBe(1);
+    expect((await post([{ jsonrpc: "2.0", id: 1, method: "ping" }], { "mcp-protocol-version": "2025-06-18" })).status).toBe(400);
+    expect((await post([])).status).toBe(400);
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "1999-01-01" })).status).toBe(400);
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "2025-06-18" })).status).toBe(200);
+  });
+  test("a cancel of the lead ends its running call", async () => {
+    let seen: AbortSignal | undefined;
+    const slow: Run = (_argv, signal) => new Promise((done) => { seen = signal; signal?.addEventListener("abort", () => done({ code: 1, out: "", err: "cancelled" })); });
+    const s2 = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => slow)] }).ready;
+    const srv2 = await serveLeadMcp({ tokens, scope: s2 });
+    try {
+      const u = `http://127.0.0.1:${srv2.port}/mcp`, h = { "content-type": "application/json", authorization: `Bearer ${token}` };
+      const pending = fetch(u, { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "road", arguments: { mission: "proj/remote" } } }) });
+      for (let i = 0; i < 50 && !seen; i++) await Bun.sleep(10);
+      expect((await fetch(u, { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }) })).status).toBe(202);
+      expect(seen?.aborted).toBe(true);
+      await pending;
+    } finally { await srv2.close(); await s2.close(); }
   });
 });

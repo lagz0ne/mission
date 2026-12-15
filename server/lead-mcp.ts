@@ -11,7 +11,7 @@ import { dirname } from "node:path";
 
 import { createScope } from "@tinkered/core";
 
-import { mcpTool, type Msg, TOOLS } from "../cmds/mcp.ts";
+import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 
 /** What a token names. at: when it was made. */
 export interface Lead { mission: string; agentId: string; serverId: string; at: string }
@@ -90,14 +90,28 @@ const MAX_BODY = 1 << 20;
 export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   const scope = o.scope ?? (await createScope({ capsules: [mcpTool] }).ready);
   const checks = o.checks ?? "refuse";
-  const answer = async (lead: Lead, m: unknown): Promise<object | null> => {
+  /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
+  const running = new Map<string, AbortController>();
+  const answer = async (lead: Lead, who: string, m: unknown): Promise<object | null> => {
     if (m === null || typeof m !== "object" || Array.isArray(m)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     const x = m as Msg;
-    if (x.id === undefined) return null;
+    // an answer from the client (no method) is taken and not answered
+    if (typeof x.method !== "string") return null;
+    if (x.id === undefined) {
+      if (x.method === "notifications/cancelled") {
+        const rid = x.params?.requestId;
+        if (typeof rid === "string" || typeof rid === "number") running.get(`${who} ${JSON.stringify(rid)}`)?.abort();
+      }
+      return null;
+    }
     const no = refusal(lead, x, checks);
     if (no !== "") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no }], isError: true } };
-    // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
-    return scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD_HOST: lead.serverId } } });
+    const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
+    running.set(key, stop);
+    try {
+      // who asks is the token's lead: its agent id goes to the command, as the harness gives it to mission mcp on stdio
+      return await scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_LEAD_HOST: lead.serverId }, signal: stop.signal } });
+    } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {
     res.writeHead(code, { ...(body === undefined ? {} : { "content-type": "application/json" }), ...head });
@@ -120,16 +134,22 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const auth = req.headers.authorization ?? "", token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const lead = o.tokens.find(token);
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
+      // a version the server does not speak is a 400 (Streamable HTTP); no header: 2025-03-26, as the spec says
+      const version = String(req.headers["mcp-protocol-version"] ?? "2025-03-26");
+      if (!VERSIONS.includes(version)) { send(res, 400, { error: `MCP-Protocol-Version ${version} is not one of ${VERSIONS.join(", ")}` }); return; }
+      const who = lead.agentId + " " + lead.serverId;
       const text = await body(req);
       if (text === null) { send(res, 413, { error: "the request is too big" }); return; }
       let m: unknown;
       try { m = JSON.parse(text); } catch { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); return; }
       if (Array.isArray(m)) {
-        const got = (await Promise.all(m.map((x) => answer(lead, x)))).filter((a) => a !== null);
+        // a batch is 2025-03-26 only; from 2025-06-18 one message is one POST
+        if (version !== "2025-03-26" || m.length === 0) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : `no batch in ${version}` } }); return; }
+        const got = (await Promise.all(m.map((x) => answer(lead, who, x)))).filter((a) => a !== null);
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }
-      const a = await answer(lead, m);
+      const a = await answer(lead, who, m);
       if (a === null) send(res, 202); else send(res, 200, a);
     } catch (err) {
       if (!res.headersSent) send(res, 500, { jsonrpc: "2.0", id: null, error: { code: -32603, message: String(err) } });
