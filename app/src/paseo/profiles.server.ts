@@ -2,8 +2,8 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { link } from "./bridge.server";
-import { paseoApi, type Profile, type ProfilesRead } from "./contract";
-import { daemonEnv, jsonOf } from "./own.server";
+import { paseoApi, type Profile, type ProfileAdded, type ProfilesRead } from "./contract";
+import { configWords, daemonEnv, fsModule, jsonOf } from "./own.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
 // proper channel to help user login"). A profile is one of Paseo's providers, or one built on another with its own
@@ -169,6 +169,71 @@ export const profilesRead = operation({
           .entries.map((entry) => profileOf.run({ input: { entry, set: sets[entry.provider] } })),
       );
       return { kind: "read", profiles };
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    }
+  },
+});
+
+/** Which system the server runs on, loaded when a profile's folder is first placed. */
+export const osModule = resource({
+  label: "module:node:os",
+  factory: async () => {
+    const { platform } = await import("node:os");
+    return { platform };
+  },
+});
+
+/**
+ * Where profiles keep their folders: the config's profilesHome ("~" for HOME), else the system's own place for an app's
+ * data, as env-paths and most CLIs place it (the human, 12-15: "go with common place for systems (linux, windows,
+ * mac)"): Linux XDG_DATA_HOME or ~/.local/share, macOS ~/Library/Application Support, Windows LOCALAPPDATA.
+ * The daemon reads these folders, so this holds while the server and the daemon share a machine, as they do here.
+ */
+export const profilesHome = operation({
+  label: "paseo.profiles.home",
+  depends: { env: daemonEnv, os: osModule, configWords },
+  run: async ({ env, os, configWords }) => {
+    const said = (await configWords.run()).profilesHome;
+    const home = env.HOME || env.USERPROFILE || "";
+    if (said) return said.replace(/^~(?=[\\/]|$)/, home);
+
+    const places: Record<string, () => string> = {
+      win32: () => `${env.LOCALAPPDATA || `${home}\\AppData\\Local`}\\Mission\\profiles`,
+      darwin: () => `${home}/Library/Application Support/Mission/profiles`,
+    };
+    const xdg = () => `${env.XDG_DATA_HOME || `${home}/.local/share`}/mission/profiles`;
+    return (places[os.platform()] ?? xdg)();
+  },
+});
+
+/** Settings adds a profile: a folder of its own (0700) and a provider in Paseo's config built on Claude or Codex. */
+export const profileAdd = operation({
+  label: "paseo.profiles.add",
+  input: paseoApi["profiles.add"].input,
+  depends: { link, fs: fsModule, profilesHome, os: osModule },
+  run: async ({ link, fs, profilesHome, os }, { input }): Promise<ProfileAdded> => {
+    const label = input.label.trim();
+    const slug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!slug) return { kind: "refused", why: "A profile's name needs a letter or a digit." };
+
+    const id = `${input.base}-${slug}`;
+    try {
+      const sets =
+        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
+      if (sets[id]) return { kind: "refused", why: `There is a profile ${id} already.` };
+
+      const folder = `${await profilesHome.run()}${os.platform() === "win32" ? "\\" : "/"}${id}`;
+      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      await fs.chmod(folder, 0o700);
+      const own = input.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+      await link.call("patchDaemonConfig", [
+        { providers: { [id]: { extends: input.base, label, env: { [own]: folder } } } },
+      ]);
+      return { kind: "added", id, folder };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

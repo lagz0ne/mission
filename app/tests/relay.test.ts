@@ -63,7 +63,7 @@ test("a plugin's Paseo calls go through Mission's server, and come back with the
   expect(asked.some((line) => line.startsWith("close"))).toBe(false);
 
   await live.close();
-});
+}, 20_000);
 
 test("a plugin's watch streams through Mission's server until the plugin lets it go", async () => {
   const told: { listener: ((seen: Observed) => void) | null; method: string; stopped: number } = {

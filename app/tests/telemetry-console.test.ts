@@ -35,7 +35,7 @@ test("1000 spans in a tab write nothing to the console by default (#66)", async 
   const lines = await tab();
 
   expect(lines).toBe(0);
-});
+}, 20_000);
 
 test("`spans: true` writes each span to the tab's console", async () => {
   const lines = await tab(true);

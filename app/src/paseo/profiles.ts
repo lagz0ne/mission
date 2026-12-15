@@ -37,6 +37,20 @@ export const readProfiles = operation({
   },
 });
 
+/** Adds a profile on Claude or Codex, then reads the profiles again: the new one shows, signed out. */
+export const addProfile = operation({
+  label: "paseo.profiles.add.tab",
+  input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
+  depends: { add: bridge.api["profiles.add"], readProfiles },
+  run: async ({ add, readProfiles }, { input }) => {
+    const answer = await add.run({ input });
+    if (answer.kind !== "added") return answer;
+
+    await readProfiles.run({ input: {} });
+    return answer;
+  },
+});
+
 /** The ref of the profiles' list: it reads them as it shows, each time Settings opens. */
 export const profilesKit = resource({
   label: "paseo.profiles.kit",

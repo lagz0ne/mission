@@ -17,17 +17,19 @@ const words = z.object({
   daemon: z.catch(z.string(), ""),
   daemonHome: z.catch(z.string(), ""),
   paseoHome: z.catch(z.string(), ""),
+  /** Where profiles keep their folders (profiles.server.ts); "" for the system's own place. */
+  profilesHome: z.catch(z.string(), ""),
 });
 
 /** The pid file a running daemon writes in its home: where it listens. */
 const pidFile = z.object({ listen: z.string() });
 
 /** The disk, loaded when the server first reads a file: a page that imports the server's side (a browser test) has none. */
-const fsModule = resource({
+export const fsModule = resource({
   label: "module:node:fs/promises",
   factory: async () => {
-    const { readFile } = await import("node:fs/promises");
-    return { readFile };
+    const { readFile, mkdir, chmod } = await import("node:fs/promises");
+    return { readFile, mkdir, chmod };
   },
 });
 
@@ -65,7 +67,9 @@ export const configWords = operation({
       env.MISSION_CONFIG ||
       `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
     const read = words.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
-    return read.success ? read.data : { daemon: "", daemonHome: "", paseoHome: "" };
+    return read.success
+      ? read.data
+      : { daemon: "", daemonHome: "", paseoHome: "", profilesHome: "" };
   },
 });
 

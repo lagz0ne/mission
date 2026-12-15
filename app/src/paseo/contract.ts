@@ -186,6 +186,12 @@ export type ProfilesRead =
   | { kind: "read"; profiles: readonly Profile[] }
   | { kind: "failed"; error: string };
 
+/** A profile added: its id and its folder; or why not. */
+export type ProfileAdded =
+  | { kind: "added"; id: string; folder: string }
+  | { kind: "refused"; why: string }
+  | { kind: "failed"; error: string };
+
 export type HostRead =
   | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
   | { kind: "failed"; error: string };
@@ -266,5 +272,9 @@ export const paseoApi = rpc({
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.read": { input: z.object({}), output: z.custom<ProfilesRead>() },
+  "profiles.add": {
+    input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
+    output: z.custom<ProfileAdded>(),
+  },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
 });

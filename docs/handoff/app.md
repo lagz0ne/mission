@@ -382,6 +382,15 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   the ring, Working, the turn's time, "· N jobs", then SubagentList as a facet ("› 1 sub-agent running · 4 done",
   its words truncate so the line never wraps on a phone). Its rows open over the chat from the line (absolute, no
   room taken); a tapped row, Escape or a press outside shuts them. chat-screen.tsx no longer draws SubagentList.
+- Profiles (12-15, leg profiles; the human: "let user managing profiles (as in claude and codex etc)" and sign in to
+  them): Settings > Profiles (profiles-screen.tsx, profiles.ts, profiles.server.ts). A profile is a Paseo provider:
+  builtin, or custom in the daemon's config (providers.<id>: extends claude|codex, label, env with its own
+  CLAUDE_CONFIG_DIR / CODEX_HOME). profiles.read asks each CLI if it is signed in ('claude auth status --json',
+  'codex login status') with a clean env (claude counts a CLAUDE_CODE_OAUTH_TOKEN in env as signed in). profiles.add
+  makes <id> = <base>-<slug>, its folder 0700 in the system's app-data place (the human, 12-15: "common place for
+  systems"): Linux XDG_DATA_HOME or ~/.local/share/mission/profiles, macOS ~/Library/Application Support/Mission/profiles,
+  Windows LOCALAPPDATA\Mission\profiles; the config's profilesHome overrides. A long-term token goes in a 0600 file
+  there, read by a launch wrapper (leg profiles-login), never in Paseo's config. Next: sign in from a daemon terminal.
 - Host page and folders (12-15, leg host-empty, 9c98567, from bugee's sweep run 11): HostView has `read` (a host.read
   landed) and `out` (the agents' watch lost the host) apart from `state`; only the read marks it read. The page draws
   its lists once read, both at once (a spinner till then), and says "No workspaces/agents on this host." readFolder
