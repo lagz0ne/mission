@@ -130,7 +130,9 @@ paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failu
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
 paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage,paseo.server.wait} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.wait paseo.server.usage} own{0} depth{1} reach{2} weight{2}
-paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule} uses{paseo.server.link} tree{if ?:(paseo.host.rule) if .then .then(?:)} own{5} depth{3} reach{2} weight{19}
+paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule,paseo.server.config.patch,paseo.server.config.shown} uses{paseo.server.link} tree{if ?:(paseo.host.rule ?:(paseo.server.config.patch)) if .then(?:(paseo.server.config.shown)) .then(?:)} own{9} depth{4} reach{4} weight{35}
+paseo.server.config.patch exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&(?? .some) ?:} own{2} depth{1} reach{0} weight{2}
+paseo.server.config.shown exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| if .map(?? .map)} own{2} depth{2} reach{0} weight{2}
 paseo.server.file.read exits{bytes,failed,large,text} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.catch(?:) if || if if} own{6} depth{2} reach{0} weight{6}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} tree{.watchHost(paseo.server.host.seen if) if(Promise)} own{3} depth{3} reach{4} weight{21}
@@ -403,4 +405,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2126}
-outside tests files{109} lines{17886}
+outside tests files{110} lines{17989}

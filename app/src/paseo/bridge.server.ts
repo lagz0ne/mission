@@ -1103,22 +1103,91 @@ export const termInputOf = operation({
   },
 });
 
+/** A daemon's config as Paseo answers it: a provider may have an env, and a token in it, in plain text. */
+const configAnswer = z.looseObject({
+  config: z.looseObject({
+    providers: z.optional(
+      z.record(z.string(), z.looseObject({ env: z.optional(z.record(z.string(), z.string())) })),
+    ),
+  }),
+});
+
+/** What a tab sees in place of an env's value. */
+export const hiddenValue = "(hidden by Mission)";
+
+/**
+ * A daemon's config as a tab sees it: each provider's env by its names, the values hidden (Paseo keeps a token such as
+ * CLAUDE_CODE_OAUTH_TOKEN there in plain text). Anything else as it is.
+ */
+export const configShown = operation({
+  label: "paseo.server.config.shown",
+  run: (_, { input }: { input: unknown }) => {
+    const read = configAnswer.safeParse(input);
+    if (!read.success || !read.data.config.providers) return input;
+
+    const providers = Object.fromEntries(
+      Object.entries(read.data.config.providers).map(([id, one]) => [
+        id,
+        {
+          ...one,
+          env: Object.fromEntries(Object.keys(one.env ?? {}).map((name) => [name, hiddenValue])),
+        },
+      ]),
+    );
+    return { ...read.data, config: { ...read.data.config, providers } };
+  },
+});
+
+/** A config patch as a tab sends it: a provider's env in it would write over what the tab was never shown. */
+const patchSaid = z.object({
+  providers: z.optional(z.record(z.string(), z.looseObject({ env: z.optional(z.unknown()) }))),
+});
+
+/** Why a tab's config patch is refused: it writes a provider's env; "" when it does not. */
+export const patchRefusal = operation({
+  label: "paseo.server.config.patch",
+  run: (_, { input: args }: { input: readonly unknown[] }) => {
+    const read = patchSaid.safeParse(args[0]);
+    const env =
+      read.success && Object.values(read.data.providers ?? {}).some((one) => one.env !== undefined);
+    return env
+      ? "Mission does not let a tab write a provider's env: its secrets stay on the server"
+      : "";
+  },
+});
+
+/** The calls whose answer is the daemon's config. */
+const configCalls = new Set(["getDaemonConfig", "patchDaemonConfig"]);
+
 /** A call of the daemon's client for a tab: what the daemon gave, or why not. */
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal },
-  run: async ({ link, hostRefusal }, { input: { method, args, server } }) => {
+  depends: { link, hostRefusal, patchRefusal, configShown },
+  run: async (
+    { link, hostRefusal, patchRefusal, configShown },
+    { input: { method, args, server } },
+  ) => {
     if (!calls.has(method)) {
       return { kind: "failed", error: `Mission does not pass ${method} to Paseo` } as const;
     }
 
-    // a host only by a connection that proves who answers (host-rule.ts)
-    const refused = method === "addHost" ? hostRefusal.run({ input: args }) : "";
+    // a host only by a connection that proves who answers (host-rule.ts); a provider's env only from the server
+    const refused =
+      method === "addHost"
+        ? hostRefusal.run({ input: args })
+        : method === "patchDaemonConfig"
+          ? patchRefusal.run({ input: args })
+          : "";
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
     return link.call(method, args, server).then(
-      (value: unknown) => ({ kind: "done", value }) as const,
+      // the daemon's config, its secrets hidden
+      (value: unknown) =>
+        ({
+          kind: "done",
+          value: configCalls.has(method) ? configShown.run({ input: value }) : value,
+        }) as const,
       (failed: unknown) =>
         ({
           kind: "failed",

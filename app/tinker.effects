@@ -89,6 +89,8 @@ paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.server.agent value writes{}
 paseo.server.call done writes{}
 paseo.server.call failed writes{}
+paseo.server.config.patch value writes{}
+paseo.server.config.shown value writes{}
 paseo.server.follow value writes{}
 paseo.server.host.read failed writes{}
 paseo.server.host.read read writes{}
