@@ -40,10 +40,13 @@ export const firstPage = operation({
     const read = agent ? await timeline.settle({ input: { agent, limit: firstItems } }) : undefined;
     const page = read?.status === "success" ? read.value : undefined;
 
+    // the workspaces when Paseo is in reach: out of reach the mirror has none, and an empty list would read as ready
+    // with none, so the tab reads them from the socket instead
+    const spacesIn = () => (reach === "on" ? { workspaces: spaces.get() } : {});
     const first = {
       missions: missions.get(),
       agents: agents.get(),
-      workspaces: spaces.get(),
+      ...spacesIn(),
       reach,
       chat: agent && page ? { agent, page } : undefined,
     };
