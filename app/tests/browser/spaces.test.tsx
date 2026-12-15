@@ -158,16 +158,11 @@ test("workspaces list by project with their facts and labels; the label menu giv
 });
 
 test("the workspaces list holds its order while it is open: a change or a new workspace moves no section and no row; a new project comes last, one with none left goes; the next visit sorts again", async () => {
-  const fake = fakeLink(
-    [],
-    false,
-    {},
-    [
-      space("a1", "alpha", { updatedAt: "2026-12-13T09:10:00Z" }),
-      space("a2", "alpha", { updatedAt: "2026-12-13T09:05:00Z" }),
-      space("b1", "beta", { updatedAt: "2026-12-13T09:20:00Z" }),
-    ],
-  );
+  const fake = fakeLink([], false, {}, [
+    space("a1", "alpha", { updatedAt: "2026-12-13T09:10:00Z" }),
+    space("a2", "alpha", { updatedAt: "2026-12-13T09:05:00Z" }),
+    space("b1", "beta", { updatedAt: "2026-12-13T09:20:00Z" }),
+  ]);
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
