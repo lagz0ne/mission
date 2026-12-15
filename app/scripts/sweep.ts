@@ -492,10 +492,15 @@ await mkdir(out, { recursive: true });
 // Runs in the page before its own code: the layout shift and the long tasks, read and cleared per step.
 // visibleMove: Chrome's layout shift misreads a chat's reversed scroller (a line that grows or shrinks above the view
 // reads as 0.14-0.40 while no line a reader sees moves; b-card-cls, b-scroll-row). So, each frame while a step runs, the
-// lines inside each chat's view are measured; between two frames with the same scroll top (a scroll is not a move), the
-// largest move of a line's top or bottom edge that is in the view both times is kept, with the line and the frames seen.
+// chat lines in the view are measured after the frame is drawn (a message posted from requestAnimationFrame runs after
+// the chat's scroll hold, a ResizeObserver, and the paint: what the reader saw). Between two frames, each line's move is
+// the move of its edge that was in the view before (even if it left it), the smaller when both were: a line that only
+// grows at one edge does not move. With the scroll top the same, the largest move is kept; when it changed (a scroll),
+// the spread of the lines' moves (a pure scroll moves them all alike: 0). Kept apart: pinned (the view at the newest,
+// where a new line moves the older up) and scrolled up, and a move within 500 ms of a tap or key (the reader's own).
 const probe = String.raw`(() => {
-  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { px: 0, row: "", frames: 0, inputPx: 0 }, on: true };
+  const fresh = () => ({ scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0 });
+  const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: fresh(), on: true };
   window.__sweep = s;
   // a move within 500 ms of a tap or a key is the reader's own (a fold they open), as Chrome's hadRecentInput: kept apart
   let input = -1e9;
@@ -521,39 +526,72 @@ const probe = String.raw`(() => {
     for (let one = start.nextElementSibling; one && one.getBoundingClientRect().top < bottom; one = one.nextElementSibling) lines.push(one);
     return lines;
   };
+  const sample = (scroller) => {
+    const column = scroller.firstElementChild;
+    const box = scroller.getBoundingClientRect();
+    const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, innerHeight);
+    if (!column || bottom - top < 1 || box.width < 1) return null;
+    const lines = new Map();
+    // a chat's lines only (not the spinner, the alerts, the older-page button)
+    for (const line of inView(column, box.left + box.width / 2, top, bottom)) {
+      if (!line.matches("[data-at], [data-steps]")) continue;
+      const b = line.getBoundingClientRect();
+      lines.set(line, [b.top, b.bottom]);
+    }
+    return { at: scroller.scrollTop, top, bottom, lines };
+  };
+  // each line's move from one frame to the next: the moves of its edges that were in the view
+  const edgesOf = (was, now) => {
+    const all = [];
+    for (const [line, edges] of now.lines) {
+      const before = was.lines.get(line);
+      if (!before) continue;
+      const seen = [0, 1].filter((at) => before[at] >= was.top && before[at] <= was.bottom).map((at) => edges[at] - before[at]);
+      if (seen.length) all.push({ line, seen });
+    }
+    return all;
+  };
+  // a line's move is its edge nearest to how the view moved as a whole (0 with the same scroll top; a scroll: the
+  // middle of all the edges' moves), so a line that only grows at one edge does not move
+  const moves = (was, now) => {
+    const lines = edgesOf(was, now);
+    const sorted = lines.flatMap((one) => one.seen).sort((a, b) => a - b);
+    const whole = was.at === now.at ? 0 : (sorted[Math.floor(sorted.length / 2)] ?? 0);
+    return lines.map(({ line, seen }) => ({ line, d: seen.reduce((a, b) => (Math.abs(b - whole) < Math.abs(a - whole) ? b : a)) }));
+  };
+  const keep = (was, now) => {
+    const all = moves(was, now);
+    if (!all.length) return;
+    s.move.frames++;
+    const own = performance.now() - input < 500;
+    if (!own) s.move.quiet++;
+    // the same scroll top: the largest move; a scroll: the spread of the moves, the line farthest from the least
+    const same = was.at === now.at;
+    const least = Math.min(...all.map((one) => one.d));
+    const far = all.reduce((a, b) => (Math.abs(same ? b.d : b.d - least) > Math.abs(same ? a.d : a.d - least) ? b : a));
+    const px = Math.round(Math.abs(same ? far.d : Math.max(...all.map((one) => one.d)) - least) * 10) / 10;
+    if (own) s.move.inputPx = Math.max(s.move.inputPx, px);
+    else if (was.at >= -1 && px > s.move.pinnedPx) { s.move.pinnedPx = px; s.move.pinnedRow = label(far.line); }
+    else if (was.at < -1 && px > s.move.scrolledUpPx) { s.move.scrolledUpPx = px; s.move.row = label(far.line); }
+  };
+  const measure = () => {
+    for (const scroller of document.querySelectorAll("[data-scroller]")) {
+      const now = sample(scroller);
+      const was = last.get(scroller);
+      if (now) last.set(scroller, now);
+      else last.delete(scroller);
+      if (now && was) keep(was, now);
+    }
+  };
+  // after the frame is drawn: a message posted in requestAnimationFrame is handled after the frame's layout, its
+  // ResizeObservers (the chat's scroll hold) and its paint
+  const after = new MessageChannel();
+  after.port1.onmessage = measure;
   const tick = () => {
     requestAnimationFrame(tick);
     // off (between steps) or hidden, the last frame is let go: a move is only seen between two frames of one step
     if (!s.on || document.hidden) { last = new WeakMap(); return; }
-    for (const scroller of document.querySelectorAll("[data-scroller]")) {
-      const column = scroller.firstElementChild;
-      const box = scroller.getBoundingClientRect();
-      const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, innerHeight);
-      if (!column || bottom - top < 1 || box.width < 1) { last.delete(scroller); continue; }
-      const lines = new Map();
-      // a chat's lines only (not the spinner, the alerts, the older-page button)
-      for (const line of inView(column, box.left + box.width / 2, top, bottom)) {
-        if (!line.matches("[data-at], [data-steps]")) continue;
-        const b = line.getBoundingClientRect();
-        lines.set(line, [b.top, b.bottom]);
-      }
-      const was = last.get(scroller);
-      last.set(scroller, { at: scroller.scrollTop, lines });
-      if (!was || was.at !== scroller.scrollTop) continue;
-      s.move.frames++;
-      const own = performance.now() - input < 500;
-      for (const [line, edges] of lines) {
-        const before = was.lines.get(line);
-        if (!before) continue;
-        for (const at of [0, 1]) {
-          const a = before[at], b = edges[at];
-          if (a < top || a > bottom || b < top || b > bottom) continue;
-          const px = Math.round(Math.abs(b - a) * 10) / 10;
-          if (own) s.move.inputPx = Math.max(s.move.inputPx, px);
-          else if (px > s.move.px) { s.move.px = px; s.move.row = label(line); }
-        }
-      }
-    }
+    after.port2.postMessage(0);
   };
   requestAnimationFrame(tick);
   const name = (n) => {
@@ -612,7 +650,15 @@ const Probe = z.object({
   // each long task (duration, start, its attribution) and each long frame with its scripts
   tasks: z.array(z.object({ d: z.number(), start: z.number(), attr: z.string() })),
   frames: z.array(z.unknown()),
-  move: z.object({ px: z.number(), row: z.string(), frames: z.number(), inputPx: z.number() }),
+  move: z.object({
+    scrolledUpPx: z.number(),
+    row: z.string(),
+    pinnedPx: z.number(),
+    pinnedRow: z.string(),
+    inputPx: z.number(),
+    frames: z.number(),
+    quiet: z.number(),
+  }),
 });
 
 const empty = {
@@ -623,7 +669,7 @@ const empty = {
   sources: [],
   tasks: [],
   frames: [],
-  move: { px: 0, row: "", frames: 0, inputPx: 0 },
+  move: { scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0 },
 };
 
 type Event = { kind: string; text: string };
@@ -644,8 +690,9 @@ type Step = {
   frames: unknown[];
   load: { before: string; after: string; slots: string };
   shiftSources: z.infer<typeof Source>[];
-  /** The largest move a reader sees in a chat (see the probe): px, the line (its data-at), how many frames were seen;
-   * inputPx, the largest within 500 ms of a tap or key (the reader's own, as a fold opening), not in px. */
+  /** The largest move a reader sees in a chat (see the probe), scrolled up (scrolledUpPx, its line's data-at in row) and
+   * at the newest (pinnedPx, pinnedRow); inputPx, the largest within 500 ms of a tap or key (the reader's own, as a fold
+   * opening), in neither; frames compared, and quiet: how many of them fell outside that 500 ms. */
   visibleMove: z.infer<typeof Probe>["move"];
   events: Event[];
   /** The page's telemetry the relay took during the step (a tab sends every 5 s, so some of it lands in the next). */
@@ -695,6 +742,12 @@ const readScroll = async (page: Page, where = scroller) =>
         "); return s ? { height: s.scrollHeight, top: s.scrollTop, client: s.clientHeight } : { height: 0, top: 0, client: 0 }; })()",
     ),
   );
+
+/** A step's visibleMove for its stderr line; none when no chat was in the view. */
+const moveLine = (move: z.infer<typeof Probe>["move"]) =>
+  move.frames === 0
+    ? ""
+    : `| visibleMove scrolled up ${move.scrolledUpPx}px ${move.row || "-"}, pinned ${move.pinnedPx}px ${move.pinnedRow || "-"}, after input ${move.inputPx}px (${move.quiet} of ${move.frames} frames outside input)`;
 
 const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   const page = await context.newPage();
@@ -747,7 +800,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       (await page
         .evaluate(
           "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources], tasks: [...s.tasks], frames: [...s.frames], move: { ...s.move } }; " +
-            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { px: 0, row: '', frames: 0, inputPx: 0 } }); return now; })()",
+            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { scrolledUpPx: 0, row: '', pinnedPx: 0, pinnedRow: '', inputPx: 0, frames: 0, quiet: 0 } }); return now; })()",
         )
         .catch(() => null)) ?? empty,
     );
@@ -835,23 +888,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
         top: topOf(tallies.step, (Date.now() - started) / 1000),
       },
     });
-    console.error(
-      view,
-      name,
-      ok ? "ok" : "FAILED",
-      note,
-      perf.move.frames
-        ? "| visibleMove " +
-            perf.move.px +
-            "px " +
-            (perf.move.row || "-") +
-            " (" +
-            perf.move.frames +
-            " frames; after input " +
-            perf.move.inputPx +
-            "px)"
-        : "",
-    );
+    console.error(view, name, ok ? "ok" : "FAILED", note, moveLine(perf.move));
   };
 
   /** The missions menu in sight: a phone's under the chat, a desktop's column (folded beside a lead's chat). */
