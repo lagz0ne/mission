@@ -1,5 +1,5 @@
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope, data, resource } from "@tinkered/core";
+import { capsule, createScope, data, isEventFor, operation, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
@@ -20,6 +20,16 @@ const doubled = resource({
   config: {},
   depends: { seen },
   factory: ({ seen }) => seen * 2,
+});
+
+const tick = operation({ label: "read.tick", run: () => 1 });
+
+/** A keyed resource whose build runs an operation: the tab's first run can come inside a read. */
+const counted = resource({
+  label: "read.counted",
+  config: {},
+  depends: { tick },
+  factory: ({ tick }) => tick.run() + 1,
 });
 
 test("a span that ends inside a resource read writes the export status after the read, with no WriteInRead", async () => {
@@ -81,4 +91,52 @@ test("a span that ends inside a resource read writes the export status after the
   expect(posts.reduce((all, one) => all + one, 0)).toBe(health.pending);
 
   await app.close();
+});
+
+test("a build that runs the tab's first operation reads, with the inspect book installed", async () => {
+  const app = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), inspectBook],
+  }).ready;
+
+  expect(app.resolve(counted({})).get()).toBe(2);
+  await app.close();
+});
+
+test("a refused export status write stays best-effort: no uncaught error", async () => {
+  const refuse = { on: true };
+  const guard = capsule({
+    label: "read.guard",
+    governance: true,
+    hooks: {
+      write(event) {
+        if (refuse.on && isEventFor(event, exportHealth)) throw new Error("refused");
+        event.next();
+      },
+    },
+  });
+
+  const uncaught: unknown[] = [];
+  const caught = (error: unknown) => uncaught.push(error);
+  process.on("uncaughtException", caught);
+
+  try {
+    const app = await createScope({
+      clock: makeTestClock({ now: 1_765_700_000_000 }),
+      tags: [httpBackend(() => Promise.resolve(new Response(null, { status: 202 })))],
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        guard,
+        telemetry.browser({ service: "read-test", console, hide: () => undefined }),
+      ],
+    }).ready;
+    app.run(tick);
+    await new Promise((done) => setTimeout(done, 20));
+
+    expect(uncaught).toEqual([]);
+
+    refuse.on = false;
+    await app.close();
+  } finally {
+    process.off("uncaughtException", caught);
+  }
 });
