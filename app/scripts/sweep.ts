@@ -485,7 +485,8 @@ const probe = String.raw`(() => {
       s.shift += e.value; s.shifts++;
       for (const one of e.sources || []) {
         const dy = Math.round(one.currentRect.y - one.previousRect.y), dh = Math.round(one.currentRect.height - one.previousRect.height);
-        s.sources.push({ value: Math.round(e.value * 10000) / 10000, node: name(one.node), dy, dh });
+        const rect = (r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+        s.sources.push({ value: Math.round(e.value * 10000) / 10000, node: name(one.node), dy, dh, before: rect(one.previousRect), after: rect(one.currentRect), path: location.pathname });
       }
     }
   }).observe({ type: "layout-shift", buffered: true });
@@ -494,7 +495,16 @@ const probe = String.raw`(() => {
   }).observe({ type: "longtask", buffered: true });
 })();`;
 
-const Source = z.object({ value: z.number(), node: z.string(), dy: z.number(), dh: z.number() });
+/** A shift's node: how far it moved (dy) and grew (dh), its rect before and after ([x, y, w, h]), and the page it was on. */
+const Source = z.object({
+  value: z.number(),
+  node: z.string(),
+  dy: z.number(),
+  dh: z.number(),
+  before: z.array(z.number()),
+  after: z.array(z.number()),
+  path: z.string(),
+});
 
 const Probe = z.object({
   shift: z.number(),
@@ -657,7 +667,16 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       inputShift: Math.round(perf.inputShift * 10000) / 10000,
       longTasks: perf.longs,
       // the biggest shifts' nodes, and how far each moved (dy) or grew (dh)
-      shiftSources: perf.sources.sort((a, b) => b.value - a.value).slice(0, 6),
+      // (the biggest four on each page the step was on, so a switch's rows are not lost among another page's)
+      shiftSources: [...new Set(perf.sources.map((one) => one.path))]
+        .flatMap((path) =>
+          perf.sources
+            .filter((one) => one.path === path)
+            .sort((a, b) => b.value - a.value)
+            .slice(0, 4),
+        )
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 16),
       events,
       telemetry: {
         records: recordsOf(tallies.step),
@@ -876,7 +895,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   // Only an Agent call's card has Open (its sub-agent's timeline); a SendMessage card carries data-subagent too.
   let card: string | undefined;
 
-  await step("subagent-card", async () => {
+  // finding a card (chat switches, scroll-ups into older pages) and opening it are two steps, each with its own shift
+  await step("subagent-find", async () => {
     const cards = page.locator(scroller + " details[data-subagent]");
     const line = cards
       .filter({ has: page.locator("button", { hasText: /^Open$/ }) })
@@ -908,10 +928,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     card = (await line.locator("..").getAttribute("data-subagent")) ?? "";
+    await page
+      .locator(scroller + " details[data-subagent=" + JSON.stringify(card) + "] > summary")
+      .scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    return "found " + card + "; chats switched to: [" + looked.join(", ") + "]";
+  });
+
+  await step("subagent-card", async () => {
+    if (card === undefined) return "no sub-agent card with Open";
+
     const pinned = page.locator(
       scroller + " details[data-subagent=" + JSON.stringify(card) + "] > summary",
     );
-    await pinned.scrollIntoViewIfNeeded();
     await pinned.click();
     await page.waitForTimeout(400);
 
