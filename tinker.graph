@@ -36,7 +36,7 @@ cmd.new exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.checkoutOf,
 cmd.news exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.globLedgers,ctx.lfile,ctx.scope,ledger.append,ledger.read} uses{?,mission.text} tree{|| if if for(if(if) else else(??)) if(ledger.read .filter .map ?:) if ctx.globLedgers for(if ledger.read ctx.lfile .filter(&&) if .filter(&&) for(&& if ?:(?:(?:(?:)))) if) if(ctx.scope ledger.append ctx.actor)} own{49} depth{6} reach{10} weight{132}
 cmd.note exits{value} faults{} reads{?} writes{} calls{ctx.actor,ctx.lfile,ctx.scope,ctx.split,ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{ctx.split ?? if if if if ctx.scope ctx.lfile ledger.read ledger.legs .find if if ledger.append ctx.actor .filter(&&) ?:} own{8} depth{5} reach{13} weight{129}
 cmd.reporter exits{value} faults{} reads{?} writes{?} calls{ctx.split,lead.leadsOf,lead.nextGen,lead.spawn,rules.takeover,rules.text} uses{?,mission.text} tree{if ctx.split if lead.leadsOf if(.map) lead.nextGen if(lead.spawn rules.takeover) lead.spawn rules.text} own{4} depth{6} reach{32} weight{486}
-cmd.retire exits{value} faults{} reads{?} writes{?} calls{agents.wsFind,claims.active,ctx.actor,ctx.agentIndex,ctx.lfile,ctx.split,lead.dirtyOf,lead.leadsOf,lead.unlanded,ledger.append,ledger.hasData,ledger.lstate,ledger.missionPage,ledger.read} uses{?,lead.git,mission.text} tree{?? ?? && if else(if ctx.split) lead.leadsOf .map for(if) ?? if ctx.lfile ctx.actor ledger.hasData ?:(??(ledger.read .filter(&&))) ctx.agentIndex .filter(&& || &&(.some) ||) .map lead.dirtyOf ledger.hasData ?:(??(claims.active ledger.read)) .filter(??) for for(catch(?:) catch(if)) if(ledger.append .filter) ledger.lstate ledger.read .filter for(if ledger.append) ?:(.map) ledger.append || ?:(ledger.missionPage) ?:(lead.unlanded) ?:(??) && if(agents.wsFind if) || if(?? .retire(ledger.append)) if(for) ?:(??) && ?:(??) if else &&(.catch) if && else} own{55} depth{4} reach{21} weight{278}
+cmd.retire exits{value} faults{} reads{?} writes{?} calls{agents.wsFind,claims.active,ctx.actor,ctx.agentIndex,ctx.lfile,ctx.split,lead.dirtyOf,lead.leadsOf,lead.unlanded,ledger.append,ledger.hasData,ledger.lstate,ledger.missionPage,ledger.read} uses{?,lead.git,mission.text} tree{?? ?? && if else(if ctx.split) lead.leadsOf .map for(if) ?? if ctx.lfile ctx.actor ledger.hasData ?:(??(ledger.read .filter(&&))) ctx.agentIndex .filter(&& || &&(.some) ||) .map lead.dirtyOf .filter ledger.hasData ?:(??(claims.active ledger.read)) .filter(??) for for(catch(?:) catch(if)) if(ledger.append .filter) ledger.lstate ledger.read .filter for(if ledger.append) ?:(.map) ledger.append || ?:(ledger.missionPage) ?:(lead.unlanded) ?:(??) && if(agents.wsFind if) || if(?? .retire(ledger.append)) if(for) ?:(??) && ?:(??) if else &&(.catch) if && else} own{55} depth{4} reach{21} weight{278}
 cmd.road exits{value} faults{} reads{?} writes{} calls{ctx.split,ledger.road} uses{?} tree{ledger.road ctx.split for} own{1} depth{5} reach{14} weight{255}
 cmd.rules exits{value} faults{} reads{?} writes{} calls{ctx.split,rules.text} uses{?} tree{rules.text ctx.split} own{0} depth{3} reach{6} weight{44}
 cmd.send exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{ctx.actor,ctx.agentRecords,ctx.split,lead.one,ledger.append} uses{?,mission.text} tree{ctx.split for(if else) if lead.one if else(ctx.agentRecords if) if(if) if(&& if ?: ledger.append ctx.actor ?:) ?: ?? ?:(??)} own{22} depth{6} reach{11} weight{111}
@@ -130,10 +130,10 @@ copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree
 outside . files{3} lines{24}
-outside app files{347} lines{48365}
+outside app files{350} lines{48805}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
 outside scripts files{18} lines{1457}
 outside server files{37} lines{3313}
 outside shared files{1} lines{21}
-outside test files{53} lines{5910}
+outside test files{53} lines{5920}
