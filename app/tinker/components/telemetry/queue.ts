@@ -134,7 +134,14 @@ export const queue = resource({
       publishQueued() {
         if (publishing && !statusDue) {
           statusDue = true;
-          queueMicrotask(() => owned.publishStatus());
+          queueMicrotask(() => {
+            // best-effort, as the export call itself: a refused write (a hook, a sealed owner) is not a crash
+            try {
+              owned.publishStatus();
+            } catch {
+              statusDue = false;
+            }
+          });
         }
         if (state === "open" && owned.full()) pending ??= owned.flush(early);
       },
@@ -145,7 +152,11 @@ export const queue = resource({
           health.set(
             previous.kind === "failed"
               ? { ...previous, pending: records.length, dropped }
-              : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
+              : {
+                  kind: pending || requests > 0 ? "sending" : "queued",
+                  pending: records.length,
+                  dropped,
+                },
           );
         }
       },
