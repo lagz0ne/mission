@@ -26,7 +26,7 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   and the lead there (src/mission/lead-cmds.ts hostStart, server/host-start.ts). The config needs, per host:
   `hosts.<name> = {ssh, serverId, port, projects: {<project>: "<clone path there>"}}`; `mission lead-mcp` must run here.
   The note "host: <name> (...; gen N)" sends the next start there; `--host here` comes back. A lead token blocks start
-  and new until retire (also when the host is offline); retire revokes first. test/remote-start.test.ts covers it.
+  and new until retire (also when the host is offline); retire revokes first. test/tinker/remote-start.test.ts covers it.
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
@@ -42,5 +42,7 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 - scripts/hosts-smoke.ts is mission/embed's; the probe is a separate file so the two do not clash.
 - The tunnel fails when the user's own ssh config has a LocalForward for that host that is already bound
   (ExitOnForwardFailure covers it too): keep a clean Host entry for the tunnel.
+- tinker/exit counts only the tests of tinker.json's "tests" command (test/tinker/ and a few files): a test of a new
+  operation's exits goes under test/tinker/, with exits({ file: process.env.TINKER_EXITS }) first in its scope.
 - Paseo's `mock` provider refuses `mcpServers`: a test of a lead's MCP entry needs a real provider (a login) or a check
   of B's refusal message, as the probe does.
