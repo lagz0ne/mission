@@ -5,10 +5,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { cdp, page as browser } from "vite-plus/test/browser";
+// the Playwright provider's types: they give cdp()'s session its send()
 import type {} from "vite-plus/test/browser-playwright";
 
 import { paseo } from "@/paseo";
 import type { Link } from "@/paseo/bridge.server";
+import { Markdown } from "@/components/markdown";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
@@ -186,30 +188,88 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
   for (let at = 0; at < 10; at++) await frame();
 
   const seen = shifts();
-  for (const by of [...Array.from({ length: 20 }, () => -1200), ...Array.from({ length: 20 }, () => 1200)]) {
-    scroller.scrollBy(0, by);
-    await new Promise((done) => setTimeout(done, by < 0 ? 200 : 120));
+  for (let at = 0; at < 20; at++) {
+    scroller.scrollBy(0, -1200);
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  for (let at = 0; at < 40 && scroller.scrollTop < -1; at++) {
+    scroller.scrollBy(0, 1200);
+    await new Promise((done) => setTimeout(done, 120));
   }
   const top = scroller.scrollTop;
   for (let at = 0; at < 10; at++) await frame();
+  // pictures did load and draw while the page was watched: a green is not a chat with none
+  const loaded = [...host.querySelectorAll("img")].filter(
+    (one) => one.complete && one.naturalWidth > 0,
+  ).length;
   seen.stop();
 
   await act(async () => root.unmount());
   host.remove();
   await live.close();
-  return { shift: seen.seen.total, moved: seen.seen.moved.join("\n"), top };
+  return { shift: seen.seen.total, moved: seen.seen.moved.join("\n"), top, loaded };
 }
 
 test("a scroll up a long chat and back down on a phone moves nothing the reader sees", async () => {
   const after = await scrollUpAndDown(414, 896, 3);
 
   expect(after.top).toBeGreaterThan(-2);
+  expect(after.loaded).toBeGreaterThan(0);
   expect(after.shift, after.moved).toBeLessThan(0.01);
-});
+}, 60_000);
 
 test("a scroll up a long chat and back down on a desktop moves nothing the reader sees", async () => {
   const after = await scrollUpAndDown(1440, 900, 2);
 
   expect(after.top).toBeGreaterThan(-2);
+  expect(after.loaded).toBeGreaterThan(0);
   expect(after.shift, after.moved).toBeLessThan(0.01);
+}, 60_000);
+
+/** A reply's pictures in a phone's column: each picture's box, and whether each has loaded. */
+async function pictures(text: string) {
+  const host = document.createElement("div");
+  host.style.cssText = "width:366px";
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Markdown>{text}</Markdown>));
+
+  const all = [...host.querySelectorAll("img")];
+  const boxes = () =>
+    all.map((one) => {
+      const box = one.getBoundingClientRect();
+      return { width: Math.round(box.width * 2) / 2, height: Math.round(box.height * 2) / 2 };
+    });
+  const end = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  return { all, boxes, end };
+}
+
+test("a picture stands at its own size from its first draw: a small one small, a wide one at the column's width, a broken one a small square", async () => {
+  await browser.viewport(414, 896);
+  const text =
+    "![Small](/tests/browser/pictures/small.svg)\n\n![Wide](/tests/browser/pictures/wide.svg)\n\n![Gone](/tests/browser/pictures/gone.svg)";
+
+  // the reply comes into the chat: the pictures' sizes are read, and each box takes its size
+  const first = await pictures(text);
+  await expect.poll(() => first.boxes().map((one) => one.height)).not.toContain(384);
+  await first.end();
+
+  // the reply drawn again: each picture stands at its size before it loads, and its load moves nothing
+  const again = await pictures(text);
+  const drawn = again.boxes();
+  await expect
+    .poll(() => again.all.slice(0, 2).every((one) => one.complete && one.naturalWidth > 0))
+    .toBe(true);
+  const after = again.boxes();
+  await again.end();
+
+  expect(drawn).toEqual([
+    { width: 16, height: 16 },
+    { width: 366, height: 91.5 },
+    { width: 40, height: 40 },
+  ]);
+  expect(after).toEqual(drawn);
 });
