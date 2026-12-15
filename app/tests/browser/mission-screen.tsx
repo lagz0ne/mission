@@ -99,6 +99,12 @@ export async function openMission(
     pageGate?: { held: Promise<void> };
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
+    /** The workspaces, as the daemon lists them. */
+    spaces?: object[];
+    /** How long the tab waits for each answer on the workspaces, in ms, as a tab over a slow link (none: at once). */
+    spacesLate?: number;
+    /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
+    fill?: boolean;
   },
 ) {
   const pageFails = { left: given.pageFails ?? 0 };
@@ -111,29 +117,34 @@ export async function openMission(
         Object.entries(leads).map(([slug, status]) => lead(`lead-${slug}`, slug, status)),
       ),
     );
-  const fake = fakeLink(listed(given.leads ?? {}), false, {
-    call: async (method, args) => {
-      if (method === "listProviderSubagents") {
-        return JSON.parse(
-          JSON.stringify({
-            parentAgentId: args[0],
-            subagents: (given.subagents ?? []).filter(
-              (one) => "parentAgentId" in one && one.parentAgentId === args[0],
-            ),
-            error: null,
-          }),
-        );
-      }
-      if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
-      if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
-      stopped.push(String(args[0]));
-      return true;
+  const fake = fakeLink(
+    listed(given.leads ?? {}),
+    false,
+    {
+      call: async (method, args) => {
+        if (method === "listProviderSubagents") {
+          return JSON.parse(
+            JSON.stringify({
+              parentAgentId: args[0],
+              subagents: (given.subagents ?? []).filter(
+                (one) => "parentAgentId" in one && one.parentAgentId === args[0],
+              ),
+              error: null,
+            }),
+          );
+        }
+        if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
+        if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
+        stopped.push(String(args[0]));
+        return true;
+      },
+      observe: (_method, _args, listener) => {
+        setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+        return () => undefined;
+      },
     },
-    observe: (_method, _args, listener) => {
-      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
-      return () => undefined;
-    },
-  });
+    given.spaces,
+  );
   const api = board.api({
     implement: {
       "board.read": operation({
@@ -214,7 +225,7 @@ export async function openMission(
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
-      memory.client({ peer: server }),
+      memory.client({ peer: given.spacesLate ? late(server, given.spacesLate) : server }),
       board.live({ read: memory.client }),
       board.api({ remote: memory.client }),
       ...tabSide(),
@@ -245,6 +256,10 @@ export async function openMission(
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   const element = document.createElement("div");
+  if (given.fill) {
+    element.className = "flex flex-col";
+    element.style.cssText = "position:fixed;inset:0";
+  }
   document.body.append(element);
   const page = createRoot(element);
   await act(async () => {
@@ -273,6 +288,51 @@ export async function openMission(
       await server.close();
     },
   };
+}
+
+/** What a call on `target` gives back: its value, a function bound to it. */
+const bound = (target: object, key: string | symbol) => {
+  const value: unknown = Reflect.get(target, key);
+  return typeof value === "function" ? value.bind(target) : value;
+};
+
+/**
+ * The server as a tab over a slow link sees it: each answer on the workspaces (their stream and its state) comes `ms`
+ * late; the rest at once. The memory wire runs a stream in a session of the peer, its answers given to `push`.
+ */
+function late<Peer extends object>(server: Peer, ms: number): Peer {
+  const slowed = (run: (...args: unknown[]) => unknown) => (op: unknown, call: unknown) => {
+    const input: unknown = Reflect.get(Object(call), "input");
+    const push: unknown = Reflect.get(Object(input), "push");
+    const said = `${String(Reflect.get(Object(input), "address"))} ${String(Reflect.get(Object(input), "text"))}`;
+    if (typeof push !== "function" || !/workspace/i.test(said)) return run(op, call);
+    return run(op, {
+      ...Object(call),
+      input: {
+        ...Object(input),
+        push: (told: unknown) => {
+          setTimeout(() => push(told), ms);
+          return true;
+        },
+      },
+    });
+  };
+  return new Proxy(server, {
+    get: (target, key) => {
+      const value = bound(target, key);
+      if (key !== "createSession" || typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const session: unknown = value(...args);
+        if (typeof session !== "object" || session === null) return session;
+        return new Proxy(session, {
+          get: (inner, name) => {
+            const one = bound(inner, name);
+            return name === "run" && typeof one === "function" ? slowed(one) : one;
+          },
+        });
+      };
+    },
+  });
 }
 
 /** A button, a link or a menu item by its words, in `within`. */

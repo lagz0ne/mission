@@ -1,0 +1,148 @@
+import { act } from "react";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
+
+import { leg, mission, openMission } from "./mission-screen";
+
+// A mission's brief draws in place on a phone (the sweep, run 26, brief-commits on a phone: 0.15; mission-row-shift at
+// 390x844: the Lead foot and the Mission page fold 72 px down as the brief drew). From its first frame to settled, no
+// part of the brief moves: no section comes in above another one already drawn, and none is drawn then gone.
+
+/** Two frames: what a change drew is on the page. */
+const frames = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+/** A workspace the mission's lead works in, as the daemon lists it: its key in its metadata. */
+const space = (slug: string) =>
+  JSON.parse(
+    JSON.stringify({
+      id: "w1",
+      projectId: "p1",
+      projectDisplayName: "mission",
+      projectRootPath: "/repo",
+      workspaceDirectory: `/repo/m-${slug}`,
+      projectKind: "git",
+      workspaceKind: "worktree",
+      name: `m-${slug}`,
+      title: `m: mission/${slug}`,
+      status: "idle",
+      branch: `m-${slug}`,
+      createdAt: "2026-12-13T08:00:00Z",
+      updatedAt: "2026-12-13T09:00:00Z",
+      metadata: { mission: { key: `mission/${slug}` } },
+    }),
+  );
+
+const legs = [
+  leg("use", "now"),
+  leg("groups", "next"),
+  leg("traces", "next"),
+  leg("watch", "next"),
+  leg("a", "done"),
+  leg("b", "done"),
+  leg("env", "done"),
+  leg("panels", "done"),
+  leg("look", "done"),
+];
+
+/** A node's name in the brief: its label, or its tag and data mark. */
+const nameOf = (node: unknown) => {
+  if (!(node instanceof Element)) return "";
+  const named = node.closest("[aria-label]");
+  return `${node.tagName.toLowerCase()} in ${named?.getAttribute("aria-label") ?? "?"}`;
+};
+
+test.each([
+  ["phone", 414, 896, true],
+  ["phone", 390, 844, true],
+  ["phone", 390, 844, false],
+])(
+  "on a %s (%i x %i, a workspace: %s) the brief draws in place: no layout shift in it from its first frame to settled",
+  async (_view, width, height, withSpace) => {
+    await browser.viewport(width, height);
+    // the frame at its new size before anything is watched
+    await frames();
+    await frames();
+    const seen: { value: number; nodes: string[]; moves: string[] }[] = [];
+    const keep = (entries: PerformanceEntryList) => {
+      for (const one of entries) {
+        const sources: unknown = Reflect.get(one, "sources");
+        const list: unknown[] = Array.isArray(sources) ? sources : [];
+        const inBrief = list.filter((source: unknown) => {
+          const node: unknown = Reflect.get(Object(source), "node");
+          return node instanceof Element && node.closest("[data-brief-pane]") !== null;
+        });
+        if (!inBrief.length) continue;
+        seen.push({
+          value: Number(Reflect.get(one, "value")),
+          nodes: inBrief.map((source) => nameOf(Reflect.get(Object(source), "node"))),
+          moves: inBrief.map((source) => {
+            const was: unknown = Reflect.get(Object(source), "previousRect");
+            const now: unknown = Reflect.get(Object(source), "currentRect");
+            const at = (rect: unknown) =>
+              rect instanceof DOMRectReadOnly
+                ? `${Math.round(rect.y)}+${Math.round(rect.height)}`
+                : "";
+            return `${at(was)} -> ${at(now)}`;
+          }),
+        });
+      }
+    };
+    const watch = new PerformanceObserver((list) => keep(list.getEntries()));
+    watch.observe({ type: "layout-shift" });
+
+    // each section the brief drew, however briefly: one drawn, then gone, is a flash
+    const drawn = new Set<string>();
+    const look = { on: true };
+    const sections = () =>
+      [...document.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
+        (one) => one.getAttribute("aria-label") ?? "",
+      );
+    const each = () => {
+      if (!look.on) return;
+      for (const one of sections()) drawn.add(one);
+      requestAnimationFrame(each);
+    };
+    requestAnimationFrame(each);
+
+    const slug = "system";
+    const { element, close } = await openMission(`/m/mission/${slug}`, {
+      missions: [mission(slug, legs)],
+      spaces: withSpace ? [space(slug)] : [],
+      // the workspaces' answer comes after the brief's first frames, as over a phone's link
+      spacesLate: 300,
+      fill: true,
+    });
+    onTestFinished(close);
+    const settled = withSpace
+      ? ["Workspace", "Road", "Where it works"]
+      : ["Road", "Where it works"];
+    await expect.poll(sections, { timeout: 10_000 }).toEqual(settled);
+    // the worktree's row, read with the page
+    await expect
+      .poll(() => element.querySelector("[aria-label='Where it works']")?.textContent ?? "", {
+        timeout: 10_000,
+      })
+      .toContain("Worktree");
+    await frames();
+    await frames();
+    await act(async () => frames());
+    look.on = false;
+    keep(watch.takeRecords());
+    watch.disconnect();
+    const total = seen.reduce((sum, one) => sum + one.value, 0);
+
+    console.info(
+      "brief-shift",
+      width,
+      height,
+      withSpace,
+      JSON.stringify({ total, seen, drawn: [...drawn] }),
+    );
+    expect({ shift: total < 0.001, seen, drawn: [...drawn].sort() }).toEqual({
+      shift: true,
+      seen: [],
+      drawn: [...settled].sort(),
+    });
+  },
+);
