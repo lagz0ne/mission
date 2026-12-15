@@ -161,12 +161,18 @@ test("wide, the missions menu is auto at first; open and shut are kept for the n
   expect(kept.get("mission.menu")).toBe("open");
   expect(await next.run(again.keptMenu)).toBe("open");
   expect(next.resolve(again.menu).get()).toBe("open");
-  // auto (a pick below lg) gives the fold back for now; the tab keeps what the person chose
+  // auto gives the fold back for now; the tab keeps what the person chose
   expect(await next.run(again.setMenu, { input: "auto" })).toBe("auto");
   expect(kept.get("mission.menu")).toBe("open");
   // over (shown just now, over the chat below lg) is kept as open
   expect(await next.run(again.setMenu, { input: "over" })).toBe("over");
   expect(kept.get("mission.menu")).toBe("open");
+  // another mission shown: over goes to open
+  const shown = { project: "demo", slug: "a", path: "/m/demo/a" };
+  expect(await next.run(again.showMission, { input: shown })).toEqual([
+    { project: "demo", slug: "a" },
+  ]);
+  expect(next.resolve(again.menu).get()).toBe("open");
   kept.set("mission.menu", "odd");
   expect(await next.run(again.keptMenu)).toBe("auto");
   await next.close();

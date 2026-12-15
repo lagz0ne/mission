@@ -141,7 +141,9 @@ function Keys() {
     menu: () => {
       const list = document.querySelector("[aria-label='Missions menu']");
       const folded = !list || getComputedStyle(list).display === "none";
-      fold.run({ input: folded ? "over" : "shut" });
+      // over the chat only below lg (state.ts, menu); from lg a column
+      const shown = window.matchMedia("(min-width: 64rem)").matches ? "open" : "over";
+      fold.run({ input: folded ? shown : "shut" });
 
       if (!list) void navigate({ to: "/" });
     },

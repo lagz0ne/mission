@@ -56,7 +56,9 @@ function MissionsToggle() {
         onClick={() => {
           const list = document.querySelector("[aria-label='Missions menu']");
           const folded = !list || getComputedStyle(list).display === "none";
-          fold.run({ input: folded ? "over" : "shut" });
+          // over the chat only below lg (state.ts, menu); from lg a column
+          const shown = window.matchMedia("(min-width: 64rem)").matches ? "open" : "over";
+          fold.run({ input: folded ? shown : "shut" });
 
           if (!list) void navigate({ to: "/" });
         }}
@@ -136,7 +138,7 @@ function RailMission() {
           data-recent={`${project}/${slug}`}
           aria-current="page"
           aria-label={`${project}/${slug}: show the missions`}
-          onClick={() => fold.run({ input: "over" })}
+          onClick={() => fold.run({ input: window.matchMedia("(min-width: 64rem)").matches ? "open" : "over" })}
           className={cn(upright, "bg-accent font-medium")}
         >
           <KeyName project={project} slug={slug} />

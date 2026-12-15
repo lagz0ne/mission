@@ -105,9 +105,10 @@ export const setOlder = operation({
 
 /**
  * The missions menu, wide: auto folds it while a lead's chat and its brief share the width (the human, 12-14: "when
- * we do that, the mission will be collapse automatically"), open or shut as the Rail's toggle left it. Over: open, and
- * shown just now by hand, so between md and lg it lies over the chat; open alone is a column from lg and folded below,
- * so a kept open never covers the chat at the start, and a pick below lg (Menu: over to open) shows it again from lg.
+ * we do that, the mission will be collapse automatically"), open or shut as the Rail's toggle left it. Over: shown by
+ * hand below lg (the toggle, Ctrl+B and the Rail's key give open from lg), so between md and lg it lies over the chat
+ * until another mission shows (showMission, or a pick in it: over to open). Open alone is a column from lg and folded
+ * below, so a kept open never covers the chat, at the start or when the window narrows.
  */
 export const menu = data<"auto" | "open" | "over" | "shut">({
   label: "shell.menu",
@@ -412,7 +413,8 @@ export const setChat = operation({
 /**
  * A mission's screen shown (src/routes.tsx, as its route is entered or stays): the chat the tab opens on next; a
  * mission other than the one shown last also goes to the front of the recents and opens on its chat before its brief
- * (with no lead, the brief alone). The one shown again (a click on it, a hash) keeps its brief, if that is open.
+ * (with no lead, the brief alone), and the menu shown over the chat shuts (over to open). The one shown again (a click
+ * on it, a hash) keeps its brief, if that is open, and the menu over it.
  * Answers the recents.
  */
 export const showMission = operation({
@@ -422,12 +424,14 @@ export const showMission = operation({
     slug: z.string().check(z.minLength(1)),
     path: z.string(),
   }),
-  depends: { keepChat, keepRecent, setChat, recents },
-  run: async ({ keepChat, keepRecent, setChat, recents }, { input }) => {
+  depends: { keepChat, keepRecent, setChat, recents, menu: menu.controller },
+  run: async ({ keepChat, keepRecent, setChat, recents, menu }, { input }) => {
     await keepChat.run({ input: input.path });
     const [last] = recents;
     if (last?.project === input.project && last.slug === input.slug) return recents;
 
+    // another mission: the menu over the chat (below lg) shuts, as a drawer does; it stays open (the tab keeps it)
+    if (menu.get() === "over") menu.set("open");
     await setChat.run({ input: true });
     return keepRecent.run({ input: { project: input.project, slug: input.slug } });
   },
