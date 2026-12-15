@@ -378,6 +378,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   rows, status and permits stay live. daemon.call takes an optional server too (36a85ec): a host agent's pictures go
   there; any tab call can name a host. A host's workspace rows open Files (226212f): the same pages with host=<server>
   in the search; listDirectory and file.read name that server.
+- One working line (12-15, leg work-line, 560454b): over the box, working.tsx draws one floating line of facets:
+  the ring, Working, the turn's time, "· N jobs", then SubagentList as a facet ("› 1 sub-agent running · 4 done",
+  its words truncate so the line never wraps on a phone). Its rows open over the chat from the line (absolute, no
+  room taken); a tapped row, Escape or a press outside shuts them. chat-screen.tsx no longer draws SubagentList.
 - Files (12-14, leg p2-rest, 731bb50): a workspace row has Files: /workspaces/<id>/files?path= lists a folder (Paseo's
   listDirectory through daemon.call), /workspaces/<id>/file?path= shows one file: file.read on the server calls
   readFile (at most 256 KB; its bytes do not survive JSON) and sends text, or bytes/large/failed. Reads run from stable
