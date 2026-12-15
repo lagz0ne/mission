@@ -19,23 +19,41 @@ export interface Tokens {
   has(match: (l: Lead) => boolean): Lead | null;
   /** the tokens of the leads that match go; gives how many */
   revoke(match: (l: Lead) => boolean): number;
+  /** a lead whose token went but that a retire could not archive (its host did not answer): kept, with no token, until a
+   *  retire archives it (Host parkedOf) */
+  park(lead: Omit<Lead, "at">, opts?: { now?: Date }): void;
+  parked(match: (l: Lead) => boolean): Lead[];
+  unpark(agentId: string): void;
 }
 
 /** Where the tokens of remote leads are kept: beside the ledgers, a file no project reads. */
 export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead-tokens.json`;
+
+/** a parked entry as park writes it; a hand-edited one that is not is left out */
+const isLead = (x: unknown): x is Lead => x !== null && typeof x === "object" && "mission" in x && typeof x.mission === "string"
+  && "agentId" in x && typeof x.agentId === "string" && "serverId" in x && typeof x.serverId === "string";
 
 const hash = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 /** The tokens of remote leads, in a file of this machine (mode 0600), by the hash of each token, as a server keeps the
  *  hash of an API token and never the token. */
 export function tokenStore(file: string): Tokens {
-  const read = (): Record<string, Lead> => {
-    try {
-      const v: unknown = JSON.parse(readFileSync(file, "utf8"));
-      const leads = v !== null && typeof v === "object" && "leads" in v ? (v as { leads: unknown }).leads : null;
-      return leads !== null && typeof leads === "object" ? (leads as Record<string, Lead>) : {};
-    } catch { return {}; }
+  /** the file: none is no leads; one that cannot be read is an error, never "no leads" (a lead there would then count as
+   *  none, and its checks would run here) */
+  const load = (): { leads: Record<string, Lead>; parked: Lead[] } => {
+    let text: string;
+    try { text = readFileSync(file, "utf8"); } catch (e) {
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") return { leads: {}, parked: [] };
+      throw new Error(`the lead tokens file ${file} cannot be read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    let v: unknown;
+    try { v = JSON.parse(text); } catch { throw new Error(`the lead tokens file ${file} is not JSON: fix it, or remove it (each lead on another host then needs a new start)`); }
+    const leads = v !== null && typeof v === "object" && "leads" in v ? v.leads : null;
+    const parked = v !== null && typeof v === "object" && "parked" in v && Array.isArray(v.parked) ? v.parked.filter(isLead) : [];
+    if (leads === null || typeof leads !== "object" || Array.isArray(leads)) throw new Error(`the lead tokens file ${file} has no leads: fix it, or remove it`);
+    return { leads: leads as Record<string, Lead>, parked: parked as Lead[] };
   };
+  const read = (): Record<string, Lead> => load().leads;
   /** one change of the file at a time, across processes: a folder is the lock; one older than a minute was left behind */
   const locked = <T>(f: () => T): T => {
     const d = `${file}.lock`;
@@ -49,10 +67,10 @@ export function tokenStore(file: string): Tokens {
     }
     try { return f(); } finally { try { rmdirSync(d); } catch { /* gone */ } }
   };
-  const save = (leads: Record<string, Lead>): void => {
+  const save = (leads: Record<string, Lead>, parked: Lead[] = load().parked): void => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, leads }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, leads, ...(parked.length > 0 ? { parked } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   return {
@@ -76,6 +94,15 @@ export function tokenStore(file: string): Tokens {
       for (const [k, l] of Object.entries(leads)) if (match(l)) { delete leads[k]; n++; }
       if (n > 0) save(leads);
       return n;
+    }),
+    park: (lead, opts = {}) => locked(() => {
+      const { leads, parked } = load();
+      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString() }]);
+    }),
+    parked: (match) => load().parked.filter(match),
+    unpark: (agentId) => locked(() => {
+      const { leads, parked } = load();
+      if (parked.some((x) => x.agentId === agentId)) save(leads, parked.filter((x) => x.agentId !== agentId));
     }),
   };
 }
