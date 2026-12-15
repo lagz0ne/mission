@@ -50,12 +50,22 @@ export const claimsOf = operation({
 /** "<project>/<slug>" -> the id of its lead, for each lead that is not archived, from the agent files (no daemon call). */
 export const liveLeads = operation({
   label: "claims.liveLeads",
-  depends: { agentIndex },
-  run: ({ agentIndex }): Map<string, string> => {
+  depends: { agentIndex, cfg, host: host.required },
+  run: ({ agentIndex, cfg, host }): Map<string, string> => {
     const out = new Map<string, string>(), all = agentIndex.run();
     // one record that is not JSON: jq -s fails in bash, and no lead is live
     if (all.some((a) => a.bad)) return out;
     for (const a of all) if (a.live && a.role === "lead" && a.project !== "") out.set(`${a.project}/${a.mission}`, a.id7);
+    // a lead on another host has no agent file here: it is live while its token is (server/lead-mcp.ts; retire ends it),
+    // so its claims hold while its host is offline too
+    let leads: unknown = null;
+    try { leads = (JSON.parse(host.get().read(`${cfg.ledgerDir}/.lead-tokens.json`) ?? "{}") as { leads?: unknown }).leads ?? null; } catch { /* none */ }
+    if (leads !== null && typeof leads === "object") {
+      for (const l of Object.values(leads as Record<string, { mission?: unknown; agentId?: unknown; serverId?: unknown; name?: unknown }>)) {
+        if (typeof l.mission !== "string" || typeof l.agentId !== "string" || typeof l.serverId !== "string" || out.has(l.mission)) continue;
+        out.set(l.mission, `${l.agentId.slice(0, 7)}@${typeof l.name === "string" ? l.name : l.serverId.slice(0, 8)}`);
+      }
+    }
     return out;
   },
 });
