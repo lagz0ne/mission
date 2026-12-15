@@ -10,22 +10,23 @@ board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.se
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{|| if ?: ?: ??} own{4} depth{1} reach{0} weight{4}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(&& ?:(.some(&&) .some(&&)) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{26} depth{4} reach{0} weight{26}
 board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get} writes{board.making.set} calls{board.failWords,board.makeStep,board.runNew,board.waitReady} uses{} tree{.map board.runNew || if(board.makeStep) board.waitReady catch(?: ?? board.failWords board.makeStep)} own{5} depth{5} reach{6} weight{54}
-board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newOpen.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newFor.set,board.newOpen.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
 board.order.moveProject exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map .filter .map ?} own{0} depth{1} reach{0} weight{0}
 board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.file} tree{if} own{1} depth{1} reach{0} weight{1}
 board.page.again exits{value} faults{} reads{board.page.tries.get} writes{board.page.tries.update} calls{} uses{} tree{.update} own{0} depth{1} reach{0} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/project.add,board.project.place} uses{} tree{board.project.place if board.api/project.add if .filter} own{2} depth{1} reach{3} weight{5}
+board.pickNewFor exits{value} faults{} reads{} writes{board.newFor.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.newFor.set,board.projects.set} calls{board.api/project.add,board.project.place} uses{} tree{board.project.place if board.api/project.add if .filter} own{2} depth{1} reach{3} weight{5}
 board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if if} own{3} depth{1} reach{1} weight{3}
 board.projects.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/projects.read} uses{} tree{board.api/projects.read .map catch(?:)} own{3} depth{2} reach{1} weight{3}
 board.retire exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{board.api/mission.run,paseo.bridge.api/daemon.call} uses{} tree{.find(&&) if(paseo.bridge.api/daemon.call) &&(.some(&&)) for(Promise) board.api/mission.run && if} own{7} depth{2} reach{2} weight{8}
 board.runNew exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run .catch(?:) .then .then} own{2} depth{2} reach{1} weight{2}
-board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.making.set,board.newOpen.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
+board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.making.set,board.newFor.set,board.newOpen.set} calls{} uses{} tree{if && if} own{3} depth{1} reach{0} weight{3}
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
 board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} calls{paseo.chat.stop} uses{} tree{paseo.chat.stop if} own{1} depth{1} reach{2} weight{1}
-board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{board.newOpen.set} calls{board.makeStep,board.makeWait} uses{} tree{for(board.makeStep board.makeWait switch(case case)) board.makeStep if} own{4} depth{5} reach{2} weight{42}
+board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{board.newFor.set,board.newOpen.set} calls{board.makeStep,board.makeWait} uses{} tree{for(board.makeStep board.makeWait switch(case case)) board.makeStep if} own{4} depth{5} reach{2} weight{42}
 connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
 connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: ?:} own{4} depth{1} reach{0} weight{4}
 connection.countBack exits{value} faults{} reads{connection.linkRounds.get} writes{connection.linkRounds.update} calls{} uses{} tree{&& if(.update)} own{2} depth{2} reach{0} weight{2}
@@ -60,14 +61,14 @@ ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legO
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
 ledgers.landed exits{value} faults{} reads{?} writes{} calls{ledger.lstate} uses{mission.text} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .filter(&&) .map .sort(?:)} own{8} depth{2} reach{1} weight{8}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
-ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.landed,ledgers.leadState,ledgers.retired,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?: ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired} own{11} depth{2} reach{8} weight{29}
-ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{9} weight{50}
-ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{10} weight{72}
+ledgers.mission exits{value} faults{} reads{?} writes{} calls{ledger.legs,ledger.read,ledgers.focus,ledgers.landed,ledgers.leadState,ledgers.retired,ledgers.stateOf} uses{mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?: ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast .filter(&&) .map .findLast(||) ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired ?: ?:} own{15} depth{2} reach{8} weight{33}
+ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{9} weight{56}
+ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{10} weight{80}
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
-lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program,lifecycle.watch} uses{} tree{?: lifecycle.program .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{3} weight{36}
+lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.program,lifecycle.watch} uses{} tree{.filter .map ?: lifecycle.program .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{3} weight{36}
 lifecycle.watch exits{value} faults{} reads{} writes{} calls{lifecycle.goesOn} uses{} tree{while(lifecycle.goesOn && if ?:) catch(if)} own{9} depth{3} reach{1} weight{20}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config,page.where} uses{?} tree{page.where if || if page.config if ?:} own{5} depth{3} reach{2} weight{14}
 page.config exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? ||(||) ?? catch ?:} own{4} depth{1} reach{0} weight{4}
@@ -251,22 +252,25 @@ view src/board/life.tsx#LeadControls reads{paseo.agents.get} runs{board.askRetir
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
 view src/board/life.tsx#NewMission reads{board.making.get,board.newOpen.get} runs{board.newMission,board.projects.read,board.setNewOpen}
-view src/board/life.tsx#ProjectField reads{?,board.projects.get} runs{}
+view src/board/life.tsx#ProjectField reads{?,board.newFor.get,board.projects.get} runs{}
 view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get} runs{board.askRetire,board.failAdmin,board.retire}
 view src/board/life.tsx#SlowWait reads{} runs{board.openAnyway}
 view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get} runs{board.askStop,board.stopFromMenu}
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get} runs{}
+view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
+view src/chats/brief-more.tsx#HowItRuns reads{board.missions.of} runs{}
 view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
 view src/chats/chats-screen.tsx#ChatsMenu reads{?} runs{}
+view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
 view src/chats/menu-groups.tsx#ProjectGroup reads{} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/mission-chat.tsx#AskBar reads{board.answered.get,board.missions.of} runs{}
@@ -437,4 +441,4 @@ hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shel
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2592}
-outside tests files{121} lines{20681}
+outside tests files{122} lines{20852}
