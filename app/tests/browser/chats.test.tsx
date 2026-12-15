@@ -445,7 +445,9 @@ test("on a phone, the bar's button over the brief: the menu shows, the chat asid
   // the bar's button: the menu shows beside the strip at the right edge, and nothing of the chat lies over its lines
   await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click());
   expect(strip.hasAttribute("data-menu")).toBe(true);
-  await new Promise((done) => setTimeout(done, 300));
+  // the strip at rest at the right edge, the chat in it (the hit below says the menu's line is on top)
+  await expect.poll(() => Math.round(strip.getBoundingClientRect().left)).toBe(strip.clientWidth - 56);
+  await expect.poll(() => Math.round(pane.getBoundingClientRect().left)).toBe(strip.clientWidth - 56);
   const link = element.querySelector<HTMLElement>("[aria-label='Missions menu'] li[data-mission='mission/old'] a");
   if (!link) throw new Error("no line for mission/old");
   const box = link.getBoundingClientRect();
