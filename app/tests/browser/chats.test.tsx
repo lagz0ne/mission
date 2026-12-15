@@ -429,6 +429,38 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   await close();
 });
 
+test("on a phone, the bar's button over the brief: the menu shows, the chat aside does not lie over it, and a tap on a mission goes there", async () => {
+  // the sweep's phone path (runs 21-23, brief-commits): a mission's brief open, then the bar's button and another mission
+  const { element, router, close } = await open("/m/mission/app");
+  const strip = element.querySelector("[data-swipe]");
+  if (!(strip instanceof HTMLElement)) throw new Error("no chat");
+  await expect.poll(() => strip.querySelector("[aria-label='The brief']"), { timeout: 10_000 }).not.toBeNull();
+
+  // the brief: the chat slides aside, to rest at the left edge
+  await act(async () => strip.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
+  const pane = strip.querySelector("[data-chat-pane]");
+  if (!(pane instanceof HTMLElement)) throw new Error("no chat pane");
+  await expect.poll(() => getComputedStyle(pane).translate).not.toBe("none");
+
+  // the bar's button: the menu shows beside the strip at the right edge, and nothing of the chat lies over its lines
+  await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click());
+  expect(strip.hasAttribute("data-menu")).toBe(true);
+  await new Promise((done) => setTimeout(done, 300));
+  const link = element.querySelector<HTMLElement>("[aria-label='Missions menu'] li[data-mission='mission/old'] a");
+  if (!link) throw new Error("no line for mission/old");
+  const box = link.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  expect(hit !== null && link.contains(hit)).toBe(true);
+  expect(pane.getBoundingClientRect().left).toBeGreaterThanOrEqual(strip.getBoundingClientRect().left);
+
+  // a tap on the line goes there, the chat sliding back over the menu
+  link.click();
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
+  expect(element.querySelector("[data-swipe][data-menu]")).toBeNull();
+
+  await close();
+});
+
 test("the missions menu marks the open mission, and the mark follows a tap on another", async () => {
   const { element, router, close } = await open("/m/mission/app");
   const marked = () =>
