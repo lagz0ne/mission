@@ -101,6 +101,8 @@ export async function openMission(
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
+    /** The missions whose worktree is made, by slug: its branch (the others have none yet). */
+    made?: Record<string, string>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
@@ -208,12 +210,14 @@ export async function openMission(
           }
 
           await given.pageGate?.held;
+          const branch = given.made?.[input.slug];
           return {
             page: `# ${input.slug}`,
             path: `docs/missions/${input.slug}.md`,
-            worktree: "none",
-            branch: "",
-          } as const;
+            ...(branch === undefined
+              ? ({ worktree: "none", branch: "" } as const)
+              : ({ worktree: "made", branch } as const)),
+          };
         },
       }),
     },

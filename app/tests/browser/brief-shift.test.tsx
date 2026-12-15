@@ -203,3 +203,46 @@ test("a brief whose workspaces cannot be read still draws: no blank brief", asyn
   // the read was refused, not just slow
   expect(told.refused).toBeGreaterThan(0);
 });
+
+test("another mission's brief never shows the last one's worktree while its own page is read", async () => {
+  await browser.viewport(390, 844);
+  const gate = { held: Promise.resolve() };
+  const { element, router, close } = await openMission("/m/mission/a", {
+    missions: [mission("a", legs), mission("b", legs)],
+    made: { b: "m-b" },
+    pageGate: gate,
+    first: true,
+    fill: true,
+  });
+  onTestFinished(close);
+  const worktree = () => element.querySelector("[data-worktree]");
+  await expect.poll(() => worktree()?.getAttribute("data-worktree")).toBe("mission/a");
+
+  // b's page read waits; each frame from the move on: whose worktree row, and what it says
+  const opened = Promise.withResolvers<void>();
+  gate.held = opened.promise;
+  const rows: string[] = [];
+  const look = { on: true };
+  const each = () => {
+    if (!look.on) return;
+    const row = worktree();
+    rows.push(row ? `${row.getAttribute("data-worktree")}: ${row.textContent}` : "");
+    requestAnimationFrame(each);
+  };
+  await act(async () =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "b" } }),
+  );
+  requestAnimationFrame(each);
+  await frames();
+  await new Promise((done) => setTimeout(done, 300));
+  opened.resolve();
+  await expect.poll(() => worktree()?.textContent ?? "").toContain("Made, on m-b");
+  look.on = false;
+
+  // nothing of a's (none made: its button) under b: no row, then b's own
+  const shown = [...new Set(rows)];
+  console.info("brief-shift worktree", JSON.stringify(shown));
+  expect(shown.filter((one) => one !== "")).toEqual([
+    "mission/b: WorktreeMade, on m-b: the next lead starts there.",
+  ]);
+});

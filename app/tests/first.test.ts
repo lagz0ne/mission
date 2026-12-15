@@ -52,7 +52,8 @@ const space = JSON.parse(
     name: "m-system",
     title: "m: mission/system",
     status: "idle",
-    branch: "m-system",
+    // a branch that would end the page's script, or be read as a replace pattern ($'), if it went in as it is
+    branch: "m-x$'</script>",
     createdAt: "2026-12-13T08:00:00Z",
     updatedAt: "2026-12-13T09:00:00Z",
     metadata: { mission: { key: "mission/system" } },
@@ -73,11 +74,11 @@ const asked = (cookie = "") => [
   transport.request(new Request("https://mission.test/", { headers: { cookie } })),
 ];
 
-async function server(timeline: Link["timeline"], password: string | null = null) {
+async function server(timeline: Link["timeline"], password: string | null = null, down = false) {
   const file = (await mkdtemp(tmpdir() + "/mission-first-")) + "/app-password";
   if (password !== null) await Bun.write(file, password + "\n");
 
-  const side = serverSide(fakeLink([entry], false, { timeline }, [space]).link);
+  const side = serverSide(fakeLink([entry], down, { timeline }, [space]).link);
   const scope = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
@@ -88,6 +89,9 @@ async function server(timeline: Link["timeline"], password: string | null = null
     ],
     presets: side.presets,
   }).ready;
+  // Paseo out of reach: nothing read, nothing to wait for
+  if (down) return scope;
+
   await expect.poll(() => scope.resolve(agents.where({})).get().length).toBe(1);
   await expect.poll(() => scope.resolve(workspaces.where({})).get().length).toBe(1);
   return scope;
@@ -101,11 +105,12 @@ test("a chat's page carries the agents, the workspaces, the reach and the chat's
 
   expect(reply.headers.get("cache-control")).toBe("no-store");
   expect(html).not.toContain("</script><b>");
+  expect(html).not.toContain("m-x$'</script>");
   expect(first).toMatchObject({
     missions: [],
     agents: [{ id: "a1", title: "m: </script><b>" }],
     // the brief draws its workspace with its road, before the socket opens
-    workspaces: [{ id: "w1", mission: "mission/system", branch: "m-system" }],
+    workspaces: [{ id: "w1", mission: "mission/system", branch: "m-x$'</script>" }],
     reach: "on",
     chat: { agent: "a1", page: { entries: [{ seqStart: 10 }] } },
   });
@@ -148,5 +153,15 @@ test("behind the gate, a screen with no session goes to the sign-in page and car
   expect(reply.status).toBe(303);
   expect(reply.headers.get("location")).toBe("/login");
   expect(await reply.text()).toBe("");
+  await scope.close();
+});
+
+test("with Paseo out of reach the page carries no workspaces: the tab reads them from the socket, not as none", async () => {
+  const scope = await server(async () => page, null, true);
+
+  const { first } = await read(await scope.run(firstPage, { input: {}, tags: asked() }));
+
+  expect(first.reach).not.toBe("on");
+  expect(first).not.toHaveProperty("workspaces");
   await scope.close();
 });
