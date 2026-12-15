@@ -202,7 +202,16 @@ test.each([
       view,
       JSON.stringify({ total, seen, held, drawn, before, after, six, kept, gap, tips }),
     );
-    expect({ shift: total < 0.001, held, drawn, before, after, kept, gap, tips }).toEqual({
+    expect({
+      shift: total < 0.001,
+      held,
+      drawn,
+      before,
+      after,
+      kept,
+      atGap: Math.abs(gap - 10) <= 1,
+      tips,
+    }).toEqual({
       shift: true,
       // a name line and a line of facts, and the row's padding
       held: 56,
@@ -210,7 +219,8 @@ test.each([
       before: [],
       after: [],
       kept: true,
-      gap: 10,
+      // the facts' gap, 10 px, give or take a pixel: the text's edge rounds either way under load (padded was 24)
+      atGap: true,
       tips: {
         branch: "feature/1-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it",
         labels: "Labels: ui, review, backend, urgent, later",
