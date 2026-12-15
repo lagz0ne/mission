@@ -1,7 +1,8 @@
 // The ssh -R tunnels of the lead MCP (server/lead-tunnel.ts), with a stand-in ssh: it says the port as OpenSSH does on
 // stderr, then forwards that port on loopback to the local port, as the remote forward would on the host.
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createScope } from "@tinkered/core";
@@ -30,8 +31,9 @@ const net = require("node:net");
 const srv = net.createServer((c) => { const u = net.connect(lport, "127.0.0.1"); c.pipe(u); u.pipe(c); c.on("error", () => {}); u.on("error", () => {}); });
 srv.on("error", (e) => { console.error("Warning: remote port forwarding failed for listen port " + want); process.exit(255); });
 srv.listen(want, "127.0.0.1", () => {
-  // as OpenSSH: the port is said only when the server picked it
+  // as OpenSSH with LogLevel=DEBUG1: "Allocated" only when the server picked the port; the debug1 line for a fixed one
   if (want === 0) console.error("Allocated port " + srv.address().port + " for remote forward to 127.0.0.1:" + lport);
+  else console.error("debug1: remote forward success for: listen 127.0.0.1:" + want + ", connect 127.0.0.1:" + lport);
   if (mode === "once") setTimeout(() => process.exit(0), 300);
 });
 process.on("SIGTERM", () => process.exit(0));
@@ -145,19 +147,29 @@ test("a reconnect asks for the port it had", async () => {
   } finally { k.close(); t.stop(); }
 }, 15000);
 
-test("a second lead MCP on the same ledger dir is refused; a dead one's file is not", async () => {
+test("a second lead MCP on the same ledger dir is refused; a dead one's file, or a pid taken by another program, is not", async () => {
   const d = tmp();
-  writeFileSync(leadStateFile(d), JSON.stringify({ pid: process.pid === 1 ? 2 : 1, port: 9, hosts: {} }));
+  // a live lead MCP: a process whose command line names lead-mcp
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "lead-mcp"], { stdio: "ignore" });
+  writeFileSync(leadStateFile(d), JSON.stringify({ pid: other.pid, port: 9, hosts: {} }));
   const run: Run = async () => ({ code: 0, out: "", err: "" });
   const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
   try {
-    // pid 1 lives: refused
     expect(String(await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope }).catch((e: Error) => e))).toContain("already runs");
+    // one starting now (its lock): refused too
+    mkdirSync(`${leadStateFile(d)}.lock`);
+    expect(String(await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope }).catch((e: Error) => e))).toContain("is starting");
+    // a lock left by a start that died (older than a minute) goes; the start below takes it and lets it go when served
+    const back = new Date(Date.now() - 120_000);
+    utimesSync(`${leadStateFile(d)}.lock`, back, back);
+    // a pid that lives but is another program (taken again after a crash): no lead MCP
+    if (existsSync("/proc/1/cmdline")) { writeFileSync(leadStateFile(d), JSON.stringify({ pid: 1, port: 9, hosts: {} })); expect(readLeadState(d)).toBeNull(); }
     writeFileSync(leadStateFile(d), JSON.stringify({ pid: 2 ** 22 + 7, port: 9, hosts: {} }));
     expect(readLeadState(d)).toBeNull();
     const s = await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope });
     expect(readLeadState(d)?.pid).toBe(process.pid);
+    expect(existsSync(`${leadStateFile(d)}.lock`)).toBe(false);
     await s.close();
     expect(readLeadState(d)).toBeNull();
-  } finally { await scope.close(); }
+  } finally { other.kill(); await scope.close(); }
 });

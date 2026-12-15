@@ -60,14 +60,17 @@ export function openTunnel(dest: string, localPort: number, o: TunnelOpts = {}):
   const [cmd = "ssh", ...pre] = o.ssh ?? ["ssh"];
   const want = goodPort(o.remotePort) ? o.remotePort : 0;
   const args = [...pre, "-N", "-T", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
-    "-o", "LogLevel=INFO", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+    "-o", "ConnectTimeout=10", "-o", "LogLevel=DEBUG1", "-o", "ControlMaster=no", "-o", "ControlPath=none",
     "-R", `127.0.0.1:${want}:127.0.0.1:${localPort}`, "--", dest];
+  // up only when the host says the port is bound there (ssh's debug1 line for a fixed port, "Allocated" for port 0): a host
+  // that does not answer is not up (Fable 12-15)
   const said = /^Allocated port (\d+) for remote forward to 127\.0\.0\.1:(\d+)\s*$/m;
+  const bound = /^debug1: remote forward success for: listen 127\.0\.0\.1:(\d+), connect 127\.0\.0\.1:(\d+)\s*$/m;
   return new Promise((done, fail) => {
     const p = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"] });
     o.child?.(p);
     let err = "", settled = false, exited = false;
-    const last = (): string => err.trim().split("\n").pop() ?? "";
+    const last = (): string => err.trim().split("\n").filter((l) => !l.startsWith("debug1:")).pop() ?? "";
     // close, not exit: stderr is drained by then, so the failure keeps ssh's last line
     const ended = new Promise<number | null>((end) => p.on("close", (code) => { exited = true; end(code); }));
     const up = (port: number): void => {
@@ -81,14 +84,10 @@ export function openTunnel(dest: string, localPort: number, o: TunnelOpts = {}):
       if (settled) return; // up or failed: nothing more to read, and the buffer stops growing
       err = (err + b.toString()).slice(-8192);
       const m = said.exec(err);
-      if (m && Number(m[2]) === localPort && goodPort(Number(m[1]))) up(Number(m[1]));
-      // a fixed port: ssh says no "Allocated" line, it just stays up; ExitOnForwardFailure ends it when the bind fails
+      if (m && Number(m[2]) === localPort && goodPort(Number(m[1]))) { up(Number(m[1])); return; }
+      const b2 = bound.exec(err);
+      if (b2 && want > 0 && Number(b2[1]) === want && Number(b2[2]) === localPort) up(want);
     });
-    if (want > 0) {
-      // with a fixed port OpenSSH prints nothing: up once it has run a moment without failing
-      const settle = setTimeout(() => { if (!settled && !exited) up(want); }, Math.min(o.timeoutMs ?? 20_000, 3000));
-      void ended.then(() => clearTimeout(settle));
-    }
     p.on("error", (e) => stop(e.message));
     void ended.then((code) => stop(`ended with ${code}: ${last()}`));
   });
