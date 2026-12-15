@@ -103,6 +103,7 @@ async function longChat() {
       project: { projectName: "create" },
     }),
   );
+
   const daemon: Daemon = {
     catalog: async () => [],
     plugins: async () => [],
@@ -143,12 +144,14 @@ async function longChat() {
       return () => undefined;
     },
   }).link;
+
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
+
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column";
   document.body.append(host);
@@ -161,6 +164,7 @@ async function longChat() {
       </ScopeProvider>,
     ),
   );
+
   const end = async () => {
     await act(async () => root.unmount());
     host.remove();
@@ -178,7 +182,7 @@ function under(line: Element, column: Element) {
     const hit = document.elementFromPoint(x, y);
     // the chat's own foot, its empty room, is no text: a row of the chat is
     const row = hit?.closest("[data-scroller] [data-chat-column] > *");
-    if (row) hits.push(`${Math.round(x)}: ${hit.textContent?.slice(0, 20)}`);
+    if (row) hits.push(`${Math.round(x)}: ${row.textContent?.slice(0, 20)}`);
   }
   return hits;
 }
