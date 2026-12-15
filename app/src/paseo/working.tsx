@@ -4,46 +4,49 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { WorkingRing } from "@/components/working-ring";
 
 import { agents } from "./chat";
-import { helpersOf } from "./feed";
+import { SubagentList } from "./subagent-list";
 
 // What an agent's turn is doing, as Paseo shows it, in Mission's look (the human, 12-13: "The one next to the send
 // button in the original design is the current context metric dialog, not the spinner. The spinner, background,
-// subagents are on top of chat area, use beautiful animation"). Over the box: a ring that turns while it works,
-// how long the turn has run, its jobs in the background and its sub-agents. In the box: how full its context is, a
-// ring; a tap shows the provider's own figures.
+// subagents are on top of chat area, use beautiful animation"). Over the box, one line of facets (12-14: "structure the
+// working bars line to include more facade"): a ring that turns while it works, how long the turn has run, its jobs in
+// the background, and its sub-agents, a tap that opens their list over the chat. In the box: how full its context is,
+// a ring; a tap shows the provider's own figures.
 
 /**
- * Over the message box while the agent works: the turning ring, the turn's time, its jobs and its sub-agents. It floats
- * over the foot of the chat from a place of no height (its gap in the column taken back), so a turn that starts or ends
- * moves neither the chat nor the box, and its counts change no one's width.
+ * Over the message box, one line: while the agent works the turning ring, the turn's time and its jobs; then its
+ * sub-agents, while it works and after. It floats over the foot of the chat from a place of no height (its gap in the
+ * column taken back), so a turn that starts or ends, or a list that opens, moves neither the chat nor the box. With
+ * nothing to say, the line is not drawn.
  */
 export function Working({ agent }: { agent: string }) {
   const since = useData(agents, (list) => {
     const one = list.find((each) => each.id === agent);
     return one?.status === "running" ? (one.turnSince ?? "") : null;
   });
-  // read while the chat shows, as before: reading the count follows the lead's sub-agents
-  const helpers = useData(helpersOf({ agent }));
   return (
     <div className="relative -mb-1.5 h-0">
-      {since === null ? null : <Strip agent={agent} since={since} helpers={helpers} />}
+      <div
+        data-work-line
+        className="absolute bottom-0 left-0 flex max-w-full items-center gap-2.5 rounded-full bg-background/90 px-3 pb-0.5 text-xs text-muted-foreground tabular-nums empty:hidden"
+      >
+        {/* one line always: the sub-agents' words give way first (subagent-list.tsx) */}
+        {since === null ? null : <Strip agent={agent} since={since} />}
+        <SubagentList agent={agent} />
+      </div>
     </div>
   );
 }
 
-/** The strip itself, while a turn runs. */
-function Strip({ agent, since, helpers }: { agent: string; since: string; helpers: number }) {
+/** The line's facets while a turn runs: the ring, Working, the turn's time, its jobs. */
+function Strip({ agent, since }: { agent: string; since: string }) {
   const background = useData(
     agents,
     (list) => list.find((one) => one.id === agent)?.background ?? 0,
   );
   const start = Date.parse(since);
   return (
-    <div
-      data-working
-      role="status"
-      className="absolute bottom-0 left-0 flex items-center gap-2 rounded-full bg-background/90 px-3 pb-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-    >
+    <div data-working role="status" className="flex items-center gap-2 whitespace-nowrap">
       <WorkingRing />
       <span className="text-foreground">Working</span>
       {Number.isNaN(start) ? null : (
@@ -71,10 +74,10 @@ function Strip({ agent, since, helpers }: { agent: string; since: string; helper
           }}
         />
       )}
-      {background ? <span>· {background} in the background</span> : null}
-      {helpers ? (
+      {/* short, so the line holds on a phone */}
+      {background ? (
         <span>
-          · {helpers} sub-agent{helpers === 1 ? "" : "s"}
+          · {background} job{background === 1 ? "" : "s"}
         </span>
       ) : null}
     </div>

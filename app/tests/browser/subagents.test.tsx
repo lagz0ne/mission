@@ -288,8 +288,9 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   if (!rows) throw new Error("no rows");
   expect(getComputedStyle(rows).maxHeight).not.toBe("none");
 
-  // no card for it in the chat as loaded: the panel opens
+  // no card for it in the chat as loaded: the panel opens, and the rows shut
   await act(async () => second.click());
+  expect(list.open).toBe(false);
   await expect
     .poll(() => live.resolve(subagentPanel))
     .toEqual({ agent: "a1", id: "s2", open: true });

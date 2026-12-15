@@ -336,7 +336,7 @@ view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
 view src/paseo/timeline.tsx#SubagentTimeline reads{paseo.subagents.views.of} runs{}
 view src/paseo/working.tsx#ContextRing reads{paseo.agents.get} runs{}
 view src/paseo/working.tsx#Strip reads{paseo.agents.get} runs{}
-view src/paseo/working.tsx#Working reads{?,paseo.agents.get} runs{}
+view src/paseo/working.tsx#Working reads{paseo.agents.get} runs{}
 view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{}
 view src/shell/connection-bar.tsx#Pill reads{} runs{connection.retry}
 view src/shell/frame.tsx#Frame reads{shell.palette.get} runs{}
@@ -402,4 +402,4 @@ hook shell#start reads{} writes{} runs{shell.flipPalette,shell.keptActiveDays,sh
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 outside . files{1} lines{152}
 outside scripts files{14} lines{2115}
-outside tests files{107} lines{17323}
+outside tests files{107} lines{17413}

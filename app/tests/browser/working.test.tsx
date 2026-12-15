@@ -9,6 +9,8 @@ import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
 
+import "@/style.css";
+
 import { fakeLink, joined } from "./paseo-side";
 
 // What the agent's turn is doing, as Paseo shows it (the human, 12-13): over the box, a live dot, the turn's time, its
@@ -81,7 +83,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
   expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
   await expect
     .poll(() => strip?.textContent ?? "", { timeout: 3_000 })
-    .toMatch(/^Working1m 1\ds· 2 in the background$/);
+    .toMatch(/^Working1m 1\ds· 2 jobs$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
   // beside send: the ring; a tap shows the context in tokens and the provider's own figures
@@ -96,6 +98,102 @@ test("while the agent works the strip over the box counts its time and jobs; the
   await act(async () => fake.tell({ kind: "all", entries: [entry("idle", since)] }));
   await expect.poll(() => host.querySelector("[data-working]")).toBeNull();
   expect(host.querySelector('[aria-label="Context 33% full"]')).not.toBeNull();
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
+test("one line over the box: the turn's facets, then its sub-agents, whose rows open over the chat and move nothing", async () => {
+  const since = new Date(Date.now() - 75_000).toISOString();
+  const fake = fakeLink([entry("running", since)], false, {
+    call: async (_method, args) =>
+      JSON.parse(
+        JSON.stringify({
+          parentAgentId: args[0],
+          subagents: [
+            {
+              id: "s1",
+              parentAgentId: "a1",
+              parentSubagentId: null,
+              provider: "claude",
+              title: "Config hunt",
+              description: "Look for the config",
+              status: "running",
+              createdAt: since,
+              updatedAt: since,
+              toolCallId: "toolu_s1",
+              cwd: "/wt/config-hunt",
+              subtitle: null,
+            },
+          ],
+          error: null,
+        }),
+      ),
+    observe: (_method, _args, listener) => {
+      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      return () => undefined;
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <Composer agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+
+  // one line: Working, its time, its jobs, then the sub-agents; on a phone it never wraps
+  const line = host.querySelector("[data-work-line]");
+  if (!(line instanceof HTMLElement)) throw new Error("no working line");
+  const said = () =>
+    [...line.querySelectorAll("[data-working], summary")].map((one) => one.textContent).join("");
+  await expect
+    .poll(said, { timeout: 3_000 })
+    .toMatch(/^Working1m 1\ds· 2 jobs1 sub-agent running$/);
+  const list = line.querySelector("[data-subagents]");
+  const summary = list?.querySelector("summary");
+  if (!(list instanceof HTMLDetailsElement) || !summary) throw new Error("no sub-agents facet");
+  expect(line.querySelector("[data-working] + [data-subagents]")).toBe(list);
+  expect(line.offsetHeight).toBeLessThanOrEqual(26);
+
+  // its rows open over the chat: the line keeps its height and the box does not move
+  const box = host.querySelector("[data-composer-column]");
+  if (!box) throw new Error("no column");
+  const [tall, top] = [line.offsetHeight, box.getBoundingClientRect().top];
+  await act(async () => summary.click());
+  expect(list.open).toBe(true);
+  expect(line.offsetHeight).toBe(tall);
+  expect(box.getBoundingClientRect().top).toBe(top);
+  const rows = list.querySelector("ul")?.parentElement;
+  if (!rows) throw new Error("no rows");
+  expect(getComputedStyle(rows).position).toBe("absolute");
+
+  // Escape shuts them; so does a press outside
+  await act(async () =>
+    summary.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  expect(list.open).toBe(false);
+  await act(async () => summary.click());
+  expect(list.open).toBe(true);
+  await act(async () =>
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })),
+  );
+  expect(list.open).toBe(false);
+
+  // the turn ends: its facets go, the sub-agents stay in the line
+  await act(async () => fake.tell({ kind: "all", entries: [entry("idle", since)] }));
+  await expect.poll(() => host.querySelector("[data-working]")).toBeNull();
+  expect(said()).toBe("1 sub-agent running");
 
   await act(async () => root.unmount());
   host.remove();
