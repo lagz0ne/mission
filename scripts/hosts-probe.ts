@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { hostPort, portOn } from "../server/daemon-port.ts";
-import { HOST_KEY, manyPort } from "../server/many-port.ts";
+import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
@@ -125,9 +125,9 @@ try {
       const m = manyPort(portOn(a.c), [{ name: "host b", port: hp.port, strict: false, serverId: selfB.serverId }]);
       await step("manyPort agents: B's agent through A", () => m.port.agents("all"), (l) => l.some((x) => x.id === agent.id), (l) => `${l.length} agents`);
       await step("manyPort workspaces: B's workspace through A", () => m.port.workspaces("all"), (l) => l.some((x) => x.dir === repo), (l) => `${l.length} workspaces`);
-      await step("manyPort schedules: B's list through A (routed, not in PaseoApi)", () => m.port.schedules(), (l) => Array.isArray(l), (l) => `${l.length} schedules`);
+      await step("manyPort schedules: B's list through A (routed, not in PaseoApi)", () => m.port.schedules(), (l) => Array.isArray(l) && m.offline().length === 0, (l) => `${l.length} schedules, offline ${JSON.stringify(m.offline())}`);
       await step("manyPort send: to B's agent, by its id", () => m.port.send(agent.id, "a message through manyPort", { steer: false, from: "" }));
-      const wt = await step("manyPort createWorktree with host B: made by B's daemon", () => m.port.createWorktree({ repo, branch: "probe-many", base: "main", fresh: true, host: selfB.serverId } as never),
+      const wt = await step("manyPort createWorktree with host B: made by B's daemon", () => { const req: HostWorktree = { repo, branch: "probe-many", base: "main", fresh: true, host: selfB.serverId }; return m.port.createWorktree(req); },
         (w) => w.dir.startsWith(join(homes.b, "worktrees")), (w) => `in B's worktrees ${w.dir.startsWith(join(homes.b, "worktrees"))}`);
       if (wt) cleanup.unshift(["archive the manyPort worktree", () => b.api.workspaces.archive(wt.id)]);
       const other = join(base, "second-on-b");

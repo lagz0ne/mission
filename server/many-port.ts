@@ -16,8 +16,10 @@ export type HostWorktree = WorktreeRequest & { host?: string };
 
 export interface Many { port: PaseoPort; offline: () => string[] }
 
-export function manyPort(home: PaseoPort, members: Member[]): Many {
-  const all: PaseoPort[] = [home, ...members.map((m) => m.port)];
+export function manyPort(home: PaseoPort, given: Member[]): Many {
+  // a copy: a change of the caller's list after this cannot move an id to another daemon
+  const members = [...given], all: PaseoPort[] = [home, ...members.map((m) => m.port)];
+  const memberOf = new Map<PaseoPort, Member>(members.map((m) => [m.port, m]));
   const down = new Set<string>();
   const agentsAt = new Map<string, PaseoPort>(), spacesAt = new Map<string, PaseoPort>(), plansAt = new Map<string, PaseoPort>(), termsAt = new Map<string, PaseoPort>();
   const named = (m: Member, err: unknown): Error => new Error(`${m.name}: ${err instanceof Error ? err.message : String(err)}`);
@@ -36,15 +38,20 @@ export function manyPort(home: PaseoPort, members: Member[]): Many {
   };
   const read = async <T extends { id: string }>(at: Map<string, PaseoPort>, f: (p: PaseoPort) => Promise<T[]>): Promise<T[][]> => { const got = await lists(f); note(at, got); return got; };
   /** the daemon of an id; a read that fails here leaves the id to the home, whose call says what is wrong */
+  // an id on a host that is offline now: its change fails, named, and never goes to the home in its place
   const holder = async <T extends { id: string }>(at: Map<string, PaseoPort>, id: string, f: (p: PaseoPort) => Promise<T[]>): Promise<PaseoPort> => {
+    const live = (p: PaseoPort): PaseoPort => { const m = memberOf.get(p); if (m && down.has(m.name)) throw new Error(`${m.name} is offline: ${id} is there`); return p; };
     const seen = at.get(id);
-    if (seen) return seen;
+    if (seen) return live(seen);
     note(at, await Promise.all(all.map((p) => f(p).catch(() => [] as T[]))));
-    return at.get(id) ?? home;
+    return live(at.get(id) ?? home);
   };
+  /** a new id is noted where it was made, so the next change finds it even when a read of that daemon fails */
+  const made = <T>(at: Map<string, PaseoPort>, p: PaseoPort, id: (x: T) => string) => (x: T): T => { at.set(id(x), p); return x; };
   /** the daemon of a host's serverId; one that is not in this port is an error, never the home */
-  const hostAt = (serverId: string | undefined): PaseoPort => {
+  const hostAt = (serverId: unknown): PaseoPort => {
     if (serverId === undefined || serverId === "") return home;
+    if (typeof serverId !== "string") throw new Error(`a host must be a serverId, not ${JSON.stringify(serverId)}`);
     const m = members.find((x) => x.serverId === serverId);
     if (!m) throw new Error(`no host ${serverId} is connected to this daemon`);
     return m.port;
@@ -64,16 +71,16 @@ export function manyPort(home: PaseoPort, members: Member[]): Many {
     workspaces: async (view) => (await read(spacesAt, (p) => p.workspaces(view))).flat(),
     schedules: async () => (await read(plansAt, allPlans)).flat(),
     // the whole request goes on: a lead on Mission's daemon carries its session in it (server/daemon-port.ts)
-    run: async (req) => (await spaceAt(req.workspace)).run(req),
+    run: async (req) => { const p = await spaceAt(req.workspace); return p.run(req).then(made(agentsAt, p, (id: string) => id)); },
     send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
     updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
     setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),
     archiveAgent: async (id) => (await agentAt(id)).archiveAgent(id),
-    createWorkspace: async (dir, title, metadata) => hostAt(typeof metadata?.[HOST_KEY] === "string" ? metadata[HOST_KEY] : undefined).createWorkspace(dir, title, metadata),
+    createWorkspace: async (dir, title, metadata) => { const p = hostAt(metadata?.[HOST_KEY]); return p.createWorkspace(dir, title, metadata).then(made(spacesAt, p, (id: string) => id)); },
     setWorkspaceMetadata: async (id, metadata) => (await spaceAt(id)).setWorkspaceMetadata(id, metadata),
     setWorkspaceTitle: async (id, title) => (await spaceAt(id)).setWorkspaceTitle(id, title),
     archiveWorkspace: async (id) => (await spaceAt(id)).archiveWorkspace(id),
-    createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; return hostAt(host).createWorktree(rest); },
+    createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; const p = hostAt(host); return p.createWorktree(rest).then(made(spacesAt, p, (w: { id: string; dir: string }) => w.id)); },
     pauseSchedule: async (id) => (await planAt(id)).pauseSchedule(id),
   };
   const offline = (): string[] => [...down];

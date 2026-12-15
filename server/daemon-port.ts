@@ -134,12 +134,17 @@ export async function hostPort(origin: any, serverId: string): Promise<{ port: P
   const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
   const scopeId = `mission-${crypto.randomUUID()}`;
   let routeId: string;
+  const fail = (err: unknown): Error => new Error(`cannot reach host ${serverId}: ${err instanceof Error ? err.message : String(err)}`);
+  // a route that was asked for and did not open is cancelled; one that opened is closed when no client takes it
   try { routeId = await origin.openHostRoute(serverId, scopeId); }
-  catch (err) { throw new Error(`cannot reach host ${serverId}: ${(err as Error).message}`); }
-  const codecs = origin.getFrameCodecs?.() ?? [];
-  const c: any = new DaemonClient({ url: "ws://routed-host/ws", clientId: scopeId, ...(codecs.length > 0 ? { frameCodecs: codecs } : {}), transportFactory: createHostChannelTransport(origin, serverId, scopeId, routeId), reconnect: { enabled: false } } as any);
+  catch (err) { try { origin.cancelHostRoute?.(scopeId); } catch { /* gone */ } throw fail(err); }
+  let c: any;
+  try {
+    const codecs = origin.getFrameCodecs?.() ?? [];
+    c = new DaemonClient({ url: "ws://routed-host/ws", clientId: scopeId, ...(codecs.length > 0 ? { frameCodecs: codecs } : {}), transportFactory: createHostChannelTransport(origin, serverId, scopeId, routeId), reconnect: { enabled: false } } as any);
+  } catch (err) { try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
   try { await c.connect(); }
-  catch (err) { await c.close().catch(() => {}); origin.closeHostRoute?.(routeId); throw new Error(`cannot reach host ${serverId}: ${(err as Error).message}`); }
+  catch (err) { await c.close().catch(() => {}); try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
   return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 

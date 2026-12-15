@@ -89,6 +89,44 @@ describe("changes over N", () => {
       expect(t.calls(t.f.h).map((c) => c.title)).toEqual(["at home"]);
     } finally { t.done(); }
   });
+  test("a change to an id on a host that went offline fails, named, and does not go to the home", async () => {
+    const t = three();
+    try {
+      let off = false;
+      const flaky: PaseoPort = { ...t.B, agents: (v) => (off ? down(t.B).agents(v) : t.B.agents(v)) };
+      const m = manyPort(t.H, [{ name: "host b", port: flaky, strict: false, serverId: "srv_b" }]);
+      await m.port.agents("all");
+      off = true;
+      await m.port.agents("all");
+      await expect(m.port.updateAgent("b-1", { name: "n" })).rejects.toThrow("host b is offline: b-1 is there");
+      expect(t.calls(t.f.h)).toEqual([]);
+    } finally { t.done(); }
+  });
+  test("a workspace made on a host is found there next, even when the host's list fails then", async () => {
+    const t = three();
+    try {
+      let off = false;
+      const flaky: PaseoPort = { ...t.B, workspaces: (v) => (off ? down(t.B).workspaces(v) : t.B.workspaces(v)) };
+      const { port } = manyPort(t.H, [{ name: "host b", port: flaky, strict: false, serverId: "srv_b" }]);
+      const id = await port.createWorkspace("/r", "on b", { [HOST_KEY]: "srv_b" });
+      off = true;
+      await port.setWorkspaceTitle(id, "T");
+      expect(t.calls(t.f.b).map((c) => c.op)).toEqual(["ws-create", "ws-title"]);
+      expect(t.calls(t.f.h)).toEqual([]);
+    } finally { t.done(); }
+  });
+  test("a host that is not a string is refused; a change of the caller's list moves nothing", async () => {
+    const t = three();
+    try {
+      const members = [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }];
+      const { port } = manyPort(t.H, members);
+      await expect(port.createWorkspace("/r", "bad", { [HOST_KEY]: 7 })).rejects.toThrow("a host must be a serverId");
+      members[0] = { name: "host c", port: t.C, strict: false, serverId: "srv_b" };
+      await port.setWorkspaceTitle("wks_b", "T");
+      expect(t.calls(t.f.b).map((c) => c.op)).toEqual(["ws-title"]);
+      expect(t.calls(t.f.c)).toEqual([]);
+    } finally { t.done(); }
+  });
   test("a worktree goes to the host of its request, and the host word does not travel on", async () => {
     const t = three();
     try {

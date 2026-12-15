@@ -10,7 +10,8 @@ import { manyPort } from "./many-port.ts";
 export const LEAD_POINTER = 'Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".';
 
 /** home and other: the two ports; otherName: how a failure of the other names it (its home folder). The other is strict:
- *  a list that misses its leads could start a second lead, so a read fails with it (server/many-port.ts). */
+ *  a list that misses its leads could start a second lead, so a read fails with it (server/many-port.ts). Neither is a
+ *  host: a new workspace or worktree that names one is refused, not made at the home. */
 export function bothPort(home: PaseoPort, other: PaseoPort, otherName = "the other Paseo daemon"): PaseoPort {
   return manyPort(home, [{ name: otherName, port: other, strict: true }]).port;
 }
