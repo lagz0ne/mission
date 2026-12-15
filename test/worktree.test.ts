@@ -575,10 +575,13 @@ describe("a long run's road (new-new)", () => {
     const road = (await run(["road", K])).stdout;
     expect(road).toContain("█░░  r2: 1 of 3 legs done");
     expect(road).toContain("◎  rounds Long run: round after round, in the mission page");
+    // a next round planned after it: the bar stays on the round that is now (Fable 12-15)
+    for (const argv of [["r3", "next", "round 3"], ["e", "next", "five", "--under", "r3"]]) expect((await run(["leg", K, ...argv])).code).toBe(0);
+    expect((await run(["road", K])).stdout).toContain("r2: 1 of 3 legs done");
     // a road that is not a long run is as before
     writeFileSync(LEDGER, readFileSync(LEDGER, "utf8").split("\n").filter((l) => !l.includes("run: long")).join("\n"));
     const plain = (await run(["road", K])).stdout;
-    expect(plain).toContain("3 of 6 legs done");
+    expect(plain).toContain("3 of 8 legs done");
     expect(plain).toContain("◎  end");
   });
 });

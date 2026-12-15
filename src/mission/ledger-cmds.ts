@@ -415,11 +415,13 @@ export const roadLines = operation({
     const par = new Map(R.filter((g) => g.under != null && R.some((p) => p.leg === g.under && (p.under == null || !R.some((q) => q.leg === p.under)))).map((g) => [g.leg, t.S(g.under)]));
     const kids = new Map<string, Leg[]>();
     for (const g of R) { const p = par.get(g.leg); if (p !== undefined) kids.set(p, [...(kids.get(p) ?? []), g]); }
-    // a long run (new-new): its ledger says "run: long". Its bar counts the round it is on (the last leg with legs under
-    // it that is not done, else the last such leg), not legs of all time; its road ends in its rounds, not Done when
+    // a long run (new-new): its ledger says "run: long". Its bar counts the round it is on, not legs of all time: a leg
+    // with legs under it that is now or ask, or holds one; else the first not done; else the last. Its road ends in its
+    // rounds, not Done when
     const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
     const rounds = long ? R.filter((g) => (kids.get(g.leg) ?? []).length > 0) : [];
-    const round = rounds.filter((g) => g.state !== "done").pop() ?? rounds[rounds.length - 1];
+    const moving = (g: Leg): boolean => g.state === "now" || g.state === "ask";
+    const round = rounds.find((g) => moving(g) || (kids.get(g.leg) ?? []).some(moving)) ?? rounds.find((g) => g.state !== "done") ?? rounds[rounds.length - 1];
     const bar = round ? (kids.get(round.leg) ?? []) : R, bd = bar.filter((l) => l.state === "done").length, inBar = (x: string): boolean => bar.some((l) => l.leg === x);
     const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg) + (par.has(l.leg) ? 2 : 0)))), ind = " ".repeat(6 + w), indK = "  │" + " ".repeat(3 + w);
     const busy = [...homes.values()];
