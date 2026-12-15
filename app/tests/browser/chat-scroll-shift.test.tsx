@@ -229,7 +229,7 @@ test("a scroll up a long chat and back down on a desktop moves nothing the reade
 /** A reply's pictures in a phone's column: each picture's box, and whether each has loaded. */
 async function pictures(text: string) {
   const host = document.createElement("div");
-  host.style.cssText = "width:366px";
+  host.style.cssText = "position:fixed;top:0;left:0;width:366px";
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(<Markdown>{text}</Markdown>));
@@ -257,19 +257,23 @@ test("a picture stands at its own size from its first draw: a small one small, a
   await expect.poll(() => first.boxes().map((one) => one.height)).not.toContain(384);
   await first.end();
 
-  // the reply drawn again: each picture stands at its size before it loads, and its load moves nothing
+  // the reply drawn again: each picture that loaded stands at its size before it loads, in its 1px border, and its
+  // load moves nothing; the broken one is read again (the link may be back), and goes back to its small square
+  const seen = shifts();
   const again = await pictures(text);
-  const drawn = again.boxes();
+  const drawn = again.boxes().slice(0, 2);
   await expect
     .poll(() => again.all.slice(0, 2).every((one) => one.complete && one.naturalWidth > 0))
     .toBe(true);
-  const after = again.boxes();
+  await expect.poll(() => again.boxes()[2]).toEqual({ width: 42, height: 42 });
+  const after = again.boxes().slice(0, 2);
+  seen.stop();
   await again.end();
 
   expect(drawn).toEqual([
-    { width: 16, height: 16 },
-    { width: 366, height: 91.5 },
-    { width: 40, height: 40 },
+    { width: 18, height: 18 },
+    { width: 366, height: 93 },
   ]);
   expect(after).toEqual(drawn);
-});
+  expect(seen.seen.total, seen.seen.moved.join("\n")).toBeLessThan(0.001);
+}, 30_000);

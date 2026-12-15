@@ -30,7 +30,7 @@ const settle = "transform 220ms cubic-bezier(0.23, 1, 0.32, 1)";
 /** A picture's own size, or that it does not load. */
 type Size = { width: number; height: number } | "broken";
 
-/** The pictures' sizes this tab reads, by address, each once: a picture's address is its hash. */
+/** The pictures' sizes this tab read, by address, each once while it loads: a picture's address is its hash. */
 const reads = new Map<string, Promise<Size>>();
 
 /**
@@ -54,7 +54,7 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
           alt={alt ?? ""}
           decoding="async"
           // its size unread yet, 24rem tall, as most screenshots stand
-          className="h-96 w-auto"
+          className="h-96 w-auto object-scale-down object-left"
           ref={(picture) => {
             if (!picture || !src) return;
 
@@ -70,24 +70,33 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
                       : "broken",
                   ),
                 );
-                probe.addEventListener("error", () => done("broken"));
+                // a picture that did not load is read again by its next draw: the link may be back by then
+                probe.addEventListener("error", () => {
+                  reads.delete(src);
+                  done("broken");
+                });
                 probe.src = src;
               });
             reads.set(src, read);
-            // where it stands: its own shape, at most its own size, 24rem tall and the chat's width (the markdown's
-            // max-w-full); a broken one a small square. A size read before is set before the paint (a microtask).
-            void read.then((size) =>
+            // where it stands: its own shape, at most its own size, 24rem tall and the chat's width; a broken one a
+            // small square. Its content box is the picture, inside the markdown's 1px border. A size read before is set
+            // before the paint (a microtask). A read that ends after the element moved on to another picture is let go.
+            void read.then((size) => {
+              if (picture.getAttribute("src") !== src) return;
+
               Object.assign(
                 picture.style,
                 size === "broken"
-                  ? { height: "2.5rem", width: "2.5rem" }
+                  ? { boxSizing: "content-box", height: "2.5rem", width: "2.5rem", objectFit: "contain" }
                   : {
+                      boxSizing: "content-box",
+                      maxWidth: "calc(100% - 2px)",
                       height: "auto",
                       width: `min(${size.width}px, calc(24rem * ${size.width / size.height}))`,
                       aspectRatio: `${size.width} / ${size.height}`,
                     },
-              ),
-            );
+              );
+            });
           }}
         />
       </DialogTrigger>
