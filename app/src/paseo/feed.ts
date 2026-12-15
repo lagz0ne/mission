@@ -65,13 +65,24 @@ const grows = new Set<TimelineItem["type"]>(["assistant_message", "reasoning"]);
 /** Stream events that end a turn: what streamed is complete. */
 const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
 
+/** An image on a message, as the daemon takes it: base64, with its type. */
+export type Picture = { data: string; mimeType: string };
+
+/** The images each chat's next message carries, by agent: the composer shows them until the message goes. */
+export const pictures = data<Readonly<Record<string, readonly Picture[]>>>({
+  label: "paseo.chat.pictures",
+  initial: {},
+});
+
 /** How long a chat no view reads keeps its members, as TanStack Query's gcTime: back sooner, it draws at once. */
 const gcTime = 5 * 60_000;
 
 /**
  * Forgets a chat no view reads once its gc time passes, on the scope's clock: its lines, feed, find, commands and
  * sub-agents go through their cells' delete, so their readers see it. A follow of the chat that starts first keeps
- * them; one that starts after loads as a first visit does. Without it, each chat visited stays for the tab's life.
+ * them; one that starts after loads as a first visit does. A chat only warmed (a link pointed at) is forgotten the same
+ * way, from the warm. The images the human put on the next message are a draft: they stay; an empty list goes.
+ * Without it, each chat visited stays for the tab's life.
  */
 export const forget = resource({
   label: "paseo.chat.forget",
@@ -83,49 +94,86 @@ export const forget = resource({
     unslashed: unslashed.controller,
     subagents: subagents.controller,
     views: subagentViews.controller,
+    pictures: pictures.controller,
   },
-  factory: (cells, { clock, closing }) => {
+  factory: (cells, { clock, closing, log }) => {
     const waits = new Map<string, AbortController>();
-    const without = <T>(all: Readonly<Record<string, T>>, agent: string) =>
-      Object.fromEntries(Object.entries(all).filter(([key]) => key !== agent));
+    const followed = new Set<string>();
 
     const self = {
       // A follow of the chat started: it keeps its members.
       keep: (agent: string) => {
-        waits.get(agent)?.abort();
-        waits.delete(agent);
+        followed.add(agent);
+        self.cancel(agent);
       },
 
       // The chat's follow ended: its members go after the gc time, unless a follow starts first.
       leave: (agent: string) => {
-        self.keep(agent);
+        followed.delete(agent);
+        self.wait(agent);
+      },
+
+      // The chat was read ahead, not opened: what the warm read goes after the gc time too.
+      warmed: (agent: string) => {
+        if (!followed.has(agent)) self.wait(agent);
+      },
+
+      cancel: (agent: string) => {
+        waits.get(agent)?.abort();
+        waits.delete(agent);
+      },
+
+      // A wait that a follow took over, even in the same tick it ended, drops nothing.
+      wait: (agent: string) => {
+        self.cancel(agent);
         const wait = new AbortController();
         waits.set(agent, wait);
-        void clock.sleep(gcTime, AbortSignal.any([wait.signal, closing])).then(
-          () => self.drop(agent),
-          () => undefined,
-        );
+        void clock
+          .sleep(gcTime, AbortSignal.any([wait.signal, closing]))
+          .then(
+            () => {
+              if (waits.get(agent) === wait) self.drop(agent);
+            },
+            () => undefined,
+          )
+          .catch((error: unknown) =>
+            log.error("paseo.chat.forget failed", { agent, error: String(error) }),
+          );
       },
 
       drop: (agent: string) => {
         waits.delete(agent);
         batch(() => {
           self.keyed(agent);
-          if (agent in cells.slashes.get()) cells.slashes.set(without(cells.slashes.get(), agent));
-          if (agent in cells.unslashed.get()) {
-            cells.unslashed.set(without(cells.unslashed.get(), agent));
-          }
+          self.records(agent);
         });
+      },
+
+      // The chat's entries in the cells kept by agent; a draft of images stays.
+      records: (agent: string) => {
+        const without = <T>(all: Readonly<Record<string, T>>) =>
+          Object.fromEntries(Object.entries(all).filter(([key]) => key !== agent));
+
+        if (agent in cells.slashes.get()) cells.slashes.set(without(cells.slashes.get()));
+        if (agent in cells.unslashed.get()) {
+          cells.unslashed.set(without(cells.unslashed.get()));
+        }
+        if (cells.pictures.get()[agent]?.length === 0) {
+          cells.pictures.set(without(cells.pictures.get()));
+        }
       },
 
       // The chat's members in the keyed cells.
       keyed: (agent: string) => {
         const mine = <T extends { agent: string }>(all: Iterable<T>) =>
           Array.from(all).filter((one) => one.agent === agent);
+
         for (const line of mine(cells.lines.get())) cells.lines.delete({ agent, id: line.id });
-        for (const one of mine(cells.subagents.get()))
+        for (const one of mine(cells.subagents.get())) {
           cells.subagents.delete({ agent, id: one.id });
+        }
         for (const view of mine(cells.views.get())) cells.views.delete({ agent, id: view.id });
+
         cells.feeds.delete({ agent });
         cells.finds.delete({ agent });
       },
@@ -832,15 +880,6 @@ export const shown = resource({
     }));
     return { kind: "plugin", line: one, blocks };
   },
-});
-
-/** An image on a message, as the daemon takes it: base64, with its type. */
-export type Picture = { data: string; mimeType: string };
-
-/** The images each chat's next message carries, by agent: the composer shows them until the message goes. */
-export const pictures = data<Readonly<Record<string, readonly Picture[]>>>({
-  label: "paseo.chat.pictures",
-  initial: {},
 });
 
 /** Puts the images among `files` on the agent's next message; other files stay out. */

@@ -6,13 +6,25 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import { feeds, follow, lines, order, outline, say, shown, stepsOf, helpersOf } from "@/paseo/feed";
+import {
+  feeds,
+  follow,
+  lines,
+  order,
+  outline,
+  pictures,
+  say,
+  shown,
+  stepsOf,
+  helpersOf,
+} from "@/paseo/feed";
 import { finds } from "@/paseo/find";
 import type { Host } from "@/paseo/host";
 import { screen, type Screen } from "@/paseo/screen";
 import { slashes, unslashed } from "@/paseo/slash";
 import { running, type Seed } from "@/paseo/state";
 import { subagents } from "@/paseo/subagents";
+import { warmChat } from "@/paseo/warm";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -567,9 +579,10 @@ test("a chat let go is forgotten after its gc time: lines, feed, find, commands 
     slashes: Object.keys(live.controller(slashes).get()).length,
     unslashed: Object.keys(live.controller(unslashed).get()).length,
     subagents: [...live.controller(subagents).get()].filter((one) => one.agent === "a1").length,
+    pictures: Object.keys(live.controller(pictures).get()).length,
   });
-  const all = { lines: 2, feed: 1, find: 1, slashes: 1, unslashed: 1, subagents: 1 };
-  const none = { lines: 0, feed: 0, find: 0, slashes: 0, unslashed: 0, subagents: 0 };
+  const all = { lines: 2, feed: 1, find: 1, slashes: 1, unslashed: 1, subagents: 1, pictures: 1 };
+  const none = { lines: 0, feed: 0, find: 0, slashes: 0, unslashed: 0, subagents: 0, pictures: 0 };
 
   const first = openChat(live);
   await tab.draw();
@@ -579,6 +592,8 @@ test("a chat let go is forgotten after its gc time: lines, feed, find, commands 
     .set({ agent: "a1", query: "", hits: [], at: -1, state: "open", error: "" });
   live.controller(slashes).set({ a1: [] });
   live.controller(unslashed).set({ a1: "none" });
+  // the images of the next message, sent: an empty list
+  live.controller(pictures).set({ a1: [] });
   live.controller(subagents).set({
     agent: "a1",
     id: "s1",
@@ -647,12 +662,75 @@ test("a walk through 10 chats leaves no member once the gc time passes", async (
     held();
     clock.advance(10_000);
   }
-  // each chat's two lines and its feed
+  // each chat's two lines and its feed; one chat holds a draft of images for its next message
   expect(count()).toBe(30);
+  const draft = { data: "aGk=", mimeType: "image/png" };
+  live.controller(pictures).set({ a3: [draft], a4: [] });
 
   clock.advance(5 * 60_000);
   await expect.poll(count).toBe(0);
+  // the draft stays; the empty list goes
+  expect(live.controller(pictures).get()).toEqual({ a3: [draft] });
 
+  await live.close();
+});
+
+test("a chat opened in the same tick its gc time ends keeps its members", async () => {
+  const fake = fakeDaemon();
+  const clock = makeTestClock({ now: 0 });
+  const { live, tab } = await start(fake, fakeScreen(), undefined, undefined, clock);
+  const count = () => [...live.resolve(lines.where({ agent: "a1" })).get()].length;
+
+  const first = openChat(live);
+  await tab.draw();
+  await expect.poll(() => first.order()).toBe("10 11");
+  first.release();
+
+  // the wait ends, and before its end is told the chat opens again: the follow took the wait over
+  clock.advance(5 * 60_000);
+  const again = openChat(live);
+  expect(again.order()).toBe("10 11");
+  // after the wait's end is told, before the chat's first read (it waits for a frame): nothing went
+  await new Promise((done) => setTimeout(done, 0));
+  expect(count()).toBe(2);
+  await tab.draw();
+  expect(again.order()).toBe("10 11");
+
+  again.release();
+  await live.close();
+});
+
+test("a chat only warmed, never opened, is forgotten after the gc time; one opened meanwhile is kept", async () => {
+  const fake = fakeDaemon();
+  const clock = makeTestClock({ now: 0 });
+  const { live, tab, backend } = await start(fake, fakeScreen(), undefined, undefined, clock);
+  const read = () => ({
+    ...live.controller(slashes).get(),
+    ...live.controller(unslashed).get(),
+  });
+  const agents = live.resolve(backend.agents);
+  const stop = agents.watch(() => undefined);
+  await expect.poll(() => agents.get().length).toBe(1);
+
+  // pointed at: the warm reads the agent's commands (or why there are none)
+  expect(await live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } })).toEqual({
+    kind: "warmed",
+    agent: "a1",
+  });
+  expect(Object.keys(read())).toEqual(["a1"]);
+  clock.advance(5 * 60_000);
+  await expect.poll(() => Object.keys(read())).toEqual([]);
+
+  // warmed, then opened: the follow keeps it past the gc time
+  await live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } });
+  const chat = openChat(live);
+  await tab.draw();
+  clock.advance(5 * 60_000);
+  await tab.draw();
+  expect(Object.keys(read())).toEqual(["a1"]);
+
+  chat.release();
+  stop();
   await live.close();
 });
 

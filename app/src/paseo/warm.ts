@@ -2,6 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { agents } from "./chat";
+import { forget } from "./feed";
 import { loadSlashes } from "./slash";
 import { readFiles, seen } from "./suggest";
 import { loadModels } from "./tune";
@@ -20,8 +21,12 @@ export const warmChat = operation({
     commands: loadSlashes,
     files: readFiles,
     seen: seen.controller,
+    forget,
   },
-  run: async ({ agents, models, commands, files, seen }, { input: { agent, project, slug } }) => {
+  run: async (
+    { agents, models, commands, files, seen, forget },
+    { input: { agent, project, slug } },
+  ) => {
     const list = agents.get();
     const row = list.find(
       (one) =>
@@ -40,6 +45,8 @@ export const warmChat = operation({
       // the folder's first files once; a search as you type reads them fresh
       seen.get()[`${row.cwd}\n`] ? null : files.run({ input: { cwd: row.cwd, query: "" } }),
     ]);
+    // a chat only pointed at: what this read is forgotten after the gc time, as an opened chat's is
+    forget.warmed(row.id);
     return { kind: "warmed", agent: row.id } as const;
   },
 });
