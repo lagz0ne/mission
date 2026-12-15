@@ -3,6 +3,8 @@
 Generation 1 was started on the live daemon by mistake and stopped at once by mission/embed (12-15); it did no work.
 This generation runs on Mission's own daemon: it is also the trial of that daemon (mission/embed, leg ask-pair).
 
+Mission page: `docs/missions/hosts.md`
+
 ## Start here
 1. Read the mission page: docs/missions/hosts.md (agreed by the human 12-15).
 2. Run `mission road mission/hosts` and `mission ledger mission/hosts --verify`.
