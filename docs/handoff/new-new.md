@@ -15,18 +15,20 @@ long run, and if it works in its own worktree (the default) or in the main check
   ends "◎ rounds" with the bar on the round that is now. Live: the bin built from 03e57ff, installed 12-15 05:55 by
   mission/embed (probe: `mission new x/y --lnog z` says "unknown flag").
 
-## In flight (local commits on m-new-new, not shipped)
-- Marks: board fields `long`/`main` (app/src/board/ledgers.server.ts, contract.ts), `Marks` in mission-row.tsx
-  (row, quiet; header in mission-chat.tsx h1, agreed with bugee and non-mission-chat), `HowItRuns` in brief-more.tsx.
-  Tests: app/tests/board.test.ts (last test), app/tests/browser/marks.test.tsx. Pass on offload.
-- WIP plus: menu-groups.tsx (+ in place of the count), app/src/board/new-for.ts (`newFor`, `pickNewFor`).
+## In flight
+- Nothing local: all shipped (see Done).
+
+## Done, app
+- App on main, a583864..c4f542a (12-15 11:35): quiet marks for a long run and the main checkout (board fields
+  `long`/`main` from the ledger; `Marks` in mission-row.tsx for the row and the chat header, `HowItRuns` in
+  brief-more.tsx); a + on each project head (menu-groups.tsx, new-for.ts) opens New mission on that project; the
+  dialog (life.tsx) has Runs (Until done | Long run) and Where (Worktree | Main checkout), sent as --long/--main
+  (new-mission.ts, contract.ts, lifecycle.server.ts). The pick goes on every shut; a project made after it wins.
+  Full app tinker check OK on vibea2; Fable review: two pick bugs, fixed with tests (91c6e6a).
 
 ## Next steps
-1. Wait for mission/bugee: b-new-timeout and the Tinker 0.48 bump (app/package.json), and b-term-oom
-   (terminal.test.tsx OOM fails every app tinker check). Rebase onto them (graph conflicts: take main's, regenerate).
-2. life.tsx NewMission: ProjectField defaults to `newFor`; clear it on close; two choices (Runs: Until done | Long
-   run; Where: Worktree | Main checkout). new-mission.ts: pass --long/--main. create.test.tsx cases.
-3. Full app check, cross-review (Fable; codex has no login), ship, check the live app commit.
+1. mission/app deploys main at or after c4f542a (asked 12-15 11:36). Then check the live build contains c4f542a
+   (`git merge-base --is-ancestor c4f542a <live sha>`), close leg `ship`, free the claims.
 
 ## Waiting on the human
 - none.
