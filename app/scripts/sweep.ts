@@ -101,6 +101,9 @@ const reads = new Set([
   "host.agents",
   // a workspace's file, read whole (Paseo's readFile): its text, or what it is
   "file.read",
+  // Settings' profiles (profiles.server.ts): the daemon's getProvidersSnapshot and getDaemonConfig, and per profile
+  // `claude auth status --json` or `codex login status`; each only says, none signs in or out or writes
+  "profiles.read",
 ]);
 
 /** What "daemon.observe" may watch: the daemon's lists and events, never a plugin's own calls (observePluginRpc). */
@@ -1582,6 +1585,48 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     const screens = pluginScreens.length + " settings screens";
     return plugins + " plugins that may run here; " + screens + "; no secret in clear";
+  });
+
+  await step("profiles", async () => {
+    const section = page.locator("[data-profiles]");
+    await section.scrollIntoViewIfNeeded({ timeout: 10000 });
+    const ready = "[data-profiles] [data-profile], [data-profiles] [role='alert']";
+    await page.waitForSelector(ready, { timeout: 20000 });
+
+    const rows = () =>
+      page.locator("[data-profile]").evaluateAll((all) =>
+        all.map((one) => {
+          const text = one.textContent ?? "";
+          const signed = /signed in/.test(text) ? "in" : /signed out/.test(text) ? "out" : "-";
+          return (one.getAttribute("data-profile") ?? "") + ":" + signed;
+        }),
+      );
+    const first = await rows();
+    const again = page.getByRole("button", { name: "Read the profiles again" });
+    await again.click();
+    await page.waitForTimeout(500);
+    await page.waitForFunction(
+      "(() => { const b = document.querySelector(\"[aria-label='Read the profiles again']\"); return b && !b.disabled; })()",
+      undefined,
+      { timeout: 30000 },
+    );
+
+    const second = await rows();
+    const said = await section.evaluate((one) => one.parentElement?.textContent ?? "");
+    const secret = await secretShown();
+    if (secret) throw new Error("a secret shows in clear: " + secret);
+    // an account's email is a personal fact: named, never kept
+    const email = /[\w.+-]+@[\w-]+\.[\w.-]+/.test(said)
+      ? "; an email shows in clear (not kept)"
+      : "";
+    const alerts = await page.locator("[data-profiles] [role='alert']").count();
+    if (!second.length && !alerts) {
+      throw new Error("no profile row and no alert after a read again");
+    }
+
+    return (
+      first.join(", ") + "; read again: " + second.join(", ") + (alerts ? "; an alert" : "") + email
+    );
   });
 
   await step("plugin-settings", async () => {
