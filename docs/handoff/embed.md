@@ -58,6 +58,20 @@ own; the human picks; then plan the build.
   No Gemini root (decided). Not run on this machine: that writes the home, the human's yes first.
 
 ## Done today (12-15)
+- The human, 12-15 ~14:55: "Better check all with fable, make it dead safe" (answer to ask-daemon-unit, ask-install-verify
+  and the move). Read as yes, each step gated on a Fable review with no findings left.
+- b-unit (bdc721c): `mission daemon start` on Linux runs the daemon under `systemd-run --user --scope`, in the slice
+  `<daemonUnit>.slice` (default mission-daemon), a new scope each start. It used to stay in the unit of the shell that
+  started it (paseo.service, KillMode=control-group), so a restart of the live daemon ended Mission's daemon and all its
+  leads. No IO class idle (Fable: on mq-deadline it can hold each read up to 10 s). daemon-smoke runs the real path.
+  Done live 15:39: stop, start; status shows no warning; hosts, mission-app, mission/hosts' lead (closed, resumes on its
+  next message) all fine.
+- b-half (215aca3): start, new, adopt, retire and reporter refuse while the other daemon runs but times out (the command
+  line's opener and the plugin's lead tools); a refused socket (stale paseo.pid) is not held.
+- The bin installed again 15:39, built at 215aca3; backup mission.bak.20261215c; copied to mission.new, then `mv -f`
+  (a running `mission mcp` keeps its inode).
+- The 14:44 "IO burst" of Mission's daemon was accounting: Linux adds a reaped child's lifetime IO to its parent's
+  /proc/<pid>/io; the idle collect had ended an 8.5 h lead process. work/perf now reads cgroup io.stat per unit.
 - b-move (d8be879): moving a mission is park and start (the human, 12-15): the lead parks (handoff, streams logged),
   `mission retire`, then `mission start` with daemon: own; the next generation runs on Mission's daemon and reads the
   handoff. No Mission code: `bun run build`, then `bun scripts/restart-smoke.ts` (two scratch daemons, real haiku
@@ -92,10 +106,17 @@ own; the human picks; then plan the build.
 - b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
 
 ## Next steps
-1. ask-reinstall: install the bin again from main (65bfecb), backup mission.bak.20261215b. Until then, from inside a
-   lead run `env -u PASEO_HOME mission new|start ...` so the mission starts on Mission's daemon.
-2. Move missions one by one as they park: handoff, streams logged, `mission retire`, `mission start`.
-3. Leads on Mission's daemon need it up: `mission daemon start` after a reboot (no service unit yet).
+1. The move of the live daemon's leads (the human's yes 12-15 on mission/hosts' ask-migrate; legs mig-*). Per lead,
+   one at a time, stop at the first surprise. First the read-only preflight (GO/HOLD: running, background tasks, a
+   workspace shared with another lead, uncommitted or unshipped work, the handoff where start reads it, heartbeats on the
+   lead). Then: the lead ships its work and handoff; `mission retire` (exit 0, archive row for its id, "worktree removed"
+   for a worktree mission, "retired <m>"); `mission start` (new id on Mission's daemon only, `Setup (...): ok`, gen+1).
+   Heartbeats on a lead are completed when it is archived: carry each prompt and cron in the handoff, make it again
+   from the new lead. Projects with worktrees (mission, create) start from a new worktree off origin/main or m-<slug>.
+2. After the move, retire of a moved mission reads the old lead's agent record from the live home only while the live
+   daemon runs (dirtyOf; a missing record ends retire with exit 1 and no output). Read the live home's agents folder
+   whenever it exists, before the live daemon goes for good.
+3. Leads on Mission's daemon need it up: `mission daemon start` after a reboot (its scope does not survive one).
 4. Tell mission/app: app/src/paseo/own.server.ts prefers PASEO_HOME for the daemon beside its own.
 5. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
    @getpaseo/server@<client version>`.
@@ -107,7 +128,10 @@ own; the human picks; then plan the build.
   server/core (the old plugin core, stamped) still doubles; the compiled bin runs src/mission.
 
 ## Waiting on the human
-- The bin was installed again 12-15 ~11:05 with the human's yes (built at f4e6063; backup mission.bak.20261215b).
+- The bin was installed again 12-15 ~11:05 (f4e6063; backup mission.bak.20261215b) and 15:39 (215aca3; backup
+  mission.bak.20261215c).
+- The move: closed missions (retire only, or move too?) and the mission/* leads moving from the main checkout to
+  worktrees: legs mig-*.
 - ask-pair: the app paired with Mission's daemon; genui in mission/hosts' chat.
 
 ## How
