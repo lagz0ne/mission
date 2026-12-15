@@ -160,7 +160,8 @@ const api = board.api({
           } as const;
         }
         if (input.slug === "busy") {
-          return { page: "", path, worktree: "made", branch: "m-busy" } as const;
+          // A branch written by hand can hold $' (String.replace reads it as the text after the match).
+          return { page: "", path, worktree: "made", branch: "m-busy$'x" } as const;
         }
         return { page: "", path, worktree: "off", branch: "" } as const;
       },
@@ -426,7 +427,7 @@ test("the brief's end shows a mission's page when it opens, and makes a worktree
   // One made already: where the next lead starts, and no button. A project with no worktrees: no row.
   await expect
     .poll(() => at("busy").textContent)
-    .toContain("Made, on m-busy: the next lead starts there.");
+    .toContain("Made, on m-busy$'x: the next lead starts there.");
   expect(button(at("busy"), "Make a worktree")).toBeUndefined();
   expect(at("alone").querySelector("[data-worktree]")).toBeNull();
 
