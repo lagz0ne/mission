@@ -17,6 +17,21 @@ export const rename = operation({
     call.run({ input: { method: "updateAgent", args: [agent, { name }] } }),
 });
 
+/**
+ * Sets what a chat on no mission is for: its Paseo label `purpose` (src/chats/threads.ts), as
+ * `paseo agent update <id> --label purpose=<word>` does. Paseo merges labels, and its wire takes only words, so ""
+ * clears it: the chats read an empty purpose as none. Its other labels stay.
+ */
+export const setPurpose = operation({
+  label: "paseo.agent.purpose",
+  input: z.object({ agent: z.string(), purpose: z.string().check(z.maxLength(40)) }),
+  depends: { call: bridge.api["daemon.call"] },
+  run: ({ call }, { input: { agent, purpose } }) =>
+    call.run({
+      input: { method: "updateAgent", args: [agent, { labels: { purpose: purpose.trim() } }] },
+    }),
+});
+
 /** What the daemon says of a rewind. */
 const rewound = z.custom<{ ok: boolean; error: string | null }>();
 

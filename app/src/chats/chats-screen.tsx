@@ -77,7 +77,7 @@ function ChatsMenu({ open }: { open: boolean }) {
         </Link>
         <h2 className="font-medium">Chats</h2>
         <span className="ml-auto">
-          <NewAgent />
+          <NewAgent place="chats" />
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">

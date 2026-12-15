@@ -124,6 +124,49 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
   await live.close();
 });
 
+test("a new chat from the chats: what it is for goes on it as its label, and its chat opens there", async () => {
+  const calls: string[] = [];
+  const went: string[] = [];
+  const fake = fakeLink([entry], false, {
+    call: async (method, args) => {
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      return method === "listAvailableProviders" ? listed : { id: "a9" };
+    },
+  });
+  const backend = paseo({ store: localStorage, go: (href) => went.push(href) });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewAgent place="chats" />
+      </ScopeProvider>,
+    ),
+  );
+
+  the(host, 'summary[aria-label="New chat"]', HTMLElement).click();
+  const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+  await expect.poll(() => provider.options.length).toBe(2);
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  the(host, 'input[name="purpose"]', HTMLInputElement).value = "research";
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Why is it slow";
+  the(host, 'button[type="submit"]', HTMLButtonElement).click();
+  await expect.poll(() => went).toEqual(["/chats/a9"]);
+  expect(calls.at(-1)).toBe(
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"}}]',
+  );
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
 test("providers that do not come say why", async () => {
   const fake = fakeLink([entry], false, {
     call: async () => {

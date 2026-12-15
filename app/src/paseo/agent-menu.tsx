@@ -1,11 +1,13 @@
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { Ellipsis, GitFork, History } from "lucide-react";
 
+import { Purposes } from "@/chats/purposes";
+import { chatsView } from "@/chats/threads";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { agents } from "./chat";
-import { archive, fork, rename, rewind } from "./manage";
+import { archive, fork, rename, rewind, setPurpose } from "./manage";
 
 // The agent's menu on its chat's bar: a new name, and archive. It opens over the chat.
 
@@ -97,7 +99,52 @@ export function Fork({ agent, message }: { agent: string; message: string }) {
   );
 }
 
-/** The agent's menu: its name to change, then archive. */
+/**
+ * What a chat on no mission is for, to set or clear (its Paseo label `purpose`, src/chats/threads.ts): the chats group
+ * by it. A mission's lead and a sub-agent have none.
+ */
+function PurposeForm({ agent }: { agent: string }) {
+  const view = useResource(chatsView);
+  // a word, or null when the agent is no chat: a plain value, so the box draws again only when it changes
+  const purpose = useData(agents, (list) => {
+    const one = list.find((each) => each.id === agent);
+    return one && view.isChat(one) ? view.purposeOf(one) : null;
+  });
+  const set = useRun(setPurpose);
+  if (purpose === null) return null;
+
+  return (
+    <>
+      <form
+        key={purpose}
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("purpose");
+          const next = typeof value === "string" ? value.trim() : "";
+          if (next !== purpose) set.run({ input: { agent, purpose: next } });
+        }}
+      >
+        <input
+          name="purpose"
+          aria-label="Purpose"
+          placeholder="Purpose (none)"
+          list="chat-purposes"
+          maxLength={40}
+          defaultValue={purpose}
+          className="min-w-0 flex-1 rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
+        />
+        <Purposes />
+        <Button type="submit" size="sm" variant="plain">
+          Set
+        </Button>
+      </form>
+      <Failed answer={set.data} />
+    </>
+  );
+}
+
+/** The agent's menu: its name to change, what it is for (a chat on no mission), then archive. */
 export function AgentMenu({ agent }: { agent: string }) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
   const named = useRun(rename);
@@ -132,6 +179,7 @@ export function AgentMenu({ agent }: { agent: string }) {
           </Button>
         </form>
         <Failed answer={named.data} />
+        <PurposeForm agent={agent} />
         <Button
           type="button"
           size="sm"

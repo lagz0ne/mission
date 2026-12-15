@@ -1,6 +1,7 @@
 import { useData, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
 
+import { Purposes } from "@/chats/purposes";
 import { Button } from "@/components/ui/button";
 
 import { agents } from "./chat";
@@ -31,8 +32,11 @@ function Folders() {
   );
 }
 
-/** The form for a new agent: its provider, its folder, what it should do. */
-export function NewAgent() {
+/**
+ * The form for a new agent: its provider, its folder, what it should do. In the chats on no mission (`place`), a new
+ * chat: what it is for too, and it opens there.
+ */
+export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const listed = useData(providers) ?? none;
   const why = useData(unprovided);
   const load = useRun(loadProviders);
@@ -45,7 +49,7 @@ export function NewAgent() {
       }}
     >
       <summary
-        aria-label="New agent"
+        aria-label={place === "chats" ? "New chat" : "New agent"}
         className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
       >
         <Plus className="size-4" />
@@ -55,10 +59,14 @@ export function NewAgent() {
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          const [provider = "", cwd = "", prompt = ""] = ["provider", "cwd", "prompt"].map((name) =>
-            String(form.get(name) ?? "").trim(),
-          );
-          begin.run({ input: { provider, cwd, prompt } });
+          const [provider = "", cwd = "", prompt = "", purpose = ""] = [
+            "provider",
+            "cwd",
+            "prompt",
+            "purpose",
+          ].map((name) => String(form.get(name) ?? "").trim());
+          const chat = place === "chats" ? { purpose, place } : {};
+          begin.run({ input: { provider, cwd, prompt, ...chat } });
         }}
       >
         <select
@@ -81,6 +89,19 @@ export function NewAgent() {
           className="rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
         />
         <Folders />
+        {place === "chats" ? (
+          <>
+            <input
+              name="purpose"
+              aria-label="Purpose"
+              placeholder="Purpose (a word, optional)"
+              list="chat-purposes"
+              maxLength={40}
+              className="rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
+            />
+            <Purposes />
+          </>
+        ) : null}
         <textarea
           name="prompt"
           aria-label="What to do"

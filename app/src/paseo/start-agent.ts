@@ -49,25 +49,34 @@ export const loadProviders = operation({
 /** The agent Paseo made, as its client gives it. */
 const made = z.custom<Awaited<ReturnType<DaemonClient["createAgent"]>>>();
 
-/** Starts an agent in `cwd` with `provider`, told `prompt`; the tab opens its chat. */
+/**
+ * Starts an agent in `cwd` with `provider`, told `prompt`; the tab opens its chat. Started from the chats on no
+ * mission (`place`), it opens there, labelled with its `purpose` when it has one (src/chats/threads.ts).
+ */
 export const start = operation({
   label: "paseo.new.start",
   input: z.object({
     provider: z.string().check(z.minLength(1)),
     cwd: z.string().check(z.minLength(1)),
     prompt: z.string().check(z.minLength(1)),
+    purpose: z.optional(z.string().check(z.maxLength(40))),
+    place: z.optional(z.enum(["agents", "chats"])),
   }),
   depends: { call: bridge.api["daemon.call"], go },
-  run: async ({ call, go }, { input: { provider, cwd, prompt } }) => {
+  run: async (
+    { call, go },
+    { input: { provider, cwd, prompt, purpose = "", place = "agents" } },
+  ) => {
+    const labels = purpose.trim() ? { labels: { purpose: purpose.trim() } } : {};
     const answer = await call.run({
-      input: { method: "createAgent", args: [{ provider, cwd, initialPrompt: prompt }] },
+      input: { method: "createAgent", args: [{ provider, cwd, initialPrompt: prompt, ...labels }] },
     });
     switch (answer.kind) {
       case "failed":
         return answer;
       case "done": {
         const agent = made.parse(answer.value);
-        go(`/agents/${agent.id}`);
+        go(`/${place}/${agent.id}`);
         return { kind: "started", id: agent.id } as const;
       }
     }

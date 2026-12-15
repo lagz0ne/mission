@@ -109,3 +109,74 @@ test("an agent is renamed and archived from its menu; archived, the tab goes to 
   host.remove();
   await live.close();
 });
+
+/** The menu of agent `id` drawn in a tab whose Paseo lists `rows`; `calls` gets each daemon call. */
+async function menuOf(id: string, rows: Parameters<typeof fakeLink>[0], calls: string[]) {
+  const fake = fakeLink(rows, false, {
+    call: async (method, args) => {
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      return undefined;
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <AgentMenu agent={id} />
+      </ScopeProvider>,
+    ),
+  );
+
+  the(host, 'summary[aria-label="Agent"]', HTMLElement).click();
+  return {
+    host,
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await live.close();
+    },
+  };
+}
+
+test("a chat on no mission gets what it is for from its menu, and loses it; a lead has no such box", async () => {
+  const calls: string[] = [];
+  const lead = JSON.parse(JSON.stringify(entry));
+  lead.agent.id = "lead-1";
+  lead.agent.labels = { role: "lead", project: "mission", mission: "app" };
+  const chat = JSON.parse(JSON.stringify(entry));
+  chat.agent.labels = { purpose: "notes" };
+  const { host, close } = await menuOf("a1", [chat, lead], calls);
+
+  const box = () => the(host, 'input[name="purpose"]', HTMLInputElement);
+  await expect.poll(() => box().value).toBe("notes");
+  expect(
+    [...host.querySelectorAll("datalist#chat-purposes option")].map((one) =>
+      one.getAttribute("value"),
+    ),
+  ).toEqual(["notes"]);
+  box().value = " research ";
+  button(host, "Set").click();
+  box().value = "";
+  button(host, "Set").click();
+  await expect
+    .poll(() => calls)
+    .toEqual([
+      'updateAgent ["a1",{"labels":{"purpose":"research"}}]',
+      'updateAgent ["a1",{"labels":{"purpose":""}}]',
+    ]);
+  await close();
+
+  const other = await menuOf("lead-1", [chat, lead], calls);
+  await expect.poll(() => other.host.querySelector('input[name="name"]')).not.toBeNull();
+  expect(other.host.querySelector('input[name="purpose"]')).toBeNull();
+  await other.close();
+});
