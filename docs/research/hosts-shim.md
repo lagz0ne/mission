@@ -8,7 +8,7 @@ fresh Fable agent on 12-15; its changes are folded in below.
 ## The model
 - The command on the host, `~/.local/share/mission/bin/mission`, with no per-lead data in it; `start --host` puts it
   there over ssh each time (see As built).
-- One token file per lead: `${XDG_STATE_HOME:-~/.local/state}/mission/leads/<agentId>.json` (0600, in a 0700 folder):
+- One token file per lead: `~/.local/state/mission/leads/<agentId>.json` (0600, in a 0700 folder; a fixed folder, see below):
   `{url, token, mission, cwd}`. Written over ssh stdin, never in a terminal's argv (other users there see argv).
 - Lookup: `MISSION_LEAD_ID` (exported by remote-check's script), then `PASEO_AGENT_ID`, then the file whose cwd
   holds `$PWD`. With no id (the human's shell): reads only; writes say "run it at home".

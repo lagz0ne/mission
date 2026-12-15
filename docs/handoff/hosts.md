@@ -13,13 +13,14 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 - The human said yes to the four picks (12-15). Build legs on the road under build.
 - b-nport: server/many-port.ts (manyPort; bothPort is its case of two), server/daemon-port.ts portOn + hostPort.
 - b-mcp: server/lead-mcp.ts, the mission tools over HTTP for remote leads; tokens by hash; checks refused until b-checks.
-- b-ident: `mission lead-mcp [port]` serves it; a remote lead's words (MISSION_LEAD, MISSION_LEAD_HOST) count only when
+- b-ident: `mission lead-mcp [port]` serves it; a remote lead's words (MISSION_FAR_MISSION, MISSION_FAR_HOST; MISSION_LEAD
+  and MISSION_LEAD_HOST before r-fix) count only when
   the tokens file has them; its ledger lines say `paseo-<id7>@<host name>`; who and liveness know remote leads.
 - b-tunnel: server/lead-tunnel.ts, an ssh -R per host under `hosts` in the config file
   (`{"<name>": {"ssh": "<dest>", "serverId": "<id>", "port"?: N}}`), reopened with backoff and the old port; the ports
   go to `.lead-mcp.json` (0600) in the ledger dir; read it with readLeadState (null when its process is gone).
-- b-checks: a mission whose lead holds a token for another host has its checks run there, whoever asks (Host.checkOf,
-  server/remote-check.ts): a Paseo terminal in the lead's cwd through Mission's daemon (hostLink), a mark per run. An
+- b-checks: a mission whose lead holds a token for another host has its checks run there, whoever asks (ledger.checkRoute
+  says where, Host.checkOn runs it: server/remote-check.ts): a Paseo terminal in the lead's cwd through Mission's daemon (hostLink), a mark per run. An
   unreachable host is "not run" (no result); evidence reads <host>:<path> with the sha256 from there. The probe has a
   step for it; test/remote-ledger.test.ts covers the ledger. Token store: server/lead-tokens.ts. Gaps on the leg.
 - b-start (on main at 3bb964c): `mission start <p/s> --host <name>` makes the worktree of that host's clone
@@ -43,6 +44,14 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 - b-retire: the proof found retire ended with a silent exit 1 when the far lead was live (dirtyOf looked here for its
   agent record), after the token was revoked, leaving the lead there. dirtyOf now gets the ids without far.agentId; a
   failed archive there says to archive it by hand. Both cases are in test/tinker/remote-start.test.ts.
+- r-fix (Fable's review, the human's yes 12-15): ledger.checkRoute (src/mission/ledger-cmds.ts) and mcp.refusal
+  (cmds/mcp.ts) are Tinker operations with exit tests under test/tinker/. A check is not run here when the ledger says
+  the lead works on another host with no token, or a lead there wrote it. A far lead that a retire could not archive
+  (host offline) is parked in the tokens file: start refuses, the next retire archives it. The tokens file that cannot
+  be read is an error, never "no leads". lead-mcp: a lock dir at start, a pid counts only if it is lead-mcp, a call
+  queued after a revoke does not run. A stalled remote check is "not run". A host link opens in 8 s or is skipped for
+  a minute (`<ledgerDir>/.hosts-offline.json`); start to that host and retire ask anyway. The tunnel is up when ssh's
+  DEBUG1 line says the forward succeeded. The real-host rerun waits for mission/embed's moves (no bin build until then).
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
