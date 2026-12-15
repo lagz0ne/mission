@@ -23,8 +23,9 @@ import { fakeLink, joined } from "./paseo-side";
 
 // The Workspaces list draws in place (the sweep, run 24, desktop: 0.332). A row is drawn only near the view
 // (content-visibility), and a row not drawn yet holds its place at a guessed height: a guess 20 px taller than the row
-// moved every section down the page as the rows drew, 400 px for 20 rows. Rows far down, drawn as they scroll into
-// view, must not change height either.
+// moved every section down the page as the rows drew, 400 px for 20 rows. So every row is one height, the guess's,
+// whatever its facts (a long branch, labels, none at all), on a desktop and on a phone; and a row far down keeps that
+// height once it scrolls into view and draws.
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -36,6 +37,19 @@ const daemon: Daemon = {
   api: () =>
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
+
+/** A row's facts, by its place in its project: a branch and lines; a long branch; labels; none at all. */
+const factsOf = (at: number) =>
+  [
+    { branch: `leg-${at}`, diffStat: { additions: at, deletions: 1 } },
+    {
+      branch: `feature/${at}-a-branch-name-long-enough-to-run-past-the-room-a-phone-row-has-for-it`,
+    },
+    { branch: `leg-${at}`, labels: ["ui", "review", "backend", "urgent", "later"] },
+    {},
+    { branch: `leg-${at}`, gitRuntime: { currentBranch: `leg-${at}`, isDirty: true } },
+    { branch: `leg-${at}`, diffStat: { additions: 1200, deletions: 340 }, labels: ["ui"] },
+  ][at % 6];
 
 /** Six projects of six workspaces, as the daemon lists them: the newest first, by project. */
 const spaces = Array.from({ length: 36 }, (_, at) =>
@@ -51,10 +65,9 @@ const spaces = Array.from({ length: 36 }, (_, at) =>
       name: `w${at}`,
       title: `m: project-${Math.floor(at / 6)}/leg-${at}`,
       status: "idle",
-      branch: `leg-${at}`,
-      diffStat: { additions: at, deletions: 1 },
       createdAt: "2026-12-13T08:00:00Z",
       updatedAt: `2026-12-13T09:${String(59 - at).padStart(2, "0")}:00Z`,
+      ...factsOf(at),
     }),
   ),
 );
@@ -63,72 +76,106 @@ const spaces = Array.from({ length: 36 }, (_, at) =>
 const frames = () =>
   new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
-test("the workspaces list draws in place: no layout shift as its rows draw, and a row far down keeps its height once drawn", async () => {
-  await browser.viewport(1440, 900);
-  const fake = fakeLink([], false, {}, spaces);
-  const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [backend],
-    presets: [preset(backend.daemon, async () => daemon)],
-  });
-  const root = createRootRoute();
-  const router = createRouter({
-    routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/workspaces", component: WorkspacesScreen }),
-    ]),
-    history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
-  });
-  const host = document.createElement("div");
-  host.className = "flex flex-col";
-  host.style.cssText = "position:fixed;inset:0";
-  document.body.append(host);
-
-  // what moved, from before the list's first frame
-  const seen: { value: number; nodes: string[] }[] = [];
-  const watch = new PerformanceObserver((list) => {
-    for (const one of list.getEntries()) {
-      const sources: unknown = Reflect.get(one, "sources");
-      const nodes = Array.isArray(sources)
-        ? sources.map((source: unknown) => {
-            const node: unknown = Reflect.get(Object(source), "node");
-            return node instanceof Element ? (node.getAttribute("aria-label") ?? node.tagName) : "";
-          })
-        : [];
-      seen.push({ value: Number(Reflect.get(one, "value")), nodes });
-    }
-  });
-  watch.observe({ type: "layout-shift" });
-
-  const page = createRoot(host);
-  await act(async () =>
-    page.render(
-      <ScopeProvider scope={live}>
-        <RouterProvider router={router} />
-      </ScopeProvider>,
-    ),
+/** A row's height but the line under it (each row has one but a section's last). */
+const heightOf = (one: Element) =>
+  Math.round(
+    one.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(one).borderBottomWidth),
   );
-  await expect.poll(() => host.querySelectorAll("li[data-space]").length).toBe(36);
-  await frames();
-  await frames();
-  const total = seen.reduce((sum, one) => sum + one.value, 0);
 
-  // a row in view, drawn, and the last, far below the view: one height
-  const rows = [...host.querySelectorAll("li[data-space]")];
-  // (each a section's last: the others have a line under them)
-  const height = (one: Element | undefined) =>
-    Math.round(one?.getBoundingClientRect().height ?? -1);
-  const drawn = height(rows[5]);
-  const below = height(rows.at(-1));
-  watch.disconnect();
+test.each([
+  ["desktop", 1440, 900],
+  ["phone", 414, 896],
+])(
+  "on a %s the workspaces list draws in place: no layout shift as its rows draw; every row the height a row not drawn yet holds, before and after it scrolls into view",
+  async (view, width, height) => {
+    await browser.viewport(width, height);
+    const fake = fakeLink([], false, {}, spaces);
+    const backend = paseo({ store: localStorage, go: () => undefined });
+    const live = await joined(fake.link, {
+      first: () => exits({ store: localStorage }),
+      capsules: [backend],
+      presets: [preset(backend.daemon, async () => daemon)],
+    });
+    const root = createRootRoute();
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({
+          getParentRoute: () => root,
+          path: "/workspaces",
+          component: WorkspacesScreen,
+        }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/workspaces"] }),
+    });
+    const host = document.createElement("div");
+    host.className = "flex flex-col";
+    host.style.cssText = "position:fixed;inset:0";
+    document.body.append(host);
 
-  console.info("spaces-shift", JSON.stringify({ total, seen, drawn, below }));
-  expect({ shift: total < 0.001, below }).toEqual({ shift: true, below: drawn });
+    // what moved, from before the list's first frame
+    const seen: { value: number; nodes: string[] }[] = [];
+    const keep = (entries: PerformanceEntryList) => {
+      for (const one of entries) {
+        const sources: unknown = Reflect.get(one, "sources");
+        const nodes = Array.isArray(sources)
+          ? sources.map((source: unknown) => {
+              const node: unknown = Reflect.get(Object(source), "node");
+              return node instanceof Element
+                ? (node.getAttribute("aria-label") ?? node.tagName)
+                : "";
+            })
+          : [];
+        seen.push({ value: Number(Reflect.get(one, "value")), nodes });
+      }
+    };
+    const watch = new PerformanceObserver((list) => keep(list.getEntries()));
+    watch.observe({ type: "layout-shift" });
 
-  await act(async () => page.unmount());
-  host.remove();
-  await live.close();
-});
+    const page = createRoot(host);
+    await act(async () =>
+      page.render(
+        <ScopeProvider scope={live}>
+          <RouterProvider router={router} />
+        </ScopeProvider>,
+      ),
+    );
+    await expect.poll(() => host.querySelectorAll("li[data-space]").length).toBe(36);
+    await frames();
+    await frames();
+    keep(watch.takeRecords());
+    watch.disconnect();
+    const total = seen.reduce((sum, one) => sum + one.value, 0);
+
+    // the last row is far below the view, not drawn: the height a row holds until it draws
+    const rows = [...host.querySelectorAll("li[data-space]")];
+    const last = rows.at(-1) ?? host;
+    const held = heightOf(last);
+    const off = () =>
+      rows
+        .map((one) => [one.getAttribute("data-space") ?? "", heightOf(one)] as const)
+        .filter(([, one]) => one !== held);
+    const before = off();
+
+    // scrolled into view, the last draws; it and every row are still that height
+    last.scrollIntoView();
+    await frames();
+    await frames();
+    const drawn = heightOf(last);
+    const after = off();
+
+    console.info("spaces-shift", view, JSON.stringify({ total, seen, held, drawn, before, after }));
+    expect({ shift: total < 0.001, drawn, before, after }).toEqual({
+      shift: true,
+      drawn: held,
+      before: [],
+      after: [],
+    });
+
+    await act(async () => page.unmount());
+    host.remove();
+    await live.close();
+  },
+);
 
 /** The Workspaces screen and a screen away from it, on a tab whose daemon lists these workspaces. */
 async function away(listed: typeof spaces) {
