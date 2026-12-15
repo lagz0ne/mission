@@ -40,8 +40,9 @@ own; the human picks; then plan the build.
   with a manifest `.mission-setup.json` (by, sha256 of SKILL.md); changes and takes out only its own; `--no-skill`.
 - b-tinker (e822de5, 2606e8a): cmds/daemon.ts and cmds/mcp.ts are Tinker units (resources for side effects, operations,
   capsules daemonTool and mcpTool, a scope each in cmds/mission.ts); their tests run in tinker.json tests with the exits
-  capsule. Root check: `offload -- bunx tinker check` OK; after a change to an operation,
-  `offload --pull tinker.graph --pull tinker.effects -- bunx tinker check --write`.
+  capsule. Root check: `offload --host vibea2 -- bunx tinker check` OK (a full check is pinned to vibea2, work/perf
+  12-15: it reached 8.5-10 GB on the other host; plain test runs stay unpinned); after a change to an operation,
+  `offload --host vibea2 --pull tinker.graph --pull tinker.effects -- bunx tinker check --write`.
 - b-hosts done: Paseo's connected hosts work on Mission's daemon with no code of ours (scripts/hosts-smoke.ts, fbc9e99;
   PASS again on 47e5558). The app part is mission/app's: addHost only by ssh, a pairing link or a socket (ef1df3a); a
   host's page reads its workspaces and agents through hosts.client (47e5558), read only; host chats are its next leg.
