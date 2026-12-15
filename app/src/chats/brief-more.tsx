@@ -134,7 +134,9 @@ export function BriefMore({ project, slug }: { project: string; slug: string }) 
 
   const key = { project, slug, last, round: rounds + tries };
   return (
-    <Suspense fallback={null}>
+    // one per mission: a new mission's section waits for its own page, never showing the last one's worktree (its
+    // button would run for the wrong state) while the deferred read keeps the old answer
+    <Suspense key={`${project}/${slug}`} fallback={null}>
       <WhereItWorks {...key} />
     </Suspense>
   );
