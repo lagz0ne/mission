@@ -1,0 +1,111 @@
+// mission start on another host (src/mission/lead-cmds.ts hostStart, server/host-start.ts): a made-up home daemon and a
+// made-up host B behind a many port, as the command line has them. The lead goes to B with the mission tools over HTTP
+// and a token; a second start is refused while the token holds; a start that fails takes its token back; retire with B
+// offline takes the token back, says the lead there was not archived and ends as a retire that did not finish; start
+// --host here goes back to this machine. The token is never printed.
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { disk } from "../cmds/host.ts";
+import { type Opener, paseoLink } from "../cmds/link.ts";
+import { loadConfig } from "../server/core/config.ts";
+import { hostLeads } from "../server/host-start.ts";
+import { leadStateFile } from "../server/lead-mcp.ts";
+import { leadTokensFile } from "../server/lead-tokens.ts";
+import { manyPort } from "../server/many-port.ts";
+import { hostOf } from "../src/mission/deps.ts";
+import { mission } from "../src/mission/index.ts";
+import type { Host } from "../src/mission/types.ts";
+import { fakePort, loadState } from "./fake-paseo.ts";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z");
+
+test("a lead on host B: start, refused twice, a failed start, retire with B offline, back here", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
+  const origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
+  try {
+    for (const d of [join(proj, "docs", "handoff"), join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
+    for (const s of ["far", "fail"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    // B's clone of the project, with origin/main
+    const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+    spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+    spawnSync("git", ["clone", "-q", origin, bRepo]);
+    writeFileSync(join(bRepo, "README"), "b\n");
+    git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "one"); git(bRepo, "push", "-q", "origin", "HEAD:main"); git(bRepo, "fetch", "-q");
+    const cfgFile = join(dir, "config.json");
+    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", projects: { gamma: bRepo } } } }));
+    // the lead MCP runs here, with the tunnel to B on port 4567 there
+    writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+    const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
+    for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
+    let said = "";
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile) });
+    const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+    const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
+    const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+    const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [app] }).ready;
+    const run = async (...argv: string[]): Promise<{ code: number; out: string }> => {
+      said = "";
+      let code = 0;
+      try { code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
+      return { code, out: said };
+    };
+    const tokens = (): { mission: string; agentId: string }[] => { try { return Object.values(JSON.parse(readFileSync(leadTokensFile(led), "utf8")).leads); } catch { return []; } };
+    const said_all: string[] = [];
+
+    // start on B: the worktree of B's clone, the lead there with the tools over HTTP and its token
+    const s1 = await run("start", "gamma/far", "--host", "hostb");
+    said_all.push(s1.out);
+    expect(s1.code).toBe(0);
+    const bRun = loadState(bState).calls.find((c) => c.op === "run");
+    const auth = String(bRun?.session?.mcpServers?.mission?.headers?.Authorization ?? "");
+    expect(bRun?.session?.mcpServers?.mission).toMatchObject({ type: "http", url: "http://127.0.0.1:4567/mcp" });
+    expect(auth).toMatch(/^Bearer [A-Za-z0-9_-]{40,}$/);
+    expect(loadState(bState).calls.find((c) => c.op === "wt-create")).toMatchObject({ repo: bRepo, branch: "m-far", base: "origin/main" });
+    expect(loadState(homeState).calls.filter((c) => c.op === "run")).toEqual([]);
+    expect(tokens()).toEqual([expect.objectContaining({ mission: "gamma/far", agentId: bRun?.session?.agentId })]);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: hostb (worktree ');
+
+    // a second start: refused, by the token
+    const s2 = await run("start", "gamma/far");
+    said_all.push(s2.out);
+    expect(s2.code).toBe(1);
+    expect(s2.out).toContain("has a lead on host hostb");
+    expect(loadState(bState).calls.filter((c) => c.op === "run").length).toBe(1);
+
+    // a start that fails on B: its token goes back
+    const st = loadState(bState); st.fail = { run: "provider not logged in" }; writeFileSync(bState, JSON.stringify(st));
+    const s3 = await run("start", "gamma/fail", "--host", "hostb");
+    said_all.push(s3.out);
+    expect(s3.code).not.toBe(0);
+    expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
+
+    // retire with B offline: token back, the lead there not archived, said, a retire that did not finish
+    const st2 = loadState(bState); st2.fail = { read: "connection closed", archive: "connection closed" }; writeFileSync(bState, JSON.stringify(st2));
+    const r1 = await run("retire", "gamma/far");
+    said_all.push(r1.out);
+    expect(r1.code).not.toBe(0);
+    expect(r1.out).toContain("was not archived: that host did not answer");
+    expect(tokens()).toEqual([]);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"retired: ');
+
+    // back to this machine
+    const s4 = await run("start", "gamma/far", "--host", "here");
+    said_all.push(s4.out);
+    expect(s4.code).toBe(0);
+    expect(loadState(homeState).calls.filter((c) => c.op === "run").length).toBe(1);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: here"');
+
+    // the token is never printed, nor written in a ledger
+    const token = auth.slice("Bearer ".length);
+    for (const o of said_all) expect(o).not.toContain(token);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).not.toContain(token);
+    await live.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 60_000);

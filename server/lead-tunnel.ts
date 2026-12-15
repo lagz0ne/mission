@@ -8,8 +8,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 /** A host of the config file: "hosts": { "<name>": { "ssh": "<ssh destination or alias>", "serverId": "<its Paseo
- *  serverId>", "port"?: <a fixed port on its loopback> } }. Machine facts: they live in the config file, never in the repo. */
-export interface HostConf { name: string; ssh: string; serverId: string; port?: number }
+ *  serverId>", "port"?: <a fixed port on its loopback>, "projects"?: { "<project>": "<its repo there>" } } }. Machine
+ *  facts: they live in the config file, never in the repo. */
+export interface HostConf { name: string; ssh: string; serverId: string; port?: number; projects?: Record<string, string> }
 
 const goodPort = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 65536;
 
@@ -24,8 +25,11 @@ export function hostsOf(configFile: string): HostConf[] {
     const ssh = "ssh" in v && typeof v.ssh === "string" ? v.ssh : "";
     const serverId = "serverId" in v && typeof v.serverId === "string" ? v.serverId : "";
     const port = "port" in v && goodPort(v.port) ? v.port : undefined;
+    const pr = "projects" in v && v.projects !== null && typeof v.projects === "object" ? v.projects : {};
+    const projects: Record<string, string> = {};
+    for (const [p, dir] of Object.entries(pr)) if (typeof dir === "string" && dir.startsWith("/")) projects[p] = dir;
     // a destination that starts with - would be read as an option of ssh
-    if (ssh !== "" && !ssh.startsWith("-") && serverId !== "") out.push({ name, ssh, serverId, ...(port ? { port } : {}) });
+    if (ssh !== "" && !ssh.startsWith("-") && serverId !== "") out.push({ name, ssh, serverId, ...(port ? { port } : {}), ...(Object.keys(projects).length > 0 ? { projects } : {}) });
   }
   return out;
 }

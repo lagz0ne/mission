@@ -18,7 +18,7 @@ import { type Lead, MISSION, leadTokensFile, type Tokens, tokenStore } from "./l
 
 /** The lines of the mission note that the tool itself writes and reads back (src/mission/ctx.ts worktreeOf, worktreeMade,
  *  checkoutOf): a remote lead may not write them, or it would choose the folder where this machine runs git. */
-const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:)/i;
+const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:|host:)/i;
 
 /** Why this lead may not make this call, or "". */
 export function refusal(lead: Lead, m: Msg): string {
@@ -29,7 +29,7 @@ export function refusal(lead: Lead, m: Msg): string {
   if (!t) return "";
   if ("mission" in a && (typeof a.mission !== "string" || !MISSION.test(a.mission))) return "mission: a mission is <project>/<slug>, letters, digits, . _ -";
   if (t.writes && t.name !== "send" && a.mission !== lead.mission) return `mission: a lead on host ${lead.serverId} writes only its own mission, ${lead.mission}`;
-  if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return "mission: worktree, checkout and run lines of the mission note are the tool's own";
+  if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return "mission: worktree, checkout, run and host lines of the mission note are the tool's own";
   return "";
 }
 

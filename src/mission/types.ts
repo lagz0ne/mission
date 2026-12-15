@@ -36,6 +36,12 @@ export interface Config {
 /** What the commands may do outside the process: read and write files, run a process, print. */
 /** A check's outcome. notRun: why it did not run (its host is offline): no result, neither ok nor fail. evidence: the
  *  evidence file where the check ran, when that is another host: "<host>:<path>", and its sha256 taken there. */
+/** A lead on another host: its id there, the host's serverId and its name in the config. */
+export interface FarLeadInfo { agentId: string; serverId: string; name: string }
+/** A start on another host: where (its serverId, the project's clone there), the lead's id and its MCP entry (the token in
+ *  it is never printed). */
+export interface HostLeadPlan { name: string; serverId: string; repo: string; agentId: string; mcp: LeadMcp; revoke: () => void }
+
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
@@ -74,6 +80,13 @@ export interface Host {
   /** the check of a stream of mission (<project>/<slug>): where its lead works. A lead on another host has it run there
    *  (server/remote-check.ts); else as check. None: check. */
   checkOf?(mission: string, dir: string, cmd: string, seconds: string): Promise<CheckRun>;
+  /** the lead of mission on another host, as its token says (server/host-start.ts); null: none. No host words: none. */
+  farLeadOf?(mission: string): FarLeadInfo | null;
+  /** takes back the tokens of the leads of mission on other hosts; gives how many */
+  revokeLeads?(mission: string): number;
+  /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
+   *  piece is missing. revoke takes the token back when the start fails after. */
+  hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
@@ -98,10 +111,14 @@ export interface PortSchedule { id: string; name: string | null; cadence: string
 /** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
  *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). dropped: the port set it, because the
  *  lead went to a daemon Mission does not own, which got no session (server/daemon-port.ts noSession). */
-export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, { type: "stdio"; command: string; args: string[]; env: Record<string, string> }>; dropped?: boolean }
+/** The mission tools of a lead: a server this machine starts (stdio), or, for a lead on another host, the lead MCP over
+ *  HTTP through the tunnel with its token (server/host-start.ts). */
+export type LeadMcp = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
+export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, LeadMcp>; dropped?: boolean }
 export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
 export type View = "ls" | "all";
-export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean }
+/** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
+export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }
 /** A terminal that runs a command for the human, in the workspace of the agent that asks (mission term). */
 export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
 export interface PaseoPort {
