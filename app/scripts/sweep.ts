@@ -170,9 +170,9 @@ const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatc
 
 /**
  * Calls that write, named so the drop says so: never on the allowlist. Settings' Add profile writes the daemon's config;
- * a profile's Sign in starts a login terminal on the daemon.
+ * a profile's Sign in (and a token's Make one) starts a login terminal on the daemon; Save token keeps a token.
  */
-const writes = new Set(["profiles.add", "profiles.signin"]);
+const writes = new Set(["profiles.add", "profiles.signin", "profiles.token"]);
 
 /**
  * The daemon's methods that write and the app now calls, named so the drop says so: a chat's Purpose box (updateAgent)
@@ -1714,9 +1714,28 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return plugins + " plugins that may run here; " + screens + "; no secret in clear";
   });
 
+  /**
+   * The Long-term token folds, read shut (their fields are in the page): each field must be a password field and
+   * empty. Never opened, typed in, saved or made.
+   */
+  const tokenFields = async () => {
+    const fields = await page
+      .locator("[data-token] input[name='token']")
+      .evaluateAll((all) =>
+        all.map((one) =>
+          one instanceof HTMLInputElement ? one.type + ":" + one.value.length : "?",
+        ),
+      );
+    const clear = fields.filter((one) => one !== "password:0");
+    if (clear.length) {
+      throw new Error("a token field is not an empty password field: " + clear.length);
+    }
+    return fields.length + " token folds seen shut, each field an empty password field";
+  };
+
   /** A Profiles write tried on the live link (sent, or dropped by the relay): its call's name, or "". */
   const profileWrite = () => {
-    const one = [...sent.keys(), ...dropped].join("\n").match(/profiles\.(add|signin)/);
+    const one = [...sent.keys(), ...dropped].join("\n").match(/profiles\.(add|signin|token)/);
     return one ? one[0] : "";
   };
 
@@ -1760,6 +1779,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     // the Add profile form writes the daemon's config, a Sign in starts a login: seen, never typed in or tapped
     const form = await page.getByRole("button", { name: "Add profile" }).count();
     const signIns = await page.locator("[data-profiles] button[aria-label^='Sign in to ']").count();
+    const tokens = await tokenFields();
     const wrote = profileWrite();
     if (wrote) {
       throw new Error("a write was tried: " + wrote);
@@ -1777,7 +1797,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       (form ? "; the Add profile form seen, not touched" : "; no Add profile form") +
       "; " +
       signIns +
-      " Sign in buttons seen, none tapped";
+      " Sign in buttons seen, none tapped; " +
+      tokens;
     return (
       tally(first) +
       "; read again: " +
