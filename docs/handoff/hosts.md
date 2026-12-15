@@ -6,7 +6,7 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
 ## Start here
 1. Read the mission page: docs/missions/hosts.md (agreed by the human 12-15).
 2. Run `mission road mission/hosts` and `mission ledger mission/hosts --verify`.
-3. The research is in docs/research/hosts.md; its last section is the ask (leg ask-pick). Build legs wait on it.
+3. The build and the proof are on main (below). What is left is on the road: b-retire, then end (Done when).
 
 ## Done
 - Research (docs/research/hosts.md) and the probe of routed calls (scripts/hosts-probe.ts, PASS 12-15).
@@ -27,6 +27,15 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   `hosts.<name> = {ssh, serverId, port, projects: {<project>: "<clone path there>"}}`; `mission lead-mcp` must run here.
   The note "host: <name> (...; gen N)" sends the next start there; `--host here` comes back. A lead token blocks start
   and new until retire (also when the host is offline); retire revokes first. test/tinker/remote-start.test.ts covers it.
+- proof (12-15, the human's yes): mission/hosts-proof (its page and handoff on main, 9db1ccf), started with
+  `--host` on the real ssh host from a bin built in this worktree (dist/mission; the installed bin may lag). Its lead
+  opened p1 with a failing check, made it pass there and closed it (the close result ran on that host), claimed a file
+  (`mission who` here: "lead <id7>@<host>, live"), and got a send from here and answered twice. All through the MCP
+  tools: the mission CLI is not on that host's PATH, and needs not be. The ledger is the evidence:
+  `<ledgerDir>/mission/hosts-proof.jsonl`.
+- b-retire: the proof found retire ended with a silent exit 1 when the far lead was live (dirtyOf looked here for its
+  agent record), after the token was revoked, leaving the lead there. dirtyOf now gets the ids without far.agentId; a
+  failed archive there says to archive it by hand. Both cases are in test/tinker/remote-start.test.ts.
 
 ## How
 - The probe: `bun run build`, then `bun scripts/hosts-probe.ts` (about 30s). A is started by `mission daemon`, B by
@@ -36,6 +45,9 @@ This generation runs on Mission's own daemon: it is also the trial of that daemo
   stream's check passes only once its commit is on main.
 
 ## Traps
+- A proof run needs: the clone on the host (`git clone` once), `hosts.<name>` in the mission config file with a fixed
+  port and the clone's path, and `mission lead-mcp` running here (it opens the tunnel). It runs as a background job of
+  the lead that started it: stop it when the remote lead is retired.
 - Backslashes in checks: since 28aebe5 `mission ledger --verify` runs each check as written, as close does (the human's
   yes, via mission/embed); it reaches a lead with the next install of the bin. Until then, and on the old plugin path
   (server/core, stamped), verify still doubles them: a bracket class (`'^[*][*]Pick'`) or `grep -F` works on both.
