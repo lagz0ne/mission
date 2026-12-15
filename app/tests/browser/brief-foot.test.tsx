@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
@@ -20,14 +20,17 @@ const menu = () =>
 const items = () =>
   [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
 
+/** The open question; none, an empty box (so a word is not found in the menu still shutting). */
 const sure = () =>
-  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
+  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ??
+  document.createElement("div");
+
+const asking = () => document.querySelector("[data-slot='alert-dialog-content']");
 
 /** The foot at this width: the lead's word, one menu button a finger can take, all on one line, nothing cut off. */
-const oneLine = async (element: HTMLElement, word: string, shot: string) => {
+const oneLine = async (element: HTMLElement, word: string) => {
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain(word);
   const box = foot(element);
-  await browser.screenshot({ path: `../../.shots/foot/${shot}.png`, element: box });
 
   const buttons = [...box.querySelectorAll("button")];
   expect(buttons.map((one) => one.textContent?.trim())).toEqual(["Actions"]);
@@ -57,7 +60,7 @@ const foots = async (width: number, height: number) => {
   });
 
   // no lead: the menu lists start a lead and retire; Retire asks first, and Keep runs nothing
-  await click(await oneLine(element, "No lead", `${width}-no-lead`));
+  await click(await oneLine(element, "No lead"));
   await expect.poll(items).toEqual(["Start a lead", "Retire"]);
   await click(named(menu(), "Retire"));
   await expect.poll(() => sure().textContent).toContain("Retire mission/alone?");
@@ -70,7 +73,7 @@ const foots = async (width: number, height: number) => {
   await act(() =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "busy" } }),
   );
-  const trigger = await oneLine(element, "The lead works", `${width}-lead-works`);
+  const trigger = await oneLine(element, "The lead works");
   await click(trigger);
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
@@ -93,6 +96,7 @@ const foots = async (width: number, height: number) => {
   await click(trigger);
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Stop")).toBeDefined();
   await click(named(sure(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
@@ -108,3 +112,47 @@ test("on a phone (393 px) the foot is the lead's word and one menu button; a pic
 test("on a computer, in the brief's column beside the chat, the foot is one line too, with the same menu", async () => {
   await foots(1440, 900);
 }, 30_000);
+
+test("Enter on a question just opened takes Keep, the button in focus: nothing stops", async () => {
+  await browser.viewport(1440, 900);
+  const { element, stopped, close } = await openMission("/m/mission/busy", {
+    missions: [mission("busy", [leg("build", "now")])],
+    leads: { busy: "running" },
+  });
+  await expect
+    .poll(() => foot(element).textContent, { timeout: 10_000 })
+    .toContain("The lead works");
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await click(named(menu(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
+  await expect.poll(() => document.activeElement?.textContent?.trim()).toBe("Keep");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(asking).toBeNull();
+  expect(stopped).toEqual([]);
+
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("a stop from the foot that does not go says why under its line", async () => {
+  await browser.viewport(1440, 900);
+  const { element, stopped, close } = await openMission("/m/mission/stuck", {
+    missions: [mission("stuck", [leg("build", "now")])],
+    leads: { stuck: "running" },
+  });
+  await expect
+    .poll(() => foot(element).textContent, { timeout: 10_000 })
+    .toContain("The lead works");
+  await click(named(foot(element), "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await click(named(menu(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
+  await click(named(sure(), "Stop"));
+  await expect.poll(() => foot(element).textContent).toContain("Not stopped:");
+  expect(foot(element).textContent).toContain("lead-stuck did not stop");
+  expect(stopped).toEqual([]);
+
+  await close();
+  await browser.viewport(414, 896);
+});

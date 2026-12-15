@@ -1,4 +1,5 @@
-import { useData, useRun } from "@tinkered/react";
+import { resource } from "@tinkered/core";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Archive, Check, ChevronUp, Circle, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
@@ -26,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -41,6 +43,7 @@ import {
   askStop,
   failAdmin,
   footAsked,
+  forgetFoot,
   retireAsked,
   stopAsked,
   startFromMenu,
@@ -178,6 +181,7 @@ export function StopAsk({ project, slug }: { project: string; slug: string }) {
       <StopQuestion
         project={project}
         slug={slug}
+        agent={lead}
         onYes={() => halt.run({ input: { mission: key, agent: lead } })}
       />
     </AlertDialog>
@@ -259,6 +263,9 @@ function LeadWord({ status }: { status: string }) {
   );
 }
 
+/** A held menu's separator, as Base UI's ContextMenu.Separator takes it. */
+type MenuSeparator = ComponentType<{ className: string }>;
+
 /** A held menu's item, as Base UI's ContextMenu.Item takes it. */
 type MenuItem = ComponentType<{
   className: string;
@@ -273,31 +280,51 @@ type MenuItem = ComponentType<{
  * that shut as an item runs: the foot keeps what a command said under its line; a held menu keeps why one failed at
  * the menu's foot (admin.ts).
  */
-export type Look = { kind: "foot" } | { kind: "menu"; Item: MenuItem; className: string };
+export type Look =
+  | { kind: "foot" }
+  | { kind: "menu"; Item: MenuItem; Separator: MenuSeparator; className: string };
 
 /** The class of the foot menu's items: a line of 40 px a finger can take, its icon before its words; off, faded. */
 const footItem =
   "flex h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm outline-hidden select-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
-/** One admin command: an item of the foot's menu, or of the held menu. */
+/** A command that cannot be undone (stop, retire): red, its icon too, so it does not read as Start. */
+const danger = "text-destructive [&_svg]:text-destructive!";
+
+/** One admin command: an item of the foot's menu, or of the held menu; one that cannot be undone, in red. */
 function Control(props: {
   look: Look;
+  danger?: boolean;
   disabled: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
   return props.look.kind === "menu" ? (
     <props.look.Item
-      className={props.look.className}
+      className={cn(props.look.className, props.danger && danger)}
       disabled={props.disabled}
       onClick={props.onClick}
     >
       {props.children}
     </props.look.Item>
   ) : (
-    <DropdownMenuItem className={footItem} disabled={props.disabled} onClick={props.onClick}>
+    <DropdownMenuItem
+      className={cn(footItem, props.danger && danger)}
+      variant={props.danger ? "destructive" : "default"}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </DropdownMenuItem>
+  );
+}
+
+/** The line between Start and what cannot be undone: the foot's menu's, or the held menu's. */
+function Rule({ look }: { look: Look }) {
+  return look.kind === "menu" ? (
+    <look.Separator className="-mx-1 my-1 h-px bg-border" />
+  ) : (
+    <DropdownMenuSeparator />
   );
 }
 
@@ -320,17 +347,25 @@ function Commands(props: {
   return (
     <>
       {props.lead ? (
-        <Control look={props.look} disabled={!working || props.stopping} onClick={props.onStop}>
+        <Control
+          look={props.look}
+          danger
+          disabled={!working || props.stopping}
+          onClick={props.onStop}
+        >
           <Square className="fill-current" />
           Stop
         </Control>
       ) : (
-        <Control look={props.look} disabled={props.busy} onClick={props.onStart}>
-          {props.starting ? <Spinner /> : <Play />}
-          Start a lead
-        </Control>
+        <>
+          <Control look={props.look} disabled={props.busy} onClick={props.onStart}>
+            {props.starting ? <Spinner /> : <Play />}
+            Start a lead
+          </Control>
+          <Rule look={props.look} />
+        </>
       )}
-      <Control look={props.look} disabled={props.busy} onClick={props.onRetire}>
+      <Control look={props.look} danger disabled={props.busy} onClick={props.onRetire}>
         <Archive />
         {working ? "Stop and retire" : "Retire"}
       </Control>
@@ -387,8 +422,27 @@ export function LeadControls({
   );
 }
 
-/** Stop's question: the lead's turn ends, its chat stays; Keep (in focus) or Stop. */
-function StopQuestion(props: { project: string; slug: string; onYes: () => void }) {
+/**
+ * Stop's question: the lead's turn ends, its chat stays; Keep (in focus) or Stop. A lead gone while it was open (`agent`
+ * ""): it says so, and only Keep.
+ */
+function StopQuestion(props: { project: string; slug: string; agent: string; onYes: () => void }) {
+  if (!props.agent) {
+    return (
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>No lead to stop</AlertDialogTitle>
+          <AlertDialogDescription>
+            {props.project}/{props.slug} has no lead now, so nothing stops.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    );
+  }
+
   return (
     <AlertDialogContent size="sm">
       <AlertDialogHeader>
@@ -417,6 +471,7 @@ function StopQuestion(props: { project: string; slug: string; onYes: () => void 
 function FootAsks(props: {
   project: string;
   slug: string;
+  agent: string;
   working: boolean;
   onStop: () => void;
   onRetire: () => void;
@@ -430,7 +485,12 @@ function FootAsks(props: {
         open={asked === "stop"}
         onOpenChange={(open) => (open ? undefined : ask.run({ input: { ask: "", key: "" } }))}
       >
-        <StopQuestion project={props.project} slug={props.slug} onYes={props.onStop} />
+        <StopQuestion
+          project={props.project}
+          slug={props.slug}
+          agent={props.agent}
+          onYes={props.onStop}
+        />
       </AlertDialog>
       <AlertDialog
         open={asked === "retire"}
@@ -449,14 +509,18 @@ function FootAsks(props: {
 
 /**
  * The foot's one menu button (as GitHub's and Vercel's actions menus): 40 px tall, it opens the commands over the
- * foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks).
+ * foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
+ * runs (the menu has shut by then), it spins and says it is busy, so the human does not pick again.
  */
-function FootMenu({ children }: { children: ReactNode }) {
+function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="lg" variant="plain" className="shrink-0" />}>
+      <DropdownMenuTrigger
+        aria-busy={busy || undefined}
+        render={<Button size="lg" variant="plain" className="shrink-0" />}
+      >
         Actions
-        <ChevronUp />
+        {busy ? <Spinner /> : <ChevronUp />}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="min-w-48">
         {children}
@@ -481,6 +545,29 @@ function FootSaid(props: {
 }
 
 /**
+ * The foot's hold on its question, one ref for each mission (so a draw again keeps it, and React lets it go only when
+ * the foot leaves the mission): as it goes, the mission's open question is put away (forgetFoot), so it does not open
+ * again on the way back.
+ */
+const footHold = resource({
+  label: "board.footHold",
+  depends: { forget: forgetFoot },
+  factory: ({ forget }) => {
+    const refs = new Map<string, (node: HTMLElement | null) => () => void>();
+    return {
+      of: (key: string) => {
+        const known = refs.get(key);
+        if (known) return known;
+
+        const hold = () => () => void forget.run({ input: key });
+        refs.set(key, hold);
+        return hold;
+      },
+    };
+  },
+});
+
+/**
  * The brief's foot (the human, 12-15: "the footer is very squeezed. Those buttons should be combined to one with
  * selectable options"): how the lead is, in a dot and a word, and one menu of what to do with it, on one line. Its
  * commands run here, so what they said shows under the line once the menu has shut.
@@ -499,14 +586,16 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);
   const halt = useRun(stop);
+  const hold = useResource(footHold);
 
   const working = lead?.status === "running";
   const busy = life.status === "pending" || retire.status === "pending";
   return (
     <div className="flex flex-col gap-2">
+      <span hidden ref={hold.of(key)} />
       <div data-admin-lead className="flex min-w-0 items-center gap-3">
         <LeadWord status={lead?.status ?? ""} />
-        <FootMenu>
+        <FootMenu busy={busy || halt.status === "pending"}>
           <Commands
             look={{ kind: "foot" }}
             lead={lead}
@@ -524,6 +613,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       <FootAsks
         project={project}
         slug={slug}
+        agent={lead?.id ?? ""}
         working={working}
         onStop={() => halt.run({ input: { agent: lead?.id ?? "" } })}
         onRetire={() => retire.run({ input: { project, slug } })}

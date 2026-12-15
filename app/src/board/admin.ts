@@ -57,6 +57,22 @@ export const askFoot = operation({
   },
 });
 
+/**
+ * Puts away the foot's question of a mission (`<project>/<slug>`) as its foot goes (to another mission, or none), so
+ * it does not open again on the way back; another mission's question stays. Whether one was put away.
+ */
+export const forgetFoot = operation({
+  label: "board.forgetFoot",
+  input: z.string(),
+  depends: { asked: footAsked.controller },
+  run: ({ asked }, { input }) => {
+    if (asked.get().key !== input) return false;
+
+    asked.set({ ask: "", key: "" });
+    return true;
+  },
+});
+
 /** What the last admin command from a held menu said when it failed, `<project>/<slug>: <why>`; "" for none. */
 export const adminFailed = data<string>({ label: "board.adminFailed", initial: "" });
 

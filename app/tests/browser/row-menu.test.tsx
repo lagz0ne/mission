@@ -38,8 +38,12 @@ const items = (menu: HTMLElement) =>
 /** No menu is open (one shutting may still be on its way out). */
 const shut = () => document.querySelector("[role='menu']:not([data-closed])") === null;
 
+/** The open question; none, an empty box (so a word is not found in the menu still shutting). */
 const sure = () =>
-  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
+  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ??
+  document.createElement("div");
+
+const asking = () => document.querySelector("[data-slot='alert-dialog-content']");
 
 test("a mission's held menu has its admin: a lead's stop and retire; with none, start a lead and retire", async () => {
   const { element, asked, stopped, close } = await openMission("/m/mission/busy", {
@@ -75,6 +79,7 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   // a yes stops the turn
   const yes = await hold(element, "busy");
   await click(named(yes(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Stop")).toBeDefined();
   await click(named(sure(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
@@ -91,6 +96,7 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   const alone = await hold(element, "alone");
   await expect.poll(() => items(alone()).slice(-2)).toEqual(["Start a lead", "Retire"]);
   await click(named(alone(), "Retire"));
+  await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Retire")).toBeDefined();
   // the menu has shut; the question stands on its own
   await expect.poll(shut).toBe(true);

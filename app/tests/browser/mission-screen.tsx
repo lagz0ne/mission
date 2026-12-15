@@ -25,7 +25,7 @@ import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // A mission's screen on a stand-in server, for the tests of the brief, its foot, the ask bar and a row's menu: the
 // missions and the leads given, the board's calls kept as they were asked (`<command> <project>/<slug>`), a stop
-// kept as the lead it stopped; a command on mission/stuck fails. Only the daemon and the command line are fake.
+// kept as the lead it stopped; a command on mission/stuck fails, and so does a stop of its lead. Only the daemon and the command line are fake.
 
 /** A leg, at a made-up time. */
 export const leg = (
@@ -115,6 +115,7 @@ export async function openMission(
     {
       call: async (method, args) => {
         if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
+        if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
         stopped.push(String(args[0]));
         return true;
       },

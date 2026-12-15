@@ -155,7 +155,12 @@ export function RowMenu({
               <LeadControls
                 project={project}
                 slug={slug}
-                look={{ kind: "menu", Item: ContextMenu.Item, className: item }}
+                look={{
+                  kind: "menu",
+                  Item: ContextMenu.Item,
+                  Separator: ContextMenu.Separator,
+                  className: item,
+                }}
               />
             </ContextMenu.Popup>
           </ContextMenu.Positioner>

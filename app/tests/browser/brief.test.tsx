@@ -16,8 +16,12 @@ const foot = (element: HTMLElement) =>
 const words = (within: Element) =>
   [...within.querySelectorAll("button")].map((one) => one.textContent?.trim());
 
+/** The open question; none, an empty box (so a word is not found in the menu still shutting). */
 const sure = () =>
-  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ?? document.body;
+  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ??
+  document.createElement("div");
+
+const asking = () => document.querySelector("[data-slot='alert-dialog-content']");
 
 /** The foot's open menu (one shutting may still be on its way out), and its items' words. */
 const menu = () =>
@@ -78,6 +82,7 @@ test("no lead: the foot is one line, its menu start a lead or retire; no sheet o
   await pick(element, "Start a lead");
   await expect.poll(() => asked).toContain("start mission/alone");
   await pick(element, "Retire");
+  await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Retire")).toBeDefined();
   await click(named(sure(), "Retire"));
   await expect.poll(() => asked).toContain("retire mission/alone");
@@ -98,6 +103,7 @@ test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a run
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
+  await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Stop")).toBeDefined();
   await click(named(sure(), "Stop"));
   await expect.poll(() => stopped).toEqual(["lead-busy"]);
