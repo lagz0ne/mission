@@ -139,6 +139,9 @@ export default defineConfig({
           setupFiles: ["tests/browser/exits.setup.ts"],
           // the exits' write after a file is a call to the test server: on a loaded box it waits its turn (12-15)
           hookTimeout: 120_000,
+          // a test's first lazy chunk is transformed on demand: under a full check on a shared box that alone passed 15 s
+          // (slash, stream-shift, 12-15; 1 s and 13 s alone)
+          testTimeout: 45_000,
           browser: {
             enabled: true,
             headless: true,
