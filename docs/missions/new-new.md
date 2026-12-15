@@ -7,7 +7,8 @@ Asked by the human, 2026-12-15: "instead of the mission count onto the project, 
 project should instead have a + button, and that one will trigger the new mission for the corresponding project ...
 mission can be long run (just like bugee, or app, or throughput, or zero-issues) - and mission can be onto main or
 onto worktree, by default wt."
-The human has not yet agreed to this page.
+Agreed by the human, 2026-12-15, with one more thing: "there should also be an indicator onto the sidebar, onto
+menu detail and onto the header, don't make those go crazy, very subtle needed and that's it".
 
 ## What is there today (checked 2026-12-15)
 - Each project head in the menu shows its mission count (`app/src/chats/menu-groups.tsx:189`). The only way in is
@@ -49,8 +50,13 @@ The human has not yet agreed to this page.
    - `--long`: the lead's first words ask for a page with "Each round" (where work comes from, what one round
      does, how it reports) in place of "Done when"; its road ends in "◎ rounds" not "◎ end", and its bar counts the
      current round's legs.
-4. App: a long run shows its tag (`long`) on its menu row, and its progress line shows the round, not legs of all
-   time. A main mission shows `main`.
+4. App: a quiet mark in three places, only where a mission differs from the default (until done, worktree): a
+   long run gets a small ↻, a main mission a small branch mark, both muted, icon size, with a tip that says it.
+   - Sidebar: on the mission's row, after its name (`app/src/board/mission-row.tsx`).
+   - Menu detail: the brief's "Where it works" row says Worktree or Main, and a Runs row says Until done or Long
+     run (`app/src/chats/brief-more.tsx`).
+   - Header: beside the mission's name (`app/src/chats/mission-chat.tsx:756`).
+   - A long run's progress line shows the current round, not legs of all time. No colour, no badge, no motion.
 5. Tests: the command line (golden test of each flag and of an old ledger, both homes), the dialog and the +
    (browser tests), `tinker check: OK`, style, all through offload. A cross-review of each diff. Shipped and live.
 
