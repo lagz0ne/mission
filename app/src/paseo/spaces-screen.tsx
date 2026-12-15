@@ -68,10 +68,12 @@ export function WorkspacesScreen() {
               {list
                 .filter((one) => one.project === project)
                 .map((one) => (
+                  // drawn only near the view; until then it holds its content's height (a name and a line of facts,
+                  // 2.25rem), not the row's: its padding comes on top
                   <li
                     key={one.id}
                     data-space={one.id}
-                    className="flex items-center gap-3 px-6 py-2.5 [contain-intrinsic-size:auto_3.5rem] [content-visibility:auto] max-sm:px-4"
+                    className="flex items-center gap-3 px-6 py-2.5 [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto] max-sm:px-4"
                   >
                     <span
                       aria-label={one.status}

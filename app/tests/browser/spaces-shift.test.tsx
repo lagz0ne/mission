@@ -115,8 +115,10 @@ test("the workspaces list draws in place: no layout shift as its rows draw, and 
 
   // a row in view, drawn, and the last, far below the view: one height
   const rows = [...host.querySelectorAll("li[data-space]")];
-  const height = (one: Element | undefined) => Math.round(one?.getBoundingClientRect().height ?? -1);
-  const drawn = height(rows[0]);
+  // (each a section's last: the others have a line under them)
+  const height = (one: Element | undefined) =>
+    Math.round(one?.getBoundingClientRect().height ?? -1);
+  const drawn = height(rows[5]);
   const below = height(rows.at(-1));
   watch.disconnect();
 
