@@ -22,6 +22,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
+import { Palette } from "@/shell/palette";
 import { Rail } from "@/shell/rail";
 import { menuKey } from "@/shell/state";
 
@@ -160,6 +161,7 @@ test("in the chat's box, Ctrl+B still shows and folds the missions; c and ? are 
             <Outlet />
           </main>
         </div>
+        <Palette />
       </Desk>
     ),
   });
@@ -268,6 +270,36 @@ test("in the chat's box, Ctrl+B still shows and folds the missions; c and ? are 
   expect(
     [...document.querySelectorAll("[role='dialog']")].filter((one) => one.checkVisibility()),
   ).toEqual([]);
+
+  // Ctrl+K from the box opens the palette; from the palette's own field it shuts it
+  const search = () =>
+    document.querySelector<HTMLInputElement>("input[placeholder='Go to, or do']");
+  field.focus();
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await expect.poll(() => search() !== null).toBe(true);
+  search()?.focus();
+  expect(document.activeElement).toBe(search());
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await expect.poll(search).toBeNull();
+
+  // a held Ctrl+K runs once: its repeats are held off, and open nothing
+  const again = new KeyboardEvent("keydown", {
+    key: "k",
+    ctrlKey: true,
+    repeat: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => void document.body.dispatchEvent(again));
+  expect(again.defaultPrevented).toBe(true);
+  expect(search()).toBeNull();
+
+  // off a Mac, Ctrl+K in a terminal is the shell's kill-line: no palette
+  element.append(term);
+  keyboard.focus();
+  await userEvent.keyboard("{Control>}k{/Control}");
+  expect(search()).toBeNull();
+  term.remove();
 
   page.unmount();
   element.remove();

@@ -63,6 +63,7 @@ export const keys = resource({
       ["ArrowDown", "↓"],
       ["Escape", "Esc"],
     ]);
+    const inTerminal: readonly KeyName[] = mac ? ["palette"] : [];
     const is = (event: KeyboardEvent, name: KeyName): boolean => {
       const parts: readonly string[] = keymap[name].keys;
       const key = parts.at(-1) ?? "";
@@ -83,15 +84,20 @@ export const keys = resource({
       caps: (name: KeyName): string[] => keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
       is,
       /**
-       * Which of `among` a key press is, if any: none in an IME's composition or in a terminal (xterm keeps every
-       * key); in a text field, only the keys that type nothing and lose nothing (whileTyping).
+       * Which of `among` a key press is, if any: none in an IME's composition; in a terminal (xterm keeps the
+       * shell's keys) only ⌘K on a Mac, no shell key there (Ctrl+K elsewhere is the shell's kill-line); in a text
+       * field, only the keys that type nothing and lose nothing (whileTyping).
        */
       pressed: (event: KeyboardEvent, among: readonly KeyName[]): KeyName | undefined => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (event.isComposing || target?.closest(".xterm")) return undefined;
+        if (event.isComposing) return undefined;
 
-        const typing = target?.closest("input, textarea, select, [contenteditable='true']");
-        return among.find((one) => (!typing || whileTyping.includes(one)) && is(event, one));
+        const target = event.target instanceof Element ? event.target : null;
+        const allowed = target?.closest(".xterm")
+          ? inTerminal
+          : target?.closest("input, textarea, select, [contenteditable='true']")
+            ? whileTyping
+            : among;
+        return among.find((one) => allowed.includes(one) && is(event, one));
       },
     };
   },
