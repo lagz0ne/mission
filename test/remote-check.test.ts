@@ -54,6 +54,17 @@ test("a check runs in the lead's cwd on its host: its output and exit code, and 
   expect(bad).toEqual({ rc: 3, out: "nope" });
 });
 
+test("the check finds the mission command first on its PATH, for its lead, reading only; home not reached is not run", async () => {
+  const P = fakeHost(tmp());
+  const env = await runRemoteCheck(P, { agentId: "lead-on-b", cmd: 'echo "$MISSION_LEAD_ID $MISSION_IN_CHECK"; case "$PATH" in "$HOME/.local/share/mission/bin:"*) echo first;; esac', seconds: "10", host: "hostb" });
+  expect(env).toEqual({ rc: 0, out: "lead-on-b 1\nfirst" });
+  // the shim writes the mark file when home did not answer: whatever the check's code, no result
+  for (const tail of ["exit 1", "exit 0"]) {
+    const r = await runRemoteCheck(P, { agentId: "lead-on-b", cmd: `echo "home not reached (ECONNREFUSED)" > "$MISSION_NOT_RUN"; echo some output; ${tail}`, seconds: "10", host: "hostb" });
+    expect(r).toEqual({ rc: 127, out: "some output", notRun: "host hostb: the check's mission command did not reach home (home not reached (ECONNREFUSED)), not run" });
+  }
+});
+
 test("a line that looks like the exit mark of another run does not pass for it", async () => {
   const P = fakeHost(tmp());
   const r = await runRemoteCheck(P, { agentId: "lead-on-b", cmd: "echo mission-check-00000000-exit 0; exit 1", seconds: "10", host: "hostb" });

@@ -6,20 +6,25 @@
 // Trust: commands from a ledger here then run on that host, as that lead's checks. This machine can already start agents
 // there through Paseo's host link (Settings > Hosts), so this adds no trust that was not there.
 import type { CheckRun, Host, PaseoPort } from "../src/mission/types.ts";
+import { SHIM_BIN } from "./lead-shim.ts";
 
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g;
 
-/** The shell of the terminal: $1 the check, $2 its seconds, $3 the mark. As the home runs a check (cmds/host.ts check):
- *  timeout, both streams, no stdin; rc 124 = timeout. The shell stays (30 s at most) until the caller ends it, so the
- *  last line is read before the terminal goes. */
+/** The shell of the terminal: $1 the check, $2 its seconds, $3 the mark, $4 the lead's id. As the home runs a check
+ *  (cmds/host.ts check): timeout, both streams, no stdin; rc 124 = timeout. The check finds the mission command of this
+ *  host first on its PATH (server/lead-shim.ts), for this lead (MISSION_LEAD_ID), reading only (MISSION_IN_CHECK); when
+ *  that command could not reach home, it says so in the file MISSION_NOT_RUN, and the check did not run: no result.
+ *  The shell stays (30 s at most) until the caller ends it, so the last line is read before the terminal goes. */
 export const REMOTE_SCRIPT = [
   'o=$(mktemp) || exit 1',
-  "trap 'rm -f \"$o\"' EXIT",
-  'timeout "$2" bash -c "$1" >"$o" 2>&1 </dev/null; rc=$?',
+  'n=$(mktemp) || exit 1',
+  "trap 'rm -f \"$o\" \"$n\"' EXIT",
+  `PATH="${SHIM_BIN}:$PATH" MISSION_LEAD_ID="$4" MISSION_IN_CHECK=1 MISSION_NOT_RUN="$n" timeout "$2" bash -c "$1" >"$o" 2>&1 </dev/null; rc=$?`,
   "while IFS= read -r l || [ -n \"$l\" ]; do printf '%s %s\\n' \"$3\" \"$l\"; done <\"$o\"",
   "ev=$(grep -a '^evidence: .' \"$o\" | tail -n 1 | cut -c11-)",
   'case "$ev" in "~"*) ev="$HOME${ev#"~"}";; /*) ;; ?*) ev="$PWD/$ev";; esac',
   "if [ -n \"$ev\" ]; then printf '%s-path %s\\n' \"$3\" \"$ev\"; printf '%s-sha %s\\n' \"$3\" \"$(sha256sum -- \"$ev\" 2>/dev/null | cut -d' ' -f1)\"; fi",
+  "if [ -s \"$n\" ]; then printf '%s-notrun %s\\n' \"$3\" \"$(head -c 300 \"$n\" | tr '\\n' ' ')\"; fi",
   "printf '%s-exit %s\\n' \"$3\" \"$rc\"",
   "sleep 30",
 ].join("\n");
@@ -36,7 +41,7 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
   if (!lead?.workspaceId || !lead.cwd) return { rc: 127, out: "", notRun: `the lead ${a.agentId.slice(0, 7)} is not on host ${a.host}, not run` };
   const mark = `mission-check-${crypto.randomUUID().slice(0, 8)}`;
   const secs = Number(a.seconds) > 0 ? Number(a.seconds) : 90;
-  const id = await openTerminal.call(P, { cwd: lead.cwd, workspaceId: lead.workspaceId, name: `check: ${a.cmd}`.slice(0, 60), command: "bash", args: ["-c", REMOTE_SCRIPT, "mission", a.cmd, String(secs), mark] });
+  const id = await openTerminal.call(P, { cwd: lead.cwd, workspaceId: lead.workspaceId, name: `check: ${a.cmd}`.slice(0, 60), command: "bash", args: ["-c", REMOTE_SCRIPT, "mission", a.cmd, String(secs), mark, a.agentId] });
   // the whole line: a code cut between two pieces is not read short
   const exit = new RegExp(`(?:^|\\n)${mark}-exit \\d+\\n`);
   const late = AbortSignal.timeout((secs + 60) * 1000), seen = new AbortController();
@@ -50,15 +55,18 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
     }, AbortSignal.any([late, seen.signal]));
   } finally { await killTerminal.call(P, id).catch(() => undefined); }
   const out: string[] = [];
-  let rc: number | null = null, sha: string | null = null, path = "";
+  let rc: number | null = null, sha: string | null = null, path = "", home = "";
   for (const l of screen.replace(ESCAPES, "").replace(/\r/g, "").split("\n")) {
     if (l.startsWith(`${mark} `)) out.push(l.slice(mark.length + 1));
     else if (l.startsWith(`${mark}-path `)) path = l.slice(mark.length + 6);
     else if (l.startsWith(`${mark}-sha `)) sha = l.slice(mark.length + 5).trim();
     else if (l.startsWith(`${mark}-exit `)) rc = Number(l.slice(mark.length + 6));
+    else if (l.startsWith(`${mark}-notrun `)) home = l.slice(mark.length + 8).trim();
   }
   const text = out.join("\n").replace(/\n+$/, "");
   const evidence = path !== "" ? { evidence: { path: `${a.host}:${path}`, sha256: sha !== null && sha !== "" ? sha : null } } : {};
+  // the check asked home and got no answer: what it read is not known, so no result
+  if (rc !== null && home !== "") return { rc: 127, out: text, notRun: `host ${a.host}: the check's mission command did not reach home (${home}), not run` };
   if (rc !== null) return { rc, out: text, ...evidence };
   if (late.aborted) return { rc: 124, out: text || `no exit code from the terminal on host ${a.host} within ${secs + 60} s` };
   return { rc: 127, out: text, notRun: `host ${a.host}: the terminal ended before the check did${ended && ended !== "stopped" ? ` (${ended})` : ""}, not run` };
