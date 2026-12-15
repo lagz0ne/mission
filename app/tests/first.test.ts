@@ -6,6 +6,7 @@ import { createScope, transport } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
+import { order } from "@/board/order";
 import { firstData, firstPage } from "@/first.server";
 import { gate } from "@/gate.server";
 import type { Link } from "@/paseo/bridge.server";
@@ -114,6 +115,23 @@ test("a chat's page carries the agents, the workspaces, the reach and the chat's
     reach: "on",
     chat: { agent: "a1", page: { entries: [{ seqStart: 10 }] } },
   });
+  // no order kept yet: none, so the tab reads it from the socket and not as an empty one
+  expect(first).not.toHaveProperty("order");
+  await scope.close();
+});
+
+test("the page carries the menu's order the server keeps, so the menu draws its rows in their places", async () => {
+  const scope = await server(async () => page);
+  const kept = {
+    projects: ["beta", "alpha"],
+    missions: { alpha: ["a2", "a1"], beta: ["</script>"] },
+  };
+  scope.controller(order).set(kept);
+
+  const { html, first } = await read(await scope.run(firstPage, { input: {}, tags: asked() }));
+
+  expect(html).not.toContain('["</script>"]');
+  expect(first.order).toEqual(kept);
   await scope.close();
 });
 
@@ -128,7 +146,9 @@ test("a chat's text with $' and $` in it goes in as it is, not as the page aroun
   );
   const scope = await server(async () => said);
 
-  const { first } = await read(await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() }));
+  const { first } = await read(
+    await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() }),
+  );
 
   expect(first).toMatchObject({ chat: { agent: "a1", page: { entries: [{ item: { text } }] } } });
   await scope.close();

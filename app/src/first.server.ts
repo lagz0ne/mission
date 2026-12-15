@@ -2,13 +2,15 @@ import { capsule, operation, tag, transport } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { missions } from "@/board/contract";
+import { order } from "@/board/order";
 import { signedIn } from "@/gate.server";
 import { timelineOf } from "@/paseo/bridge.server";
 import { agents, daemonReach, firstItems, workspaces } from "@/paseo/contract";
 
 /**
- * Each screen's first data goes in its HTML (Done when 10): the missions, the agents, the workspaces (a brief draws its
- * workspace over its road at once) and whether Paseo is in reach, plus a chat's newest items. The page draws before its
+ * Each screen's first data goes in its HTML (Done when 10): the missions, the menu's order (its rows draw in their
+ * places), the agents, the workspaces (a brief draws its workspace over its road at once) and whether Paseo is in reach,
+ * plus a chat's newest items. The page draws before its
  * socket opens; the socket brings only the changes (Tinker's remoteData `initial`, Remix's loader data in the document). The built page is read once at start.
  */
 const shell = tag<string>({ label: "first.shell" });
@@ -20,6 +22,7 @@ export const firstPage = operation({
   depends: {
     shell,
     missions: missions.where({}),
+    order,
     agents: agents.where({}),
     spaces: workspaces.where({}),
     reach: daemonReach,
@@ -28,7 +31,7 @@ export const firstPage = operation({
     signedIn,
   },
   run: async (
-    { shell, missions, agents, spaces, reach, timeline, request, signedIn },
+    { shell, missions, order, agents, spaces, reach, timeline, request, signedIn },
     { input },
   ) => {
     // No session: the sign-in page first (src/gate.server.ts).
@@ -43,8 +46,12 @@ export const firstPage = operation({
     // the workspaces when Paseo is in reach: out of reach the mirror has none, and an empty list would read as ready
     // with none, so the tab reads them from the socket instead
     const spacesIn = () => (reach === "on" ? { workspaces: spaces.get() } : {});
+    // the menu's order once the server keeps one: an empty one would draw the rows newest first, then move them when
+    // the kept one came, so the tab reads it from the socket instead
+    const orderIn = () => (order.projects.length > 0 ? { order } : {});
     const first = {
       missions: missions.get(),
+      ...orderIn(),
       agents: agents.get(),
       ...spacesIn(),
       reach,

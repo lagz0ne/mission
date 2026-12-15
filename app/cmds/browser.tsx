@@ -61,8 +61,10 @@ const app = createScope({
         : {},
     }),
     board.api({ remote: ws.client }),
-    // The missions menu's order, live from the server, which keeps it; a move sets it there (src/board/order.ts).
-    menus.live({ read: ws.client }),
+    // The missions menu's order, live from the server, which keeps it; a move sets it there (src/board/order.ts). From
+    // the first data too, so the menu draws its rows in their places before the socket opens, also from the worker's
+    // shell offline: else they drew newest first and moved when the order came in (the sweep, run 28: 0.018).
+    menus.live({ read: ws.client, initial: first.order ? { order: first.order } : {} }),
     menus.api({ remote: ws.client }),
     // The frame: the project shown, the theme and the last chat.
     shell({ store: localStorage }),

@@ -171,7 +171,8 @@ const open = async (first: boolean) => {
         initial: first ? { agents: [{ read: "where", part: {}, members: [] }], reach: "on" } : {},
       }),
       bridge.api({ remote: memory.client }),
-      menus.live({ read: memory.client }),
+      // the order in the first data too, as the app's tab (cmds/browser.tsx)
+      menus.live({ read: memory.client, initial: first ? { order: kept } : {} }),
       menus.api({ remote: memory.client }),
       shell({ store: localStorage }),
       backend,
@@ -242,7 +243,9 @@ const rowsOf = (host: HTMLElement) =>
  * of its nodes. `stop` gives what it saw.
  */
 const watchMenu = (host: HTMLElement) => {
-  const orders: string[] = [rowsOf(host).join(" ")];
+  // each row once: a row's line drawn again fades its old one out where it was (menu-groups.tsx, auto-animate)
+  const placesOf = () => [...new Set(rowsOf(host))].join(" ");
+  const orders: string[] = [placesOf()];
   const gone: string[] = [];
   const shifts: { value: number; nodes: string[] }[] = [];
   const menu = host.querySelector("[aria-label='Missions menu']") ?? host;
@@ -278,7 +281,7 @@ const watchMenu = (host: HTMLElement) => {
   const live = { on: true };
   const look = () => {
     if (!live.on) return;
-    const now = rowsOf(host).join(" ");
+    const now = placesOf();
     if (orders.at(-1) !== now) orders.push(now);
     requestAnimationFrame(look);
   };
@@ -317,11 +320,12 @@ test("reloaded offline, the desktop menu draws its rows in the kept order, and t
   await frames();
   const seen = stop();
 
+  // each row's line is drawn again in its place as its mission's part turns ready (seen.gone): no row moves or leaves
+  // the order, and nothing shifts
   console.info("menu-back offline-reload", JSON.stringify({ offline, ...seen }));
-  expect({ offline, orders: seen.orders.length, gone: seen.gone, shift: seen.total }).toEqual({
+  expect({ offline, orders: seen.orders, shift: seen.total }).toEqual({
     offline: keptRows,
-    orders: 1,
-    gone: [],
+    orders: [keptRows.join(" ")],
     shift: 0,
   });
   await tab.close();
