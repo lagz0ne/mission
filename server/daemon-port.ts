@@ -35,6 +35,12 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
   const c: any = createHostClient(where, { clientId: "mission", clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
   try { await c.connect(); } catch (err) { await c.close().catch(() => {}); throw new Error(`cannot reach the Paseo daemon at ${where}: ${(err as Error).message}`); }
+  // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
+  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+}
+
+/** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
+export function portOn(c: any): PaseoPort {
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
     const all: any[] = []; let cursor: string | undefined;
@@ -118,8 +124,23 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
     }),
     killTerminal: (id) => as("Failed to kill terminal", async () => { await c.killTerminal(id); }),
   };
-  // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
-  return { port, close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return port;
+}
+
+/** The port of a host through the daemon of origin (a client of Mission's daemon): a whole DaemonClient over the host's
+ *  route, as Paseo's hosts.client opens one (@getpaseo/client dist/hosts/index.js client), so every call of portOn works
+ *  there, schedules too. These two imports are the package's internal paths: check them at a Paseo update. */
+export async function hostPort(origin: any, serverId: string): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+  const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
+  const scopeId = `mission-${crypto.randomUUID()}`;
+  let routeId: string;
+  try { routeId = await origin.openHostRoute(serverId, scopeId); }
+  catch (err) { throw new Error(`cannot reach host ${serverId}: ${(err as Error).message}`); }
+  const codecs = origin.getFrameCodecs?.() ?? [];
+  const c: any = new DaemonClient({ url: "ws://routed-host/ws", clientId: scopeId, ...(codecs.length > 0 ? { frameCodecs: codecs } : {}), transportFactory: createHostChannelTransport(origin, serverId, scopeId, routeId), reconnect: { enabled: false } } as any);
+  try { await c.connect(); }
+  catch (err) { await c.close().catch(() => {}); origin.closeHostRoute?.(routeId); throw new Error(`cannot reach host ${serverId}: ${(err as Error).message}`); }
+  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };
