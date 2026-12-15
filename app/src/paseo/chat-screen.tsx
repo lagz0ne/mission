@@ -585,7 +585,7 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1.25rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
+          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           <Plain line={view.line} />
         </div>
@@ -615,7 +615,7 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
   return (
     <details
       data-steps
-      className="group [contain-intrinsic-size:auto_1.25rem] [content-visibility:auto]"
+      className="group [contain-intrinsic-size:auto_1rem] [content-visibility:auto]"
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
