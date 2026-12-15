@@ -4,7 +4,7 @@ import {
   lazyRouteComponent,
   Outlet,
 } from "@tanstack/react-router";
-import type { Scope } from "@tinkered/core";
+import { isError, type Scope } from "@tinkered/core";
 import { lazy } from "react";
 
 import { baseVersion } from "~/components/health";
@@ -100,11 +100,20 @@ const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
   // Shown (entered, or another mission on the same route), not when its loader runs: a link pointed at preloads it,
-  // and the click shows that match without running the loader again (shell.showMission).
+  // and the click shows that match without running the loader again (shell.showMission). A scope that closed before
+  // the router's commit landed (a test's end) refuses the call (Disposed): no fault; any other failure stays loud.
   onEnter: ({ context, params, pathname }) =>
-    void context.scope.run(shell.showMission, { input: { ...params, path: pathname } }),
+    void Promise.resolve({ ...params, path: pathname })
+      .then((input) => context.scope.run(shell.showMission, { input }))
+      .catch((error: unknown) => {
+        if (!isError(error, "Disposed")) throw error;
+      }),
   onStay: ({ context, params, pathname }) =>
-    void context.scope.run(shell.showMission, { input: { ...params, path: pathname } }),
+    void Promise.resolve({ ...params, path: pathname })
+      .then((input) => context.scope.run(shell.showMission, { input }))
+      .catch((error: unknown) => {
+        if (!isError(error, "Disposed")) throw error;
+      }),
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
