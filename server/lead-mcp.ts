@@ -123,6 +123,24 @@ const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const MAX_BODY = 1 << 20;
 const MAX_BATCH = 16;
 
+/** mission lead-mcp: serve on loopback until a signal; says the port it took. The exit code. */
+export async function runLeadMcp(ledgerDir: string, port: number, say: (line: string) => void): Promise<number> {
+  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(ledgerDir)), port });
+  say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
+  await new Promise<void>((done) => { for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => done()); });
+  await s.close();
+  return 0;
+}
+
+/** The lead on another host that the environment names (MISSION_LEAD, MISSION_LEAD_HOST, PASEO_AGENT_ID), when the
+ *  tokens file has that lead; else none: the two words name no mission by themselves. */
+export function remoteCaller(ledgerDir: string, env: Record<string, string | undefined>): { mission: string; host: string; name: string } | undefined {
+  const mission = env.MISSION_LEAD ?? "", host = env.MISSION_LEAD_HOST ?? "", id = env.PASEO_AGENT_ID ?? "";
+  if (mission === "" || host === "" || id === "") return undefined;
+  const l = tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission && x.serverId === host && x.agentId === id);
+  return l ? { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8) } : undefined;
+}
+
 /** Serves until close. */
 export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   // the runner runs this program again with the lead's words: it must be the mission program, not a host of this module

@@ -134,12 +134,8 @@ if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
 // mission lead-mcp: the mission tools over HTTP for leads on other hosts (server/lead-mcp.ts), on this machine's loopback,
 // until a signal; port: a fixed one, else any free one (the line it prints names it)
 if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
-  const { leadTokensFile, serveLeadMcp, tokenStore } = await import("../server/lead-mcp.ts");
-  const s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(cfg.ledgerDir)), port: Number(process.argv[3] ?? 0) || 0 });
-  process.stdout.write(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
-  await new Promise<void>((done) => { for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => done()); });
-  await s.close();
-  process.exit(0);
+  const { runLeadMcp } = await import("../server/lead-mcp.ts");
+  process.exit(await runLeadMcp(cfg.ledgerDir, Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout)));
 }
 
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
@@ -180,12 +176,7 @@ else {
   try {
     // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
     // file has that lead, so two words in the environment name no mission by themselves
-    let remote: { mission: string; host: string; name: string } | undefined;
-    if (env.MISSION_LEAD && env.MISSION_LEAD_HOST && env.PASEO_AGENT_ID) {
-      const { leadTokensFile, tokenStore } = await import("../server/lead-mcp.ts");
-      const l = tokenStore(leadTokensFile(cfg.ledgerDir)).has((x) => x.mission === env.MISSION_LEAD && x.serverId === env.MISSION_LEAD_HOST && x.agentId === env.PASEO_AGENT_ID);
-      if (l) remote = { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8) };
-    }
+    const remote = env.MISSION_LEAD && env.MISSION_LEAD_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
     code = await live.run(app.main, { input: { argv, agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}) } });
   } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.
