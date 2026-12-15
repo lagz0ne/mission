@@ -89,6 +89,23 @@ test("a chat's page carries the agents, the reach and the chat's newest items, i
   await scope.close();
 });
 
+test("a chat's text with $' and $` in it goes in as it is, not as the page around it", async () => {
+  // String.replace expands $' and $` in a string it is given: the page after or before </body> (live 1353).
+  const text = "grep -c '^X=https://a.test$' /etc/f; echo $` $& $$";
+  const said = JSON.parse(
+    JSON.stringify({
+      entries: [{ seqStart: 11, timestamp: "t11", item: { type: "user_message", text } }],
+      endCursor: { epoch: "e1", seq: 11 },
+    }),
+  );
+  const scope = await server(async () => said);
+
+  const { first } = await read(await scope.run(firstPage, { input: { agent: "a1" }, tags: asked() }));
+
+  expect(first).toMatchObject({ chat: { agent: "a1", page: { entries: [{ item: { text } }] } } });
+  await scope.close();
+});
+
 test("a page with no chat, or a chat the daemon cannot read, carries no chat", async () => {
   const scope = await server(() => Promise.reject(new Error("no timeline")));
 
