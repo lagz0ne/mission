@@ -131,6 +131,17 @@ test("a workspace made after the server started reads at once", async () => {
   await close();
 });
 
+test("folders not known in a loop, or at once, read the daemon's list once, not once each", async () => {
+  const { asked, read, call, close } = await server();
+
+  await Promise.all([read("/gone", "a"), read("/gone", "b"), call("listDirectory", ["/gone", "."])]);
+  for (const path of ["c", "d", "e"]) expect(await read("/gone", path)).toEqual(notKnown);
+  expect(asked.filter((one) => one.startsWith("fetchWorkspaces ")).length).toBeLessThanOrEqual(2);
+  expect(asked.filter((one) => !one.startsWith("fetchWorkspaces "))).toEqual([]);
+
+  await close();
+});
+
 test("a host's folder is the host's workspace's; this daemon's folder is not one of the host's", async () => {
   const { asked, read, call, close } = await server();
 

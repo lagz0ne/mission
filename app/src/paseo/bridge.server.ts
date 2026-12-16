@@ -1111,6 +1111,16 @@ export const spaceDirs = resource({
   factory: () => new Map<string, readonly string[]>(),
 });
 
+/** How long a read of a daemon's folders stands for the next folder not known (Fable's review: a tab that asks for a
+ *  gone folder in a loop dials the daemon each time). This daemon's mirror hears a new workspace live meanwhile. */
+const readGap = 2000;
+
+/** The last read of each daemon's folders a folder not known made, by its host: calls meanwhile share it. */
+export const dirReads = resource({
+  label: "paseo.server.dirs.reads",
+  factory: () => new Map<string, { read: Promise<readonly string[]>; ended: number | null }>(),
+});
+
 /** This daemon's workspaces' folders, every page of them; a page not read ends the list. */
 export const spacesReadOf = operation({
   label: "paseo.server.dirs.read",
@@ -1137,22 +1147,60 @@ export const spacesReadOf = operation({
 });
 
 /**
+ * A daemon's workspaces' folders read again for a folder not known (by its host, or this daemon's for none): one read at
+ * a time for each daemon, and none again within readGap of the last, as a call meanwhile shares it. A read that failed
+ * (or a host no one has) keeps the last list and adds no key.
+ */
+export const dirsReadOf = operation({
+  label: "paseo.server.dirs.again",
+  depends: { link, spacesReadOf, spaceDirs, dirReads },
+  run: async (
+    { link, spacesReadOf, spaceDirs, dirReads },
+    { input: { server } }: { input: { server?: string } },
+  ): Promise<readonly string[]> => {
+    const key = server ?? "";
+    const last = dirReads.get(key);
+    if (last && (last.ended === null || Date.now() - last.ended < readGap)) return last.read;
+
+    const one: { read: Promise<readonly string[]>; ended: number | null } = {
+      read: (server === undefined
+        ? spacesReadOf.run({})
+        : link.host(server).then(
+            (host) => [
+              ...host.spaces.flatMap((space) => [space.workspaceDirectory, space.projectRootPath]),
+              ...host.entries.map((entry) => entry.agent.cwd),
+            ],
+            () => [],
+          )
+      ).then((read) => read.filter((dir): dir is string => typeof dir === "string")),
+      ended: null,
+    };
+    // a tab that names many hosts no one has keeps no long list
+    if (dirReads.size >= 100) dirReads.clear();
+    dirReads.set(key, one);
+    const dirs = await one.read;
+    one.ended = Date.now();
+    if (dirs.length > 0) spaceDirs.set(key, dirs);
+    return dirs;
+  },
+});
+
+/**
  * Whether a folder a tab names is a workspace's folder of that daemon, or one under it (Fable's review, 12-16): this
  * daemon's workspaces and its agents' folders, as the mirror keeps them; a host's, as its route reads them. A folder not
- * known reads the daemon's list again, so a workspace made a moment ago reads at once.
+ * known reads the daemon's list again (dirsReadOf), so a workspace made a moment ago reads at once.
  */
 export const knownOf = operation({
   label: "paseo.server.folder.known",
   depends: {
-    link,
     insideOf,
-    spacesReadOf,
+    dirsReadOf,
     spaceDirs,
     spaces: workspaces.controller,
     held: agents.controller,
   },
   run: async (
-    { link, insideOf, spacesReadOf, spaceDirs, spaces, held },
+    { insideOf, dirsReadOf, spaceDirs, spaces, held },
     { input: { dir, server } }: { input: { dir: unknown; server?: string } },
   ) => {
     // the folder is a clean absolute one, as insideOf reads a workspace's
@@ -1160,28 +1208,15 @@ export const knownOf = operation({
 
     const under = (roots: readonly string[]) =>
       roots.some((root) => insideOf.run({ input: { dir: root, path: dir } }) !== null);
-    const key = server ?? "";
     const mirrored =
       server === undefined
         ? [...spaces.get().map((one) => one.dir), ...held.get().map((one) => one.cwd)]
         : [];
-    if (under([...mirrored, ...(spaceDirs.get(key) ?? [])])) return true;
+    if (under([...mirrored, ...(spaceDirs.get(server ?? "") ?? [])])) return true;
 
-    const read = await (server === undefined
-      ? spacesReadOf.run({})
-      : link.host(server).then(
-          (host) => [
-            ...host.spaces.flatMap((one) => [one.workspaceDirectory, one.projectRootPath]),
-            ...host.entries.map((one) => one.agent.cwd),
-          ],
-          () => [],
-        ));
-    const dirs = read.filter((one): one is string => typeof one === "string");
-    spaceDirs.set(key, dirs);
-    return under(dirs);
+    return under(await dirsReadOf.run({ input: { server } }));
   },
 });
-
 
 /** The most of a file a tab is shown: a longer one says how long it is. */
 const mostShown = 256 * 1024;
