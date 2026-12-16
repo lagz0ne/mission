@@ -430,13 +430,12 @@ In the ledger: `mission ledger mission/app --verify`.
   user's data folder, bun-canary/bun). Way back: current to the release before, or `mv dist/server.bundle dist/server`,
   then restart. Bench (benchctl, median 5, rough): start 1333 vs 2280 ms, rss 104 vs 151 MB. Live 12:01: 155 MB, peak
   229 MB (the bundle: 366 MB, peak 490). 13:44: bugee deployed 3085679 as the bundle; build-aot.sh then passed in that
-  release (13:46, probe 200), and the restart onto it waits on the human. Watch memory and errors till 12-17 ~11:30
+  release (13:46, probe 200). Each deploy now builds AOT (migrate-to-smith step 3); live 17:41: d50257c, AOT. Watch memory and errors till 12-17 ~11:30
   (memory: VmRSS of `systemctl --user show -p MainPID --value mission-app` in /proc; errors: `journalctl --user -u
   mission-app`), then done.
 - where-host (12-16, e6b7a81, live): the brief's facts show Host after Type: this Paseo's name (listHosts self) for a lead
   here, else the label (or address) of the host whose agents list it. readLeadHost (src/paseo/hosts.ts) runs from the /m
-  route's loader. Known: a lead on another host is not this page's lead (MissionChat reads only the local agents): its
-  brief shows Host but the foot offers Start a lead.
+  route's loader. A lead on a linked host: see far-lead.
 - Ops files with host names (the old host's deploy.sh, ship.sh, aot-*.sh, bench/serve-paseo.ts, records) are in a
   local git repo with no remote on the live host, mission-ops in the projects folder (the human 12-16: raw folders under
   control). Not in this public repo.
@@ -444,11 +443,14 @@ In the ledger: `mission ledger mission/app --verify`.
   (bridge.server.ts daemonLinks). Paseo resumes a session by its client id: with one id for all, every check, probe or
   sweep that started a built server joined the live app's session. A slow first connect (14:30) was the report; not
   proven to be this.
-- far-lead (12-16, a07eb0c, deploy asked): the server reads the daemon's hosts every 30 s (link.hosts, listHosts) and
+- far-lead (12-16, a07eb0c + d50257c, live 17:41): the server reads the daemon's hosts every 30 s, 2 s after a failed read (link.hosts, listHosts) and
   watches each online host's agents through its route (farMirror); leads go to paseo.live.farLeads (src/paseo/far.ts),
   stale while their host is out of reach. The board's key takes one when home lists none. A route that failed to open
-  is cancelled or closed; a lost one is dropped and opened again at the next call. Next: the mission page (MissionChat,
-  src/chats/mission-chat.tsx) still finds its lead only at home, so a far lead's page offers Start a lead.
+  is cancelled or closed; a lost one is dropped and opened again at the next call. The mission page's foot (src/chats/admin.tsx
+  FarFoot) says "<state> on <host>" and links "Open its chat" to /hosts/<server>/a/<agent>; the held menu
+  (src/board/life.tsx) offers no Start a lead for it, Retire stays. mission/make-mission-works-cross-hosts checks it.
+- The shared checkout's main can hold another lead's commits that are not pushed yet: never pull or rebase there.
+  Work in your own worktree from origin/main.
 - Time code with benchctl: `benchctl exec --cwd app --rw /tmp --net -- bun scripts/bench-server.ts --runs 5 a=<server> b=<server>`.
 - A ledger check skipped as "the lead ... is not on host ..." after the move: an old lead token or an old `host:` note.
   Fixed 12-16 by mission/make-mission-works-cross-hosts and `mission log mission/app - "host: here"`.
