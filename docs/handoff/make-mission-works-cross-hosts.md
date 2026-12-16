@@ -71,16 +71,16 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   grant 403 and not listed. A controller restart with a far lead live: its tools worked after it (14:48).
 - Left on the proof leg: the app view. At 14:49 the staging app showed "Reconnecting" and "no lead" for every mission,
   live leads too; mission/app is asked. When it shows live leads, start the far lead again and look.
-- Open legs: b-term-retire, b-far-term, b-mcp-home; b-drop-ssh after the proof leg is done.
-- Retire leaves the dead token file on a host with no ssh (b-term-retire). Such files are on both far hosts; harmless (401).
+- b-term-retire DONE 3d22bd0: retire removes a far lead's token file by a Paseo terminal on a host with no ssh. Real run
+  with the next far lead, once the home's bin has it (migrate-to-smith builds the bin). Old dead files on both far
+  hosts are harmless (401).
+- Open legs: b-far-term, b-mcp-home; b-drop-ssh after the proof leg is done.
 - A far lead's tool `who` with a relative path fails; a full path of the home checkout works.
 - On the new home host, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
 - The new home's config has `hosts.<host>.projects.mission` for both far hosts (the clones there), for `start --host`.
 
 ## Next steps
 1. The app view for the proof leg (above), then mark proof done and do b-drop-ssh.
-2. b-term-retire: retire removes the token file over a Paseo terminal on a host with no ssh (today the next use's
-   401 removes it).
 3. b-far-term: a far lead (start --host) gets mission term/terms (shim READS/WRITES and host MCP tools). Do not run
    `mission terms --sweep` on the home until mission/terminal ships it sweep-safe.
 4. b-mcp-home: leads at home get the granted MCP servers too. Not in Done when.
