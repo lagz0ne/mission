@@ -36,7 +36,7 @@ const most = 400;
  * An open fold's list box, Changes' and Commits': its height from the moment it opens, whatever has come in (eight rows;
  * more scroll inside it), so a list that loads, or a diff that opens, moves nothing above or below it in the brief.
  */
-export const foldBox = "mt-2 h-48 overflow-y-auto overscroll-contain";
+export const foldBox = "mt-2 h-48 overflow-y-auto";
 
 /** The workspace's changes in the mode shown, read when it opens; folded, only its name. */
 export function ChangesList({ dir }: { dir: string }) {
