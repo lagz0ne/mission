@@ -264,7 +264,8 @@ function Key({
     return one?.status ?? "";
   });
   const known = useData(bridge.live.reach, (reach) => reach === "on");
-  const status = known ? lead : "unknown";
+  // a lead already listed keeps its look through a short drop of Paseo; only none listed while out of reach is unknown
+  const status = lead === "" && !known ? "unknown" : lead;
 
   return (
     <span className="flex min-w-0 items-center gap-2">

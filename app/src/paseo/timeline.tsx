@@ -410,7 +410,7 @@ export function Todo({ line }: { line: Line }) {
   ) : null;
 }
 
-const tones = { info: "text-muted-foreground", warning: "text-signal", error: "text-destructive" };
+const tones = { info: "text-muted-foreground", warning: "text-signal-text", error: "text-destructive" };
 
 /** A notice from the daemon, in the colour of its level. */
 export function Notice({ line }: { line: Line }) {

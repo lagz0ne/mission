@@ -147,7 +147,7 @@ export function ContextRing({ agent }: { agent: string }) {
         {metrics.map((one) => (
           <p key={one.label} className="flex items-baseline justify-between gap-3">
             <span className="text-muted-foreground">{one.label}</span>
-            <span className={one.tone === "danger" ? "text-signal tabular-nums" : "tabular-nums"}>
+            <span className={one.tone === "danger" ? "text-signal-text tabular-nums" : "tabular-nums"}>
               {one.value}
             </span>
           </p>
