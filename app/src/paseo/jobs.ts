@@ -204,8 +204,8 @@ const agentId = tag<string>({ label: "paseo.jobs.agent" });
 export const pollJobs = resource({
   label: "paseo.jobs.poll",
   config: { agent: agentId.required },
-  depends: { load: loadJobs, due: jobsDue, nap },
-  factory: ({ load, due, nap }, { config: { agent }, defer }) => {
+  depends: { load: loadJobs, due: jobsDue, nap, numbers: reads },
+  factory: ({ load, due, nap, numbers }, { config: { agent }, defer }) => {
     const left = new AbortController();
     defer(left.abort.bind(left));
 
@@ -216,11 +216,18 @@ export const pollJobs = resource({
       for (let first = true; !signal.aborted; first = false) {
         const hidden = typeof document !== "undefined" && document.hidden;
         if (first || (!hidden && due.run({ input: { agent } }))) {
+          // a read given up at the deadline counts as failed, so the list tries again even with nothing to show; an
+          // answer that lands later still ends the read
+          let done = false;
           const read = await Promise.race([
-            load
-              .settle({ input: { agent } })
-              .then((out) => out.status === "success" && out.value.kind !== "failed"),
-            nap.run({ input: deadline, signal }).then(() => false),
+            load.settle({ input: { agent } }).then((out) => {
+              done = true;
+              return out.status === "success" && out.value.kind !== "failed";
+            }),
+            nap.run({ input: deadline, signal }).then(() => {
+              if (!done) numbers.end(agent, false, 0);
+              return false;
+            }),
           ]);
           wait = read ? every : Math.min(wait * 2, most);
         } else {

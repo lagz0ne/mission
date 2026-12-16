@@ -469,3 +469,33 @@ test("an agent gone from Paseo is not read again, and its failed read is forgott
 
   await end();
 });
+
+test("a read never answered counts as failed: an idle agent with no jobs is read again", async () => {
+  const { fake, clock, host, end } = await mount([item("j1")], [], [working]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+  const { reads, pass } = counted(fake, clock);
+
+  // the job ends: the next read shows none
+  fake.items.length = 0;
+  await pass(5);
+  await expect.poll(() => rows(host).length).toBe(0);
+
+  // the next read is never answered, and the agent goes idle
+  const gate: { open: () => void } = { open: () => undefined };
+  fake.now.held = new Promise<void>((done) => {
+    gate.open = done;
+  });
+  const was = reads();
+  await pass(5);
+  expect(reads()).toBe(was + 1);
+  fake.now.held = null;
+  fake.tell({ kind: "all", entries: [listedAs("idle")] });
+
+  // the list gives it up at the deadline and reads again, after a longer wait
+  await pass(30);
+  expect(reads()).toBeGreaterThan(was + 1);
+
+  gate.open();
+  await end();
+});
