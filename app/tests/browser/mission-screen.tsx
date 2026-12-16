@@ -106,6 +106,8 @@ export async function openMission(
     made?: Record<string, string>;
     /** More of the daemon's calls, by method: each answers with what its function gives (none: the call fails). */
     calls?: Record<string, (args: readonly unknown[]) => unknown>;
+    /** What another host has, by its server id, as its daemon lists it (spaces and entries): none, the read fails. */
+    onHosts?: Record<string, object>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
@@ -178,6 +180,11 @@ export async function openMission(
       observe: (_method, _args, listener) => {
         setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
         return () => undefined;
+      },
+      host: async (server) => {
+        const there = given.onHosts?.[server];
+        if (!there) throw new Error(`no host ${server} in this test`);
+        return JSON.parse(JSON.stringify(there));
       },
       ...timelinesOf(given),
     },

@@ -10,6 +10,8 @@ import { LongRun } from "@/components/long-run";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { agents } from "@/paseo/chat";
+import { hostList, hostViews } from "@/paseo/hosts";
 import { linkRounds } from "@/shell/connection";
 import { recents } from "@/shell/state";
 
@@ -106,7 +108,10 @@ function MissionPage(key: Key) {
  * How it runs, as the first facts of the brief's facts group (the human, 12-16: "the type, workspace mode ... need to go
  * inline with the overall theme"): its type, until done or a long run, and, when it works on the main checkout, that.
  * A worktree's own state (none yet, made, in it) is the Worktree row under the road, read with the page: a bare
- * "Worktree" here would say one is there before it is made.
+ * "Worktree" here would say one is there before it is made. Then the host its lead runs on, by Paseo's name for it
+ * (the human, 12-16: "show where the service is, use the name from paseo"): this Paseo's own, or another host's label,
+ * else its address, as Settings > Hosts names it. Read by the route's loader (readLeadHost); not read yet, or no lead:
+ * no Host.
  */
 export function HowItRuns({ project, slug }: { project: string; slug: string }) {
   const one = useData(board.live.missions.of({ project, slug }));
@@ -121,6 +126,7 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
         {long ? <LongRun aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
         {long ? "Long run" : "Until done"}
       </Fact>
+      <LeadHost project={project} slug={slug} />
       {main ? (
         <Fact label="Where">
           <GitCommitVertical aria-hidden="true" className="size-3 text-muted-foreground" />
@@ -129,6 +135,37 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
       ) : null}
     </>
   );
+}
+
+/** The host its lead runs on, by Paseo's name for it (HowItRuns says when it shows). */
+function LeadHost({ project, slug }: { project: string; slug: string }) {
+  const here = useData(agents, (list) =>
+    list.some(
+      (agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug,
+    ),
+  );
+
+  const away = useData(
+    hostViews,
+    (views) =>
+      Object.keys(views).find((server) =>
+        views[server]?.agents.some(
+          (agent) =>
+            agent.labels.role === "lead" &&
+            agent.labels.project === project &&
+            agent.labels.mission === slug,
+        ),
+      ) ?? "",
+  );
+
+  const hosts = useData(hostList);
+  const far = hosts.hosts.find((host) => host.serverId === away);
+  const where = here ? hosts.self : far ? (far.label ?? far.targetDescription) : "";
+
+  return where ? <Fact label="Host">{where}</Fact> : null;
 }
 
 /**

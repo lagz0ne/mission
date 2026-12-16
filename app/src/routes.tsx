@@ -123,6 +123,10 @@ const missionChat = createRoute({
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
+    // where its lead runs, for the brief's Host
+    void import("@/paseo/hosts")
+      .then((m) => context.scope.run(m.readLeadHost, { input: params }))
+      .catch(() => undefined);
     return MissionChat.preload?.();
   },
   component: () => <MissionChat {...missionChat.useParams()} />,
