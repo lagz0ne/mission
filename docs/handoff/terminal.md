@@ -9,38 +9,32 @@ Terminals are first-level in the Mission app: a Rail item, one flat list. Each t
 project) that Mission keeps, so cleanup ends it and none is left unmanaged. A lead uses terminals to get the human's
 sudo password or yes, and never sees the keys.
 
-## Done (committed on m-terminal, not shipped yet)
-- Mission page agreed (human 12-16 03:20). ask-access decided: a lead types into a human's terminal only after the
-  human hands it over.
-- 57eceec, 0979d29, 837e8e5, 5a405e8, 52b5b2c: owners record `<ledgerDir>/terminals.jsonl` (own/end/hand lines,
-  `made` = Mission opened it), `mission terms [--sweep | --read <id> | --keys <id> <text> [--enter]]`, retire ends
-  the mission's made terminals and forgets adopted ones, MCP tools `term` and `terms`, ports gain
-  listTerminals/captureTerminal/typeTerminal. Full `bun test` 720 pass, `tinker check: OK` (vibea2).
-- Usage line gains `mission terms` and retire prints "terminals ended: ..." only when it ends one: both under the
-  human's yes to the page 12-16 (Done when 2, 5).
+## Done (live a955033, build 2026.12.16-0806)
+- Owners record `<ledgerDir>/terminals.jsonl`: own (made = Mission opened it) / end / hand lines.
+- `mission terms [--sweep | --read <id> | --keys <id> <text> [--enter]]`; retire ends a mission's made terminals,
+  forgets adopted ones, takes back hand-overs. A lead reads/types only into its own or a handed terminal.
+- MCP tools `term` and `terms` on the mission server. Secret test: a typed password reaches no output and no file.
+- App: Terminals on the Rail (`/terminals`, app/src/terms/*), set owner, hand over, end, new; a mission's chat shows
+  its terminals; the menu tones a lead that waits in a terminal as an ask.
 
 ## In flight
-In the ledger: `mission ledger mission/terminal --verify`. App legs rail and tie: a subagent works under `app/`
-(uncommitted files there are its work). Ship all together after it commits.
+In the ledger: `mission ledger mission/terminal --verify`. Open legs: sweep-timer, paseo-keys (both next).
 
 ## Next steps
-1. Read the subagent's commits under app/, run app checks through offload, cross-review.
-2. Rebase onto origin/main, `git push origin HEAD:main`, check the live app has the sha.
-3. Sweep on a timer (Done when 2): not built; a timer is a machine change (hubq), or run at retire only.
+1. sweep-timer: `mission terms --sweep` on a timer needs a user timer on the machine: file it with hubq, or ask.
+2. paseo-keys: Paseo's MCP `send_terminal_keys` still reaches any terminal; only `mission terms --keys` checks the
+   hand-over. Needs a hook or Paseo terminal permissions upstream.
 
 ## Waiting on the human
 - none
 
 ## Traps
-- Paseo keeps no metadata on a terminal (TerminalInfoSchema, @getpaseo/protocol 0.21.0); `createTerminal`'s
-  `agentId` is not listed back. The owner must live in Mission.
-- The worktree has no node_modules; read Paseo's types from the main checkout's `app/node_modules/@getpaseo`, with
-  `rg -u` (gitignored).
-- Full checks run through offload on vibea2 only (`offload --host vibea2 -- ...`).
-- codex could not reach its service on 12-16 (Reconnecting 1/5 even on a one-word prompt); the cross-review was done
-  by a Claude reviewer agent. Try codex again before the next leg.
-- Paseo's own MCP `send_terminal_keys` can still type into any terminal: the hand-over is enforced only in
-  `mission terms --keys`. Real enforcement needs a hook or Paseo terminal permissions upstream.
+- Paseo keeps no metadata on a terminal (TerminalInfoSchema, @getpaseo/protocol 0.21.0); the owner lives in Mission.
+- App checks via offload need `cd app && bun install --frozen-lockfile` first: offload installs the root only.
+- Closing checks that run offload time out in the ledger (the vibea2 queue waits ~10 min): run the proof by hand.
+- codex was unreachable 12-16; a Claude reviewer agent did the cross-review (8 findings, fixed in 5a405e8, 52b5b2c).
+- Root `bun test` shows one flaky failure per run on a loaded vibea2 (lead-tunnel, worktree timeout): re-run alone.
+- App style check flags ~90 files repo-wide: a baseline, not this mission.
 
 ## Start here
 1. Read this file and the mission page.
