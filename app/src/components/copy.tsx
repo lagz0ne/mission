@@ -16,7 +16,8 @@ const frames = new WeakMap<HTMLButtonElement, number>();
 
 /**
  * A button that copies `text` (read when pressed, from the button): navigator.clipboard where the page may use it,
- * else a hidden field and the copy command (a page on plain http, or a browser that refuses). It says "Copied" a
+ * else a hidden field and the copy command (a page on plain http: it runs in the click's own task; or a browser that
+ * refuses: it runs after the await, and a browser that wants the click's task refuses it too). It says "Copied" a
  * moment, or "Not copied" when neither worked, on the button and to a screen reader (a status beside it, not in its
  * name); `data-copied` or `data-failed` is set meanwhile, for its look.
  */

@@ -138,15 +138,18 @@ function ProjectLines({
       }}
       onKeyDown={(event: KeyboardEvent) => {
         const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
+        // the key first: every other key typed in the menu reads no layout
+        if (!by || !event.altKey || !event.shiftKey) return;
         const { slug } = kit.lineOf(event);
-        // folded, it steps over the lines style.css hides: a move past one changes nothing seen
+        // folded, it steps over the lines style.css hides (display: none, so no box; checkVisibility is missing
+        // before Safari 17.4): a move past one changes nothing seen
         const seen = shut
           ? Array.from(event.currentTarget.querySelectorAll("[data-mission]"))
-              .filter((one) => one.checkVisibility())
+              .filter((one) => one.getClientRects().length > 0)
               .map((one) => kit.lineOf({ target: one }).slug)
           : shown;
         const next = seen[seen.indexOf(slug) + by];
-        if (!by || !event.altKey || !event.shiftKey || !next) return;
+        if (!next) return;
 
         event.preventDefault();
         move.run({ input: { project, slug, to: kit.place(full, slug, next, by > 0) } });
