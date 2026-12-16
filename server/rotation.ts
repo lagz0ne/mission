@@ -52,7 +52,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         const who = leads.find((l) => l.id === m.id);
         const key = who ? `${who.labels.project ?? "?"}/${who.labels.mission ?? "?"}` : "?";
         try {
-          await port.switchProvider(m.id, { provider: m.to, model: m.model }, m.text);
+          await port.switchProvider(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text);
           asked.set(m.id, { from: m.from, at: now() });
           done.push(m);
           o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${key}) moves from ${m.from} to ${m.to}`);

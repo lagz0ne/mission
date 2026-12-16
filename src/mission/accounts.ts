@@ -75,7 +75,7 @@ export const pickAccount = operation({
 });
 
 /** A lead to move: from its out account to the one picked, after its turn (queue) or now (its turn failed). */
-export interface Move { id: string; from: string; to: string; model: string | null; text: string }
+export interface Move { id: string; from: string; to: string; model: string | null; mode: string | null; thinking: string | null; text: string }
 
 /**
  * The leads to move now: a lead whose account is out, that runs a turn (it moves when the turn ends) or whose last turn
@@ -101,7 +101,7 @@ export const planMoves = operation({
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
-      return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, text }];
+      return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },
 });

@@ -15,6 +15,9 @@ export interface PortAgent {
   /** the provider it runs on (its account) and its model, as the daemon says; the last error of its turn */
   provider?: string;
   model?: string | null;
+  /** its permission mode and thinking now: a move keeps them (Paseo's switch drops what it is not given) */
+  mode?: string | null;
+  thinking?: string | null;
   lastError?: string;
 }
 export interface PortWorkspace {
@@ -80,7 +83,7 @@ export interface PaseoPort {
   usage?(): Promise<PortUsage[]>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
-  switchProvider?(agentId: string, to: { provider: string; model: string | null }, text: string): Promise<void>;
+  switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;
 }
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */

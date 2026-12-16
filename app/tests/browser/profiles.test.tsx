@@ -142,15 +142,17 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
   const at = (iso: string) =>
     new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  const used = (id: string) => host.querySelector(`[data-usage='${id}']`);
-  expect(used("claude")?.textContent).toBe(
+  const used = (id: string) => host.querySelector(`[data-usage='${id}']`)?.textContent ?? null;
+  const tone = (id: string, window: string) =>
+    host.querySelector(`[data-usage='${id}'] [data-window='${window}']`)?.className;
+  expect(used("claude")).toBe(
     `Max 20x5-hour 100% · resets ${at("2026-12-16T09:10:00Z")}Weekly 54% · resets ${at("2026-12-20T07:00:00Z")}`,
   );
-  expect(used("claude")?.querySelector("[data-window='five_hour']")?.className).toBe("text-destructive");
-  expect(used("claude")?.querySelector("[data-window='weekly']")?.className).toBe("");
+  expect(tone("claude", "five_hour")).toBe("text-destructive");
+  expect(tone("claude", "weekly")).toBe("");
   expect(used("work")).toBeNull();
-  expect(used("gemini")?.textContent).toBe("Free");
-  expect(used("opencode")?.textContent).toBe("Day —");
+  expect(used("gemini")).toBe("Free");
+  expect(used("opencode")).toBe("Day —");
 
   // a tap reads them again; a daemon that does not answer says why, and what was read stays
   down.now = true;

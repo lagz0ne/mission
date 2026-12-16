@@ -68,7 +68,7 @@ test("no usage from the daemon: the first account of the rotation", async () => 
 });
 
 const lead = (id: string, provider: string, status: string): PortAgent => ({ id, title: null, status, metadata: {}, workspaceId: "w", cwd: "/w",
-  createdAt: "2026-12-16T00:00:00Z", background: false, provider, model: "claude-opus-5-5", labels: { role: "lead", project: "p", mission: "m" } });
+  createdAt: "2026-12-16T00:00:00Z", background: false, provider, model: "claude-opus-5-5", mode: "bypassPermissions", thinking: "high", labels: { role: "lead", project: "p", mission: "m" } });
 async function moved(leads: PortAgent[], usage: PortUsage[] | null) {
   const p = probe({ cfg: { ...base, rotation: rot } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
@@ -112,14 +112,15 @@ test("the keeper moves a running lead once, after its turn, and says so; a secon
   const port = {
     usage: async () => [used("claude", [97, at(1)]), used("claude-b", [20, at(2)])],
     agents: async () => [lead("aaaaaaa-1", "claude", "running"), { ...lead("bbbbbbb-1", "claude", "running"), labels: {} }],
-    switchProvider: async (id: string, to: { provider: string; model: string | null }, text: string) => { switched.push(`${id} ${to.provider} ${to.model} ${text.slice(0, 40)}`); },
+    switchProvider: async (id: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string) => { switched.push(`${id} ${to.provider} ${to.model} ${to.mode} ${to.thinking} ${text.slice(0, 40)}`); },
   } as unknown as PaseoPort;
   let closes = 0;
   const k = keepAccounts({ cfg: { ...base, rotation: rot }, port: async () => ({ port, close: async () => { closes++; } }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
   expect((await k.look()).map((m) => m.id)).toEqual(["aaaaaaa-1"]);
   expect(await k.look()).toEqual([]);
   k.close();
-  expect(switched).toEqual(["aaaaaaa-1 claude-b claude-opus-5-5 Mission moved you from account claude (o"]);
+  // the move keeps the lead's model, permission mode and thinking
+  expect(switched).toEqual(["aaaaaaa-1 claude-b claude-opus-5-5 bypassPermissions high Mission moved you from account claude (o"]);
   expect(said).toEqual(["accounts: lead aaaaaaa (p/m) moves from claude to claude-b"]);
   expect(closes).toBe(2);
 });
