@@ -4,7 +4,7 @@
 // dial keeps one tunnel per host. hostLead gives a far lead the servers granted to its mission, at the door.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, request as httpRequest, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,5 +148,41 @@ describe("a far lead gets the servers granted to its mission (hostLead)", () => 
     const other = hostLead({ ledgerDir: led, configFile: cfg, mission: "other/m", project: "other", host: "box", taken: [] });
     expect(other.servers).toEqual({});
     await other.revoke();
+  });
+});
+
+describe("the route itself (mcpRoute, no door)", () => {
+  /** a front server that hands each request to the route, with the docs server and a still() the test sets */
+  const front = async (dial: (h: string, p: number) => Promise<import("node:stream").Duplex>, still: () => boolean) => {
+    const route = mcpRoute({ dial, stillMs: 1000 });
+    const docs = list.servers.find((s) => s.name === "docs");
+    if (!docs) throw new Error("no docs server");
+    const f = createServer((req, res) => { void route(docs, { mission: "proj/remote", agentId: "agent-r", serverId: "srv_b", at: "" }, req, res, still); });
+    await new Promise<void>((done) => f.listen(0, "127.0.0.1", () => done()));
+    return { f, port: (f.address() as { port: number }).port };
+  };
+  const dialUp = async (_h: string, port: number) => { const s = connect(port, "127.0.0.1"); await new Promise<void>((ok, fail) => { s.once("connect", () => ok()); s.once("error", fail); }); return s; };
+  const post = (port: number, headers: Record<string, string>) => new Promise<{ status: number }>((done, fail) => {
+    const r = httpRequest({ host: "127.0.0.1", port, method: "POST", path: "/s/docs", headers: { "content-type": "application/json", ...headers } }, (res) => { res.resume(); res.on("end", () => done({ status: res.statusCode ?? 0 })); });
+    r.on("error", fail);
+    r.end('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+  });
+  test("a token taken back while the dial waits: 403, and no request reaches the server", async () => {
+    let ok = true;
+    seen.length = 0;
+    const { f, port } = await front(async (h, p) => { ok = false; return dialUp(h, p); }, () => ok);
+    try {
+      expect((await post(port, {})).status).toBe(403);
+      expect(seen.length).toBe(0);
+    } finally { f.close(); f.closeAllConnections(); }
+  });
+  test("a header the Connection header names does not go on", async () => {
+    seen.length = 0;
+    const { f, port } = await front(dialUp, () => true);
+    try {
+      expect((await post(port, { connection: "x-hop", "x-hop": "secret", "x-keep": "1" })).status).toBe(200);
+      expect(seen[0]?.headers["x-hop"]).toBeUndefined();
+      expect(seen[0]?.headers["x-keep"]).toBe("1");
+    } finally { f.close(); f.closeAllConnections(); }
   });
 });

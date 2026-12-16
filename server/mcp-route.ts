@@ -29,8 +29,10 @@ const STILL_MS = 5_000;
 async function socketTo(wire: Duplex): Promise<{ path: string; close: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), "mission-mcp-")), path = join(dir, "s");
   const srv = createServer((c) => { srv.close(); splice(c, wire); });
-  await new Promise<void>((ok, fail) => { srv.once("error", fail); srv.listen(path, () => ok()); });
-  return { path, close: () => { srv.close(); rmSync(dir, { recursive: true, force: true }); } };
+  const close = (): void => { try { srv.close(); } catch { /* not listening */ } rmSync(dir, { recursive: true, force: true }); };
+  try { await new Promise<void>((ok, fail) => { srv.once("error", fail); srv.listen(path, () => ok()); }); }
+  catch (e) { close(); throw e; }
+  return { path, close };
 }
 
 const send = (res: ServerResponse, code: number, error: string): void => {
@@ -39,42 +41,56 @@ const send = (res: ServerResponse, code: number, error: string): void => {
   res.end(JSON.stringify({ error }));
 };
 
+/** The headers that go on: none of one hop, nor one the Connection header names (RFC 9110 7.6.1). */
+function onward(h: IncomingMessage["headers"], also: (k: string) => boolean = () => false): Record<string, string | string[]> {
+  const named = new Set(String(h.connection ?? "").split(",").map((x) => x.trim().toLowerCase()).filter((x) => x !== ""));
+  const out: Record<string, string | string[]> = {};
+  for (const [k, v] of Object.entries(h)) if (v !== undefined && !HOP.has(k) && !named.has(k) && !also(k)) out[k] = v;
+  return out;
+}
+
 /** The route of lead-mcp (LeadMcpOptions.route) over dial. */
 export function mcpRoute(o: { dial: McpDial; stillMs?: number; say?: (line: string) => void }): McpRouteFn {
   return async (server, lead, req, res, still) => {
     if (server.reach.kind !== "http") { send(res, 501, `MCP server ${server.name} is a stdio server: its bridge on host ${server.host} is not there yet`); return; }
     const u = new URL(server.reach.url), port = Number(u.port);
-    let wire: Duplex;
-    try { wire = await o.dial(server.host, port); }
-    catch (e) { send(res, 502, `MCP server ${server.name} on host ${server.host} is not reached: ${e instanceof Error ? e.message : String(e)}`); return; }
-    const headers: Record<string, string | string[]> = {};
-    for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k)) headers[k] = v;
+    // mcp-list takes only http://127.0.0.1:<port>/...; anything else here is refused, never dialed
+    if (u.protocol !== "http:" || !(port >= 1 && port <= 65535)) { send(res, 502, `MCP server ${server.name}: its url is not http on a loopback port`); return; }
+    const headers = onward(req.headers);
     headers.host = u.host;
     // a body of its own length or chunked, as the lead sent it; none when it sent none
     if (req.headers["content-length"] !== undefined) headers["content-length"] = req.headers["content-length"];
     else if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
-    let done = false;
+    // the call ends (all of it, both ways) when the lead goes, or its token or grant goes, from before the dial on
+    let done = false, gone = false, wire: Duplex | undefined, sock: Awaited<ReturnType<typeof socketTo>> | undefined, up: ReturnType<typeof request> | undefined;
+    const end = (): void => { if (done) return; done = true; clearInterval(timer); up?.destroy(); wire?.destroy(); sock?.close(); if (!res.writableEnded) res.destroy(); };
     const timer = setInterval(() => { if (!done && !still()) { o.say?.(`mcp ${server.name}: ${lead.mission} lost its token or grant; its call ends`); end(); } }, o.stillMs ?? STILL_MS);
     (timer as unknown as { unref?: () => void }).unref?.();
-    let sock: Awaited<ReturnType<typeof socketTo>>;
+    res.on("close", () => { if (!res.writableFinished) { gone = true; end(); } });
+    const lost = (): boolean => gone || done || !still();
+    try { wire = await o.dial(server.host, port); }
+    catch (e) { clearInterval(timer); if (!done) send(res, 502, `MCP server ${server.name} on host ${server.host} is not reached: ${e instanceof Error ? e.message : String(e)}`); done = true; return; }
+    if (lost()) { if (!gone && !done) send(res, 403, `MCP server ${server.name}: the token or grant of ${lead.mission} is gone`); end(); return; }
     try { sock = await socketTo(wire); }
-    catch (e) { clearInterval(timer); wire.destroy(); send(res, 502, `MCP server ${server.name}: ${e instanceof Error ? e.message : String(e)}`); return; }
-    const up = request({ socketPath: sock.path, method: req.method, path: u.pathname, headers, agent: false });
-    const end = (): void => { if (done) return; done = true; clearInterval(timer); up.destroy(); wire.destroy(); sock.close(); if (!res.writableEnded) res.destroy(); };
+    catch (e) { clearInterval(timer); wire.destroy(); if (!done) send(res, 502, `MCP server ${server.name}: ${e instanceof Error ? e.message : String(e)}`); done = true; return; }
+    if (lost()) { if (!gone && !done) send(res, 403, `MCP server ${server.name}: the token or grant of ${lead.mission} is gone`); end(); return; }
+    const call = request({ socketPath: sock.path, method: req.method, path: u.pathname, headers, agent: false });
+    up = call;
     await new Promise<void>((settle) => {
-      up.on("response", (r) => {
-        const back: Record<string, string | string[]> = {};
-        for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !HOP.has(k) && k !== "set-cookie") back[k] = v;
-        if (r.headers["content-length"] !== undefined) back["content-length"] = r.headers["content-length"];
-        res.writeHead(r.statusCode ?? 502, back);
+      // a clean end: the answer read to its end and the lead's body sent; the checks go on until both
+      let answered = false, asked = false;
+      const clean = (): void => { if (!answered || !asked || done) return; done = true; clearInterval(timer); sock?.close(); settle(); };
+      call.on("finish", () => { asked = true; clean(); });
+      call.on("response", (r) => {
+        res.writeHead(r.statusCode ?? 502, { ...onward(r.headers, (k) => k === "set-cookie"), ...(r.headers["content-length"] !== undefined ? { "content-length": r.headers["content-length"] } : {}) });
         r.pipe(res);
-        r.on("end", () => { done = true; clearInterval(timer); sock.close(); settle(); });
+        r.on("end", () => { answered = true; clean(); });
         r.on("error", () => { end(); settle(); });
       });
-      up.on("error", (e) => { if (!done) send(res, 502, `MCP server ${server.name} on host ${server.host}: ${e.message}`); end(); settle(); });
-      // the lead went away: the call there ends too
-      res.on("close", () => { if (!res.writableFinished) end(); settle(); });
-      req.pipe(up);
+      call.on("error", (e) => { if (!done) send(res, 502, `MCP server ${server.name} on host ${server.host}: ${e.message}`); end(); settle(); });
+      call.on("close", () => { if (!done && !answered) { end(); } settle(); });
+      res.on("close", () => settle());
+      req.pipe(call);
     });
   };
 }
