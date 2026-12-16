@@ -326,8 +326,10 @@ function AskBar({ project, slug, lead }: Key & { lead: string }) {
       aria-label="Asks"
       // the working line (paseo/working.tsx) floats from the composer over the room just above it, which is the chat's
       // foot when no ask is there; with an ask, the bar keeps the line's room under its lines, so the ask stays in
-      // sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each other)
-      className="shrink-0 divide-y border-t in-[[data-chat-pane]:has([data-work-line]:not(:empty))]:pb-6"
+      // sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each other). The room is
+      // kept whether the line is drawn or not: the line comes and goes with a turn and with the lead's jobs, and a bar
+      // that grew and shrank with it moved the chat above it (b-jobs-shift: 25 px for a reader scrolled up)
+      className="shrink-0 divide-y border-t pb-6"
     >
       {asks.map((leg) => (
         <AskLine

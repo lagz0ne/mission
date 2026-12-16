@@ -41,9 +41,10 @@ test("over the composer, one line an ask; it opens to the question and its box; 
   // flat: a rule over it, no card
   expect(getComputedStyle(bar).borderTopWidth).toBe("1px");
   expect(getComputedStyle(line("logo")).borderTopLeftRadius).toBe("0px");
-  // no working line over the box (no turn, no sub-agents): no room kept for one under the asks (b-foot-line)
+  // no working line over the box (no turn, no sub-agents): the room for one under the asks is kept all the same, so the
+  // line coming later moves nothing (b-foot-line, b-jobs-shift)
   expect(element.querySelector("[data-chat-pane] [data-work-line]")?.childElementCount).toBe(0);
-  expect(getComputedStyle(bar).paddingBottom).toBe("0px");
+  expect(getComputedStyle(bar).paddingBottom).toBe("24px");
 
   // a tap opens the question and the box to answer it
   await click(one(line("logo"), "summary"));
