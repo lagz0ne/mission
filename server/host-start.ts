@@ -13,6 +13,25 @@ import { type TermRun, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
 
 /** A terminal run on a host (by serverId) in a workspace there, through Mission's daemon; close ends the link. */
+/** A terminal on a host by its serverId alone, in a workspace that home made there (server/host-sender.ts senderTerm). */
+export type HostTerm = (serverId: string) => Promise<{ run: TermRun; close: () => Promise<void> }>;
+/** How long a retire waits for a host's terminal to remove token files: a file left behind gets home's 401. */
+const TERM_REMOVE_MS = 15_000;
+/** p, or nothing after ms; never fails (a best-effort step). */
+async function within(p: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([p, new Promise<void>((done) => { timer = setTimeout(done, ms); })]).catch(() => {}).finally(() => clearTimeout(timer));
+}
+/** The token files of ids on a host, by a terminal there, TERM_REMOVE_MS at most; past that its terminal is closed (one
+ *  that opens late is closed unused), so no run or link is left behind (codex review). */
+async function removeVia(hostTerm: HostTerm, serverId: string, ids: string[]): Promise<void> {
+  let t: Awaited<ReturnType<HostTerm>> | null = null, late = false, shut = false;
+  const close = async (): Promise<void> => { if (t !== null && !shut) { shut = true; await t.close(); } };
+  const work = hostTerm(serverId).then(async (x) => { t = x; if (!late) await removeLeadFilesVia(x.run, ids); }).finally(close);
+  await within(work, TERM_REMOVE_MS);
+  late = true;
+  await within(close(), 2_000);
+}
 export type TermOpen = (serverId: string, cwd: string, workspaceId: string) => Promise<{ run: TermRun; close: () => Promise<void> }>;
 /** TermOpen through the daemon cfg names: a client of it, a route to the host, a terminal there. */
 export function termOpener(cfg: Config, env: Record<string, string | undefined> = process.env): TermOpen {
@@ -176,7 +195,7 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun, term?: TermOpen): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun, term?: TermOpen, hostTerm?: HostTerm): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
@@ -189,19 +208,24 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
     park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
-    // 401 and the mission command there removes it
+    // 401 and the mission command there removes it. A host with ssh in the config: by ssh; one with none: by a terminal
+    // there (hostTerm), 15 s at most
     revokeLeads: (mission) => {
       const gone: Lead[] = [];
       store().has((x) => { if (x.mission === mission) gone.push(x); return false; });
       const n = store().revoke((x) => x.mission === mission);
-      const marks = offlineMarks(ledgerDir);
-      for (const h of hostsOf(configFile)) {
-        const ids = gone.filter((x) => x.serverId === h.serverId).map((x) => x.agentId);
-        // a host whose daemon did not answer lately: no ssh wait; its file gets 401 later. An ssh failure marks nothing:
+      const marks = offlineMarks(ledgerDir), bySsh = hostsOf(configFile), byTerm: [string, string[]][] = [];
+      for (const sid of new Set(gone.map((x) => x.serverId))) {
+        const ids = gone.filter((x) => x.serverId === sid).map((x) => x.agentId);
+        // a host whose daemon did not answer lately: no wait; its file gets 401 later. An ssh failure marks nothing:
         // the marks are of the daemon link, another way in (Fable 12-15)
-        if (ids.length > 0 && !marks.down(h.serverId)) removeLeadFiles(ssh, h.ssh, ids);
+        if (marks.down(sid)) continue;
+        const h = bySsh.find((x) => x.serverId === sid);
+        if (h) removeLeadFiles(ssh, h.ssh, ids);
+        else if (hostTerm) byTerm.push([sid, ids]);
       }
-      return n;
+      // the terminals after every ssh removal (those block), so a slow ssh host takes none of their time (codex review)
+      return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
     },
     hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ssh, ...(term ? { term } : {}) }),
     ...(reach ? { reachable: reach } : {}),

@@ -14,6 +14,7 @@ import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, hostMembers, linkWithin, termOpener } from "../server/host-start.ts";
+import { senderTerm } from "../server/host-sender.ts";
 import { manyPort } from "../server/many-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
@@ -225,7 +226,9 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), undefined, termOpener(cfg, env)),
+    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), undefined, termOpener(cfg, env),
+      // a retire's token files on a host with no ssh go by a terminal there (server/host-sender.ts senderTerm)
+      senderTerm(cfg, env)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none

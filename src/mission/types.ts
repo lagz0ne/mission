@@ -104,7 +104,7 @@ export interface Host {
   /** the lead of mission on another host, as its token says (server/host-start.ts); null: none. No host words: none. */
   farLeadOf?(mission: string): FarLeadInfo | null;
   /** takes back the tokens of the leads of mission on other hosts; gives how many */
-  revokeLeads?(mission: string): number;
+  revokeLeads?(mission: string): number | Promise<number>;
   /** the leads of mission on other hosts that a retire could not archive (their host did not answer): kept, so the host
    *  stays in the reads and the next retire archives them; start refuses while there is one */
   parkedOf?(mission: string): FarLeadInfo[];

@@ -730,7 +730,7 @@ export const cmdRetire = operation({
     // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that
     // counts as live here and holds its claims for good
     const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
-    if (far !== null) h.revokeLeads?.(`${m.p}/${m.s}`);
+    if (far !== null) await h.revokeLeads?.(`${m.p}/${m.s}`);
     // and the leads there that a retire before could not archive (their host did not answer): this one tries again
     const parked = h.parkedOf?.(`${m.p}/${m.s}`) ?? [], aways = [...(far !== null ? [far] : []), ...parked.filter((x) => x.agentId !== far?.agentId)];
     const f = d.lfile.run({ input: m }), by = d.actor.run();
