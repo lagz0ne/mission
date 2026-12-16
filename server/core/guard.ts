@@ -17,9 +17,12 @@ export const KEYS_TOOL = "mcp__paseo__send_terminal_keys";
 export const KEYS_REASON = "A lead types into a terminal only with mission terms --keys <terminal> <text> [--enter] (the terms tool of the mission server): it checks that the terminal is your mission's or that the human handed it to you in the Mission app. Paseo's send_terminal_keys checks nothing. For the human's password or yes: mission term -- <command>.";
 
 /** Does this shell command type into a terminal with the paseo CLI (paseo [options] terminal [options] send-keys)? Only
- *  the options of paseo that take a value (--host, --home, -o, --format) take the word after them. */
+ *  the options of paseo that take a value (--host, --home, -o, --format) take the word after them. paseo must be the
+ *  command (at the start, after ; & | ( or $(, behind VAR=x, sudo, env, exec or command with their options): quoted text is data, such as a mission
+ *  send or note that names the words, so it is blanked first (mission/migrate-to-smith 12-16: two sends were refused). */
 export function sendsKeys(command: string): boolean {
-  return /paseo(?![\p{L}\p{N}_-])[^\n]*?[^\S\n]terminal(?:[^\S\n]+(?:(?:--host|--home|-o|--format)[^\S\n]+[^\s]+|-[^\s]*))*[^\S\n]+send-keys(?![\p{L}\p{N}_-])/u.test(command);
+  const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g, "''");
+  return /(?:^|[;&|(`])[^\S\n]*(?:(?:[A-Za-z_]\w*=\S*|(?:sudo|env|exec|command)(?:[^\S\n]+-\S+(?:[^\S\n]+[^\s-]\S*)?)*)[^\S\n]+)*(?:[^\s;&|()`]*\/)?paseo(?![\p{L}\p{N}_-])[^\n;&|()`]*?[^\S\n]terminal(?:[^\S\n]+(?:(?:--host|--home|-o|--format)[^\S\n]+\S+|-\S*))*[^\S\n]+send-keys(?![\p{L}\p{N}_-])/mu.test(bare);
 }
 
 /** Does this PreToolUse event type into a terminal through Paseo (its tool, or its CLI in a shell)? Then the hook asks
