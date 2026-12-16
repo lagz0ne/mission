@@ -135,10 +135,11 @@ test("terms lists each live terminal with its owner, unmanaged when it has none;
   expect(d.killed).toEqual([]);
 });
 
-test("terms --sweep ends the terminals of a gone owner, closes records of gone terminals, keeps the unmanaged", async () => {
+test("terms --sweep ends the listed terminals of a gone owner, keeps the record of one not listed, keeps the unmanaged", async () => {
   fresh();
   agent(LEAD, { project: "alpha", mission: "live", role: "lead" });
-  await own([["t1", "alpha/gone"], ["t2", "alpha/live"], ["t3", "alpha/live"], ["t4", "alpha"], ["t5", "omega"]]);
+  // t3 and t10 are not listed: their host may not answer (server/many-port.ts), so their records stay; t10's owner is gone
+  await own([["t1", "alpha/gone"], ["t2", "alpha/live"], ["t3", "alpha/live"], ["t4", "alpha"], ["t5", "omega"], ["t10", "alpha/gone"]]);
   // the human's own shell, given to a mission later, and one handed to a mission whose lead is gone
   await own([["t7", "alpha/gone"]], false);
   const { appendFileSync } = await import("node:fs");
@@ -152,13 +153,13 @@ test("terms --sweep ends the terminals of a gone owner, closes records of gone t
     "ended t5 (for omega): its owner omega is gone",
     "forgot t7 (for alpha/gone): its owner alpha/gone is gone; it is the human's, kept",
     "unmanaged: t6 (shell t6), kept: give it an owner or end it",
-    "sweep: 2 ended, 1 records of gone terminals closed, 1 unmanaged",
+    "sweep: 2 ended, 1 unmanaged, 2 not listed (kept: its host may not answer)",
     "",
   ].join("\n"));
   expect(d.killed).toEqual(["t1", "t5"]);
   const { live } = await scope();
   const left = await live.run(readOwners, {});
-  expect([...left.keys()]).toEqual(["t2", "t4"]);
+  expect([...left.keys()]).toEqual(["t2", "t3", "t4", "t10"]);
   expect(left.get("t4")?.handedTo).toBe("");
   await live.close();
   // one Paseo cannot end: said, the rest go on, exit 1, its record stays

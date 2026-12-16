@@ -124,8 +124,8 @@ export const mayUse = operation({
 });
 
 /** terms [--sweep | --read <id> | --keys <id> <text> [--enter]]: each live terminal, its owner (or unmanaged), its age and
- *  name; a lead sees the ones it may use. --sweep (the human's) ends the terminals whose owner is gone and the records of
- *  terminals that are gone; it names the unmanaged ones and never ends one of them. --read prints what a terminal shows;
+ *  name; a lead sees the ones it may use. --sweep (the human's) ends the listed terminals whose owner is gone; it keeps the
+ *  record of a terminal that is not listed (its host may not answer) and names the unmanaged ones, never ending one of them. --read prints what a terminal shows;
  *  --keys types into it (--enter: and Enter); a lead only into one it may use. */
 export const cmdTerms = operation({
   label: "cmd.terms",
@@ -177,13 +177,15 @@ export const cmdTerms = operation({
     // an agent record that does not read makes no lead live: then the sweep ends nothing (it would end every mission's)
     if (d.agentIndex.run().some((x) => x.bad)) throw new Die("an agent record does not read (mission doctor names it): the sweep ends nothing until it does");
     const leads = d.liveLeads.run(), ids = new Set(live.map((x) => x.id));
-    let ended = 0, gone = 0, failed = 0;
+    // a record whose terminal is not in the list stays: the list holds only the daemons that answered (server/many-port.ts:
+    // a host that does not answer, or has no lead now, gives none), so not listed is not gone; a retire ends its record
+    let ended = 0, unlisted = 0, failed = 0;
     for (const o of owners.values()) {
-      if (!ids.has(o.id)) { d.endTerminal.run({ input: { id: o.id } }); gone++; continue; }
       if (o.handedTo !== "" && d.ownerGone.run({ input: { owner: o.handedTo, live: leads } })) { d.unhandTerminal.run({ input: { id: o.id } }); h.say(`took back ${o.id} from ${o.handedTo}: its lead is gone`); }
-      if (o.owner === "" || !d.ownerGone.run({ input: { owner: o.owner, live: leads } })) continue;
+      if (o.owner === "" || !d.ownerGone.run({ input: { owner: o.owner, live: leads } })) { if (!ids.has(o.id)) unlisted++; continue; }
       // one the human gave an owner later is the human's: it runs on, unmanaged
       if (!o.made) { d.endTerminal.run({ input: { id: o.id } }); h.say(`forgot ${o.id} (${o.name || "no name"}): its owner ${o.owner} is gone; it is the human's, kept`); continue; }
+      if (!ids.has(o.id)) { unlisted++; continue; }
       if (!P.killTerminal) throw new Die("this way to Paseo has no terminals: run the mission bin on the daemon");
       try { await P.killTerminal(o.id); } catch (e) { h.say(`could not end ${o.id}: ${e instanceof Error ? e.message : String(e)}`); failed++; continue; }
       d.endTerminal.run({ input: { id: o.id } });
@@ -192,7 +194,7 @@ export const cmdTerms = operation({
     }
     const loose = live.filter((x) => (owners.get(x.id)?.owner ?? "") === "");
     for (const x of loose) h.say(`unmanaged: ${x.id} (${x.name}), kept: give it an owner or end it`);
-    h.say(`sweep: ${ended} ended, ${gone} records of gone terminals closed, ${loose.length} unmanaged${failed > 0 ? `, ${failed} not ended` : ""}`);
+    h.say(`sweep: ${ended} ended, ${loose.length} unmanaged${unlisted > 0 ? `, ${unlisted} not listed (kept: its host may not answer)` : ""}${failed > 0 ? `, ${failed} not ended` : ""}`);
     return failed > 0 ? 1 : 0;
   },
 });
