@@ -1,4 +1,4 @@
-import { data, operation, resource } from "@tinkered/core";
+import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
@@ -93,6 +93,65 @@ export const readShown = operation({
   },
 });
 
+/**
+ * The file the side panel over a chat shows, as Paseo's app opens a file an agent names in a pane beside its chat; or
+ * the one it showed last while it closes; null before one opens. `line` is the line to mark, 0 for none.
+ */
+export type FileView = {
+  agent: string;
+  space: string;
+  host: string;
+  path: string;
+  line: number;
+  open: boolean;
+};
+
+export const filePanel = data<FileView | null>({ label: "paseo.files.panel", initial: null });
+
+/** Opens the side panel over this agent's chat on a file of its workspace; the one it showed before goes. */
+export const openFile = operation({
+  label: "paseo.files.open",
+  input: z.object({
+    agent: z.string(),
+    space: z.string(),
+    host: z.string(),
+    path: z.string(),
+    line: z.number(),
+  }),
+  depends: { panel: filePanel.controller },
+  run: ({ panel }, { input }) => {
+    panel.set({ ...input, open: true });
+    return { kind: "opened" } as const;
+  },
+});
+
+/** Shuts this agent's file panel; the file it showed stays while the panel goes, and leaves when another opens. */
+export const closeFile = operation({
+  label: "paseo.files.close",
+  input: z.object({ agent: z.string() }),
+  depends: { panel: filePanel.controller },
+  run: ({ panel }, { input: { agent } }) => {
+    const shown = panel.get();
+    if (!shown?.open || shown.agent !== agent) return { kind: "none" } as const;
+
+    panel.set({ ...shown, open: false });
+    return { kind: "closed" } as const;
+  },
+});
+
+const chatAgent = tag<string>({ label: "paseo.files.agent" });
+
+/** Held while a chat shows: as it goes, its file panel shuts, so it is not open again on the way back. */
+export const fileHold = resource({
+  label: "paseo.files.hold",
+  config: { agent: chatAgent.required },
+  depends: { close: closeFile },
+  factory: ({ close }, { config: { agent }, defer }) => {
+    defer(() => void close.run({ input: { agent } }));
+    return agent;
+  },
+});
+
 /** The refs of a folder's list and a file's box: each reads what it shows as it shows, and again at each visit. */
 export const filesKit = resource({
   label: "paseo.files.kit",
@@ -109,6 +168,11 @@ export const filesKit = resource({
         self.ref(`file ${host}\n${dir}\n${path}`, () =>
           readShown.run({ input: { host, dir, path } }),
         ),
+      /** A marked line: it scrolls to the middle of its box as it shows. */
+      mark: (line: HTMLElement | null) => {
+        line?.scrollIntoView({ block: "center" });
+        return undefined;
+      },
       ref: (key: string, read: () => Promise<unknown>) => {
         const known = refs.get(key);
         if (known) return known;

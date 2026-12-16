@@ -4,6 +4,7 @@ import { useResource, useRun } from "@tinkered/react";
 import { createContext, use, type ReactNode } from "react";
 
 import { agents } from "./chat";
+import { openFile } from "./files";
 import { homes } from "./homes";
 import { hostList } from "./hosts";
 import { openSubagent, subagents } from "./subagents";
@@ -20,10 +21,22 @@ import { openSubagent, subagents } from "./subagents";
 // - what an agent prints: a file path (from its folder, or absolute, with :line or #L12), a file: URL
 // Paseo opens a provider's sub-agent in a pane, with no route; its id in an agent link opens its panel here.
 
-/** Where a link goes in Mission: a route, a sub-agent's panel over its lead's chat, the browser's, or nowhere (why). */
+/**
+ * Where a link goes in Mission: a route, a sub-agent's panel over its lead's chat, a file of the agent's workspace in a
+ * panel over its chat (at `line`, 0 for none; `to` is its own page), the browser's, or nowhere (why).
+ */
 export type Place =
   | { kind: "route"; to: string }
   | { kind: "subagent"; agent: string; id: string; to: string }
+  | {
+      kind: "file";
+      agent: string;
+      space: string;
+      host: string;
+      path: string;
+      line: number;
+      to: string;
+    }
   | { kind: "web" }
   | { kind: "none"; note: string };
 
@@ -95,6 +108,8 @@ export const linkText = resource({
 
       return parts.filter((part) => part !== "" && part !== ".").join("/") || null;
     },
+    /** The line a mark at the end of a file's name names (the first of a range); 0 when it has none. */
+    line: (named: string) => Number(/\d+/.exec(lineMark.exec(named)?.[0] ?? "")?.[0] ?? 0),
     /** Paseo's base64url text, read; null when it is not one (it must write back the same). */
     unb64: (text: string) => {
       try {
@@ -281,21 +296,28 @@ export const paseoLinks = resource({
       return null;
     };
 
-    /** A file an agent names: in its workspace's files, the path from the agent's folder. */
+    /**
+     * A file an agent names: in its workspace, the path from the agent's folder, at the line its mark names (the first
+     * of a range); as Paseo's app does it, beside the chat, and its own page (`to`) for a new tab.
+     */
     const filePlace = (raw: string, from: string): Place => {
       const one = agents.get().find((agent) => agent.id === from);
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
 
       // a query string after its name ("a.ts?x") is no part of the file; a folder with a trailing slash is the same folder
       // cut before the decode: an encoded "?" (%3F) is part of the name
-      const bare = text.decode(raw.replace(/\?[^#]*/, "")).replace(lineMark, "");
+      const named = text.decode(raw.replace(/\?[^#]*/, ""));
+      const bare = named.replace(lineMark, "");
+      const line = text.line(named);
       const cwd = one.cwd.replace(/\/+$/, "");
       const under = bare.startsWith(`${cwd}/`) ? bare.slice(cwd.length + 1) : bare;
       const path = text.inside(under);
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
-      const search = text.search({ path, host: hostOf(from) });
-      return { kind: "route", to: `/workspaces/${enc(one.workspaceId)}/file${search}` };
+      const host = hostOf(from);
+      const space = one.workspaceId;
+      const to = `/workspaces/${enc(space)}/file${text.search({ path, host })}`;
+      return { kind: "file", agent: from, space, host, path, line, to };
     };
 
     /** A path on Mission's own address: Mission's page, Paseo's route, or a file. */
@@ -351,6 +373,9 @@ export const paseoLinks = resource({
 
 /** The agent whose chat draws the links inside: a file link opens in its workspace, a sub-agent's over its chat. */
 export const LinkFrom = createContext("");
+
+/** Whether the chat around the links has a file panel (chat-screen.tsx): a file link opens there, else on its page. */
+export const FilePanelHere = createContext(false);
 
 /**
  * A link in a chat. One for the web outside Mission and Paseo opens in a new tab; one Paseo would open in its app opens
@@ -474,6 +499,9 @@ function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
   const place = useResource(paseoLinks).place(href, from, location.origin);
   const router = useRouter();
   const open = useRun(openSubagent);
+  const beside = use(FilePanelHere);
+  const show = useRun(openFile);
+
   switch (place.kind) {
     case "web":
       return (
@@ -498,6 +526,28 @@ function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
 
             event.preventDefault();
             router.history.push(place.to);
+          }}
+        >
+          {children}
+        </a>
+      );
+    case "file":
+      return (
+        <a
+          href={place.to}
+          onClick={(event) => {
+            // a new tab or window, as the browser does it: the href is the file's own page
+            const tab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+            if (event.button || tab) return;
+
+            event.preventDefault();
+            if (!beside) {
+              router.history.push(place.to);
+              return;
+            }
+
+            const { agent, space, host, path, line } = place;
+            show.run({ input: { agent, space, host, path, line } });
           }}
         >
           {children}

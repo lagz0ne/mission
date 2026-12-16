@@ -1,0 +1,277 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
+
+import { agents } from "@/paseo/chat";
+import { FilesBeside, Row } from "@/paseo/chat-screen";
+import { lines } from "@/paseo/feed";
+import { closeFile, filePanel } from "@/paseo/files";
+
+import { fakeLink, joined } from "./paseo-side";
+
+import "@/style.css";
+
+// p-file-link: a file an agent names in its reply opens beside the chat, as Paseo's app opens it in a pane: its text,
+// its path as the title, a way to open it full, and Close; a line mark (":150", "#L150") scrolls to that line and marks
+// it. The chat stays where it is.
+
+const space = JSON.parse(
+  JSON.stringify({
+    id: "w1",
+    projectDisplayName: "site",
+    name: "site",
+    title: "Site",
+    workspaceKind: "directory",
+    workspaceDirectory: "/srv/site",
+    projectRootPath: "/srv/site",
+    status: "idle",
+    labels: [],
+    metadata: {},
+    createdAt: "2026-12-14T08:00:00Z",
+    updatedAt: "2026-12-14T09:00:00Z",
+  }),
+);
+
+/** A file of 200 lines, each its number: line 150 is far below the panel's first screen. */
+const long = Array.from({ length: 200 }, (_, at) => `line ${at + 1}`).join("\n");
+
+const reply = "See [long.ts](src/long.ts:150) and [main](/srv/site/src/main.ts#L2).";
+
+async function setUp(beside = true) {
+  const asked: string[] = [];
+  const fake = fakeLink(
+    [],
+    false,
+    {
+      file: async (dir, path) => {
+        asked.push(`file ${dir} ${path}`);
+        const texts: Record<string, string> = {
+          "src/long.ts": long,
+          "src/main.ts": "const a = 1;\nexport { a };\n",
+        };
+        const text = texts[path];
+        if (text === undefined) throw new Error(`ENOENT: no such file ${path}`);
+
+        const bytes = new TextEncoder().encode(text);
+        return { kind: "text", mime: "text/plain", size: bytes.length, bytes };
+      },
+    },
+    [space],
+  );
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+  });
+  live.controller(agents).set(
+    JSON.parse(
+      JSON.stringify([
+        {
+          id: "a1",
+          title: "Lead",
+          status: "idle",
+          provider: "claude",
+          project: "mission",
+          workspaceId: "w1",
+          cwd: "/srv/site",
+          model: null,
+          createdAt: "",
+          updatedAt: "",
+          attention: false,
+          labels: {},
+          asks: [],
+        },
+      ]),
+    ),
+  );
+  live.controller(lines).set(
+    JSON.parse(
+      JSON.stringify({
+        agent: "a1",
+        id: "1",
+        at: 1,
+        phase: "complete",
+        time: "t1",
+        item: { type: "assistant_message", text: reply },
+      }),
+    ),
+  );
+
+  const root = createRootRoute();
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/agents/$agent",
+    component: () =>
+      beside ? (
+        <FilesBeside agent={chat.useParams().agent}>
+          <Row agent={chat.useParams().agent} id="1" />
+        </FilesBeside>
+      ) : (
+        <Row agent={chat.useParams().agent} id="1" />
+      ),
+  });
+  const file = createRoute({
+    getParentRoute: () => root,
+    path: "/workspaces/$space/file",
+    validateSearch: (search: Record<string, unknown>) => ({
+      path: typeof search.path === "string" ? search.path : "",
+      host: typeof search.host === "string" ? search.host : "",
+    }),
+    component: () => (
+      <p data-screen>
+        file {file.useSearch().path} in {file.useParams().space}
+      </p>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([chat, file]),
+    history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
+  });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = createRoot(host);
+  await act(async () =>
+    view.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  await expect.poll(() => host.querySelector("[data-at]")?.textContent ?? "").toContain("See");
+
+  const link = (text: string) => {
+    const found = [...host.querySelectorAll("a")].find((one) => one.textContent === text);
+    if (!found) throw new Error(`no link "${text}"`);
+    return found;
+  };
+  const panel = () => document.querySelector<HTMLElement>("[data-file-panel]");
+  /** The panel's marked lines, by number, and whether the first is in view inside the panel's scroll. */
+  const marked = () => {
+    const all = [...document.querySelectorAll("[data-file-panel] [data-marked]")];
+    const scroller = document.querySelector("[data-file-panel] [data-file-scroll]");
+    const box = scroller?.getBoundingClientRect();
+    const line = all[0]?.getBoundingClientRect();
+    const seen = Boolean(box && line && line.top >= box.top && line.bottom <= box.bottom);
+
+    return {
+      lines: all.map((one) => one.getAttribute("data-line")),
+      seen,
+      top: scroller?.scrollTop,
+    };
+  };
+  const end = async () => {
+    await act(async () => view.unmount());
+    host.remove();
+    await live.close();
+  };
+  return { live, host, router, link, panel, marked, asked, end };
+}
+
+test("a file link in a reply opens its text beside the chat, scrolled to its line and marked", async () => {
+  const { router, link, panel, marked, asked, end } = await setUp();
+
+  const named = link("long.ts");
+  // a new tab, as the browser opens it, still gets the file's whole page
+  expect(named.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts");
+  await userEvent.click(named);
+
+  await expect
+    .poll(() => panel()?.querySelector("[data-line='200']")?.textContent)
+    .toBe("line 200");
+  expect(router.state.location.pathname).toBe("/agents/a1");
+  expect(asked).toContain("file /srv/site src/long.ts");
+  // its path is its title
+  expect(panel()?.querySelector("[data-slot='sheet-title']")?.textContent).toBe("src/long.ts");
+
+  // line 150: marked, and in view inside the panel's scroll
+  await expect.poll(() => marked().top).toBeGreaterThan(0);
+  expect(marked()).toMatchObject({ lines: ["150"], seen: true });
+
+  await end();
+});
+
+test("another file link moves the panel to that file and line; Close shuts it and the chat stays", async () => {
+  const { live, router, link, panel, end } = await setUp();
+
+  await userEvent.click(link("long.ts"));
+  await expect.poll(() => panel()?.querySelector("[data-line='150']")).toBeTruthy();
+
+  // the panel lies over the chat: the second link is reached with the panel shut, as a person would
+  await userEvent.click(panel()?.querySelector("[data-slot='sheet-close']") ?? document.body);
+  await expect
+    .poll(() => live.controller(filePanel).get())
+    .toEqual({ agent: "a1", space: "w1", host: "", path: "src/long.ts", line: 150, open: false });
+  await expect.poll(() => panel()).toBeNull();
+  // shut already: closing again changes nothing
+  expect(live.run(closeFile, { input: { agent: "a1" } })).toEqual({ kind: "none" });
+
+  await userEvent.click(link("main"));
+  await expect
+    .poll(() => panel()?.querySelector("[data-marked]")?.textContent)
+    .toBe("export { a };");
+  expect(panel()?.querySelector("[data-slot='sheet-title']")?.textContent).toBe("src/main.ts");
+  expect(router.state.location.pathname).toBe("/agents/a1");
+
+  await end();
+});
+
+test("Open full goes to the file's own page and shuts the panel", async () => {
+  const { live, router, link, panel, host, end } = await setUp();
+
+  await userEvent.click(link("long.ts"));
+  await expect.poll(() => panel()?.querySelector("[data-line='150']")).toBeTruthy();
+
+  const full = [...(panel()?.querySelectorAll("a") ?? [])].find(
+    (one) => one.textContent === "Open full",
+  );
+  if (!full) throw new Error("no Open full link");
+  // as the files' own links write it (files-screen.tsx): the host, "" for this daemon, in the search
+  expect(full.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts&host=");
+  await userEvent.click(full);
+
+  await expect
+    .poll(() => host.querySelector("[data-screen]")?.textContent)
+    .toBe("file src/long.ts in w1");
+  expect(router.state.location.pathname).toBe("/workspaces/w1/file");
+  expect(live.controller(filePanel).get()?.open).toBe(false);
+
+  await end();
+});
+
+test("leaving the chat shuts its file panel: back in the chat, it is not open", async () => {
+  const { live, router, link, panel, end } = await setUp();
+
+  await userEvent.click(link("long.ts"));
+  await expect.poll(() => panel()).toBeTruthy();
+
+  await act(async () => router.history.push("/workspaces/w1/file?path=x"));
+  await expect.poll(() => live.controller(filePanel).get()?.open).toBe(false);
+
+  await act(async () => router.history.back());
+  await expect.poll(() => router.state.location.pathname).toBe("/agents/a1");
+  expect(panel()).toBeNull();
+
+  await end();
+});
+
+test("a file link with no panel beside it opens the file's page, as before", async () => {
+  const { host, link, end, live } = await setUp(false);
+
+  await userEvent.click(link("long.ts"));
+  await expect
+    .poll(() => host.querySelector("[data-screen]")?.textContent)
+    .toBe("file src/long.ts in w1");
+  expect(live.controller(filePanel).get()).toBeNull();
+
+  await end();
+});

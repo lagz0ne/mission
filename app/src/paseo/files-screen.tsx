@@ -174,19 +174,60 @@ export function FileScreen({ space, path, host }: { space: string; path: string;
   );
 }
 
-/** The file as read: its text, or why it does not show. */
-function FileBody({ host, dir, path }: { host: string; dir: string; path: string }) {
+/**
+ * A workspace's file by the workspace's id (on `host`, else this daemon's), with `line` marked (0: none); a spinner
+ * while the workspace is not known yet. The side panel over a chat shows it (file-panel.tsx).
+ */
+export function WorkspaceFile({
+  space,
+  host,
+  path,
+  line,
+}: {
+  space: string;
+  host: string;
+  path: string;
+  line: number;
+}) {
+  const here = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
+  const there = useData(hostViews)[host]?.workspaces.find((one) => one.id === space);
+  const workspace = host ? there : here;
+  return workspace ? (
+    <FileBody host={host} dir={workspace.dir} path={path} line={line} />
+  ) : (
+    <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />
+  );
+}
+
+/** The file as read: its text, or why it does not show; `line` marked (0: none). */
+function FileBody({
+  host,
+  dir,
+  path,
+  line = 0,
+}: {
+  host: string;
+  dir: string;
+  path: string;
+  line?: number;
+}) {
   const kit = useResource(filesKit);
   const read = useData(shownFiles.of({ host, dir, path }))?.read;
   return (
     <div ref={kit.file(host, dir, path)}>
-      {read ? <Content read={read} /> : <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />}
+      {read ? (
+        <Content read={read} line={line} />
+      ) : (
+        <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />
+      )}
     </div>
   );
 }
 
-/** A file's text, or why it does not show. */
-function Content({ read }: { read: FileRead }) {
+/** A file's text, or why it does not show. A line to mark: each line its own row, that one marked and in view. */
+function Content({ read, line }: { read: FileRead; line: number }) {
+  if (read.kind === "text" && line) return <Marked text={read.text} line={line} />;
+
   return read.kind === "text" ? (
     <pre className="min-w-max px-6 py-4 font-mono text-xs leading-5 max-sm:px-4">{read.text}</pre>
   ) : (
@@ -196,6 +237,26 @@ function Content({ read }: { read: FileRead }) {
     >
       <Said read={read} />
     </p>
+  );
+}
+
+/** A file's text by its lines, as Paseo's file pane shows a line an agent named: that one marked, scrolled to. */
+function Marked({ text, line }: { text: string; line: number }) {
+  const kit = useResource(filesKit);
+  return (
+    <pre className="min-w-max py-4 font-mono text-xs leading-5">
+      {text.split("\n").map((words, at) => (
+        <span
+          key={at}
+          data-line={at + 1}
+          data-marked={at + 1 === line ? "" : undefined}
+          ref={at + 1 === line ? kit.mark : undefined}
+          className="block min-h-5 px-6 data-marked:bg-amber-500/15 data-marked:shadow-[inset_2px_0_0_var(--color-amber-500)] max-sm:px-4"
+        >
+          {words}
+        </span>
+      ))}
+    </pre>
   );
 }
 

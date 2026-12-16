@@ -28,8 +28,9 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
 import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
+import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
-import { LinkedText, LinkFrom } from "./links";
+import { FilePanelHere, LinkedText, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { approve } from "./plugins";
@@ -53,6 +54,28 @@ function SubagentSheet({ agent }: { agent: string }) {
       <SubagentPanel agent={agent} />
     </Suspense>
   ) : null;
+}
+
+/** A file a link in a chat names, beside the chat; it loads when a file first opens (file-panel.tsx). */
+const FilePanel = lazyRouteComponent(() => import("./file-panel"), "FilePanel");
+
+/**
+ * A chat's lines with a file panel beside them: a file link in them opens there, as Paseo's app does. The panel stays
+ * once a file opened here, so it can close in its own motion; leaving the chat shuts it.
+ */
+export function FilesBeside({ agent, children }: { agent: string; children: ReactNode }) {
+  void useData(fileHold({ agent }));
+  const here = useData(filePanel, (shown) => shown?.agent === agent);
+  return (
+    <FilePanelHere value>
+      {children}
+      {here ? (
+        <Suspense fallback={null}>
+          <FilePanel agent={agent} />
+        </Suspense>
+      ) : null}
+    </FilePanelHere>
+  );
 }
 
 /** The daemon's agents, newest first as the screen opened (agents-order.ts): new ones on top; a row opens its chat. */
@@ -320,8 +343,9 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
   const ids = useData(runs({ agent }));
   const reader = useData(reading({ agent }));
   const feed = useData(feeds.of({ agent }));
+  // a file link in a line opens beside the chat (FilesBeside)
   return (
-    <>
+    <FilesBeside agent={agent}>
       <FindBar agent={agent} />
       {/* Reversed: the view keeps to the bottom as lines come, with no script. Scrolled up a screen, a button goes back
           down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. Scrolled up at
@@ -387,7 +411,7 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
       {dock}
       <Composer agent={agent} />
       <SubagentSheet agent={agent} />
-    </>
+    </FilesBeside>
   );
 }
 

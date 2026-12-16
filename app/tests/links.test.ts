@@ -194,21 +194,35 @@ test("Paseo's other places open Mission's own, and one Mission lacks says so", a
   await close();
 });
 
-test("a file an agent names opens in its workspace's files; one outside it says so", async () => {
+test("a file an agent names opens beside its chat, at its line; one outside it says so", async () => {
   const { place, close } = await tab();
 
-  const file = { kind: "route", to: "/workspaces/w1/file?path=src%2Fa.ts" };
-  expect(place("file:///repo/w1/src/a.ts")).toEqual(file);
+  const to = "/workspaces/w1/file?path=src%2Fa.ts";
+  const file = (line: number) => ({
+    kind: "file",
+    agent: "a1",
+    space: "w1",
+    host: "",
+    path: "src/a.ts",
+    line,
+    to,
+  });
+  expect(place("file:///repo/w1/src/a.ts")).toEqual(file(0));
 
-  expect(place("/repo/w1/src/a.ts:12")).toEqual(file);
-  expect(place("src/a.ts#L12-L20")).toEqual(file);
+  expect(place("/repo/w1/src/a.ts:12")).toEqual(file(12));
+  expect(place("src/a.ts#L12-L20")).toEqual(file(12));
 
-  expect(place("./src/a.ts")).toEqual(file);
-  expect(place("src/a.ts:3:7")).toEqual(file);
+  expect(place("./src/a.ts")).toEqual(file(0));
+  expect(place("src/a.ts:3:7")).toEqual(file(3));
 
   // an agent on another host: its host goes with the file
   expect(place("src/a.ts", "a3")).toEqual({
-    kind: "route",
+    kind: "file",
+    agent: "a3",
+    space: "w3",
+    host: "far",
+    path: "src/a.ts",
+    line: 0,
     to: "/workspaces/w3/file?path=src%2Fa.ts&host=far",
   });
 
@@ -283,9 +297,12 @@ test("an open= or an agent named as an object's own key maps as any unknown one"
 
 test("a path of digits reads back as its text: quoted, as the router writes it", async () => {
   const { place, close } = await tab();
-  expect(place("src/123")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=src%2F123" });
+  expect(place("src/123")).toMatchObject({
+    path: "src/123",
+    to: "/workspaces/w1/file?path=src%2F123",
+  });
 
-  expect(place("123")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=%22123%22" });
+  expect(place("123")).toMatchObject({ path: "123", to: "/workspaces/w1/file?path=%22123%22" });
 
   await close();
 });
