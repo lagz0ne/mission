@@ -143,3 +143,10 @@ test("one option letter alone is an option only when the pick names it, wherever
     { label: "Pick", text: "B", pick: true },
   ]);
 });
+
+test("the pick's letter reads before a dash or a bracket too", async () => {
+  for (const after of [" - it is cheaper", " — it is cheaper", " (it is cheaper)"]) {
+    const read = await parts(`Which? A: keep. B: cut. Pick: B${after}`);
+    expect(read.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["B", "Pick"]);
+  }
+});
