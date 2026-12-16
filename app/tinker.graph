@@ -138,7 +138,7 @@ paseo.hosts.saw exits{agent,all,gone,out} faults{} reads{paseo.hosts.views.get} 
 paseo.hosts.turn exits{failed,turned} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .map(?:)} own{3} depth{2} reach{1} weight{3}
 paseo.import exits{failed,imported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.import.sessions.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: ?: if .map(??(??)) ?? .map} own{3} depth{1} reach{1} weight{3}
-paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads} tree{.find ||(??)} own{1} depth{1} reach{0} weight{1}
+paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads} tree{.find if ||(??)} own{2} depth{1} reach{0} weight{2}
 paseo.jobs.list.read exits{failed,listed} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.jobs.load exits{failed,read,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.jobs.list.read,paseo.jobs.put} uses{paseo.jobs.reads} tree{paseo.bridge.api/daemon.call if ?:(paseo.jobs.list.read) paseo.jobs.put ?: ?:} own{4} depth{2} reach{4} weight{15}
 paseo.jobs.nap exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -540,4 +540,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2851}
-outside tests files{150} lines{27580}
+outside tests files{150} lines{27631}
