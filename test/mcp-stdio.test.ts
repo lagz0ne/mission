@@ -16,7 +16,7 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { leadStateFile, leadTokensFile, readLeadState, serveLeadMcp, startLeadMcp, tokenStore } from "../server/lead-mcp.ts";
-import { type Bridge, BRIDGE, BRIDGE_LAUNCH, BRIDGE_PORT_BASE, BRIDGE_PORTS, bridgePort, bridgeSpec, type BridgeSpec, keepBridge, startHomeBridge } from "../server/mcp-bridge.ts";
+import { type Bridge, BRIDGE, BRIDGE_LAUNCH, BRIDGE_PORT_BASE, bridgeTerminal, startHostBridge, BRIDGE_PORTS, bridgePort, bridgeSpec, type BridgeSpec, keepBridge, startHomeBridge } from "../server/mcp-bridge.ts";
 import { bridgePortOf, mcpListOf } from "../server/mcp-list.ts";
 import { mcpRoute } from "../server/mcp-route.ts";
 
@@ -168,6 +168,59 @@ describe("the bridge", () => {
   });
 });
 
+/** a routed client of a host, faked: one terminal of this owner and one of another left from before */
+const fakeRc = (o: { observe?: "throw"; createMs?: number } = {}) => {
+  const killed: string[] = [], inputs: string[] = [], made: string[] = [];
+  let feed: (s: string) => void = () => {};
+  const rc = {
+    createWorkspace: async () => ({ workspace: { id: "ws" } }),
+    listTerminals: async () => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1") }, { id: "old-other", name: bridgeTerminal("fake", "own2") }] }),
+    killTerminal: async (id: string) => { killed.push(id); },
+    createTerminal: async (_cwd: string, name: string) => { await Bun.sleep(o.createMs ?? 0); made.push(name); return { terminal: { id: "new" } }; },
+    observeTerminal: (_id: string, cb: (e: any) => void) => { if (o.observe === "throw") throw new Error("no stream"); feed = (s) => cb({ type: "output", data: s }); return { ready: Promise.resolve({}), subscribe: () => {}, release: () => {} }; },
+    sendTerminalInput: async (_id: string, x: { data: string }) => { inputs.push(x.data); },
+  };
+  return { rc, killed, inputs, made, say: (s: string) => feed(s) };
+};
+
+describe("a bridge in a terminal on a host (startHostBridge, a fake host)", () => {
+  test("kills its own old terminal, not another controller's; sends its lease; its stop kills the terminal", async () => {
+    const f = fakeRc();
+    const p = startHostBridge(f.rc, { cwd: "/r", spec: spec({ port: 47999, leaseMs: 200 }), owner: "own1" });
+    for (let i = 0; i < 100 && f.made.length === 0; i++) await Bun.sleep(10);
+    expect(f.made).toEqual([bridgeTerminal("fake", "own1")]);
+    expect(f.killed).toEqual(["old-mine"]);
+    f.say("mission-bridge-ok 47999" + String.fromCharCode(13, 10));
+    const b = await p;
+    expect(b.port).toBe(47999);
+    await Bun.sleep(150);
+    expect(f.inputs.length).toBeGreaterThan(0);
+    await b.stop();
+    expect(f.killed).toEqual(["old-mine", "new"]);
+    const n = f.inputs.length;
+    await Bun.sleep(150);
+    expect(f.inputs.length).toBe(n);
+  });
+  test("a stream that fails after the terminal is made: the terminal is killed", async () => {
+    const f = fakeRc({ observe: "throw" });
+    await expect(startHostBridge(f.rc, { cwd: "/r", spec: spec({ port: 47999 }), owner: "own1" })).rejects.toThrow("no stream");
+    expect(f.killed).toContain("new");
+  });
+  test("an abort while the terminal is being made: the start ends at once, and the late terminal is killed", async () => {
+    const f = fakeRc({ createMs: 200 });
+    const stop = new AbortController();
+    // an owner with no old terminal there: the start goes straight to make the terminal
+    const p = startHostBridge(f.rc, { cwd: "/r", spec: spec({ port: 47999 }), owner: "own3", signal: stop.signal });
+    await Bun.sleep(50);
+    const t0 = Date.now();
+    stop.abort();
+    await expect(p).rejects.toThrow("stopped");
+    expect(Date.now() - t0).toBeLessThan(100);
+    for (let i = 0; i < 50 && !f.killed.includes("new"); i++) await Bun.sleep(10);
+    expect(f.killed).toContain("new");
+  });
+});
+
 describe("the lease", () => {
   test("a bridge with leaseMs runs while bytes come on its stdin, and stops when none come", async () => {
     const p = spawn("sh", ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(spec({ leaseMs: 400 }))], { stdio: ["pipe", "pipe", "pipe"] });
@@ -247,6 +300,29 @@ describe("the port and the keeper", () => {
     await k.close();
     expect(states).toEqual(["down no host", "up 42", "down gone", "up 43"]);
   });
+  test("keepBridge stops each bridge that ended (its client and terminal go), and the last one at close", async () => {
+    let n = 0, stops = 0;
+    const k = keepBridge({ port: 1, backoff: [10], onState: () => {}, start: async () => { n++; return { port: 1, ended: n < 3 ? Bun.sleep(20).then(() => "gone") : new Promise<string>(() => {}), stop: async () => { stops++; } }; } });
+    for (let i = 0; i < 100 && n < 3; i++) await Bun.sleep(10);
+    expect(stops).toBe(2);
+    await k.close();
+    expect(stops).toBe(3);
+  });
+  test("close aborts a start that runs and waits for it: no bridge comes up after close", async () => {
+    let aborted = false, ups = 0;
+    const k = keepBridge({ port: 1, onState: (s) => { if (s.up) ups++; }, start: (signal) => new Promise<Bridge>((_, no) => signal.addEventListener("abort", () => { setTimeout(() => { aborted = true; no(new Error("stopped")); }, 30); })) });
+    await Bun.sleep(20);
+    await k.close();
+    expect(aborted).toBe(true);
+    expect(ups).toBe(0);
+  });
+  test("a start over its setup time is aborted, and says so", async () => {
+    const states: string[] = [];
+    const k = keepBridge({ port: 1, setupMs: 50, backoff: [1000], onState: (s) => states.push(s.error), start: (signal) => new Promise<Bridge>((_, no) => signal.addEventListener("abort", () => no(new Error("stopped")))) });
+    for (let i = 0; i < 100 && states.length === 0; i++) await Bun.sleep(10);
+    await k.close();
+    expect(states[0]).toContain("setup took over");
+  });
 });
 
 const run: Run = async () => ({ code: 0, out: "", err: "" });
@@ -277,6 +353,17 @@ describe("through lead-mcp's door", () => {
 });
 
 describe("the controller keeps the bridges (startLeadMcp)", () => {
+  test("a start that fails leaves no bridge keeper running", async () => {
+    const ledgerDir = join(dir, "led-fail"), configFile = join(dir, "config-fail.json");
+    mkdirSync(ledgerDir, { recursive: true });
+    // the state file cannot be written (a folder is in its place): the start fails after the bridges' first round began
+    mkdirSync(leadStateFile(ledgerDir));
+    writeFileSync(configFile, JSON.stringify({ mcp: { local: { host: "home", command: "node", args: [FAKE], missions: ["proj/*"] } } }));
+    let starts = 0;
+    await expect(startLeadMcp({ ledgerDir, configFile, scope: await scope, hostsMs: 3_600_000, bridge: () => async () => { starts++; return { port: 1, ended: new Promise<string>(() => {}), stop: async () => {} }; } })).rejects.toThrow();
+    await Bun.sleep(200);
+    expect(starts).toBe(0);
+  });
   test("home's bridge runs here and serves through the door; another host's starts there, by its serverId and folder", async () => {
     const free = netServer();
     await new Promise<void>((ok) => free.listen(0, "127.0.0.1", () => ok()));

@@ -217,6 +217,24 @@ const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][0-9A-Za-z]/g
 
 /** A bridge that is up: its port, its end (why), and a stop. */
 export interface Bridge { port: number; ended: Promise<string>; stop(): Promise<void> }
+/** Starts a bridge; rejects soon after signal aborts, and undoes what it made by then (a terminal, a client). */
+export type BridgeStart = (signal: AbortSignal) => Promise<Bridge>;
+
+/** How long a bridge in a terminal on a host lives with no word from its controller; the controller sends one every
+ *  quarter of it, on the terminal's input. */
+export const LEASE_MS = 60_000;
+
+/** p, or a rejection as soon as signal aborts; a value p gives after the abort is undone. */
+function orAbort<T>(signal: AbortSignal | undefined, p: Promise<T>, undo: (v: T) => unknown): Promise<T> {
+  if (!signal) return p;
+  const late = (): void => { p.then((v) => { void Promise.resolve().then(() => undo(v)).catch(() => {}); }, () => {}); };
+  if (signal.aborted) { late(); return Promise.reject(new Error("stopped")); }
+  return new Promise<T>((ok, no) => {
+    const on = (): void => { no(new Error("stopped")); late(); };
+    signal.addEventListener("abort", on, { once: true });
+    p.then((v) => { if (signal.aborted) return; signal.removeEventListener("abort", on); ok(v); }, (e) => { if (signal.aborted) return; signal.removeEventListener("abort", on); no(e); });
+  });
+}
 
 /** Waits for the bridge's OK line (its port) or its FAILED line, in ms; lines: where the caller feeds its output. */
 function upOrFailed(ms: number, ended: Promise<string>, seen: () => string = () => ""): { lines: (l: string) => void; port: Promise<number> } {
@@ -229,11 +247,13 @@ function upOrFailed(ms: number, ended: Promise<string>, seen: () => string = () 
       else if (l.startsWith(BRIDGE_OK + " ")) { clearTimeout(t); ok(Number(l.split(" ")[1])); }
     };
   });
+  // a start that failed before it waited for the port: its rejection is not left unhandled
+  port.catch(() => {});
   return { lines: (l) => lines(l), port };
 }
 
 /** A bridge as a child process of this one (host "home"); its stdin is held, so it ends with the controller. */
-export async function startHomeBridge(spec: BridgeSpec, o: { ms?: number; say?: (l: string) => void } = {}): Promise<Bridge> {
+export async function startHomeBridge(spec: BridgeSpec, o: { ms?: number; say?: (l: string) => void; signal?: AbortSignal } = {}): Promise<Bridge> {
   const p: ChildProcess = spawn("sh", ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(spec)], { stdio: ["pipe", "pipe", "pipe"] });
   let endWith: (why: string) => void = () => {};
   const ended = new Promise<string>((ok) => { endWith = ok; });
@@ -245,7 +265,7 @@ export async function startHomeBridge(spec: BridgeSpec, o: { ms?: number; say?: 
     s.setEncoding("utf8");
     s.on("data", (d: string) => { buf += d; let i; while ((i = buf.indexOf("\n")) !== -1) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l !== "") f(l); } });
   };
-  // the bridge's own lines; the server's stderr (on this machine) goes to the controller's log
+  // the bridge's own lines (the server's stderr is in its file, not here)
   read(p.stdout!, (l) => { w.lines(l); if (!l.startsWith(BRIDGE_OK)) o.say?.("mcp " + spec.name + ": " + l); });
   read(p.stderr!, (l) => o.say?.("mcp " + spec.name + ": " + l));
   const stop = async (): Promise<void> => {
@@ -254,103 +274,130 @@ export async function startHomeBridge(spec: BridgeSpec, o: { ms?: number; say?: 
     await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
     if (p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
   };
-  try { return { port: await w.port, ended, stop }; } catch (e) { await stop(); throw e; }
+  const onAbort = (): void => { void stop(); };
+  o.signal?.addEventListener("abort", onAbort, { once: true });
+  if (o.signal?.aborted) onAbort();
+  try { return { port: await w.port, ended, stop }; } catch (e) { await stop(); throw e; } finally { o.signal?.removeEventListener("abort", onAbort); }
 }
 
-const termName = (name: string): string => "mission mcp " + name;
+/** The name of a bridge's terminal: the server's name and its controller's (owner: a stable id of the controller's
+ *  ledger dir), so a controller kills only its own old bridges, never another controller's. */
+export const bridgeTerminal = (name: string, owner: string): string => "mission mcp " + name + (owner ? " " + owner : "");
 
 /** A bridge in a Paseo terminal of the host rc reaches (a routed DaemonClient), in the workspace on cwd; the old
- *  bridges of the same name there are killed first (one would hold the port). */
-export async function startHostBridge(rc: any, o: { cwd: string; spec: BridgeSpec; ms?: number }): Promise<Bridge> {
-  const name = termName(o.spec.name);
-  const args = { command: "sh", args: ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(o.spec)] };
-  let workspaceId = await brokerWorkspace(rc, o.cwd);
-  const list = await rc.listTerminals(o.cwd, undefined, { workspaceId }).catch(() => ({ terminals: [] }));
+ *  bridges of the same name and owner there are killed first (one would hold the port). While it lives a lease word goes
+ *  on its input every quarter of spec.leaseMs: a controller that dies stops sending, and the bridge stops. */
+export async function startHostBridge(rc: any, o: { cwd: string; spec: BridgeSpec; owner?: string; ms?: number; signal?: AbortSignal }): Promise<Bridge> {
+  const name = bridgeTerminal(o.spec.name, o.owner ?? "");
+  const spec = { ...o.spec, leaseMs: o.spec.leaseMs ?? LEASE_MS };
+  const args = { command: "sh", args: ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(spec)] };
+  const kill = (made: any): unknown => (made?.terminal ? rc.killTerminal(made.terminal.id) : undefined);
+  let workspaceId = await orAbort(o.signal, brokerWorkspace(rc, o.cwd), () => {});
+  const list = await orAbort(o.signal, rc.listTerminals(o.cwd, undefined, { workspaceId }).catch(() => ({ terminals: [] })), () => {}) as any;
   let killed = 0;
   for (const t of list?.terminals ?? []) {
     if (String(t.name ?? t.title ?? "") !== name) continue;
     await Promise.resolve().then(() => rc.killTerminal(t.id)).then(() => { killed++; }, () => {});
   }
-  if (killed > 0) await new Promise((r) => setTimeout(r, 500));
-  let made = await rc.createTerminal(o.cwd, name, undefined, { workspaceId, ...args }).catch((e: Error) => ({ error: e.message }));
+  if (killed > 0) await orAbort(o.signal, new Promise((r) => setTimeout(r, 500)), () => {});
+  const create = (): Promise<any> => Promise.resolve().then(() => rc.createTerminal(o.cwd, name, undefined, { workspaceId, ...args })).catch((e: Error) => ({ error: e.message }));
+  let made = await orAbort(o.signal, create(), kill);
   // a workspace someone archived keeps its key: once more on a fresh one
   if (!made?.terminal) {
-    workspaceId = await brokerWorkspace(rc, o.cwd, String(Date.now()));
-    made = await rc.createTerminal(o.cwd, name, undefined, { workspaceId, ...args }).catch((e: Error) => ({ error: e.message }));
+    workspaceId = await orAbort(o.signal, brokerWorkspace(rc, o.cwd, String(Date.now())), () => {});
+    made = await orAbort(o.signal, create(), kill);
   }
   if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));
   const id = String(made.terminal.id);
   let endWith: (why: string) => void = () => {};
   const ended = new Promise<string>((ok) => { endWith = ok; });
-  let text = "", seen = "";
-  const w = upOrFailed(o.ms ?? 20_000, ended, () => seen.replace(ANSI, "").slice(-200));
-  const words = new TextDecoder();
-  const ok = BRIDGE_OK + " " + o.spec.port;
-  const owned = rc.observeTerminal(id, (e: any) => {
-    const bytes = e.type === "output" ? e.data : e.replay?.type === "data" ? e.replay.data : null;
-    if (!bytes) return;
-    const piece = typeof bytes === "string" ? bytes : words.decode(bytes, { stream: true });
-    seen = (seen + piece).slice(-400);
-    text += piece;
-    const parts = text.replace(ANSI, "").split(/\r?\n|\r/);
-    text = parts.pop() ?? "";
-    for (const l of parts) w.lines(l.trim());
-    // Paseo's first event replays the screen, where the last line has no line end yet: the OK line (its port is known
-    // here) is matched as it is
-    if (text.trim() === ok) { w.lines(ok); text = ""; }
-  });
-  owned.subscribe?.({ snapshot: () => {}, update: (m: any) => { if (m.type === "terminal_stream_exit") endWith(m.payload?.error ? "the terminal's stream ended: " + m.payload.error : "the bridge's terminal ended"); }, error: (e: unknown) => endWith("the terminal's stream failed: " + (e instanceof Error ? e.message : String(e))) });
-  Promise.resolve(owned.ready).then((first: any) => { if (first?.error) endWith("no stream of the terminal: " + String(first.error)); }, (e: unknown) => endWith("no stream of the terminal: " + (e instanceof Error ? e.message : String(e))));
+  let owned: any, lease: ReturnType<typeof setInterval> | undefined, stopped = false;
+  // from here on, any failure kills the terminal made above
   const stop = async (): Promise<void> => {
-    await Promise.resolve().then(() => owned.release?.()).catch(() => {});
+    if (stopped) return;
+    stopped = true;
+    clearInterval(lease);
+    await Promise.resolve().then(() => owned?.release?.()).catch(() => {});
     await Promise.resolve().then(() => rc.killTerminal(id)).catch(() => {});
     endWith("stopped here");
   };
-  try { return { port: await w.port, ended, stop }; } catch (e) { await stop(); throw e; }
+  const onAbort = (): void => { void stop(); };
+  o.signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    let text = "", seen = "";
+    const w = upOrFailed(o.ms ?? 20_000, ended, () => seen.replace(ANSI, "").slice(-200));
+    const words = new TextDecoder();
+    const ok = BRIDGE_OK + " " + spec.port;
+    owned = rc.observeTerminal(id, (e: any) => {
+      const bytes = e.type === "output" ? e.data : e.replay?.type === "data" ? e.replay.data : null;
+      if (!bytes) return;
+      const piece = typeof bytes === "string" ? bytes : words.decode(bytes, { stream: true });
+      seen = (seen + piece).slice(-400);
+      text += piece;
+      const parts = text.replace(ANSI, "").split(/\r?\n|\r/);
+      text = parts.pop() ?? "";
+      for (const l of parts) w.lines(l.trim());
+      // Paseo's first event replays the screen, where the last line has no line end yet: the OK line (its port is known
+      // here) is matched as it is
+      if (text.trim() === ok) { w.lines(ok); text = ""; }
+    });
+    owned.subscribe?.({ snapshot: () => {}, update: (m: any) => { if (m.type === "terminal_stream_exit") endWith(m.payload?.error ? "the terminal's stream ended: " + m.payload.error : "the bridge's terminal ended"); }, error: (e: unknown) => endWith("the terminal's stream failed: " + (e instanceof Error ? e.message : String(e))) });
+    Promise.resolve(owned.ready).then((first: any) => { if (first?.error) endWith("no stream of the terminal: " + String(first.error)); }, (e: unknown) => endWith("no stream of the terminal: " + (e instanceof Error ? e.message : String(e))));
+    lease = setInterval(() => { void Promise.resolve().then(() => rc.sendTerminalInput(id, { type: "input", data: "." })).catch(() => {}); }, Math.max(50, spec.leaseMs / 4));
+    (lease as unknown as { unref?: () => void }).unref?.();
+    if (o.signal?.aborted) throw new Error("stopped");
+    return { port: await w.port, ended, stop };
+  } catch (e) { await stop(); throw e; } finally { o.signal?.removeEventListener("abort", onAbort); }
 }
 
 /** A start of a bridge on a host other than home: a routed client of that host through Mission's daemon, held while the
- *  bridge lives (its terminal's stream comes over it). */
-export function hostBridgeStart(o: { origin: () => Promise<{ c: any; close: () => Promise<void> }>; serverId: string; cwd: string; spec: BridgeSpec }): () => Promise<Bridge> {
-  return async () => {
-    const d = await o.origin();
+ *  bridge lives (its terminal's stream and its lease go over it). */
+export function hostBridgeStart(o: { origin: () => Promise<{ c: any; close: () => Promise<void> }>; serverId: string; cwd: string; spec: BridgeSpec; owner?: string }): BridgeStart {
+  return async (signal) => {
+    const d = await orAbort(signal, o.origin(), (x) => x.close());
     let r: { c: any; close: () => Promise<void> } | undefined;
     try {
-      r = await routedClient(d.c, o.serverId);
-      const b = await startHostBridge(r.c, { cwd: o.cwd, spec: o.spec });
+      r = await orAbort(signal, routedClient(d.c, o.serverId), (x) => x.close());
+      const b = await startHostBridge(r.c, { cwd: o.cwd, spec: o.spec, signal, ...(o.owner ? { owner: o.owner } : {}) });
       const rr = r;
-      return { port: b.port, ended: b.ended, stop: async () => { await b.stop(); await rr.close(); await d.close(); } };
+      return { port: b.port, ended: b.ended, stop: async () => { await b.stop(); await rr.close().catch(() => {}); await d.close().catch(() => {}); } };
     } catch (e) { await r?.close().catch(() => {}); await d.close().catch(() => {}); throw e; }
   };
 }
 
 export interface BridgeState { up: boolean; port: number; error: string }
-/** Holds one bridge while open: started again with a backoff when it ends or fails; onState after each change. A start
- *  that takes over setupMs is given up (a call over a dead link may never settle), and torn down if it ends later. */
-export function keepBridge(o: { start: () => Promise<Bridge>; port: number; onState: (s: BridgeState) => void; backoff?: number[]; setupMs?: number; say?: (l: string) => void }): { close: () => Promise<void> } {
+/** Holds one bridge while open: started again with a backoff when it ends or fails, each one stopped once it ended (its
+ *  client and terminal go); onState after each change. A start that takes over setupMs is aborted. close aborts the
+ *  start that runs and waits for it: no bridge is left after close. */
+export function keepBridge(o: { start: BridgeStart; port: number; onState: (s: BridgeState) => void; backoff?: number[]; setupMs?: number; say?: (l: string) => void }): { close: () => Promise<void> } {
   const backoff = o.backoff ?? [1000, 2000, 5000, 10_000, 30_000];
   const setupMs = o.setupMs ?? 90_000;
-  let closed = false, fails = 0, now: Bridge | undefined;
-  let wake: () => void = () => {};
+  const all = new AbortController();
+  const gone = new Promise<string>((ok) => all.signal.addEventListener("abort", () => ok("closed"), { once: true }));
+  let fails = 0;
   const loop = (async () => {
-    while (!closed) {
+    while (!all.signal.aborted) {
       let why: string;
+      const round = new AbortController();
+      const off = (): void => round.abort();
+      all.signal.addEventListener("abort", off, { once: true });
+      let late = false;
+      const timer = setTimeout(() => { late = true; round.abort(); }, setupMs);
+      let b: Bridge | undefined;
       try {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const p = o.start();
-        // a start that ends after its deadline, or after a close, is stopped at once
-        const b = await Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => { void p.then((x) => x.stop(), () => {}); no(new Error("the bridge's setup took over " + setupMs / 1000 + " s")); }, setupMs); })]).finally(() => clearTimeout(timer));
-        if (closed) { await b.stop().catch(() => {}); break; }
-        now = b; fails = 0;
+        b = await o.start(round.signal);
+        clearTimeout(timer);
+        if (all.signal.aborted) break;
+        fails = 0;
         o.onState({ up: true, port: b.port, error: "" });
-        why = await b.ended;
-        now = undefined;
-      } catch (e) { why = e instanceof Error ? e.message : String(e); }
-      if (closed) break;
+        why = await Promise.race([b.ended, gone]);
+      } catch (e) { why = late ? "the bridge's setup took over " + setupMs / 1000 + " s" : e instanceof Error ? e.message : String(e); }
+      finally { clearTimeout(timer); all.signal.removeEventListener("abort", off); if (b) await b.stop().catch(() => {}); }
+      if (all.signal.aborted) break;
       o.onState({ up: false, port: o.port, error: why });
       o.say?.(why + "; again soon");
-      await new Promise<void>((r) => { wake = r; const t = setTimeout(r, backoff[Math.min(fails++, backoff.length - 1)]); (t as unknown as { unref?: () => void }).unref?.(); });
+      await Promise.race([gone, new Promise<void>((r) => { const t = setTimeout(r, backoff[Math.min(fails++, backoff.length - 1)]); (t as unknown as { unref?: () => void }).unref?.(); })]);
     }
   })();
-  return { close: async () => { closed = true; wake(); await now?.stop().catch(() => {}); await Promise.race([loop, new Promise((r) => setTimeout(r, 2000))]); } };
+  return { close: async () => { all.abort(); await loop; } };
 }
