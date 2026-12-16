@@ -22,7 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork, Rewind } from "./agent-menu";
-import { agentsHeld } from "./agents-order";
+import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
@@ -70,6 +70,7 @@ function Dot({ agent }: { agent: Agent }) {
 export function AgentsScreen() {
   const live = useData(agents);
   const held = useData(agentsHeld);
+  const glide = useResource(agentsGlide);
   const out = useData(bridge.live.reach, (state) => state === "out");
 
   // the agents not held yet (new since the screen opened) on top, then the held ones in their places
@@ -106,11 +107,12 @@ export function AgentsScreen() {
             <AlertDescription>Paseo is out of reach.</AlertDescription>
           </Alert>
         ) : null}
-        <ul className="divide-y">
+        <ul ref={glide} className="divide-y">
           {list.map((agent) => (
             <li
               key={agent.id}
-              className="[contain-intrinsic-size:auto_2.75rem] [content-visibility:auto]"
+              data-new={held.length > 0 && !rank.has(agent.id) ? "" : undefined}
+              className="[contain-intrinsic-size:auto_2.75rem] [content-visibility:auto] data-[new]:animate-[agent-new_2s_ease-out]"
             >
               <Link
                 to="/agents/$agent"

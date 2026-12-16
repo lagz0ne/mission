@@ -1,4 +1,5 @@
-import { data, operation } from "@tinkered/core";
+import autoAnimate from "@formkit/auto-animate";
+import { data, operation, resource } from "@tinkered/core";
 
 import { agents } from "./chat";
 
@@ -17,5 +18,25 @@ export const holdAgents = operation({
     const ids = list.get().map((one) => one.id);
     held.set(ids);
     return ids.length;
+  },
+});
+
+/**
+ * The rows come and go softly (the human, 12-16, of an agent that comes or goes: "highlight only"): a new row on top is
+ * tinted a moment (style.css, agent-new), a gone one fades out before it leaves, and the rows below glide to their
+ * place. FormKit's auto-animate, as the missions menu has it (src/chats/menu-groups.tsx); a phone set to reduce motion
+ * gets none. Each list once.
+ */
+export const agentsGlide = resource({
+  label: "paseo.agents.glide",
+  depends: {},
+  factory: () => {
+    const watched = new WeakSet<HTMLElement>();
+    return (element: HTMLElement | null) => {
+      if (!element || watched.has(element)) return;
+
+      watched.add(element);
+      autoAnimate(element, { duration: 300, easing: "ease-out" });
+    };
   },
 });

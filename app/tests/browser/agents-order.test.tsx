@@ -18,10 +18,13 @@ import { agents } from "@/paseo/chat";
 import { AgentsScreen } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
+import "@/style.css";
+
 import { fakeLink, joined } from "./paseo-side";
 
 // The agents' screen keeps the order it opened on: an agent at work does not jump to the top under the finger. A new
-// agent goes on top; the next open sorts again.
+// agent goes on top, tinted a moment; one that leaves fades out, then goes (the human, 12-16: "highlight only"); the
+// next open sorts again.
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -109,6 +112,15 @@ test("the agents keep the order the screen opened on; a new one goes on top; the
   await expect
     .poll(rows)
     .toEqual(["fourmission", "onemission", "twomission", "three at workmission"]);
+  // the new one is tinted a moment; the rows the screen opened with are not
+  const marked = () => [...host.querySelectorAll("li")].map((one) => one.hasAttribute("data-new"));
+  expect(marked()).toEqual([true, false, false, false]);
+  expect(getComputedStyle(host.querySelector("li[data-new]") ?? host).animationName).toBe("agent-new");
+
+  // one leaves: its row stays a moment as it fades out, then goes; the rest keep their order
+  await act(async () => fake.tell({ kind: "remove", id: "a2" }));
+  expect(host.querySelectorAll("li").length).toBe(4);
+  await expect.poll(rows, { timeout: 3000 }).toEqual(["fourmission", "onemission", "three at workmission"]);
 
   // away and back: the screen sorts as the live list does
   await act(async () => router.navigate({ to: "/agents/$agent", params: { agent: "a1" } }));

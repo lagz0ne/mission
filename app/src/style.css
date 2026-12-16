@@ -237,6 +237,12 @@ body:has([data-moved]) [data-under] {
     transform: translateY(-4px);
   }
 }
+/* an agent new on the agents' screen: a tint that fades (src/paseo/agents-order.ts) */
+@keyframes agent-new {
+  from {
+    background-color: color-mix(in oklab, var(--color-primary) 18%, transparent);
+  }
+}
 @keyframes mission-enter {
   from {
     opacity: 0;
