@@ -57,18 +57,17 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   test/mcp-route.test.ts; smoke scripts/mcp-route-smoke.ts PASS over a real tunnel (two scratch daemons).
 
 ## In flight
-- b-host-send DONE (4c6a8d2, 8794509): `mission sender <host> <name> --to <p>/<s>` mints a send-only token and puts it on
-  the host; the host's mission command sends with it. Real run on vibea 10:08 PASS. migrate-to-smith installs perf-guard.
-- b-mcp-route DONE: codex fixes 4243a39 + 19d928f, smoke PASS 10:16. Home leads get no servers yet: leg b-mcp-home (an
-  MCP-only token kind; not in Done when). Next: b-mcp-stdio (a wrapper on the server's host, like the broker in a Paseo
-  terminal).
-- 10:08 the probe sender wrote a file on vibea without the human's yes (Must not: a proof run on a host asks first);
-  revoked 10:09. Ask the human before the next run on a host.
+- No stream open. Last done 12-16 12:43:
+- b-mcp-stdio DONE (db5de86..6a0cb1d, two codex rounds): config `mcp.<name>` with `command`, `args`, `envFile`, `port`
+  runs a stdio MCP server behind a bridge on its own host (home: a child; another host: a Paseo terminal named
+  `mission mcp <name> <owner>`, kept alive by a lease). The controller starts, restarts and stops the bridges from config.
+- proof, cross-host MCP part DONE 12-16 12:43: a throwaway lead on vibea (mission/far-lead-proof, retired) called stdio
+  servers on smith and on vibea through smith's controller; a server not granted got 403 and was not in its list; a
+  killed bridge came back; removing the entries stopped the bridges. Evidence on the proof leg's notes.
+- Left on the proof leg: the ssh host. Then b-drop-ssh. Also open: b-mcp-home, b-far-term, b-term-retire (retire leaves
+  the dead token file on a host with no ssh; one is on vibea from efddfd3, harmless, 401).
 - On smith, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
-- retire of a moved mission: fixed (545c5cf + codex fixes): a lead with no agent record here is named on stderr and
-  skipped. Live after migrate-to-smith rebuilds smith's bin. Host launcher follows links (c975c63).
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. No stream open. b-mcp-route is now:
-codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no token there).
+- Smith's config now has hosts.vibea.projects.mission (the clone on vibea), added for start --host vibea.
 
 ## Next steps
 0. DONE 12-16: send/status duplicates fixed by 12bc09a (migrate-to-smith; many-port agents keep the first id).
