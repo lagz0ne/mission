@@ -1,11 +1,17 @@
 # Handoff: bugee
 
 Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missions/bugee.md`.
-Leads so far: paseo-6f70285 (generation 1), then the daemon lead of 12-15 18:22 (generation 2). Do not resume either.
+Leads so far: paseo-6f70285 (generation 1), the daemon lead of 12-15 18:22 (generation 2), parked 12-16 ~07:00 for the
+move of Mission's home to smith (generation 3 starts from smith with --host vibea and works on vibea). Do not resume any.
 
 ## Goal
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
-heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC) wakes the lead to hunt when nothing is in flight.
+heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC, id d589a146 on vibea's daemon) wakes the lead to hunt when nothing
+is in flight. It belonged to generation 2: remake it for the new lead (paseo skill, create_heartbeat) and delete the old one
+if it still fires. Its prompt: "bugee heartbeat (long run). If work is in flight (a fix agent, a job, a ship), check on it
+and end. If nothing is in flight: start the next hunt from docs/missions/bugee.md "Each round" (health run, then a soak or
+the checks on main, or the live sweep if mission/app shipped since the last one), put what it finds on the road, and
+report as the lead rules say."
 Kill Mission's bugs round after round: a failing test first, a fix by a subagent in its own worktree, the lead's
 check and a cross-review, one commit per bug. The human picks the order and says what is a bug.
 
@@ -119,6 +125,20 @@ Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
 ## Next steps
+0. Round 6 (r6, the human's UX list 12-16 04:27 + 04:28 switch flash), state at park (see the road and the r6 notes):
+   all of it is on m-bugee, unpushed at park unless the park reply names a pushed sha: row-flake-2 (the browser
+   setup clears mission.* keys per test), ux-chat (asks as rows, copy buttons, links in the human's posts), ux-shell
+   (toast top-centre with a detail button, folding groups, no dots, --signal-text), ux-detail (inline facts, compact
+   Actions, number on the bar, orbit long-run icon, 12rem fold box), switch-flash (held page reads of the recents),
+   then type and rules fixes and dd49515 (asks carried in Group, not a menu-wide read: it remounted rows). Full check 4
+   (bde3a7llo, 06:51) failed only on tests/binary.test.ts timing out at 60 s while it builds the binary (vibea2 load;
+   it passed in checks 2 and 3), so the batch is NOT pushed. Run the full check once more; if it is not green: fix, run it again; then git fetch, rebase, push HEAD:main; deploy.sh
+   (AOT by default since mission/app 0626; AOT=0 for the old bundle; aot-revert.sh beside it goes back); grep the live
+   dist for "signal-text"; then the live sweep (b-watch). Then report r6 to the human with before/after shots (agent
+   worktrees' app/.shots/ux-*, switch-flash) and the small picks for them: orbit icon, 12rem fold box, toast over the
+   chat's first line, running vs idle by weight only, "Where" only for the main checkout.
+   Also: b-observer-microtask (tinkered 0.48.2: drop the microtask in telemetry/queue.ts except a span ending inside
+   another reader's build), b-new-flow (lead rules: start another mission with mission new, then mission send).
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
    of `tinker check --write` plus the build (pull graph, effects and app/dist-new; always --host vibea2: work/perf
    12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
@@ -167,6 +187,8 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   subagents (work/perf 12-16). No full reads of big files on vibea (a dbstat read tripped its IO guard).
 - In this worktree: claim and go on, no message to other missions first; settle clashes at rebase (the human,
   12-16 03:07).
+- deploy.sh (mission/app's, 12-16) refuses only when a commit the build lacks touches app/, a root input in the
+  build's metafiles or root package.json/bun.lock; other commits landing during a build no longer void it.
 - A chained `cd && git rebase ... | tail && git push` hides a failed rebase (tail exits 0): check the status before a push or a deploy.
 - vibea2 runs at load ~33 on 8 cores; a full check gets ~2 CPUs (OFFLOAD_CPUS). With Vitest's default workers each
   full check failed on a different starved test (6 of 7, 12-15); vite.config.ts now sizes maxWorkers to OFFLOAD_CPUS.
@@ -194,6 +216,14 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Check row rects per frame before calling a chat shift a bug.
 - Ship from the worktree: git push origin HEAD:main, then mission/app's work folder deploy.sh <run> <sha> (it builds
   origin/main on vibea2 and refuses an older build); then grep the live dist for a string the change added.
+
+- Run `cd app && bunx tinker check --no-tests --json` locally (about 15 s) before any full check: the r6 branch agents
+  ran none and the batch then hit 12 type errors and 19 rules findings over three full checks. Tell every app subagent
+  to run it before it reports.
+- useData(query, selector) does not type (the selector form is for cells); read the rows, then compute.
+- A component that reads board.live.missions.where({}) draws again on every mission change; inside the menu's groups
+  that remounted rows (menu-back test). Carry what a group needs in Group (order.ts) instead.
+- A toast or menu that swaps one component for another under focus loses the focus (Alt+Shift+arrow keys then go nowhere).
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
