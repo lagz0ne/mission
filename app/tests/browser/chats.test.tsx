@@ -488,7 +488,7 @@ test("the missions menu: a new mission at its head, the settings and the chats a
   const foot = [...menu.querySelectorAll("footer[aria-label='Places'] a")].map((one) =>
     one.getAttribute("href"),
   );
-  expect(foot).toEqual(["/settings", "/chats"]);
+  expect(foot).toEqual(["/settings", "/chats", "/terminals"]);
 
   // no Home: the bar's button opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
@@ -726,12 +726,13 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   expect(wide("[data-chat-column]")).toBe(768);
   expect(wide("[data-composer-column]")).toBe(768);
 
-  // the Rail: the mark, the missions' toggle, the chats, the mission's key, the settings; no plugin places, no theme
+  // the Rail: the mark, the missions' toggle, the chats, the terminals, the mission's key, the settings; no plugin
+  // places, no theme
   expect(
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
       .filter((one) => shows(one.closest("[data-rail-mission]") ?? one))
       .map((one) => one.getAttribute("aria-label")),
-  ).toEqual(["Mission", "Missions", "Chats", "mission/app: show the missions", "Settings"]);
+  ).toEqual(["Mission", "Missions", "Chats", "Terminals", "mission/app: show the missions", "Settings"]);
 
   // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());

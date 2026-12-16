@@ -6,6 +6,7 @@ import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
+import { termOwners, terms, termsApi } from "@/terms/contract";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
@@ -128,6 +129,49 @@ const madeScratch = operation({
   run: () => ({ kind: "made", cwd: "/scratch/2026-12-16-test" }) as const,
 });
 
+/** A terminal's owner, kept in memory as owners.server.ts keeps it from its file (that one reads the disk). */
+const ownedTerm = operation({
+  label: "test.side.own",
+  input: termsApi["terms.own"].input,
+  depends: { owners: termOwners.controller },
+  run: ({ owners }, { input }) => {
+    // an owner clears a hand-over, as owners.server.ts reads it
+    owners.set({ ...input, t: "2026-12-16T08:00:00Z", handedTo: "" });
+    return { kind: "written" } as const;
+  },
+});
+
+/** A terminal's end, in memory: it has no owner from now on. */
+const endedTerm = operation({
+  label: "test.side.end",
+  input: termsApi["terms.end"].input,
+  depends: { owners: termOwners.controller },
+  run: ({ owners }, { input }) => {
+    owners.delete({ id: input.id });
+    return { kind: "written" } as const;
+  },
+});
+
+/** A terminal handed to a mission or taken back, in memory; one with no owner too (its owner ""), as the server reads it. */
+const handedTerm = operation({
+  label: "test.side.hand",
+  input: termsApi["terms.hand"].input,
+  depends: { owners: termOwners.controller },
+  run: ({ owners }, { input }) => {
+    const was = owners.get().find((one) => one.id === input.id) ?? {
+      id: input.id,
+      owner: "",
+      name: "",
+      t: "",
+      made: false,
+    };
+    if (was.owner === "" && input.to === "") owners.delete({ id: input.id });
+    else owners.set({ ...was, handedTo: input.to });
+
+    return { kind: "written" } as const;
+  },
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -156,8 +200,12 @@ export function serverSide(fake: Link) {
         },
       }),
       bridge.live({ serve: true }),
+      terms.live({ serve: true }),
+      terms.api({
+        implement: { "terms.own": ownedTerm, "terms.end": endedTerm, "terms.hand": handedTerm },
+      }),
     ],
-    services: [bridge.api, bridge.live, menus.live, menus.api],
+    services: [bridge.api, bridge.live, menus.live, menus.api, terms.live, terms.api],
     presets: [preset(link, async () => fake)],
   };
 }
@@ -168,6 +216,8 @@ export const tabSide = () => [
   bridge.api({ remote: memory.client }),
   menus.live({ read: memory.client }),
   menus.api({ remote: memory.client }),
+  terms.live({ read: memory.client }),
+  terms.api({ remote: memory.client }),
 ];
 
 /**

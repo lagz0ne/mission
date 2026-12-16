@@ -1,0 +1,405 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { Ellipsis, Hand, Plus, SquareTerminal } from "lucide-react";
+
+import { board } from "@/board";
+import { Age } from "@/board/mission-row";
+import { projectList, readProjects } from "@/board/project-list";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { agents } from "@/paseo/chat";
+import { Heading } from "@/paseo/screens";
+import { TopBar } from "@/shell/top-bar";
+
+import { type TermOwner, terms } from "./contract";
+import { endTerm, liveTerms, newOwned, termsKit, type LiveTerm } from "./terms";
+
+// The terminals, a first-level place (mission/terminal): one flat list of every live terminal of the daemon, each with
+// its owner (a mission or a project) or "unmanaged", its age, a mark when a lead waits on the human in it, and whether
+// it is handed to its mission. A tap opens it whole (src/paseo/terminal-screen.tsx); its menu sets its owner, hands it
+// over or takes it back, and ends it. A new one asks for its owner and opens where that owner works.
+
+/** Why an action failed, when it did. */
+function Failed({
+  answer,
+}: {
+  answer: { kind: string; error?: string; why?: string } | undefined;
+}) {
+  const why =
+    answer?.kind === "failed" ? answer.error : answer?.kind === "refused" ? answer.why : "";
+  return why ? (
+    <p role="alert" className="text-xs text-destructive">
+      {why}
+    </p>
+  ) : null;
+}
+
+/** The owners to pick: the missions on the board that are not retired, then the projects. */
+function OwnerOptions() {
+  const missions = useData(board.live.missions.where({}));
+  const named = useData(projectList, (list) => list.names.join(" "));
+
+  const live = missions
+    .filter((one) => !one.retired)
+    .map((one) => `${one.project}/${one.slug}`)
+    .sort();
+  const projects = [
+    ...new Set([...missions.map((one) => one.project), ...named.split(" ").filter(Boolean)]),
+  ].sort();
+
+  return (
+    <>
+      <optgroup label="Missions">
+        {live.map((one) => (
+          <option key={one} value={one}>
+            {one}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Projects">
+        {projects.map((one) => (
+          <option key={one} value={one}>
+            {one}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
+}
+
+/** A menu that opens over the list: a summary, and what it holds. */
+const pop =
+  "absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-md border bg-popover p-2 text-sm shadow-md";
+
+/** A new terminal: it asks for its owner, opens where that owner works, and opens whole. */
+function NewTerm() {
+  const make = useRun(newOwned);
+  const read = useRun(readProjects);
+  const count = useData(liveTerms, (list) => list.terms.length);
+  const navigate = useNavigate();
+
+  return (
+    <details
+      className="relative"
+      onToggle={(event) => event.currentTarget.open && read.run({ input: {} })}
+    >
+      <summary className="flex h-6 cursor-pointer list-none items-center gap-1 rounded-md border px-2 text-xs hover:bg-accent [&::-webkit-details-marker]:hidden">
+        <Plus className="size-3.5" /> New terminal
+      </summary>
+      <form
+        className={pop}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("owner");
+          const owner = typeof value === "string" ? value : "";
+          if (owner === "") return;
+          void make.runAsync({ input: { owner, name: `Terminal ${count + 1}` } }).then((done) =>
+            done.kind === "made"
+              ? navigate({
+                  to: "/terminals/$terminal",
+                  params: { terminal: done.id },
+                  search: { space: done.space },
+                })
+              : undefined,
+          );
+        }}
+      >
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Its owner
+          <select
+            name="owner"
+            aria-label="Owner of the new terminal"
+            className="rounded-sm border bg-background px-2 py-1 text-sm text-foreground"
+          >
+            <OwnerOptions />
+          </select>
+        </label>
+        <Button type="submit" size="sm" variant="primary" disabled={make.status === "pending"}>
+          Open
+        </Button>
+        <Failed answer={make.data} />
+      </form>
+    </details>
+  );
+}
+
+/** A row's owner to set or change: the missions and the projects to pick from. */
+function OwnerForm({ id, name, owner }: { id: string; name: string; owner: string }) {
+  const own = useRun(terms.api["terms.own"]);
+
+  return (
+    <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("owner");
+          const next = typeof value === "string" ? value : "";
+          // an owner set on a terminal that is there adopts it (made: false): a retire or a sweep never ends it
+          if (next !== "") own.run({ input: { id, owner: next, name, made: false } });
+        }}
+      >
+        <select
+          name="owner"
+          aria-label={`Owner of ${name}`}
+          defaultValue={owner}
+          className="min-w-0 flex-1 rounded-sm border bg-background px-2 py-1 text-sm"
+        >
+          <OwnerOptions />
+        </select>
+        <Button type="submit" size="sm" variant="plain" disabled={own.status === "pending"}>
+          Set owner
+        </Button>
+      </form>
+      <Failed answer={own.data} />
+    </>
+  );
+}
+
+/** A hand-over of a terminal with no owner: to any mission on the board, picked. */
+function HandPick({ id, name }: { id: string; name: string }) {
+  const hand = useRun(terms.api["terms.hand"]);
+  const missions = useData(board.live.missions.where({}));
+
+  const live = missions
+    .filter((one) => !one.retired)
+    .map((one) => `${one.project}/${one.slug}`)
+    .sort();
+
+  return (
+    <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("to");
+          const to = typeof value === "string" ? value : "";
+          if (to !== "") hand.run({ input: { id, to } });
+        }}
+      >
+        <select
+          name="to"
+          aria-label={`Mission to hand ${name} to`}
+          className="min-w-0 flex-1 rounded-sm border bg-background px-2 py-1 text-sm"
+        >
+          {live.map((one) => (
+            <option key={one} value={one}>
+              {one}
+            </option>
+          ))}
+        </select>
+        <Button type="submit" size="sm" variant="plain">
+          Hand over
+        </Button>
+      </form>
+      <Failed answer={hand.data} />
+    </>
+  );
+}
+
+/** A hand-over to its owner mission, while it is not handed there. */
+function HandToOwner({ id, owner }: { id: string; owner: TermOwner | undefined }) {
+  const hand = useRun(terms.api["terms.hand"]);
+  const mission = owner?.owner.includes("/") ? owner.owner : "";
+  if (!mission || owner?.handedTo === mission) return null;
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="plain"
+        onClick={() => hand.run({ input: { id, to: mission } })}
+      >
+        Hand over to {mission}
+      </Button>
+      <Failed answer={hand.data} />
+    </>
+  );
+}
+
+/** The hand-over taken back, while it is handed. */
+function TakeBack({ id }: { id: string }) {
+  const hand = useRun(terms.api["terms.hand"]);
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="plain"
+        onClick={() => hand.run({ input: { id, to: "" } })}
+      >
+        Take back
+      </Button>
+      <Failed answer={hand.data} />
+    </>
+  );
+}
+
+/**
+ * A row's hand-over (the human, 12-16: "Lead types into my terminal only after I hand it over"): to its owner mission,
+ * when it has one and is not handed yet; to a mission picked, when it has no owner; back, when it is handed.
+ */
+function HandOver({ id, name, owner }: { id: string; name: string; owner: TermOwner | undefined }) {
+  const handed = owner?.handedTo ?? "";
+  if (handed) return <TakeBack id={id} />;
+
+  return owner?.owner ? <HandToOwner id={id} owner={owner} /> : <HandPick id={id} name={name} />;
+}
+
+/** A row's end: the daemon kills it, and its owner's line says so. */
+function EndOne({ id }: { id: string }) {
+  const end = useRun(endTerm);
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="danger"
+        disabled={end.status === "pending"}
+        onClick={() => end.run({ input: { id } })}
+      >
+        End terminal
+      </Button>
+      <Failed answer={end.data} />
+    </>
+  );
+}
+
+/** A row's menu: its owner to set or change, its hand-over to its mission or back, its end. */
+function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined }) {
+  const read = useRun(readProjects);
+  const name = owner?.name || term.title || term.name;
+
+  return (
+    <details
+      className="relative"
+      onToggle={(event) => event.currentTarget.open && read.run({ input: {} })}
+    >
+      <summary
+        aria-label={`Menu of ${name}`}
+        className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+      >
+        <Ellipsis className="size-4" />
+      </summary>
+      <div className={pop}>
+        <OwnerForm id={term.id} name={name} owner={owner?.owner ?? ""} />
+        <HandOver id={term.id} name={name} owner={owner} />
+        <EndOne id={term.id} />
+      </div>
+    </details>
+  );
+}
+
+/** A tag on a row: its owner, unmanaged, or handed to a mission. */
+const tag = "shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-[10px]";
+
+/** A row's icon and name: the icon in the ask's colour while a lead waits on the human there. */
+function RowName({
+  term,
+  owner,
+  waits,
+}: {
+  term: LiveTerm;
+  owner: TermOwner | undefined;
+  waits: boolean;
+}) {
+  return (
+    <>
+      <SquareTerminal
+        className={waits ? "size-4 shrink-0 text-signal" : "size-4 shrink-0 text-muted-foreground"}
+      />
+      <span data-term-name className="min-w-0 flex-1 truncate text-sm">
+        {owner?.name || term.title || term.name}
+      </span>
+    </>
+  );
+}
+
+/** A row's tags: a lead waiting there, the mission it is handed to, its owner or "unmanaged". */
+function RowTags({ owner, waits }: { owner: TermOwner | undefined; waits: boolean }) {
+  return (
+    <>
+      {waits ? (
+        <span data-term-waits className={`${tag} bg-leg-ask/15 text-signal`}>
+          waits on you
+        </span>
+      ) : null}
+      {owner?.handedTo ? (
+        <span
+          data-term-handed
+          className={`${tag} flex items-center gap-1 bg-muted text-muted-foreground`}
+        >
+          <Hand className="size-3" /> handed to {owner.handedTo}
+        </span>
+      ) : null}
+      {owner?.owner ? (
+        <span data-term-owner className={`${tag} bg-primary/10 text-primary`}>
+          {owner.owner}
+        </span>
+      ) : (
+        <span data-term-owner className={`${tag} border border-dashed text-muted-foreground`}>
+          unmanaged
+        </span>
+      )}
+    </>
+  );
+}
+
+/** One terminal: its name (a tap opens it whole), its owner or "unmanaged", a lead waiting there, its age, its menu. */
+function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined }) {
+  const waits = useData(agents, (list) => list.some((one) => one.terminal?.id === term.id));
+
+  return (
+    <li
+      data-terminal={term.id}
+      className="flex items-center gap-3 px-6 py-1.5 hover:bg-muted max-sm:px-4"
+    >
+      <Link
+        to="/terminals/$terminal"
+        params={{ terminal: term.id }}
+        search={{ space: term.workspaceId ?? "" }}
+        className="flex min-w-0 flex-1 items-center gap-3 py-1"
+      >
+        <RowName term={term} owner={owner} waits={waits} />
+        <RowTags owner={owner} waits={waits} />
+        <Age at={term.createdAt || owner?.t || ""} />
+      </Link>
+      <RowMenu term={term} owner={owner} />
+    </li>
+  );
+}
+
+/** The terminals' place: every live terminal of the daemon, live as they come and go. */
+export function TermsScreen() {
+  const list = useData(liveTerms);
+  const owners = useData(terms.live.termOwners.where({}));
+  const kit = useResource(termsKit);
+
+  const byId = new Map(owners.map((one) => [one.id, one]));
+
+  return (
+    <>
+      <TopBar actions={<NewTerm />}>
+        <Heading>Terminals</Heading>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto pb-6" ref={kit.live}>
+        {list.error ? (
+          <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+            <AlertDescription>{list.error}</AlertDescription>
+          </Alert>
+        ) : null}
+        {list.read && list.terms.length === 0 ? (
+          <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No terminals.</p>
+        ) : null}
+        <ul aria-label="Terminals" className="divide-y border-b bg-card">
+          {list.terms.map((one) => (
+            <TermRow key={one.id} term={one} owner={byId.get(one.id)} />
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}

@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { MessagesSquare, PanelLeft, SlidersHorizontal } from "lucide-react";
+import { MessagesSquare, PanelLeft, SlidersHorizontal, SquareTerminal } from "lucide-react";
 
 import { board } from "@/board";
 import { Logo } from "@/brand/logo";
@@ -34,6 +34,21 @@ function ChatsLink() {
         className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
       >
         <MessagesSquare className="size-4" />
+      </Link>
+    </Tip>
+  );
+}
+
+/** The terminals, a first-level place (mission/terminal): every live terminal, with its owner (src/terms). */
+function TerminalsLink() {
+  return (
+    <Tip label="Terminals" side="right">
+      <Link
+        to="/terminals"
+        aria-label="Terminals"
+        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
+      >
+        <SquareTerminal className="size-4" />
       </Link>
     </Tip>
   );
@@ -167,6 +182,7 @@ export function Rail() {
       </Link>
       <MissionsToggle />
       <ChatsLink />
+      <TerminalsLink />
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
         <SettingsLink />

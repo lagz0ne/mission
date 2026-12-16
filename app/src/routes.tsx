@@ -66,6 +66,11 @@ const TerminalScreen = lazy(() =>
   import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalScreen })),
 );
 
+// Every live terminal in one flat list, with its owner (src/terms/terms-screen.tsx): the Rail's Terminals.
+const TermsScreen = lazy(() =>
+  import("@/terms/terms-screen").then((m) => ({ default: m.TermsScreen })),
+);
+
 const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
 );
@@ -226,6 +231,12 @@ const spaceFile = createRoute({
   component: () => <FileScreen {...spaceFile.useParams()} {...spaceFile.useSearch()} />,
 });
 
+const terminals = createRoute({
+  getParentRoute: () => root,
+  path: "/terminals",
+  component: () => <TermsScreen />,
+});
+
 const terminal = createRoute({
   getParentRoute: () => root,
   path: "/terminals/$terminal",
@@ -379,6 +390,7 @@ export const routeTree = root.addChildren([
   spaceTerminals,
   spaceFiles,
   spaceFile,
+  terminals,
   terminal,
   hostPage,
   hostChat,

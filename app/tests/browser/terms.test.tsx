@@ -1,0 +1,437 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { boardApi, missions, type Mission } from "@/board/contract";
+import { MissionRow } from "@/board/mission-row";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { termOwners } from "@/terms/contract";
+import { OwnedTerms } from "@/terms/owned";
+import { TermsScreen } from "@/terms/terms-screen";
+
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
+
+import "@/style.css";
+
+// The terminals' place: every live terminal in one flat list, its owner or "unmanaged", a lead that waits there, its
+// owner changed, handed over and back, ended, and a new one for a mission or a project; then a mission's own terminals
+// at its chat and its lead marked on the board. Only the daemon is fake; the owners are kept in memory (paseo-side.ts).
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** The workspace of mission/app's lead. */
+const workspace = JSON.parse(
+  JSON.stringify({
+    id: "w1",
+    projectId: "mission",
+    projectDisplayName: "mission",
+    projectRootPath: "/mission",
+    workspaceDirectory: "/mission/w1",
+    projectKind: "git",
+    workspaceKind: "worktree",
+    name: "w1",
+    status: "idle",
+    createdAt: "2026-12-16T08:00:00Z",
+    metadata: { mission: { key: "mission/app" } },
+  }),
+);
+
+/** mission/app's lead, waiting on the human in t1. */
+const lead = JSON.parse(
+  JSON.stringify({
+    agent: {
+      id: "a1",
+      title: "m: mission/app",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/mission/w1",
+      createdAt: "2026-12-16T08:00:00Z",
+      updatedAt: "2026-12-16T08:00:00Z",
+      requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: "app" },
+      pendingPermissions: [],
+      metadata: { terminal: { id: "t1", workspace: "w1", name: "For you: sudo true" } },
+    },
+    project: { projectName: "mission" },
+  }),
+);
+
+/** A mission of the project "mission". */
+const mission = (slug: string, retired = ""): Mission => ({
+  project: "mission",
+  slug,
+  legs: [],
+  state: "now",
+  last: "2026-12-16T08:00:00Z",
+  focus: { leg: "", text: "", more: 0 },
+  retired,
+});
+
+/** `fails`: the daemon calls that fail, as when Paseo is down. */
+async function setUp(first: string, fails: string[] = []) {
+  const calls: string[] = [];
+
+  const terms = [
+    { id: "t1", name: "Terminal 1", workspaceId: "w1", createdAt: "2026-12-16T07:00:00Z" },
+    { id: "t2", name: "Terminal 2", createdAt: "2026-12-16T07:30:00Z" },
+  ];
+  const fake = fakeLink(
+    [lead],
+    false,
+    {
+      call: async (method, args) => {
+        calls.push(`${method} ${JSON.stringify(args)}`);
+        if (fails.includes(method)) throw new Error("Paseo is down");
+
+        if (method === "killTerminal") {
+          terms.splice(
+            terms.findIndex((one) => one.id === args[0]),
+            1,
+          );
+        }
+        if (method === "createTerminal") {
+          terms.push({ id: `t${terms.length + 3}`, name: String(args[1]), createdAt: "" });
+        }
+
+        const answers: Record<string, unknown> = {
+          listTerminals: { terminals: [...terms], requestId: "r" },
+          createTerminal: { terminal: terms.at(-1), error: null, requestId: "r" },
+          killTerminal: { success: true },
+        };
+        return answers[method];
+      },
+    },
+    [workspace],
+  );
+
+  const api = board.api({
+    implement: {
+      "board.read": operation({
+        label: "test.terms.read",
+        input: boardApi["board.read"].input,
+        run: () => ({ projects: [], asks: [] }),
+      }),
+      "mission.read": operation({
+        label: "test.terms.detail",
+        input: boardApi["mission.read"].input,
+        run: () => ({ kind: "missing" }) as const,
+      }),
+      "ask.answer": operation({
+        label: "test.terms.answer",
+        input: boardApi["ask.answer"].input,
+        run: () => ({ kind: "noted" }) as const,
+      }),
+      "mission.run": operation({
+        label: "test.terms.run",
+        input: boardApi["mission.run"].input,
+        run: () => ({ kind: "failed", why: "not here" }) as const,
+      }),
+      "projects.read": operation({
+        label: "test.terms.projects",
+        input: boardApi["projects.read"].input,
+        run: () => ({ projects: [{ name: "site", dir: "/site" }], parent: "" }),
+      }),
+      "project.add": operation({
+        label: "test.terms.addProject",
+        input: boardApi["project.add"].input,
+        run: () => ({ kind: "failed", why: "not here" }) as const,
+      }),
+      "mission.page": operation({
+        label: "test.terms.page",
+        input: boardApi["mission.page"].input,
+        run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
+      }),
+    },
+  });
+
+  const side = serverSide(fake.link);
+  const server = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      board.live({ serve: true }),
+      api,
+      ...side.capsules,
+      memory.server({ services: [board.live, board.api, ...side.services] }),
+    ],
+    presets: side.presets,
+  }).ready;
+  for (const one of [mission("app"), mission("other"), mission("old", "2026-12-15T08:00:00Z")]) {
+    server.controller(missions).set(one);
+  }
+  server.controller(termOwners).set({
+    id: "t1",
+    owner: "mission/app",
+    name: "Build",
+    t: "2026-12-16T07:00:00Z",
+    made: true,
+    handedTo: "",
+  });
+
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      board.api({ remote: memory.client }),
+      ...tabSide(),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+
+  const root = createRootRoute();
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals",
+    component: () => <TermsScreen />,
+  });
+  const one = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    validateSearch: (search: Record<string, unknown>) => ({
+      space: typeof search.space === "string" ? search.space : "",
+    }),
+    component: () => <p data-open={one.useParams().terminal} />,
+  });
+  // a mission's chat strip and its row on the board
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/m/app",
+    component: () => (
+      <>
+        <OwnedTerms project="mission" slug="app" />
+        <ul>
+          <MissionRow project="mission" slug="app" />
+        </ul>
+      </>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([list, one, chat]),
+    history: createMemoryHistory({ initialEntries: [first] }),
+  });
+
+  const host = document.createElement("div");
+  host.style.cssText = "display:flex;flex-direction:column;width:720px;height:480px";
+  document.body.append(host);
+  const page = createRoot(host);
+
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={tab}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  return {
+    calls,
+    host,
+    router,
+    owners: server.resolve(termOwners.where({})),
+    close: async () => {
+      await act(async () => page.unmount());
+      host.remove();
+      await tab.close();
+      await server.close();
+    },
+  };
+}
+
+/** A row's part, as text. */
+const part = (host: HTMLElement, id: string, name: string) =>
+  host.querySelector(`[data-terminal=${id}] [data-term-${name}]`)?.textContent ?? null;
+
+/** The element at `selector`, or the host when there is none (a click on it then does nothing a test waits for). */
+const pick = (host: HTMLElement, selector: string): HTMLElement =>
+  host.querySelector<HTMLElement>(selector) ?? host;
+
+/** A button by its words. */
+const button = (host: HTMLElement, words: string) =>
+  [...host.querySelectorAll("button")].find((one) => one.textContent?.trim() === words) ?? host;
+
+test("every live terminal in one list: its name, its owner or unmanaged, a lead waiting there; a tap opens it", async () => {
+  const { calls, host, router, close } = await setUp("/terminals");
+
+  await expect.poll(() => part(host, "t1", "name"), { timeout: 15_000 }).toBe("Build");
+  expect(calls[0]).toBe("listTerminals []");
+  expect(part(host, "t1", "owner")).toBe("mission/app");
+  expect(part(host, "t1", "waits")).toBe("waits on you");
+  expect(part(host, "t2", "name")).toBe("Terminal 2");
+  expect(part(host, "t2", "owner")).toBe("unmanaged");
+  expect(part(host, "t2", "waits")).toBeNull();
+
+  await userEvent.click(pick(host, "[data-terminal=t1] a"));
+  await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
+  expect(host.querySelector("[data-open]")?.getAttribute("data-open")).toBe("t1");
+
+  await close();
+});
+
+test("from a row's menu: an owner set, handed to its mission and taken back, the terminal ended", async () => {
+  const { calls, host, owners, close } = await setUp("/terminals");
+  await expect.poll(() => part(host, "t2", "owner"), { timeout: 15_000 }).toBe("unmanaged");
+
+  // an unmanaged one is handed to a mission with no owner given, and taken back
+  await userEvent.click(pick(host, "[aria-label='Menu of Terminal 2']"));
+  await userEvent.selectOptions(
+    pick(host, "[aria-label='Mission to hand Terminal 2 to']"),
+    "mission/other",
+  );
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Hand over"));
+  await expect.poll(() => part(host, "t2", "handed")).toBe(" handed to mission/other");
+  expect(part(host, "t2", "owner")).toBe("unmanaged");
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Take back"));
+  await expect.poll(() => part(host, "t2", "handed")).toBeNull();
+
+  // the owners to pick, in the menu still open: the missions not retired, then the projects
+  const select = host.querySelector<HTMLSelectElement>("[aria-label='Owner of Terminal 2']");
+  await expect
+    .poll(() => [...(select?.options ?? [])].map((one) => one.value))
+    .toEqual(["mission/app", "mission/other", "mission", "site"]);
+  await userEvent.selectOptions(select ?? host, "site");
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Set owner"));
+  await expect.poll(() => part(host, "t2", "owner")).toBe("site");
+  // adopted: a retire or a sweep never ends it
+  expect(owners.get().find((one) => one.id === "t2")).toEqual(
+    expect.objectContaining({ owner: "site", name: "Terminal 2", made: false }),
+  );
+  // a project's terminal has no lead to hand it to
+  expect(button(pick(host, "[data-terminal=t2]"), "Hand over to site").tagName).not.toBe("BUTTON");
+
+  // handed to its mission, then taken back
+  await userEvent.click(pick(host, "[aria-label='Menu of Terminal 2']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
+  await userEvent.click(button(host, "Hand over to mission/app"));
+  await expect.poll(() => part(host, "t1", "handed")).toBe(" handed to mission/app");
+  await userEvent.click(button(host, "Take back"));
+  await expect.poll(() => part(host, "t1", "handed")).toBeNull();
+
+  // ended: the daemon kills it, its owner goes, the list comes back without it
+  await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of Terminal 2']"));
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "End terminal"));
+  await expect.poll(() => host.querySelector("[data-terminal=t2]")).toBeNull();
+  expect(calls).toContain('killTerminal ["t2"]');
+  expect(owners.get().map((one) => one.id)).toEqual(["t1"]);
+
+  await close();
+});
+
+test("a new terminal asks its owner: a mission's opens in its workspace, a project's in its folder, then opens", async () => {
+  const { calls, host, router, owners, close } = await setUp("/terminals");
+  await expect.poll(() => part(host, "t1", "name"), { timeout: 15_000 }).toBe("Build");
+
+  await userEvent.click(pick(host, "summary"));
+  await userEvent.selectOptions(
+    pick(host, "[aria-label='Owner of the new terminal']"),
+    "mission/app",
+  );
+  await userEvent.click(button(host, "Open"));
+  await expect.poll(() => router.state.location.href).toBe("/terminals/t5?space=w1");
+  expect(calls).toContain('createTerminal ["/mission/w1","Terminal 3",null,{"workspaceId":"w1"}]');
+  expect(owners.get().find((one) => one.id === "t5")).toEqual(
+    expect.objectContaining({ owner: "mission/app", made: true }),
+  );
+
+  await act(async () => router.navigate({ to: "/terminals" }));
+  await expect.poll(() => part(host, "t5", "owner")).toBe("mission/app");
+  await userEvent.click(pick(host, "summary"));
+  await userEvent.selectOptions(pick(host, "[aria-label='Owner of the new terminal']"), "site");
+  await userEvent.click(button(host, "Open"));
+  await expect.poll(() => router.state.location.href).toBe("/terminals/t6?space=");
+  expect(calls).toContain('createTerminal ["/site","Terminal 4",null,{}]');
+
+  // a mission with no workspace has no folder: it says so, and stays
+  await act(async () => router.navigate({ to: "/terminals" }));
+  await expect.poll(() => part(host, "t6", "owner")).toBe("site");
+  await userEvent.click(pick(host, "summary"));
+  await userEvent.selectOptions(
+    pick(host, "[aria-label='Owner of the new terminal']"),
+    "mission/other",
+  );
+  await userEvent.click(button(host, "Open"));
+  await expect
+    .poll(() => host.querySelector("[role=alert]")?.textContent)
+    .toBe("No folder for mission/other: it has no workspace");
+  expect(router.state.location.pathname).toBe("/terminals");
+
+  await close();
+});
+
+test("Paseo cannot list, make or end one: each says why, and the list stays", async () => {
+  const down = await setUp("/terminals", ["listTerminals"]);
+  await expect
+    .poll(() => down.host.querySelector("[role=alert]")?.textContent, { timeout: 15_000 })
+    .toBe("Paseo is down");
+  await down.close();
+
+  const { host, router, owners, close } = await setUp("/terminals", [
+    "createTerminal",
+    "killTerminal",
+  ]);
+  await expect.poll(() => part(host, "t2", "name"), { timeout: 15_000 }).toBe("Terminal 2");
+  await userEvent.click(pick(host, "summary"));
+  await userEvent.selectOptions(
+    pick(host, "[aria-label='Owner of the new terminal']"),
+    "mission/app",
+  );
+  await userEvent.click(button(host, "Open"));
+  await expect
+    .poll(() => host.querySelector("form [role=alert]")?.textContent)
+    .toBe("Paseo is down");
+  expect(router.state.location.pathname).toBe("/terminals");
+  await userEvent.click(pick(host, "summary"));
+
+  await userEvent.click(pick(host, "[aria-label='Menu of Terminal 2']"));
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "End terminal"));
+  await expect
+    .poll(() => host.querySelector("[data-terminal=t2] [role=alert]")?.textContent)
+    .toBe("Paseo is down");
+  expect(host.querySelector("[data-terminal=t2]")).not.toBeNull();
+  // not killed: no "end" line, its record stays
+  expect(owners.get().map((one) => one.id)).toEqual(["t1"]);
+
+  await close();
+});
+
+test("a mission's chat shows its own terminals; its lead waiting in one shows on the board as waiting on you", async () => {
+  const { host, router, close } = await setUp("/m/app");
+
+  await expect
+    .poll(() => host.querySelector("[data-owned-term=t1]")?.textContent, { timeout: 15_000 })
+    .toBe("Build");
+  expect(host.querySelector("[data-owned-term=t2]")).toBeNull();
+  await expect
+    .poll(() => host.querySelector("[data-lead-waits]")?.getAttribute("aria-label"))
+    .toBe("Lead waits on you in a terminal");
+
+  await userEvent.click(pick(host, "[data-owned-term=t1]"));
+  await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
+
+  await close();
+});

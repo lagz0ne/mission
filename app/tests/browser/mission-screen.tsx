@@ -22,6 +22,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
+import { terms } from "@/terms/contract";
 
 import "@/style.css";
 
@@ -429,6 +430,8 @@ async function linkOf<Server extends Scope.Handle>(
         bridge.api({ remote: memory.client }),
         menus.live({ read: memory.client }),
         menus.api({ remote: memory.client }),
+        terms.live({ read: memory.client }),
+        terms.api({ remote: memory.client }),
       ]
     : tabSide();
   return { slow, paseoTab };

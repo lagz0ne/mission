@@ -23,6 +23,7 @@ import { bridge } from "@/paseo/bridge";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { menuKey } from "@/shell/state";
+import { terms } from "@/terms/contract";
 
 import "@/style.css";
 
@@ -174,6 +175,8 @@ const open = async (first: boolean) => {
       // the order in the first data too, as the app's tab (cmds/browser.tsx)
       menus.live({ read: memory.client, initial: first ? { order: kept } : {} }),
       menus.api({ remote: memory.client }),
+      terms.live({ read: memory.client }),
+      terms.api({ remote: memory.client }),
       shell({ store: localStorage }),
       backend,
     ],

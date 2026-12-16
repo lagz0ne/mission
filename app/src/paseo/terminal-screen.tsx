@@ -6,6 +6,7 @@ import { Plus, SquareTerminal, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/shell/top-bar";
+import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
 import { Heading } from "./screens";
@@ -130,14 +131,41 @@ function TerminalRows({
   );
 }
 
+/**
+ * A terminal's way back and its name: its workspace's terminals when it was opened from there, else every terminal
+ * (src/terms); its name as either list read it.
+ */
+function TermTitle({ terminal, space }: { terminal: string; space: string }) {
+  const name = useData(terminalList, (list) => list.terms[space]?.find((one) => one.id === terminal));
+  const listed = useData(liveTerms, (list) => list.terms.find((one) => one.id === terminal));
+  const shown = name ?? listed;
+
+  return (
+    <>
+      {space ? (
+        <Link
+          to="/workspaces/$space/terminals"
+          params={{ space }}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          Terminals
+        </Link>
+      ) : (
+        <Link to="/terminals" className="text-muted-foreground hover:text-foreground">
+          Terminals
+        </Link>
+      )}
+      <span className="text-muted-foreground">/</span>
+      {shown ? shown.title || shown.name : terminal}
+    </>
+  );
+}
+
 /** One terminal, whole: its screen live, the keys a phone lacks, and a way to end it. */
 export function TerminalScreen({ terminal, space }: { terminal: string; space: string }) {
   const kit = useResource(terminalKit);
   const state = useData(terminalState, (all) => all[terminal] ?? "opening");
   const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
-  const name = useData(terminalList, (list) =>
-    list.terms[space]?.find((one) => one.id === terminal),
-  );
   const type = useRun(typeTerminal);
   const kill = useRun(killTerminal);
   const navigate = useNavigate();
@@ -173,15 +201,7 @@ export function TerminalScreen({ terminal, space }: { terminal: string; space: s
         }
       >
         <Heading>
-          <Link
-            to="/workspaces/$space/terminals"
-            params={{ space }}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            Terminals
-          </Link>
-          <span className="text-muted-foreground">/</span>
-          {name ? name.title || name.name : terminal}
+          <TermTitle terminal={terminal} space={space} />
           <span data-terminal-state={state} className="font-mono text-xs text-muted-foreground">
             {state}
           </span>

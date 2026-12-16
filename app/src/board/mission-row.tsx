@@ -302,11 +302,14 @@ function Key({
         agent.labels.project === project &&
         agent.labels.mission === slug,
     );
-    return one?.status ?? "";
+    return one ? `${one.status} ${one.terminal ? "terminal" : ""}` : "";
   });
+  const [listed = "", waits = ""] = lead.split(" ");
   const known = useData(bridge.live.reach, (reach) => reach === "on");
   // a lead already listed keeps its look through a short drop of Paseo; only none listed while out of reach is unknown
-  const status = lead === "" && !known ? "unknown" : lead;
+  const status = listed === "" && !known ? "unknown" : listed;
+  // a lead that waits on the human in a terminal (mission term, its metadata's terminal) waits as an ask does
+  const inTerminal = waits === "terminal";
 
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -319,7 +322,10 @@ function Key({
         <span className={cn("shrink-0 text-muted-foreground", grouped && "sr-only")}>
           {project}/
         </span>
-        <LeadName slug={slug} status={status} state={state} />
+        <LeadName slug={slug} status={status} state={inTerminal ? "ask" : state} />
+        {inTerminal ? (
+          <span role="img" aria-label="Lead waits on you in a terminal" data-lead-waits className="sr-only" />
+        ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />
     </span>

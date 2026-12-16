@@ -9,6 +9,7 @@ import {
   ScrollText,
   MessagesSquare,
   SlidersHorizontal,
+  SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -41,6 +42,7 @@ import {
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { keys } from "@/shell/keys";
 import { TopBar } from "@/shell/top-bar";
+import { OwnedTerms } from "@/terms/owned";
 
 import { Admin } from "./admin";
 import { Bar } from "./bar";
@@ -424,7 +426,12 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
         brief.run({ input: true });
       }}
     >
-      <ChatBody agent={lead} dock={<AskBar project={project} slug={slug} lead={lead} />} />
+      <ChatBody agent={lead} dock={
+          <>
+            <OwnedTerms project={project} slug={slug} />
+            <AskBar project={project} slug={slug} lead={lead} />
+          </>
+        } />
     </section>
   );
 }
@@ -673,6 +680,14 @@ function Menu({ lead }: { lead: string }) {
         >
           <MessagesSquare className="size-4" />
           Chats
+        </Link>
+        {/* every live terminal and its owner: wide, the Rail has them (src/terms/terms-screen.tsx) */}
+        <Link
+          to="/terminals"
+          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <SquareTerminal className="size-4" />
+          Terminals
         </Link>
       </footer>
       <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />
