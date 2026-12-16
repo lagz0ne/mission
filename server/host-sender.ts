@@ -4,7 +4,7 @@
 // through a Paseo terminal there (server/term-run.ts). The token goes on stdin, never in a command line or a log. There,
 // `mission send <project>/<slug> "<text>"` goes home through the tunnel; the lead gets it as "From <name> on host <host>: ".
 import type { Config } from "../src/mission/types.ts";
-import { daemonClient, portOn } from "./daemon-port.ts";
+import { daemonClient, hostLink, portOn } from "./daemon-port.ts";
 import { knownHosts, termOpener } from "./host-start.ts";
 import { findHost } from "./host-list.ts";
 import { readLeadState } from "./lead-mcp.ts";
@@ -80,15 +80,24 @@ export async function senderCmd(argv: string[], o: { ledgerDir: string; configFi
   return 0;
 }
 
-/** A terminal on a host with no ssh: in a workspace that home made there for a lead (its metadata names the host). */
+/** A terminal on a host with no ssh: in a workspace that home made there for a lead (its metadata names the host). A
+ *  start --host makes that workspace on the host's own daemon (server/many-port.ts createWorkspace), so the host's list is
+ *  asked first; home's list is the fallback for a workspace made before. */
 export function senderTerm(cfg: Config, env: Record<string, string | undefined> = process.env): SenderTerm {
   const open = termOpener(cfg, env);
+  const homeMade = (serverId: string) => (x: { metadata: Record<string, unknown> }): boolean => x.metadata["mission.host"] === serverId;
   return async (serverId) => {
-    const c: any = await daemonClient({ ...cfg, socket: "" }, env, 10_000);
     let w;
-    try { w = (await portOn(c).workspaces("all")).find((x) => x.metadata["mission.host"] === serverId); }
-    finally { await Promise.resolve().then(() => c.close()).catch(() => {}); }
-    if (!w) throw new Error("home knows no workspace on that host for a terminal: start a lead there once, or give the host ssh in the config");
+    try {
+      const l = await hostLink({ ...cfg, socket: "" }, serverId, env);
+      try { w = (await l.port.workspaces("all")).find(homeMade(serverId)); } finally { await l.close().catch(() => {}); }
+    } catch { /* the host's list did not come: home's list next */ }
+    if (!w) {
+      const c: any = await daemonClient({ ...cfg, socket: "" }, env, 10_000);
+      try { w = (await portOn(c).workspaces("all")).find(homeMade(serverId)); }
+      finally { await Promise.resolve().then(() => c.close()).catch(() => {}); }
+    }
+    if (!w) throw new Error("no workspace that home made on that host for a terminal (neither the host nor home lists one): start a lead there once, or give the host ssh in the config");
     return open(serverId, w.dir, w.id);
   };
 }
