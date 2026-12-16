@@ -8,8 +8,9 @@ import { ChatScreen } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { NewAgent } from "@/paseo/new-agent";
 
+import { NewScratch } from "./new-scratch";
 import { swipe } from "./swipe";
-import { chatGroups, chatsView } from "./threads";
+import { chatGroups, chatsView, scratchChats } from "./threads";
 
 // The chats on no mission, their own place (the human, 12-15: "there should be a new item on the sidebar, that'll be
 // for those chats, still be able to group by projects. The rest, render and everything, I guess they are the same"):
@@ -29,6 +30,13 @@ const dots: Record<string, string> = {
 /** A project's name over its chats: as the missions menu's head, with no drag. */
 const head =
   "flex h-8 items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] select-none";
+
+/**
+ * The Scratch head (the human, 12-16: "the category will be scratch, style to be slightly different and always be on
+ * top"): a project's head gone quiet, grey and dashed where a project's is the primary colour.
+ */
+const scratchHead =
+  "flex h-8 items-center gap-2 border-b border-dashed bg-muted/60 pr-2 pl-4 pt-1 font-mono text-xs font-medium text-muted-foreground shadow-[inset_2px_0_0_var(--color-muted-foreground)] select-none";
 
 /** One chat: its state, its name, what it is for. A tap opens it; the one on screen is marked. */
 function ChatRow({ chat }: { chat: Agent }) {
@@ -51,13 +59,35 @@ function ChatRow({ chat }: { chat: Agent }) {
           )}
         />
         <span className="min-w-0 flex-1 truncate">{chat.title || "Untitled"}</span>
-        {purpose ? (
+        {purpose && purpose !== "scratch" ? (
           <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
             {purpose}
           </span>
         ) : null}
       </Link>
     </li>
+  );
+}
+
+/** The scratch chats, always the menu's first group, even with none: its head starts one. */
+function ScratchGroup() {
+  const chats = useData(scratchChats({}));
+  return (
+    <section aria-label="Scratch" data-scratch="" className="bg-muted/20">
+      <div className={scratchHead}>
+        <h3>Scratch</h3>
+        <NewScratch />
+      </div>
+      {chats.length === 0 ? (
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground">Throwaway chats, each in a folder of its own.</p>
+      ) : (
+        <ul>
+          {chats.map((chat) => (
+            <ChatRow key={chat.id} chat={chat} />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -109,8 +139,9 @@ function ChatsMenu({ open }: { open: boolean }) {
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <ScratchGroup />
         {groups.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">No chats outside the missions.</p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">No chats in a project yet.</p>
         ) : (
           groups.map((group) => (
             <section key={group.project} aria-label={group.project || "No project"}>

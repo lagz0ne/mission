@@ -20,15 +20,26 @@ export const chatsView = resource({
   factory: () => {
     const isChat = (agent: Agent) =>
       agent.labels.role !== "lead" && agent.labels["paseo.parent-agent-id"] === undefined;
+    // a chat is scratch, or it is in its project's group
+    const isScratch = (agent: Agent) =>
+      agent.labels.role !== "lead" &&
+      agent.labels["paseo.parent-agent-id"] === undefined &&
+      (agent.labels.purpose ?? "").trim() === "scratch";
+    const inProject = (agent: Agent) =>
+      agent.labels.role !== "lead" &&
+      agent.labels["paseo.parent-agent-id"] === undefined &&
+      (agent.labels.purpose ?? "").trim() !== "scratch";
+    const byNewest = (a: Agent, b: Agent) =>
+      b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
     return {
       isChat,
       /** What a chat is for: its label `purpose`, trimmed; "" when it has none. */
       purposeOf: (agent: Agent) => (agent.labels.purpose ?? "").trim(),
+      /** The scratch chats (purpose scratch), the newest made first: in no project's group, the menu's top. */
+      scratch: (list: readonly Agent[]) => list.filter(isScratch).toSorted(byNewest),
       /** The chats by project: projects by name, the one with no project last; a project's chats newest made first. */
       groups: (list: readonly Agent[]): ChatGroup[] => {
-        const chats = list
-          .filter(isChat)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+        const chats = list.filter(inProject).toSorted(byNewest);
         return [...new Set(chats.map((one) => one.project))]
           .sort((a, b) => Number(a === "") - Number(b === "") || a.localeCompare(b))
           .map((project) => ({ project, chats: chats.filter((one) => one.project === project) }));
@@ -43,4 +54,15 @@ export const chatGroups = resource({
   config: {},
   depends: { list: agents, view: chatsView },
   factory: ({ list, view }) => view.groups(list),
+});
+
+/**
+ * The scratch chats (the human, 12-16: "no-man's land", "the category will be scratch, style to be slightly different
+ * and always be on top"): chats with the purpose scratch, each in a throwaway folder (scratch.server.ts), live.
+ */
+export const scratchChats = resource({
+  label: "chats.threads.scratch",
+  config: {},
+  depends: { list: agents, view: chatsView },
+  factory: ({ list, view }) => view.scratch(list),
 });

@@ -2,7 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
-import { chatGroups, chatsView } from "@/chats/threads";
+import { chatGroups, chatsView, scratchChats } from "@/chats/threads";
 import { agents } from "@/paseo/chat";
 import type { Agent } from "@/paseo/contract";
 
@@ -63,5 +63,23 @@ test("the chats by project: by name, no project last, the newest made first in e
   scope.controller(agents).set([lead, sub]);
   expect(groups.get()).toEqual([]);
   stop();
+  await scope.close();
+});
+
+test("a scratch chat (purpose scratch) leaves its project for the scratch list, the newest made first", async () => {
+  const scope = await tab();
+  const groups = scope.resolve(chatGroups({}));
+  const scratch = scope.resolve(scratchChats({}));
+  const stops = [groups.watch(() => undefined), scratch.watch(() => undefined)];
+  const s1 = agent("s1", { purpose: "scratch" }, "", "2026-12-15T04:00:00Z");
+  const s2 = agent("s2", { purpose: " scratch " }, "mission", "2026-12-15T05:00:00Z");
+
+  scope.controller(agents).set([plain, s1, lead, s2]);
+  expect(scratch.get().map((chat) => chat.id)).toEqual(["s2", "s1"]);
+  expect(groups.get().map((one) => [one.project, one.chats.map((chat) => chat.id)])).toEqual([
+    ["mission", ["plain"]],
+  ]);
+
+  for (const stop of stops) stop();
   await scope.close();
 });

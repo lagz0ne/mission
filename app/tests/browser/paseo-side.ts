@@ -1,5 +1,6 @@
 import { type Capsule, type Clock, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
+import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
@@ -119,6 +120,14 @@ const keptOrder = operation({
   },
 });
 
+/** A scratch chat's folder, as scratch.server.ts makes one, with no disk (a tab has none). */
+const madeScratch = operation({
+  label: "test.side.scratch",
+  input: z.object({}),
+  depends: {},
+  run: () => ({ kind: "made", cwd: "/scratch/2026-12-16-test" }) as const,
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -143,6 +152,7 @@ export function serverSide(fake: Link) {
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,
+          "scratch.make": madeScratch,
         },
       }),
       bridge.live({ serve: true }),

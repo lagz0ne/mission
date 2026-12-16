@@ -2,6 +2,8 @@
 board.order.kept value writes{board.order}
 board.order.kept value writes{}
 board.order.set value writes{board.order}
+chats.scratch.make failed writes{}
+chats.scratch.make made writes{}
 connection.back value writes{connection.facts,connection.status}
 connection.countBack value writes{connection.linkRounds}
 connection.countBack value writes{}

@@ -82,3 +82,25 @@ export const start = operation({
     }
   },
 });
+
+/**
+ * Starts a scratch chat (the human, 12-16: "no-man's land ... in a space where the write doesn't matter"; "the category
+ * will be scratch"): the server makes it a new empty folder (src/chats/scratch.server.ts), and it starts there with the
+ * purpose scratch, in the chats.
+ */
+export const startScratch = operation({
+  label: "paseo.new.scratch",
+  input: z.object({
+    provider: z.string().check(z.minLength(1)),
+    prompt: z.string().check(z.minLength(1)),
+  }),
+  depends: { make: bridge.api["scratch.make"], start },
+  run: async ({ make, start }, { input: { provider, prompt } }) => {
+    const folder = await make.run({ input: {} });
+    if (folder.kind === "failed") return folder;
+
+    return start.run({
+      input: { provider, cwd: folder.cwd, prompt, purpose: "scratch", place: "chats" },
+    });
+  },
+});

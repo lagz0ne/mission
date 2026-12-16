@@ -297,4 +297,8 @@ export const paseoApi = rpc({
     output: z.custom<ProfileTokenSaved>(),
   },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },
+  "scratch.make": { input: z.object({}), output: z.custom<ScratchMade>() },
 });
+
+/** A scratch chat's new folder (src/chats/scratch.server.ts), or why there is none. */
+export type ScratchMade = { kind: "made"; cwd: string } | { kind: "failed"; error: string };

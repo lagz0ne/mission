@@ -85,8 +85,8 @@ const daemon: Daemon = {
 };
 
 /** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
-const open = async (path: string) => {
-  const paseoSide = serverSide(link.link);
+const open = async (path: string, daemonLink = link.link) => {
+  const paseoSide = serverSide(daemonLink);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
@@ -212,7 +212,9 @@ test("the Rail's Chats opens the chats on no mission by project: no lead, no sub
 
   // by project, by name; in each the newest made first
   await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
+  // Scratch first, even with none in it
   expect(groupsIn(element)).toEqual([
+    ["Scratch", []],
     ["create", ["c1"]],
     ["mission", ["a2", "a1"]],
   ]);
@@ -303,6 +305,64 @@ test("on a phone a chat swipes as a mission's: right shows the menu under it, th
   await expect.poll(() => router.state.location.pathname).toBe("/chats/a1");
   await expect.poll(shift).toBe(0);
   await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Fix the docs");
+
+  await close();
+});
+
+test("Scratch: always the first group, in its own look; a scratch chat sits there, and its + starts one in a new folder", async () => {
+  await browser.viewport(1440, 900);
+  const calls: string[] = [];
+  let down = false;
+  const listed = { providers: [{ provider: "claude", available: true }], fetchedAt: "t1", requestId: "r1" };
+  const scratchy = fakeLink(
+    JSON.parse(
+      JSON.stringify([
+        row("a1", "Fix the docs", {}, "mission", "2026-12-15T02:00:00Z"),
+        row("s1", "Try a regex", { purpose: "scratch" }, "mission", "2026-12-15T03:00:00Z"),
+      ]),
+    ),
+    false,
+    {
+      call: async (method, args) => {
+        calls.push(`${method} ${JSON.stringify(args)}`);
+        if (down && method === "createAgent") throw new Error("Paseo is down");
+        return method === "listAvailableProviders" ? listed : { id: "s9" };
+      },
+    },
+  );
+  const { element, close } = await open("/chats", scratchy.link);
+
+  await expect.poll(() => count(element), { timeout: 10_000 }).toBe(2);
+  expect(groupsIn(element)).toEqual([
+    ["Scratch", ["s1"]],
+    ["mission", ["a1"]],
+  ]);
+  // its own look: a grey, dashed head where a project's is the primary colour; no "scratch" tag on its rows
+  const heads = [...element.querySelectorAll(`${menuSel} section`)].map(
+    (section) => getComputedStyle(section.querySelector("h3")?.parentElement ?? section).borderBottomStyle,
+  );
+  expect(heads[0]).toBe("dashed");
+  expect(rowIn(element, "s1").textContent).toBe("Try a regex");
+
+  // the +: a provider and what to do, no folder; the server makes the folder, the chat starts there as scratch
+  const plus = element.querySelector<HTMLElement>(`${menuSel} summary[aria-label='New scratch chat']`);
+  if (!plus) throw new Error("no + on the Scratch head");
+  await userEvent.click(plus);
+  const form = plus.parentElement?.querySelector("form");
+  if (!form) throw new Error("no form");
+  await expect.poll(() => form.querySelectorAll("option").length).toBe(1);
+  expect(form.querySelector("[name='cwd']")).toBeNull();
+  const prompt = form.querySelector("textarea");
+  if (!prompt) throw new Error("no prompt");
+  await userEvent.fill(prompt, "Is this regex right?");
+  await userEvent.click(form.querySelector("button[type='submit']") ?? form);
+  await expect.poll(() => calls.find((one) => one.startsWith("createAgent")) ?? "").toContain('"cwd":"/scratch/2026-12-16-test"');
+  expect(calls.find((one) => one.startsWith("createAgent"))).toContain('"labels":{"purpose":"scratch"}');
+
+  // Paseo down: the form says why
+  down = true;
+  await userEvent.click(form.querySelector("button[type='submit']") ?? form);
+  await expect.poll(() => form.querySelector("[role='alert']")?.textContent ?? "").toContain("Paseo is down");
 
   await close();
 });
