@@ -142,7 +142,8 @@ export const linkText = resource({
 /**
  * Where each link Paseo makes or opens goes in Mission, from the chat of `from` (its workspace for a file, its
  * sub-agents for an agent link); `origin` is Mission's own address. It reads the agents, their hosts and the
- * sub-agents (and each host's agents, from its view) as they are when it is called.
+ * sub-agents (and each host's agents, from its view) as they are when it is called. A file's name starts from
+ * `folder` when it is given: a sub-agent's own, in its lead's.
  */
 export const paseoLinks = resource({
   label: "paseo.links",
@@ -317,7 +318,7 @@ export const paseoLinks = resource({
      * A file an agent names: in its workspace, the path from the agent's folder, at the line its mark names (the first
      * of a range); as Paseo's app does it, beside the chat, and its own page (`to`) for a new tab.
      */
-    const filePlace = (raw: string, from: string): Place => {
+    const filePlace = (raw: string, from: string, folder: string): Place => {
       const host = hostOf(from);
       const one = agentOf(from, host);
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
@@ -328,7 +329,10 @@ export const paseoLinks = resource({
       const bare = named.replace(lineMark, "");
       const line = text.line(named);
       const cwd = one.cwd.replace(/\/+$/, "");
-      const under = bare.startsWith(`${cwd}/`) ? bare.slice(cwd.length + 1) : bare;
+      // a name starts from the folder it was said in: a sub-agent's own (its worktree, in its lead's), else the agent's
+      const base = folder.replace(/\/+$/, "") || cwd;
+      const full = bare.startsWith("/") ? bare : `${base}/${bare}`;
+      const under = full.startsWith(`${cwd}/`) ? full.slice(cwd.length + 1) : full;
       const path = text.inside(under);
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
@@ -338,20 +342,20 @@ export const paseoLinks = resource({
     };
 
     /** A path on Mission's own address: Mission's page, Paseo's route, or a file. */
-    const pathPlace = (raw: string, url: URL, from: string): Place => {
+    const pathPlace = (raw: string, url: URL, from: string, folder: string): Place => {
       // "//evil.com/x" as a path is another site's address, never a route of Mission's
       if (url.pathname.startsWith("//")) return { kind: "web" };
 
       const top = url.pathname.split("/")[1] ?? "";
       if (missionRoots.has(top)) return { kind: "route", to: url.pathname + url.search };
 
-      return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from);
+      return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);
     };
 
     /** A web address: Mission's own, Paseo's web app (a pairing link: Settings, where a host is added), or the web's. */
-    const webPlace = (url: URL, from: string, origin: string): Place => {
+    const webPlace = (url: URL, from: string, origin: string, folder: string): Place => {
       const own = url.pathname + text.lineHash(url.hash);
-      if (url.origin === origin) return pathPlace(own, url, from);
+      if (url.origin === origin) return pathPlace(own, url, from, folder);
       if (url.hostname !== "app.paseo.sh") return { kind: "web" };
       if (/^#(offer|connect)=/.test(url.hash)) return { kind: "route", to: "/settings" };
 
@@ -369,17 +373,17 @@ export const paseoLinks = resource({
     };
 
     return {
-      place: (href: string, from: string, origin: string): Place => {
+      place: (href: string, from: string, origin: string, folder = ""): Place => {
         const kind = kinds.find(([pattern]) => pattern.test(href))?.[1] ?? "name";
         const by: Readonly<Record<string, () => Place>> = {
           paseo: () => deepPlace(new URL(href)),
           file: () => {
             const url = new URL(href);
-            return filePlace(url.pathname + text.lineHash(url.hash), from);
+            return filePlace(url.pathname + text.lineHash(url.hash), from, folder);
           },
-          http: () => webPlace(new URL(href), from, origin),
-          path: () => pathPlace(href, new URL(href, origin), from),
-          name: () => filePlace(href, from),
+          http: () => webPlace(new URL(href), from, origin, folder),
+          path: () => pathPlace(href, new URL(href, origin), from, folder),
+          name: () => filePlace(href, from, folder),
         };
         try {
           return by[kind]?.() ?? { kind: "web" };
@@ -394,6 +398,9 @@ export const paseoLinks = resource({
 
 /** The agent whose chat draws the links inside: a file link opens in its workspace, a sub-agent's over its chat. */
 export const LinkFrom = createContext("");
+
+/** The folder the links inside were said in, when it is not their agent's: a sub-agent's own worktree; "" for none. */
+export const LinkFolder = createContext("");
 
 /** Whether the chat around the links has a file panel (chat-screen.tsx): a file link opens there, else on its page. */
 export const FilePanelHere = createContext(false);
@@ -517,7 +524,8 @@ export function LinkedText({ text }: { text: string }) {
 /** A link Paseo makes or opens, to its place in Mission. */
 function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
   const from = use(LinkFrom);
-  const place = useResource(paseoLinks).place(href, from, location.origin);
+  const folder = use(LinkFolder);
+  const place = useResource(paseoLinks).place(href, from, location.origin, folder);
   const router = useRouter();
   const open = useRun(openSubagent);
   const beside = use(FilePanelHere);

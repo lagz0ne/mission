@@ -88,7 +88,7 @@ async function tab() {
 
   const links = live.resolve(paseoLinks);
   return {
-    place: (href: string, from = "a1") => links.place(href, from, origin),
+    place: (href: string, from = "a1", folder = "") => links.place(href, from, origin, folder),
     close: () => live.close(),
   };
 }
@@ -372,6 +372,34 @@ test("b-name-colon: a bare name and its line is a file, and real schemes stay li
   expect(place("https://example.com/x")).toEqual({ kind: "web" });
   expect(place("paseo://sessions")).toEqual({ kind: "route", to: "/agents" });
   expect(place("file:///repo/w1/Makefile")).toMatchObject({ kind: "file", path: "Makefile" });
+
+  await close();
+});
+
+test("b-subagent-cwd: a sub-agent's file link starts from its own folder", async () => {
+  const { place, close } = await tab();
+  const folder = "/repo/w1/.claude/worktrees/s1";
+  const inSub = {
+    kind: "file",
+    agent: "a1",
+    space: "w1",
+    host: "",
+    path: ".claude/worktrees/s1/src/a.ts",
+    line: 5,
+    to: "/workspaces/w1/file?path=.claude%2Fworktrees%2Fs1%2Fsrc%2Fa.ts",
+  };
+
+  expect(place("src/a.ts:5", "a1", folder)).toEqual(inSub);
+  expect(place("./src/a.ts#L5", "a1", `${folder}/`)).toEqual(inSub);
+  expect(place(`${folder}/src/a.ts:5`, "a1", folder)).toEqual(inSub);
+
+  // an absolute path in the lead's folder stays the lead's
+  expect(place("/repo/w1/src/b.ts", "a1", folder)).toMatchObject({ path: "src/b.ts" });
+
+  // never out of the lead's workspace
+  const outside = { kind: "none", note: "outside this agent's workspace" };
+  expect(place("../../../etc/passwd", "a1", folder)).toEqual(outside);
+  expect(place("src/a.ts", "a1", "/elsewhere/s1")).toEqual(outside);
 
   await close();
 });

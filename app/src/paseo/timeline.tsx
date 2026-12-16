@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 
 import { Elapsed } from "./elapsed";
 import type { Line } from "./feed";
-import { LinkFrom } from "./links";
+import { LinkFolder, LinkFrom } from "./links";
 import { Subject } from "./permits";
 import { openSubagent, subagentOf, subagents, subagentViews, type Subagent } from "./subagents";
 
@@ -225,6 +225,8 @@ const Said = memo(function Said({ line }: { line: Line }) {
 /** A sub-agent's own timeline, as its side panel shows it: oldest first, live while the panel shows. */
 export function SubagentTimeline({ agent, id }: { agent: string; id: string }) {
   const view = useData(subagentViews.of({ agent, id }));
+  // its own folder (a worktree) when the daemon says it: a file it names starts there
+  const folder = useData(subagents.of({ agent, id }))?.cwd ?? "";
   if (!view) return null;
   switch (view.state) {
     case "reading":
@@ -232,14 +234,16 @@ export function SubagentTimeline({ agent, id }: { agent: string; id: string }) {
     case "failed":
       return <p className="text-xs text-destructive">{view.error}</p>;
     case "read":
-      // a link in it opens as in its lead's chat (links.tsx)
+      // a link in it opens as in its lead's chat (links.tsx), a file from the sub-agent's own folder
       return view.lines.length ? (
         <LinkFrom value={agent}>
-          <div className="flex flex-col gap-3">
-            {view.lines.map((one) => (
-              <Said key={one.id} line={one} />
-            ))}
-          </div>
+          <LinkFolder value={folder}>
+            <div className="flex flex-col gap-3">
+              {view.lines.map((one) => (
+                <Said key={one.id} line={one} />
+              ))}
+            </div>
+          </LinkFolder>
         </LinkFrom>
       ) : (
         <Small text="Nothing in its timeline yet" />

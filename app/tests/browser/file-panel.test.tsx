@@ -16,6 +16,8 @@ import { agents } from "@/paseo/chat";
 import { FilesBeside, Row } from "@/paseo/chat-screen";
 import { lines } from "@/paseo/feed";
 import { closeFile, filePanel } from "@/paseo/files";
+import { subagents, subagentViews } from "@/paseo/subagents";
+import { SubagentTimeline } from "@/paseo/timeline";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -42,13 +44,17 @@ const space = JSON.parse(
   }),
 );
 
+/** What a sub-agent in its own worktree, under the lead's folder, says. */
+const subFolder = "/srv/site/.claude/worktrees/s1";
+const subReply = "See [its main](src/main.ts:2).";
+
 /** A file of 200 lines, each its number: line 150 is far below the panel's first screen. */
 const long = Array.from({ length: 200 }, (_, at) => `line ${at + 1}`).join("\n");
 
 const reply =
   "See [long.ts](src/long.ts:150), [main](/srv/site/src/main.ts#L2) and [make](Makefile:12).";
 
-async function setUp(beside = true) {
+async function setUp(beside = true, sub = false) {
   const asked: string[] = [];
   const fake = fakeLink(
     [],
@@ -107,6 +113,43 @@ async function setUp(beside = true) {
     ),
   );
 
+  live.controller(subagents).set({
+    agent: "a1",
+    id: "s1",
+    callId: "toolu_s1",
+    parent: "",
+    provider: "claude",
+    title: "Helper",
+    description: "",
+    subtitle: "",
+    status: "running",
+    cwd: subFolder,
+    createdAt: "",
+    updatedAt: "",
+  });
+  live.controller(subagentViews).set(
+    JSON.parse(
+      JSON.stringify({
+        agent: "a1",
+        id: "s1",
+        state: "read",
+        error: "",
+        busy: false,
+        stale: false,
+        lines: [
+          {
+            agent: "a1",
+            id: "s-1",
+            at: 1,
+            phase: "complete",
+            time: "t1",
+            item: { type: "assistant_message", text: subReply },
+          },
+        ],
+      }),
+    ),
+  );
+
   const root = createRootRoute();
   const chat = createRoute({
     getParentRoute: () => root,
@@ -115,6 +158,7 @@ async function setUp(beside = true) {
       beside ? (
         <FilesBeside agent={chat.useParams().agent}>
           <Row agent={chat.useParams().agent} id="1" />
+          {sub ? <SubagentTimeline agent={chat.useParams().agent} id="s1" /> : null}
         </FilesBeside>
       ) : (
         <Row agent={chat.useParams().agent} id="1" />
@@ -285,6 +329,24 @@ test("b-name-colon: a bare name and its line (Makefile:12) opens beside the chat
   await expect
     .poll(() => live.controller(filePanel).get())
     .toEqual({ agent: "a1", space: "w1", host: "", path: "Makefile", line: 12, open: true });
+
+  await end();
+});
+
+test("b-subagent-cwd: a file link in a sub-agent's timeline opens from the sub-agent's own folder", async () => {
+  const { live, link, end } = await setUp(true, true);
+
+  await userEvent.click(link("its main"));
+  await expect
+    .poll(() => live.controller(filePanel).get())
+    .toEqual({
+      agent: "a1",
+      space: "w1",
+      host: "",
+      path: ".claude/worktrees/s1/src/main.ts",
+      line: 2,
+      open: true,
+    });
 
   await end();
 });
