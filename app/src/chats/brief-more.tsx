@@ -130,7 +130,7 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
 }
 
 /**
- * How it runs, the worktree and the page, under the road, drawn whole once the page is read: the worktree's row came in
+ * The worktree and the page, under the road, drawn whole once the page is read (how it runs is in the facts at the top): the worktree's row came in
  * over the Mission page fold as the read came, and moved it 72 px down.
  */
 export function BriefMore({ project, slug }: { project: string; slug: string }) {

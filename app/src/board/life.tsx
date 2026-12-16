@@ -263,7 +263,7 @@ function LeadWord({ status }: { status: string }) {
       className={cn("min-w-0 flex-1 truncate text-sm", leadLooks[status] ?? "text-foreground")}
     >
       {leadWords[status] ?? `The lead is ${status}`}
-      {status === "" ? <span className="font-normal"> · a new one reads the handoff</span> : null}
+      {status === "" ? " · a new one reads the handoff" : null}
     </span>
   );
 }
@@ -513,8 +513,8 @@ function FootAsks(props: {
 }
 
 /**
- * The foot's one menu button (as GitHub's and Vercel's actions menus): 40 px tall, it opens the commands over the
- * foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
+ * The foot's one menu button (as GitHub's and Vercel's actions menus): the theme's default size (32 px, 40 on a
+ * phone), it opens the commands over the foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
  * runs (the menu has shut by then), it spins and says it is busy, so the human does not pick again.
  */
 function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
