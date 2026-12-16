@@ -144,9 +144,11 @@ function ProjectLines({
         // folded, it steps over the lines style.css hides (display: none, so no box; checkVisibility is missing
         // before Safari 17.4): a move past one changes nothing seen
         const seen = shut
-          ? Array.from(event.currentTarget.querySelectorAll("[data-mission]"))
+          ? Array.from(event.currentTarget.querySelectorAll(":scope > [data-mission]"))
               .filter((one) => one.getClientRects().length > 0)
               .map((one) => kit.lineOf({ target: one }).slug)
+              // a line auto-animate still fades out is no longer in the list: never a place to move to
+              .filter((one) => shown.includes(one))
           : shown;
         const next = seen[seen.indexOf(slug) + by];
         if (!next) return;
