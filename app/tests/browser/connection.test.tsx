@@ -5,6 +5,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
@@ -14,6 +15,8 @@ import { connection, workerProbe } from "@/shell/connection";
 import { ConnectionBar } from "@/shell/connection-bar";
 
 import "@/style.css";
+
+import { leg, mission, openMission } from "./mission-screen";
 
 // The connection bar (the human: "We'll need page for offline and reconnecting for pwa"; and for a wait, "expose the
 // underneath logic ... so user knows what to expect"): it says what is wrong, what Mission does about it, and how old
@@ -112,7 +115,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
   await expect.poll(says).toBe("Offline | Offline. Mission reconnects when the network is back.");
-  expect(toast()).toEqual(["fixed", null, 32]);
+  expect(toast()).toEqual(["absolute", null, 32]);
   // a screen reader hears the title, from a status region that is there all the time
   expect(host.querySelector("[role='status']")?.textContent).toBe("Offline");
   expect(bar()?.getAttribute("role")).toBeNull();
@@ -122,7 +125,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   window.dispatchEvent(new Event("online"));
   await pass(0);
   await expect.poll(says).toBe("Back online | Back. The data is live again.");
-  expect(toast()).toEqual(["fixed", null, 32]);
+  expect(toast()).toEqual(["absolute", null, 32]);
   // it fades out by itself before it goes
   expect(motion()).toBe("exit");
   expect(heard()).toBe("Back online");
@@ -150,7 +153,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   const said = (next: number) =>
     `Reconnecting… | Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.`;
   await expect.poll(says).toBe(said(closed + 2_000 + 30_000));
-  expect(toast()).toEqual(["fixed", null, 32]);
+  expect(toast()).toEqual(["absolute", null, 32]);
   expect(heard()).toBe("Reconnecting");
   expect(tab.controller(asked).get()).toBe(1);
 
@@ -173,4 +176,80 @@ test("with no service worker in charge, the worker's probe can tell nothing", as
   expect(navigator.serviceWorker?.controller ?? null).toBeNull();
   expect(await tab.run(kit.ask)).toBe("none");
   await tab.close();
+});
+
+/** A tab with the connection's capsule, on a server it can lose. */
+const scopes = async (clock: ReturnType<typeof makeTestClock>) => {
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      bridge.live({ serve: true }),
+      builds.live({ serve: true }),
+      memory.server({ services: [board.live, bridge.live, builds.live] }),
+    ],
+  }).ready;
+  const tab = await createScope({
+    clock,
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      bridge.live({ read: memory.client }),
+      builds.live({ read: memory.client }),
+      probes(),
+      connection({ probe: probes.ask }),
+    ],
+  }).ready;
+  return { server, tab };
+};
+
+/** Whether two boxes share any area. */
+const overlap = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+test("the toast lies top centre, under the update line and the screen's bar: at 1280 px it covers no part of the composer", async () => {
+  await page.viewport(1280, 800);
+  const screen = await openMission("/m/mission/m1", {
+    missions: [mission("m1", [leg("build", "now")])],
+    leads: { m1: "running" },
+    fill: true,
+  });
+  await expect
+    .poll(() => screen.element.querySelector("[data-composer]"), { timeout: 10_000 })
+    .not.toBeNull();
+
+  // the frame's order (frame.tsx): the update line, then the toast's row, over the screen
+  const clock = makeTestClock({ now: start });
+  const { server, tab } = await scopes(clock);
+  const host = document.createElement("div");
+  screen.element.prepend(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={tab}>
+        <div data-update className="h-10 border-b" />
+        <ConnectionBar />
+      </ScopeProvider>,
+    ),
+  );
+  window.dispatchEvent(new Event("offline"));
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 30));
+    clock.advance(2_000);
+    await new Promise((done) => setTimeout(done, 30));
+  });
+  await expect.poll(() => host.querySelector("[data-connection]")).not.toBeNull();
+
+  const box = (selector: string) =>
+    (screen.element.querySelector(selector) ?? document.body).getBoundingClientRect();
+  const toast = box("[data-connection]");
+  expect(overlap(toast, box("[data-composer]"))).toBe(false);
+  expect(toast.top).toBeGreaterThanOrEqual(box("[data-update]").bottom);
+  expect(Math.abs((toast.left + toast.right) / 2 - 640)).toBeLessThan(2);
+
+  window.dispatchEvent(new Event("online"));
+  await act(async () => root.unmount());
+  await tab.close();
+  await server.close();
+  await screen.close();
 });

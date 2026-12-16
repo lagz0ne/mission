@@ -29,19 +29,20 @@ const spoken = {
  * wait, "expose the underneath logic ... so user knows what to expect") are its tip. "Back online" for 2 s after, and it
  * fades on its way. Nothing while all is well, and nothing for a blip. Signed out has its own bar (frame.tsx). The
  * human, 12-16: "the reconnecting panel block is quite funny ... shoudn't be a select ... should be a very refined toast".
- * It lies over the page, fixed: bottom right on a wide screen, under the screen's bar on a phone (the composer is at the
- * bottom there); it moves nothing, and takes clicks only on itself.
+ * It lies over the page, top centre on every size: under the update line (its row comes after it, frame.tsx) and the
+ * screen's bar, clear of the composer and the brief's foot at the bottom. Its row has no height, so it moves nothing,
+ * and it takes clicks only on itself.
  */
 export function ConnectionBar() {
   const now = useData(connection.status);
   return (
-    <>
+    <div className="relative h-0 shrink-0">
       {/* what a screen reader hears: from a region there all the time, so a change is read */}
       <span role="status" className="sr-only">
         {spoken[now.kind]}
       </span>
       <Toast now={now} />
-    </>
+    </div>
   );
 }
 
@@ -126,7 +127,7 @@ function Line({
   return (
     <div
       data-connection-wrap
-      className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.25rem)] z-40 flex justify-center px-2 sm:inset-x-auto sm:top-auto sm:right-[max(1rem,env(safe-area-inset-right))] sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:px-0"
+      className="pointer-events-none absolute inset-x-0 top-[3.25rem] z-40 flex justify-center px-2"
     >
       <div
         data-connection={kind}

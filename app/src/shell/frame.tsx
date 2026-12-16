@@ -38,7 +38,7 @@ export function Frame({ children }: { children: ReactNode }) {
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
             <UpdateBanner />
-            {/* the connection toast lies over the screen, fixed: it moves nothing */}
+            {/* the connection toast's row, of no height, under the update line: the toast lies over the screen's top */}
             <ConnectionBar />
             {children}
           </main>
