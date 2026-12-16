@@ -67,9 +67,16 @@ export const reads = resource({
         failing.delete(agent);
         if (jobs === 0) newest.delete(agent);
       },
-      // Paseo lists the agent: a failed read it had while gone makes it due, so its jobs are read once it is back
-      failed: (agent: string) => {
+      // Paseo lists the agent: a failed read it had while gone makes it due, so its jobs are read once it is back; one
+      // gone longer than `kept` is forgotten here too, as a hidden tab does not check the agents while they are gone
+      failed: (agent: string, now: number) => {
         if (!failing.has(agent)) return false;
+
+        const since = failing.get(agent);
+        if (since !== null && since !== undefined && now - since > kept) {
+          failing.delete(agent);
+          return false;
+        }
 
         failing.set(agent, null);
         return true;
@@ -200,14 +207,15 @@ const jobsDue = operation({
   depends: { all: agents, mine: jobs.controller, numbers: reads },
   run: ({ all, mine, numbers }, { input: { agent }, clock }: Operation.Ctx<{ agent: string }>) => {
     const one = all.find((each) => each.id === agent);
+    const now = clock.currentTimeMillis();
     if (!one) {
-      numbers.gone(agent, clock.currentTimeMillis());
+      numbers.gone(agent, now);
       return false;
     }
 
     // the failed mark is read first, so an agent back from gone is marked as listed even while it works
     return (
-      numbers.failed(agent) ||
+      numbers.failed(agent, now) ||
       one.status === "running" ||
       (one.background ?? 0) > 0 ||
       mine.where({ agent }).get().length > 0

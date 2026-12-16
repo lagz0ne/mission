@@ -551,3 +551,37 @@ test("an agent listed whose read failed: its failed mark goes when its list clos
 
   await end();
 });
+
+test("a tab hidden while the agent was gone longer than 10 min: its failed read is forgotten when it comes back", async () => {
+  const { fake, clock, host, end } = await mount([], [], [listedAs("idle")]);
+  const { reads, pass } = counted(fake, clock);
+  await pass(1);
+
+  // a read fails, then the agent leaves Paseo's list, and the list sees it gone at its next check (the wait after a
+  // failed read is longer)
+  fake.now.down = true;
+  fake.tell({ kind: "all", entries: [listedAs("running")] });
+  await pass(5);
+  fake.tell({ kind: "all", entries: [] });
+  await pass(25);
+  const was = reads();
+
+  // the tab hides for 11 min: the list checks nothing while it hides
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  try {
+    await pass(660);
+
+    // it comes back, idle, with no jobs, and the tab shows again: its old failed read is gone, so it is not read
+    fake.now.down = false;
+    fake.tell({ kind: "all", entries: [listedAs("idle")] });
+    hidden = false;
+    await pass(70);
+    expect(reads()).toBe(was);
+    expect(rows(host)).toHaveLength(0);
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+  }
+
+  await end();
+});
