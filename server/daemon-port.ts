@@ -28,6 +28,11 @@ const agentOf = (a: any): PortAgent => ({
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
+/** The client id of one connection. Paseo keys a session by it (websocket-server.js sessionConnectionKey): a second
+ *  connection with the same id resumes that session and takes it over, which closes the first one's host routes. Two
+ *  mission commands at once (a remote check and a status) each need their own. */
+export const clientIdOf = (): string => `mission-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
+
 /** connectMs: how long the first connect may take (the second daemon of bothDaemons waits less). */
 export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const c = await daemonClient(cfg, env, connectMs);
@@ -50,7 +55,7 @@ async function daemonClient(cfg: Config, env: Record<string, string | undefined>
   const { createHostClient } = await import("@getpaseo/client/node");
   const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
-  const c: any = createHostClient(where, { clientId: "mission", clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
+  const c: any = createHostClient(where, { clientId: clientIdOf(), clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
   try { await c.connect(); } catch (err) { await c.close().catch(() => {}); throw new Error(`cannot reach the Paseo daemon at ${where}: ${(err as Error).message}`); }
   return c;
 }
