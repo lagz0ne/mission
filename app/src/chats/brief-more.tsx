@@ -1,11 +1,12 @@
 import { useData, useRun } from "@tinkered/react";
-import { GitCommitVertical, Repeat } from "lucide-react";
+import { GitCommitVertical } from "lucide-react";
 import { Suspense, use, useDeferredValue } from "react";
 
 import { board } from "@/board";
 import { Worktree } from "@/board/life";
 import { missionPageOf, pageShown, pageTries, readPageAgain, showPage } from "@/board/page";
 import { Fact } from "@/components/fact";
+import { LongRun } from "@/components/long-run";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -111,7 +112,7 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
   return (
     <>
       <Fact label="Type">
-        {long ? <Repeat aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
+        {long ? <LongRun aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
         {long ? "Long run" : "Until done"}
       </Fact>
       <Fact label="Where">

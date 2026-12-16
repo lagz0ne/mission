@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
-import { CircleAlert, GitCommitVertical, type LucideIcon, Repeat } from "lucide-react";
-import { cloneElement, lazy, memo, Suspense } from "react";
+import { CircleAlert, GitCommitVertical } from "lucide-react";
+import { cloneElement, lazy, memo, Suspense, type ComponentType } from "react";
 
+import { LongRun } from "@/components/long-run";
 import { Tip } from "@/components/tip";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
@@ -174,9 +175,12 @@ export function LeadName({
   );
 }
 
+/** A mark's icon: a lucide one, or Mission's own (LongRun). */
+type MarkIcon = ComponentType<{ role: string; "aria-label": string; "data-mark": string; className: string }>;
+
 /**
  * How a mission runs, where it is not the default (the human, 12-15, new-new: "an indicator onto the sidebar, onto menu
- * detail and onto the header ... very subtle"): a long run's loop, the main checkout's line through a dot. Icon size,
+ * detail and onto the header ... very subtle"): a long run's orbit (LongRun), the main checkout's line through a dot. Icon size,
  * muted, no colour, no motion; nothing for one until done in a worktree. Each says what it is, to a reader and in its
  * tip. quiet: no tip and no pointer, for a line whose link covers it (a tap still takes the line).
  */
@@ -190,7 +194,7 @@ function Mark({
   on: boolean;
   name: string;
   label: string;
-  icon: LucideIcon;
+  icon: MarkIcon;
   quiet: boolean;
 }) {
   if (!on) return null;
@@ -219,7 +223,7 @@ export function Marks({
         quiet && "pointer-events-none",
       )}
     >
-      <Mark on={one.long === true} name="long" label="Long run" icon={Repeat} quiet={quiet} />
+      <Mark on={one.long === true} name="long" label="Long run" icon={LongRun} quiet={quiet} />
       <Mark
         on={one.main === true}
         name="main"

@@ -74,6 +74,8 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
   // muted: the colour of muted text, at icon size
   const icon = at("[data-case=both] [role=img]");
   expect(icon ? getComputedStyle(icon).width : "").toBe("12px");
+  // a long run's own mark, Mission's orbit (ux-detail), not lucide's Repeat
+  expect(at("[data-case=both] [data-mark=long]")?.getAttribute("data-icon")).toBe("long-run");
   expect(at("[data-case=plain] [data-marks]")).toBeNull();
 
   // in the brief's facts: its type and where it works, each a small label and its value (ux-detail)

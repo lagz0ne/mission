@@ -88,3 +88,9 @@ test("the progress number sits on the bar, on a see-through backing", async () =
   expect(style.backgroundColor).toMatch(/\/ 0\.\d+\)|, 0\.\d+\)/);
   expect(style.backdropFilter).not.toBe("none");
 });
+
+test("a long run shows its own icon in the facts, the same one the header marks", async () => {
+  const { at } = await open(1440);
+  await expect.poll(() => at("[data-facts] [data-icon='long-run']")).not.toBeNull();
+  expect(at("h1 [data-mark='long']")?.getAttribute("data-icon")).toBe("long-run");
+});
