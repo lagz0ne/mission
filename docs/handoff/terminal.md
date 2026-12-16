@@ -27,6 +27,8 @@ sudo password or yes, and never sees the keys.
   text does not count, paseo only as the command), 59fb68a (setup: Stop hook where no Paseo loads the plugin,
   --stop-hook / --no-stop-hook; launchers keep the release link through MISSION_SETUP_DIR), f35cefb (terms: a terminal
   two members list shows once).
+- add17e5 live on smith 11:31 (migrate-to-smith checked fixes 1, 2). Fix 3 needed 41ed86c: bun follows links in the
+  script path, so run the sh `<release link>/bin/mission-setup` or add `--checkout <release link>`. Asked 11:35 to ship.
 - Branch `m-terminal-gen2` is rebased into main; it can be deleted.
 
 ## Next steps
