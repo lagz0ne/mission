@@ -376,10 +376,11 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
 /**
  * What a person writes as a link in plain text: a markdown link (`[words](href)`, its href with one level of paired
  * parentheses, as Wikipedia's "Rust_(programming_language)"), or a bare address (http, https, paseo). A bare address
- * ends before the stop after it, and a ) at its end that pairs no ( is the sentence's (GitHub's autolink rule).
+ * ends before the stop after it, and a ) at its end that pairs no ( is the sentence's (GitHub's autolink rule). Each
+ * part is bounded (words 300, with no [ in them; href 2000), so a long text with an unclosed "[" or "(" reads in linear time.
  */
 const inline =
-  /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'"\]])/gi;
+  /\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'"\]])/gi;
 
 /** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
 const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;

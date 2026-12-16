@@ -352,3 +352,12 @@ test("parentheses in an address: kept when they pair, the one that closes the se
   expect(read.hrefs).toEqual([rust, rust, "https://example.com/a"]);
   expect(read.words).toBe(`See ${rust} and Rust. (Also https://example.com/a)`);
 });
+
+test("a long text with no link ends reads in linear time: 80 KB of an unclosed link", async () => {
+  for (const text of ["[a](".repeat(20_000), "[".repeat(80_000), `[a](${"x".repeat(80_000)}`]) {
+    const start = performance.now();
+    const read = await linked(text);
+    expect(performance.now() - start).toBeLessThan(50);
+    expect(read.hrefs).toEqual([]);
+  }
+});
