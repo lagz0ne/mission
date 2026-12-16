@@ -114,7 +114,7 @@ function CommitFileRow({ dir, sha, file }: { dir: string; sha: string; file: Com
       >
         <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
         <span className="text-leg-done tabular-nums">+{file.additions}</span>
-        <span className="text-signal tabular-nums">−{file.deletions}</span>
+        <span className="text-signal-text tabular-nums">−{file.deletions}</span>
       </button>
       {open ? <CommitDiffShown dir={dir} sha={sha} path={file.path} /> : null}
     </li>

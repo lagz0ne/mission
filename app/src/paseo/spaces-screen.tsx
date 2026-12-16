@@ -208,7 +208,7 @@ function Lines({ space }: { space: Workspace }) {
   return (
     <span className="tabular-nums">
       <span className="text-leg-done">+{space.additions}</span>{" "}
-      <span className="text-signal">−{space.deletions}</span>
+      <span className="text-signal-text">−{space.deletions}</span>
     </span>
   );
 }

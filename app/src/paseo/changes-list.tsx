@@ -129,7 +129,7 @@ function FileDiff({ dir, file }: { dir: string; file: ChangedFile }) {
         {file.isNew ? <span className="text-muted-foreground">new</span> : null}
         {file.isDeleted ? <span className="text-muted-foreground">gone</span> : null}
         <span className="text-leg-done tabular-nums">+{file.additions}</span>
-        <span className="text-signal tabular-nums">−{file.deletions}</span>
+        <span className="text-signal-text tabular-nums">−{file.deletions}</span>
       </button>
       {open ? <DiffLines file={file} /> : null}
     </li>
