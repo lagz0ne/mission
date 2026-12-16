@@ -160,6 +160,7 @@ test("an agent's name in the chats and agents lists says its state by colour and
       <AgentName agent={{ title: "asks", status: "idle", attention: true }} />
       <AgentName agent={{ title: "rests", status: "idle", attention: false }} />
       <AgentName agent={{ title: "", status: "error", attention: false }} />
+      <AgentName agent={{ title: "boots", status: "initializing", attention: false }} />
     </>,
   );
 
@@ -178,6 +179,11 @@ test("an agent's name in the chats and agents lists says its state by colour and
   expect(seen(host, "[data-agent-state='error']")).toEqual({
     ...styleOf("text-signal-text font-normal"),
     said: "Untitled, failed",
+  });
+  // starting has the at-work look, as a lead starting has in the missions menu
+  expect(seen(host, "[data-agent-state='initializing']")).toEqual({
+    ...styleOf("text-foreground font-semibold"),
+    said: "boots, starting",
   });
   expect(host.querySelector(".rounded-full")).toBeNull();
   expect(

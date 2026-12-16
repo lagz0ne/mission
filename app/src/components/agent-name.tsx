@@ -4,13 +4,13 @@ import { CircleAlert } from "lucide-react";
 /**
  * An agent's state, said by its name's colour and weight, not a dot (the human, 12-16: "get loose of dot ... it should
  * be implicit using color and typography"), as Linear's and Vercel's lists: at work, the foreground in semibold; waiting
- * on you, the red as text in medium (--signal-text: AA on every row ground, where --signal is not); failed, that red with a small alert mark (in dark --destructive is --signal, so colour alone would not part them); starting, the foreground; at rest, muted. A reader hears
+ * on you, the red as text in medium (--signal-text: AA on every row ground, where --signal is not); failed, that red with a small alert mark (in dark --destructive is --signal, so colour alone would not part them); starting, as at work (as a lead starting in the missions menu); at rest, muted. A reader hears
  * the state after the name; at rest, the plain case, nothing.
  */
 const states: Record<string, { tone: string; said: string } | undefined> = {
   attention: { tone: "font-medium text-signal-text", said: "waits on you" },
   running: { tone: "font-semibold text-foreground", said: "working" },
-  initializing: { tone: "text-foreground", said: "starting" },
+  initializing: { tone: "font-semibold text-foreground", said: "starting" },
   error: { tone: "text-signal-text", said: "failed" },
 };
 
