@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // mission-setup: puts the mission tools of this plugin to work on this machine.
-//   mission-setup [--bin-dir <folder>] [--settings <file>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]
+//   mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]
 // It writes two launchers, "mission" and "mission-hook", into a folder on your PATH (default ~/.local/bin), and it puts
 // the lead hooks that Paseo has no hook for (the guard, the ledger after a compaction) into the settings of Claude Code
 // (default ~/.claude/settings.json), after it made a copy of that file. It writes the mission pointer skill into the
@@ -9,23 +9,26 @@
 // name and the hooks of the bash tools leave the settings. --remove takes out what it put in. --dry-run only says.
 // The Stop hook (the road nudge) goes in when this machine's Paseo does not load the mission plugin; the flags say it.
 // The launchers name the folder as bin/mission-setup was called (MISSION_SETUP_DIR), so a release link stays a link.
+// bun follows links in the path of a script it runs, so "bun <link>/bin/mission-setup.ts" cannot see the link: give it
+// with --checkout <link> (it must be the same folder as this one).
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, loadConfig } from "../server/core/config.ts";
 import { checkoutFor, missionPluginIn, setup } from "./setup-lib.ts";
 
-const args = process.argv.slice(2), known = ["--bin-dir", "--settings", "--no-launchers", "--no-hooks", "--no-skill", "--replace-bash", "--remove", "--dry-run", "--stop-hook", "--no-stop-hook"];
+const args = process.argv.slice(2), known = ["--bin-dir", "--settings", "--checkout", "--no-launchers", "--no-hooks", "--no-skill", "--replace-bash", "--remove", "--dry-run", "--stop-hook", "--no-stop-hook"];
 const value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
-const odd = args.find((a, i) => !known.includes(a) && !["--bin-dir", "--settings"].includes(args[i - 1] ?? ""));
+const odd = args.find((a, i) => !known.includes(a) && !["--bin-dir", "--settings", "--checkout"].includes(args[i - 1] ?? ""));
 const noValue = (n: string): boolean => args.includes(n) && (value(n) === undefined || value(n)!.startsWith("--"));
-if (odd !== undefined || noValue("--bin-dir") || noValue("--settings")) {
-  console.error(`mission-setup: ${odd !== undefined ? `unknown: ${odd}` : "a folder or a file is missing"}\nuse: mission-setup [--bin-dir <folder>] [--settings <file>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]`);
+if (odd !== undefined || noValue("--bin-dir") || noValue("--settings") || noValue("--checkout")) {
+  console.error(`mission-setup: ${odd !== undefined ? `unknown: ${odd}` : "a folder or a file is missing"}\nuse: mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]`);
   process.exit(2);
 }
 let code = 1;
 try {
-  const cfg = loadConfig(process.env), checkout = checkoutFor(resolve(dirname(fileURLToPath(import.meta.url)), ".."), process.env.MISSION_SETUP_DIR ? resolve(process.env.MISSION_SETUP_DIR, "..") : undefined);
+  const cfg = loadConfig(process.env), checkout = checkoutFor(resolve(dirname(fileURLToPath(import.meta.url)), ".."), value("--checkout") !== undefined ? resolve(value("--checkout")!) : process.env.MISSION_SETUP_DIR ? resolve(process.env.MISSION_SETUP_DIR, "..") : undefined);
+  if (value("--checkout") !== undefined && checkout !== resolve(value("--checkout")!)) throw new Error(`--checkout ${value("--checkout")} is not this checkout (${checkout})`);
   const stop = args.includes("--stop-hook") ? true : args.includes("--no-stop-hook") ? false : !missionPluginIn(cfg.paseoHome, checkout);
   const r = setup({
     checkout, bun: typeof Bun !== "undefined" ? process.execPath : undefined, binDir: resolve(value("--bin-dir") ?? join(cfg.home, ".local", "bin")), settings: resolve(value("--settings") ?? join(cfg.claudeHome, "settings.json")),
@@ -34,6 +37,7 @@ try {
   });
   if (!args.includes("--no-hooks") && !args.includes("--remove")) console.log(stop ? `the Stop hook (road nudge) is in: no Paseo plugin of mission in ${cfg.paseoHome}` : "no Stop hook: the mission plugin of Paseo sends the road nudge");
   for (const l of r.lines) console.log(l);
+  if (!args.includes("--no-launchers") && !args.includes("--remove")) console.log(`the launchers run the bin in ${checkout}`);
   if (!existsSync(configPath(process.env))) console.log(`no config file yet: write ${configPath(process.env)} (the README shows one)`);
   code = r.code;
 } catch (e) { console.error(`mission-setup: ${(e as Error).message}`); }

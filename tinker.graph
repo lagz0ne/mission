@@ -147,9 +147,9 @@ copy if(ledger.append ctx.actor) cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree
 outside . files{3} lines{24}
 outside app files{390} lines{57486}
-outside bin files{5} lines{328}
+outside bin files{5} lines{330}
 outside client files{2} lines{105}
 outside scripts files{33} lines{2649}
 outside server files{50} lines{5390}
 outside shared files{1} lines{21}
-outside test files{77} lines{9017}
+outside test files{77} lines{9024}

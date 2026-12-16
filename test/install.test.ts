@@ -315,6 +315,14 @@ describe("the Stop hook where no Paseo loads the plugin, and a release link in t
     expect(r.status).toBe(0);
     expect(readFileSync(join(f.bin, "mission-hook"), "utf8")).toContain(`for d in '${join(link, "bin")}'`);
     expect(r.stdout).toContain("the Stop hook (road nudge) is in");
+    expect(r.stdout).toContain(`the launchers run the bin in ${link}`);
+    // bun run straight on the .ts by the link: bun follows the link, so --checkout names it (mission/migrate-to-smith 12-16)
+    const bun = process.execPath, ts = join(link, "bin", "mission-setup.ts"), g = fresh();
+    expect(spawnSync(bun, [ts, "--bin-dir", g.bin, "--settings", g.settings, "--no-skill", "--checkout", link], { encoding: "utf8", env }).status).toBe(0);
+    expect(readFileSync(join(g.bin, "mission-hook"), "utf8")).toContain(`for d in '${join(link, "bin")}'`);
+    const wrong = spawnSync(bun, [ts, "--bin-dir", g.bin, "--settings", g.settings, "--no-skill", "--checkout", other], { encoding: "utf8", env });
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain("is not this checkout");
     expect(commands(JSON.parse(readFileSync(f.settings, "utf8")))).toEqual([`'${join(f.bin, "mission-hook")}' guard`, `'${join(f.bin, "mission-hook")}' session-start`, `'${join(f.bin, "mission-hook")}' stop`]);
   }, 30_000);
 });
