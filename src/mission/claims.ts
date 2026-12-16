@@ -308,7 +308,8 @@ export const cmdWho = operation({
       for (const o of got.failed) h.err(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown\n`);
       return;
     }
-    const where = (k: string, at: string): string => { try { return d.split.run({ input: k }).dir; } catch { return at; } };
+    // the same checkout: both paths canonical (a ledger keeps the path as written); unknown counts as the same, so it asks
+    const same = (k: string, at: string): boolean => { try { return d.canon.run({ input: d.split.run({ input: k }).dir }) === d.canon.run({ input: at }); } catch { return true; } };
     for (const arg of a) {
       // a full path finds its own checkout (main or a worktree); a relative one starts where the first did
       const own = arg.startsWith("/") ? locate(d.canon.run({ input: arg }) + "/") : base, { p, dir } = own.p !== "" ? own : base;
@@ -320,7 +321,7 @@ export const cmdWho = operation({
         const k = `${p}/${o}`, lead = L.get(k);
         if (k === me) h.say(`${x}: yours (${k} claims ${y})`);
         // the claim of a mission in another checkout (a worktree) is a notice: no ask (the human 12-16)
-        else if (lead !== undefined) h.say(where(k, dir) === dir ? `${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
+        else if (lead !== undefined) h.say(same(k, dir) ? `${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
         else h.say(`${x}: free (${k} claims ${y}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
       }
       const got = await git(p);
