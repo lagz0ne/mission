@@ -15,6 +15,7 @@
 // the public origin the server expects (SWEEP_ORIGIN, else the config's public-origin file) as each request's Origin.
 // --direct opens the address as it is, with no relay (and so no read-only guard: the click script alone).
 //   SWEEP_URL=<origin> SWEEP_OUT=<dir> bun scripts/sweep.ts [--config <file>] [--only phone|desktop] [--direct]
+//   [--agent <id>] (the agents step opens this agent's chat, not the first)
 // SWEEP_OUT defaults to a new dir under the system's temp dir; inside the repo use .sweep/ (ignored by git).
 import { mkdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -510,7 +511,8 @@ await mkdir(out, { recursive: true });
 // the move of its edge that was in the view before (even if it left it), the smaller when both were: a line that only
 // grows at one edge does not move. With the scroll top the same, the largest move is kept; when it changed (a scroll),
 // the spread of the lines' moves (a pure scroll moves them all alike: 0). Kept apart: pinned (the view at the newest,
-// where a new line moves the older up) and scrolled up, and a move within 500 ms of a tap or key (the reader's own).
+// where a new line moves the older up) and scrolled up, and a move within 500 ms of a tap or key (the reader's own), or of
+// a scroll a step makes to reach what it taps (__sweepOwn: Playwright's click scrolls with no tap; b-agents-move).
 const probe = String.raw`(() => {
   const fresh = () => ({ scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0 });
   const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: fresh(), on: true };
@@ -518,6 +520,8 @@ const probe = String.raw`(() => {
   // a move within 500 ms of a tap or a key is the reader's own (a fold they open), as Chrome's hadRecentInput: kept apart
   let input = -1e9;
   for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => { input = performance.now(); }, { capture: true, passive: true });
+  // a step's own scroll to what it taps is the reader's too: the rows that draw as the view jumps are not a move it did not make
+  window.__sweepOwn = () => { input = performance.now(); };
   let last = new WeakMap();
   // the column's line an element is in, or null
   const lineOf = (el, column) => {
@@ -1457,6 +1461,33 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
   };
 
+  /**
+   * Opens and shuts a chat's first run of steps in sight, as a reader does: its line scrolled to first, told to the probe
+   * as the reader's own scroll (Playwright's click scrolls with no tap, so the rows that draw as the view jumps read as a
+   * move while scrolled up: 702 px on a long chat, b-agents-move), then the same fold tapped twice (a locator found again
+   * after an older page came taps another). False when the chat shows none.
+   */
+  const foldOnce = async (chat: string) => {
+    const first = page
+      .locator(chat + " details[data-steps] > summary")
+      .filter({ visible: true })
+      .first();
+    const fold = (await first.count()) ? await first.elementHandle() : null;
+    if (!fold) return false;
+
+    await page.evaluate("window.__sweepOwn?.()");
+    await fold.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    // a fold drawn again as a new line (shut) under the tap is a bug the reader meets: said, not tapped past
+    const again = (error: unknown) => {
+      throw new Error("the run of steps was drawn again as it was opened: " + String(error).split("\n")[0]);
+    };
+    await fold.click().catch(again);
+    await page.waitForTimeout(400);
+    await fold.click().catch(again);
+    return true;
+  };
+
   /** The list of a folder in the files page, by its path. */
   const folderAt = (path: string) => page.locator("[data-files=" + JSON.stringify(path) + "]");
 
@@ -1714,17 +1745,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const up = await readScroll(page, chat);
 
     // a run of steps, as the mission chat's step: never a bare details (a menu's Fork is one)
-    const fold = page
-      .locator(chat + " details[data-steps] > summary")
-      .filter({ visible: true })
-      .first();
-    const folds = await fold.count();
-    if (folds) {
-      await fold.click();
-      await page.waitForTimeout(400);
-      await fold.click();
-      await page.waitForTimeout(300);
-    }
+    const folds = await foldOnce(chat);
+    if (folds) await page.waitForTimeout(300);
 
     await scrollBy(chat, 1200, 8);
     await page.goBack();
@@ -1784,8 +1806,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const count = await rows.count();
     const far = await scrollDownUp("li > a[href^='/agents/']");
 
-    // one agent's chat: its lines, a run of steps opened and shut, then back
-    await rows.first().click();
+    // one agent's chat: its lines, a run of steps opened and shut, then back; --agent <id>: that agent's, not the first
+    const chosenAgent = flag("agent", "");
+    await (chosenAgent ? page.locator("li > a[href='/agents/" + chosenAgent + "']") : rows).first().click();
     await page.waitForURL((url) => /^\/agents\/[^/]+$/.test(url.pathname), { timeout: 10000 });
     const chat = "[data-scroller]";
     await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
@@ -1794,16 +1817,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       .first()
       .waitFor({ state: "attached", timeout: 15000 });
 
-    const fold = page
-      .locator(chat + " details[data-steps] > summary")
-      .filter({ visible: true })
-      .first();
-    const folds = await fold.count();
-    if (folds) {
-      await fold.click();
-      await page.waitForTimeout(400);
-      await fold.click();
-    }
+    const folds = await foldOnce(chat);
 
     await page.goBack();
     await rows.first().waitFor({ state: "visible", timeout: 10000 });
@@ -1887,16 +1901,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     // wide, the menu stays beside the chat; a phone shows the chat alone
     const beside = await page.locator(menu).isVisible();
 
-    const fold = page
-      .locator(chat + " details[data-steps] > summary")
-      .filter({ visible: true })
-      .first();
-    const folds = await fold.count();
-    if (folds) {
-      await fold.click();
-      await page.waitForTimeout(400);
-      await fold.click();
-    }
+    const folds = await foldOnce(chat);
 
     await page.goBack();
     await page.waitForURL((url) => url.pathname === "/chats", { timeout: 10000 });
