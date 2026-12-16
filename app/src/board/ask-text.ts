@@ -16,8 +16,11 @@ export type AskParts = { said: Said[]; parts: Part[] };
 /** An option letter where a label may start; the text has options when it has an A, or two letters or more. */
 const letter = /(?:^|[.;!?)] |, |\n)([A-F])(?: \(my pick\))?:\s/g;
 
-/** The option the lead picks: the one "Pick:" names, or the one marked "(my pick)". */
-const picked = /(?<=[Pp]ick: )[A-F]\b|[A-F](?= \(my pick\):)/;
+/**
+ * The option the lead picks: the letter alone that "Pick:" names (a stop or the line's end after it: "pick: A new
+ * table" picks no option), or the one marked "(my pick)".
+ */
+const picked = /(?<=(?:[Pp]ick|PICK): )[A-F](?=[.,;:!?)]|$)|[A-F](?= \(my pick\):)/m;
 
 /** Reads an ask into what it said and its labelled parts. */
 export const askText = resource({
@@ -32,7 +35,7 @@ export const askText = resource({
     const label = (lettered: boolean) =>
       new RegExp(
         `(?:^|(?<=[.;!?)] |, )${lettered ? "|(?<=\\n)" : "|(?<=\\n)(?![A-F](?: \\(my pick\\))?:)"})` +
-          "(ASK|[Pp]ick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \\(my pick\\))?:\\s+",
+          "(ASK|[Pp]ick|PICK|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \\(my pick\\))?:\\s+",
         "g",
       );
 

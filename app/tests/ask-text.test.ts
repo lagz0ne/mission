@@ -100,3 +100,22 @@ test("a single letter at a line's start is an option only beside other options",
     { label: "Pick", text: "B", pick: true },
   ]);
 });
+
+test("a pick names its option only by the letter alone; PICK in capitals is a label too", async () => {
+  const words = await parts(
+    "Which table? A: reuse the old one. B: make one. pick: A new table is cleaner",
+  );
+  expect(words.parts.map((one) => [one.label, one.pick])).toEqual([
+    ["A", false],
+    ["B", false],
+    ["pick", true],
+  ]);
+
+  const letter = await parts(
+    "Which table? A: reuse the old one. B: make one. Pick: A, it is there",
+  );
+  expect(letter.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["A", "Pick"]);
+
+  const loud = await parts("Keep it? PICK: yes");
+  expect(loud.parts).toEqual([{ label: "PICK", text: "yes", pick: true }]);
+});
