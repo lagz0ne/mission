@@ -93,7 +93,7 @@ export const endOwned = operation({
   depends: { readOwners, endTerminal, unhandTerminal },
   run: async (d, { input }: Operation.Ctx<{ P: PaseoPort; owner: string }>): Promise<string[]> => {
     const all = [...d.readOwners.run().values()];
-    for (const x of all) if (x.handedTo === input.owner && x.owner !== input.owner) d.unhandTerminal.run({ input: { id: x.id } });
+    for (const x of all) if (x.handedTo === input.owner) d.unhandTerminal.run({ input: { id: x.id } });
     const mine = all.filter((x) => x.owner === input.owner);
     if (mine.length === 0 || !input.P.listTerminals || !input.P.killTerminal) return [];
     let listed: string[];

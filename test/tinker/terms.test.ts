@@ -209,6 +209,10 @@ test("retire's part: endOwned ends the live terminals of one owner and closes th
   const left = await live.run(readOwners, {});
   expect([...left.keys()]).toEqual(["t3", "t4"]);
   expect(left.get("t3")?.handedTo).toBe("");
+  // keys handed to the mission it owns too go back, even when the list fails
+  appendFileSync(FILE, '{"kind":"hand","id":"t4","to":"alpha/x"}\n');
+  expect(await live.run(endOwned, { input: { P: blind, owner: "alpha/x" } })).toEqual([]);
+  expect((await live.run(readOwners, {})).get("t4")?.handedTo).toBe("");
   // an owner with nothing, or a way to Paseo with no terminals: nothing to do
   expect(await live.run(endOwned, { input: { P: p, owner: "alpha/z" } })).toEqual([]);
   expect(await live.run(endOwned, { input: { P: daemon([], false).p, owner: "alpha/y" } })).toEqual([]);
@@ -307,6 +311,15 @@ test("mission term ends its terminal when the wait cannot start, and keeps the r
   await s1.live.close();
   expect(killed).toEqual(["t7"]);
   expect([...(await (async () => { const s = await scope(); const r = await s.live.run(readOwners, {}); await s.live.close(); return r; })()).keys()]).toEqual([]);
+  // a mission label the record refuses: the terminal still ends
+  agent(LEAD, { project: "alpha", mission: ".bad x", role: "lead" });
+  killed.length = 0;
+  const p3 = mk(async () => {}, async (id) => { killed.push(id); });
+  const s3 = await scope(p3);
+  expect(await s3.live.run(s3.app.main, { input: { argv: ["term", "--", "true"], agentId: LEAD, taskActor: "", cwd: ROOT } })).toBe(1);
+  expect(killed).toEqual(["t7"]);
+  await s3.live.close();
+  agent(LEAD, { project: "alpha", mission: "term-x", role: "lead" });
   const p2 = mk(async () => {}, async () => { throw new Error("busy"); });
   const s2 = await scope(p2);
   expect(await s2.live.run(s2.app.main, { input: { argv: ["term", "--", "true"], agentId: LEAD, taskActor: "", cwd: ROOT } })).toBe(1);

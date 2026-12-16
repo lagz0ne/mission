@@ -57,11 +57,12 @@ export const cmdTerm = operation({
     // its owner is the caller's mission, so a retire or a sweep ends it if this command cannot (mission/terminal)
     const owner = d.callerMission.run();
     const owned = /^[^/\n]+\/[^/\n]+$/.test(owner);
-    if (owned) d.ownTerminal.run({ input: { id, owner, name: title, made: true } });
     const exit = new RegExp(`\\[${mark} exit (\\d+)\\]`);
     const late = AbortSignal.timeout(wait * 60_000), seen = new AbortController();
     let screen = "", ended = "";
     try {
+      // in the try: an owner the record refuses still ends the terminal
+      if (owned) d.ownTerminal.run({ input: { id, owner, name: title, made: true } });
       await P.setAgentMetadata(me, { terminal: { id, workspace: self.workspaceId, name: title } });
       h.err(`mission: terminal ${id} runs ${cmd.join(" ")} in your workspace; the human is told; waiting up to ${wait} min\n`);
       ended = await followTerminal.call(P, id, (piece) => {
