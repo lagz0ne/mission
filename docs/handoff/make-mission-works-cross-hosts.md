@@ -1,6 +1,7 @@
 # Handoff: mission/make-mission-works-cross-hosts
 
-Written 2026-12-16 by the generation 1 lead. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
+Written 2026-12-16 by the generation 1 lead; parked 06:45 for the move of Mission's home to smith. The next lead
+starts from smith's home with --host vibea and works in this repo on vibea. Schedules and heartbeats held: none. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
 Leads so far: generation 1 (this one). Do not resume it.
 
 ## Goal
@@ -60,6 +61,9 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
   and evidence over the link. Send it the proof's sha when it passes.
 
 ## How
+- Proof driver: `bun scripts/far-lead-proof.ts <home host label or serverId> --look`, then
+  `... --cwd <clone there> --config <its MISSION_CONFIG> --cli <its mission> --step <name> -- <mission words>`
+  (logs in /tmp/opencode/far-lead-proof-<step>.log). Evidence of the 06:43 run: ~/.cache/mission/evidence/far-lead-proof.
 - Probe: `bun scripts/tunnel-probe.ts <host label> --ports 1,<port> --http` (no bun install; imports Paseo by path
   from Mission's daemon's server folder).
 - Smoke: `bun scripts/tunnel-smoke.ts <host label> --hold 60` (needs `bun install` in the worktree; read only for the host).
@@ -69,6 +73,13 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
 - E2E: `bun scripts/broker-smoke.ts` (about 30 s; paseo on PATH; scratch homes under ~/.cache/mission/broker-smoke).
 
 ## Traps
+- The controller opens Mission's daemon from the mission command's resolved paseoHome (9b2c5d8): server/core/config.ts
+  loadConfig reads only paseoHome and ignores "daemon": "own".
+- In a REPL or Bun `$`, a bare `~/...` word is expanded here: pass far paths as a quoted value.
+- The host labelled vibea on smith's Mission's daemon is vibea's live Paseo daemon: a far lead's worktree is under its
+  worktrees folder; `paseo agent logs <id> --home <that daemon's home>` reads the lead.
+- The far mission command has no `ledger --verify`; a far lead's send to a mission whose lead is on another home is
+  refused (no lead there).
 - In Bun, `unshift` on a flowing stream emits again at once: take the data listener off and pause first.
 - Never destroy the other side of a joined pair on a clean close: a reply still queued for the tunnel is cut.
 - Each connection to a daemon needs its own client id (8cf3966): a shared id resumes one Paseo session, and the
