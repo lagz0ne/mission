@@ -1,7 +1,7 @@
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 
-import { DiffLines } from "./changes-list";
+import { DiffLines, foldBox } from "./changes-list";
 import {
   type Commit,
   type Commits,
@@ -38,22 +38,29 @@ export function CommitsList({ dir }: { dir: string }) {
   );
 }
 
-/** The open list: each commit, or why there are none. */
+/**
+ * The open list: each commit, or why there are none. Its box takes its whole height at once (foldBox), Reading… in it,
+ * so the commits coming in move nothing around it (the lead, live sweep run 36: Road moved 224 px as they loaded).
+ */
 function CommitsShown({ dir }: { dir: string }) {
   const read = useData(commitLists.of({ dir }));
-  return read ? <CommitsRead read={read} /> : <p className="mt-2 text-xs text-muted-foreground">Reading…</p>;
+  return (
+    <div data-fold-box className={foldBox}>
+      {read ? <CommitsRead read={read} /> : <p className="text-xs text-muted-foreground">Reading…</p>}
+    </div>
+  );
 }
 
 /** The commits as read: why they were not, none, or each one. */
 function CommitsRead({ read }: { read: Commits }) {
   const { dir, state, commits } = read;
-  if (state === "failed") return <p role="alert" className="mt-2 text-xs text-destructive">Not read: {read.error}</p>;
+  if (state === "failed") return <p role="alert" className="text-xs text-destructive">Not read: {read.error}</p>;
   if (commits.length === 0) {
-    return <p className="mt-2 text-xs text-muted-foreground">{state === "reading" ? "Reading…" : "No commits."}</p>;
+    return <p className="text-xs text-muted-foreground">{state === "reading" ? "Reading…" : "No commits."}</p>;
   }
 
   return (
-    <ul className={cn("mt-2 flex flex-col", state === "reading" && "opacity-60")}>
+    <ul className={cn("flex flex-col", state === "reading" && "opacity-60")}>
       {commits.map((one) => (
         <CommitRow key={one.sha} dir={dir} commit={one} />
       ))}

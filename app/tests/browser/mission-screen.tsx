@@ -103,6 +103,8 @@ export async function openMission(
     pageGate?: { held: Promise<void> };
     /** The missions whose worktree is made, by slug: its branch (the others have none yet). */
     made?: Record<string, string>;
+    /** More of the daemon's calls, by method: each answers with what its function gives (none: the call fails). */
+    calls?: Record<string, (args: readonly unknown[]) => unknown>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
@@ -152,6 +154,10 @@ export async function openMission(
             }),
           );
         }
+
+        const more = given.calls?.[method];
+        if (more) return more(args);
+
         if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
         if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");
         stopped.push(String(args[0]));

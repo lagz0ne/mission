@@ -38,8 +38,9 @@ const long = (slug: string, more: Partial<Mission>): Mission => ({
   ...more,
 });
 
-export const openDetail = (path: string) =>
+export const openDetail = (path: string, calls?: Parameters<typeof openMission>[1]["calls"]) =>
   openMission(path, {
+    calls,
     missions: [long("long", {}), long("solo", { main: true })],
     leads: { long: "running" },
     made: { long: "m-long" },
