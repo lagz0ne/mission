@@ -64,7 +64,7 @@ import {
   type MakeStep,
   type Making,
 } from "./new-mission";
-import { newFor } from "./new-for";
+import { newFor, newFrom } from "./new-for";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -726,6 +726,38 @@ function ProjectField() {
   );
 }
 
+/**
+ * The goal; for a scratch chat (src/chats/scratch-move.ts), its name to start from, a line that its lead gets the chat,
+ * and the chat's id with the form (hand-over.ts).
+ */
+function GoalField() {
+  const from = useData(newFrom);
+  const title = useData(agents, (list) => list.find((one) => one.id === from)?.title ?? "");
+
+  return (
+    <>
+      {from ? (
+        <p className="text-xs text-muted-foreground">
+          From the scratch chat “{title || from}”: its lead gets the chat, and the scratch chat is archived.
+        </p>
+      ) : null}
+      <input type="hidden" name="from" value={from} />
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Goal
+        <Textarea
+          key={from}
+          name="goal"
+          required
+          rows={3}
+          maxLength={goalMax}
+          defaultValue={title}
+          placeholder="What it is for, in a line"
+        />
+      </label>
+    </>
+  );
+}
+
 /** How a new mission runs and where it works (new-new); the first of each is picked: until done, in a worktree. */
 const choices = [
   {
@@ -969,7 +1001,8 @@ export function NewMission() {
 
             const long = form.get("runs") === "long";
             const main = form.get("where") === "main";
-            life.run({ input: { project, slug, goal, long, main } });
+            const from = String(form.get("from") ?? "");
+            life.run({ input: { project, slug, goal, long, main, ...(from ? { from } : {}) } });
           }}
         >
           <ProjectField />
@@ -989,16 +1022,7 @@ export function NewMission() {
               autoCapitalize="none"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Goal
-            <Textarea
-              name="goal"
-              required
-              rows={3}
-              maxLength={goalMax}
-              placeholder="What it is for, in a line"
-            />
-          </label>
+          <GoalField />
           <MakingSteps />
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? <Spinner /> : null}

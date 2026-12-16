@@ -18,3 +18,9 @@ export const pickNewFor = operation({
     return input;
   },
 });
+
+/**
+ * The scratch chat a New mission is for (src/chats/scratch-move.ts, the human 12-16: a scratch chat moves "to either
+ * mission and to non mission"): its lead gets that chat once it is up (hand-over.ts). "" for none; a shut dialog clears it.
+ */
+export const newFrom = data({ label: "board.newFrom", initial: "" });

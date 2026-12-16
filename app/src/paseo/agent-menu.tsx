@@ -2,6 +2,7 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { Ellipsis, GitFork, History } from "lucide-react";
 
 import { Purposes } from "@/chats/purposes";
+import { moveToMission, moveToProject } from "@/chats/scratch-move";
 import { chatsView } from "@/chats/threads";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -144,6 +145,61 @@ function PurposeForm({ agent }: { agent: string }) {
   );
 }
 
+/**
+ * A scratch chat's ways out (src/chats/scratch-move.ts, the human 12-16: "yes, both from the chat's menu"): to a
+ * project's folder, which the folders other agents run in are offered for, or to a new mission.
+ */
+function MoveScratch({ agent }: { agent: string }) {
+  const view = useResource(chatsView);
+  const scratchy = useData(agents, (list) =>
+    list.some((one) => one.id === agent && view.isChat(one) && view.purposeOf(one) === "scratch"),
+  );
+  const folders = useData(agents, (list) =>
+    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))].sort().join("\n"),
+  );
+  const moved = useRun(moveToProject);
+  const toMission = useRun(moveToMission);
+  if (!scratchy) return null;
+
+  return (
+    <div className="flex flex-col gap-2 border-t pt-2">
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("folder");
+          const cwd = typeof value === "string" ? value.trim() : "";
+          if (cwd) moved.run({ input: { agent, cwd } });
+        }}
+      >
+        <input
+          name="folder"
+          aria-label="Project folder"
+          placeholder="Move to a project's folder"
+          list="scratch-folders"
+          required
+          className="min-w-0 flex-1 rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
+        />
+        <datalist id="scratch-folders">
+          {folders
+            .split("\n")
+            .filter(Boolean)
+            .map((one) => (
+              <option key={one} value={one} />
+            ))}
+        </datalist>
+        <Button type="submit" size="sm" variant="plain" disabled={moved.status === "pending"}>
+          Move
+        </Button>
+      </form>
+      <Failed answer={moved.data} />
+      <Button type="button" size="sm" variant="plain" onClick={() => toMission.run({ input: { agent } })}>
+        Move to a mission
+      </Button>
+    </div>
+  );
+}
+
 /** The agent's menu: its name to change, what it is for (a chat on no mission), then archive. */
 export function AgentMenu({ agent }: { agent: string }) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
@@ -180,6 +236,7 @@ export function AgentMenu({ agent }: { agent: string }) {
         </form>
         <Failed answer={named.data} />
         <PurposeForm agent={agent} />
+        <MoveScratch agent={agent} />
         <Button
           type="button"
           size="sm"

@@ -6,7 +6,8 @@ import { go } from "@/paseo/state";
 
 import { ran, runCapSeconds, type Ran } from "./contract";
 import { board } from "./index";
-import { newFor } from "./new-for";
+import { handOver } from "./hand-over";
+import { newFor, newFrom } from "./new-for";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
 // app opens the new mission's chat (bug b-create, the human 12-14: the dialog stayed open, and nothing led to it).
@@ -64,10 +65,17 @@ export const newOpen = data({ label: "board.newOpen", initial: false });
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
-  depends: { open: newOpen.controller, making: making.controller, newFor: newFor.controller },
-  run: ({ open, making, newFor }, { input }) => {
+  depends: {
+    open: newOpen.controller,
+    making: making.controller,
+    newFor: newFor.controller,
+    newFrom: newFrom.controller,
+  },
+  run: ({ open, making, newFor, newFrom }, { input }) => {
     open.set(input);
     if (!input) newFor.set("");
+    if (!input) newFrom.set("");
+
     const now = making.get();
     if (input && now?.step === "ready" && !now.failed) making.set(null);
     return input;
@@ -83,6 +91,8 @@ const asked = z.object({
   goal: z.string(),
   long: z.optional(z.boolean()),
   main: z.optional(z.boolean()),
+  /** The scratch chat it is for: its lead gets that chat once it is up (hand-over.ts). */
+  from: z.optional(z.string()),
 });
 
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
@@ -288,9 +298,12 @@ export const newMission = operation({
     stepTo,
     waitReady,
     failWords,
+    handOver,
   },
-  run: async ({ making, agents, runNew, stepTo, waitReady, failWords }, { input, clock }) => {
-    const { project, slug } = input;
+  run: async ({ making, agents, runNew, stepTo, waitReady, failWords, handOver }, { input, clock }) => {
+    // the scratch chat it is for stays here: mission new is asked only for the mission
+    const { from, ...asking } = input;
+    const { project, slug } = asking;
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = agents.get().map((one) => one.id);
@@ -308,7 +321,7 @@ export const newMission = operation({
     // mission new made the mission: a throw after that says it is there, and where to find it
     let made = false;
     try {
-      const told = await runNew.run({ input });
+      const told = await runNew.run({ input: asking });
       if (told.kind !== "ran" || told.code !== 0) {
         stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
         return { ...told, project, slug };
@@ -316,6 +329,8 @@ export const newMission = operation({
 
       made = true;
       await waitReady.run({ input: { project, slug, known } });
+      // from a scratch chat: its lead gets that chat
+      if (from) await handOver.run({ input: { project, slug, from } });
       return { ...told, project, slug };
     } catch (error) {
       const what = error instanceof Error ? error.message : String(error);
