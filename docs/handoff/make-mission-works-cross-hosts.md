@@ -1,8 +1,9 @@
 # Handoff: mission/make-mission-works-cross-hosts
 
-Written 2026-12-16 by the generation 1 lead; parked 06:45 for the move of Mission's home to smith. The next lead
-starts from smith's home with --host vibea and works in this repo on vibea. Schedules and heartbeats held: none. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
-Leads so far: generation 1 (this one). Do not resume it.
+Written 2026-12-16 by the generation 1 lead; parked 06:45 for the move of Mission's home to smith. Generation 2 ran
+on vibea from smith's home 07:02-09:00 and parked at the human's word (via mission/migrate-to-smith 08:5x): mission
+leads run on smith now; create and work stay on vibea. The next lead starts on smith. Schedules and heartbeats held: none. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
+Leads so far: generation 1, generation 2 (parked 09:00). Do not resume them.
 
 ## Goal
 One Mission controller (Mission's daemon and one always-on Mission service at home) runs leads on every connected
@@ -41,11 +42,32 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - 9b2c5d8: the controller opens Mission's daemon as the mission command resolves it ("daemon": "own"); loadConfig
   alone reads paseoHome, so on smith it asked the live daemon for hosts.
 
+- b-mcp-reg (7fde51d, 6c37b4d): server/mcp-list.ts, the list mcp.<name> = {host, url | command, args?, envFile?,
+  missions} in Mission's config, read at each call; an entry that does not read is left out with its reason (no
+  logins: env, headers, URL query, login words in args; no . or .. in the url; "mission" is kept). lead-mcp's door
+  /s/<name>: the token's mission must be granted (403/404, no other missions named); the route gets no
+  authorization or cookie and a still() that asks token and grant again. Reviews: a Claude agent and codex, fixed.
+- b-host-handoff (8cd9ea2, b355ee0), for mission/migrate-to-smith: start --host with no clone at home (or one with
+  no origin/main) reads docs/handoff/<slug>.md on the host (probe HANDOFF_PROBE in server/host-start.ts, over ssh
+  or a Paseo terminal). A host clone with no origin/main (work on vibea: master, no remote) works in its main
+  folder there, its own workspace tagged for the mission, as such a project does at home.
+- b-mcp-route (7081c93): server/mcp-route.ts mcpRoute + controllerDial: home's server dialed here, another host's
+  through a Paseo tunnel (one per host); streamed both ways, hop headers off, a stream ends when still() fails.
+  start --host puts each granted server in the far lead's mcpServers at /s/<name> with its token. Unit
+  test/mcp-route.test.ts; smoke scripts/mcp-route-smoke.ts PASS over a real tunnel (two scratch daemons).
+
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-mcp-reg next; the proof waits on ask-proof.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. No stream open. b-mcp-route is now:
+codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no token there).
 
 ## Next steps
-1. b-term-retire: retire removes the token file over a Paseo terminal on a host with no ssh (today the next use's
+0. mission send to mission/migrate-to-smith failed 09:00 ("more than one lead", the same id twice): dedupe leads by
+   agent id where send lists them (likely the lead seen at home and through a host link). Tell it b355ee0 if the
+   human has not.
+1. b-mcp-route: codex review of 7081c93 (give the diff inline; long codex reads lost their link twice), then the
+   delivery to leads at home. Then b-mcp-stdio, b-far-term (a far lead's mission term/terms: shim READS/WRITES and
+   host MCP tools; do not run mission terms --sweep on smith until mission/terminal ships it sweep-safe).
+2. b-term-retire: retire removes the token file over a Paseo terminal on a host with no ssh (today the next use's
    401 removes it).
 2. b-mcp-reg, then b-mcp-route, b-mcp-stdio (research part 6).
 3. proof, the rest: the ssh host, a cross-host MCP call and a refused grant (after b-mcp). b-drop-ssh after.
@@ -61,6 +83,9 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
   and evidence over the link. Send it the proof's sha when it passes.
 
 ## How
+- Route smoke: `bun scripts/mcp-route-smoke.ts` (paseo on PATH, ~15 s, scratch homes under ~/.cache/mission).
+- Checks for a ship: `offload --host vibea2 --pull tinker.graph -- bash -c 'bun test <files> && bunx tinker check --write'`,
+  commit tinker.graph, rebase, push. The ledger's close checks run in the worktree: `bun install --frozen-lockfile` there first.
 - Proof driver: `bun scripts/far-lead-proof.ts <home host label or serverId> --look`, then
   `... --cwd <clone there> --config <its MISSION_CONFIG> --cli <its mission> --step <name> -- <mission words>`
   (logs in /tmp/opencode/far-lead-proof-<step>.log). Evidence of the 06:43 run: ~/.cache/mission/evidence/far-lead-proof.
@@ -73,6 +98,8 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
 - E2E: `bun scripts/broker-smoke.ts` (about 30 s; paseo on PATH; scratch homes under ~/.cache/mission/broker-smoke).
 
 ## Traps
+- Bun 1.4.4 http.request ignores createConnection and dials the options' host itself: proxy through a unix socket
+  (server/mcp-route.ts socketTo), never a custom duplex.
 - The controller opens Mission's daemon from the mission command's resolved paseoHome (9b2c5d8): server/core/config.ts
   loadConfig reads only paseoHome and ignores "daemon": "own".
 - In a REPL or Bun `$`, a bare `~/...` word is expanded here: pass far paths as a quoted value.
