@@ -114,7 +114,7 @@ export async function openMission(
     /** The server refuses the tab's read of the workspaces, as one that cannot answer it: a fault. */
     spacesRefused?: boolean;
     /**
-     * Where the tab keeps its own state (the menu's fold, the theme): none given, the page's localStorage. The test
+     * Where the tab keeps its own state (the menu's fold, the theme, the plugins' approvals): none given, the page's localStorage. The test
      * files a worker runs one after another share that one, and a menu an earlier file left shut folds this one's on a
      * desktop.
      */
@@ -126,6 +126,17 @@ export async function openMission(
      * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
      */
     first?: boolean;
+    /** The daemon the tab's plugins come from (its catalog, its plugins). None: one with no plugins. */
+    daemon?: Daemon;
+    /** Each agent's newest items, by its id, as the daemon reads its timeline: a lead's chat. None: no timelines. */
+    timelines?: Record<string, readonly object[]>;
+    /** How long the daemon takes to read a timeline, in ms, as over a real link (none: at once). */
+    timelineLate?: number;
+    /** How long the server takes to read a mission's page, in ms, as over a real link (none: at once). */
+    pageLate?: number;
+    /** One mission to another crossfades the mission pane in a view transition, as the app's router does
+     * (cmds/browser.tsx, shell.switchTypes). None: no view transition. */
+    switchFade?: boolean;
   },
 ) {
   const pageFails = { left: given.pageFails ?? 0 };
@@ -167,6 +178,7 @@ export async function openMission(
         setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
         return () => undefined;
       },
+      ...timelinesOf(given),
     },
     given.spaces,
   );
@@ -222,6 +234,7 @@ export async function openMission(
           }
 
           await given.pageGate?.held;
+          if (given.pageLate) await new Promise((done) => setTimeout(done, given.pageLate));
           const branch = given.made?.[input.slug];
           return {
             page: `# ${input.slug}`,
@@ -249,7 +262,9 @@ export async function openMission(
   for (const one of given.missions) write.set(one);
   const { slow, paseoTab } = await linkOf(server, given);
 
-  const backend = paseo({ store: localStorage, go: () => undefined });
+  const store = given.store ?? localStorage;
+  const answering = given.daemon ?? daemon;
+  const backend = paseo({ store, go: () => undefined });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
@@ -262,10 +277,10 @@ export async function openMission(
       }),
       board.api({ remote: memory.client }),
       ...paseoTab,
-      shell({ store: given.store ?? localStorage }),
+      shell({ store }),
       backend,
     ],
-    presets: [preset(backend.daemon, async () => daemon)],
+    presets: [preset(backend.daemon, async () => answering)],
   }).ready;
 
   const root = createRootRoute();
@@ -287,6 +302,7 @@ export async function openMission(
       screen,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
+    ...fadeOf(given.switchFade === true, (input) => tab.run(shell.switchTypes, { input })),
   });
   const element = document.createElement("div");
   if (given.fill) {
@@ -324,6 +340,64 @@ export async function openMission(
     },
   };
 }
+
+/**
+ * The daemon's timelines: an agent's newest items, all at once (a read after a cursor gets those after it); an agent
+ * with none has an empty chat. Each entry is `{ seqStart, timestamp, item }`, numbered from 1.
+ */
+const timelineOf =
+  (all: Record<string, readonly object[]>, late: number) =>
+  async (agent: string, _limit?: number, after?: { seq: number }) => {
+    if (late) await new Promise((done) => setTimeout(done, late));
+    const entries = (all[agent] ?? []).filter(
+      (one) => !after || Number(Reflect.get(one, "seqStart")) > after.seq,
+    );
+    const last = (all[agent] ?? []).length;
+    return JSON.parse(
+      JSON.stringify({
+        entries,
+        startCursor: entries.length ? { epoch: "e1", seq: 1 } : null,
+        endCursor: last ? { epoch: "e1", seq: last } : null,
+        reset: false,
+        hasOlder: false,
+        hasNewer: false,
+      }),
+    );
+  };
+
+/** The daemon's timelines, when the test gives them (else the fake link refuses each read). */
+const timelinesOf = (given: {
+  timelines?: Record<string, readonly object[]>;
+  timelineLate?: number;
+}) => (given.timelines ? { timeline: timelineOf(given.timelines, given.timelineLate ?? 0) } : {});
+
+/** The router's view transition from one mission to another, as the app's (cmds/browser.tsx); off: none. */
+const fadeOf = (on: boolean, types: (move: { from: string; to: string }) => string[] | false) =>
+  on
+    ? {
+        defaultViewTransition: {
+          types: ({
+            fromLocation,
+            toLocation,
+          }: {
+            fromLocation?: { pathname: string };
+            toLocation: { pathname: string };
+          }) => types({ from: fromLocation?.pathname ?? "", to: toLocation.pathname }),
+        },
+      }
+    : {};
+
+/**
+ * A per-test store: what the tab keeps, in memory, so no other test's kept state (a pane's width, the brief folded,
+ * the last chat) reaches it through the page's shared localStorage.
+ */
+export const memoryStore = (kept: Record<string, string> = {}) => {
+  const all = new Map(Object.entries(kept));
+  return {
+    getItem: (key: string) => all.get(key) ?? null,
+    setItem: (key: string, value: string) => void all.set(key, value),
+  };
+};
 
 /**
  * The tab's link to the server: slow or refused on the workspaces when asked; Paseo's half, from the page's first data
