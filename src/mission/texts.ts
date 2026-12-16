@@ -49,7 +49,7 @@ export const rulesLead = operation({
     (v.wt
       // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)
       // claims are a notice across worktrees, and git shows the overlap (the human's yes 12-11, "Claims in worktrees")
-      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n" +
+      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. A claim is optional here: it only says what you plan to change. mission who shows where git would really conflict:\n" +
         "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, and it names that mission)\n" +
         "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
         "  mission who <file or folder>              (who claims it or changes it in a worktree, and if that lead is live; no argument: all claims, and each file two missions touch)\n" +

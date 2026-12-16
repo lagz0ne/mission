@@ -47,7 +47,7 @@ export const TOOLS: Tool[] = [
     props: { mission, stream: { type: "string", description: "the stream" }, text: { type: "string", description: "the reason, with the sha or task id" } }, required: ["mission", "stream", "text"], writes: true },
   { name: "note", description: "Put a fact on a leg, \"<kind>: <fact>\", at most 1000 signs. Kinds: human, decided, dead end, found, how, evidence. No secrets, hosts or emails.",
     props: { mission, leg: { type: "string", description: "the leg" }, text: { type: "string", description: "\"<kind>: <fact>\"" } }, required: ["mission", "leg", "text"], writes: true },
-  { name: "claim", description: "Claim files or folders for a mission before you change them. In a shared checkout a live lead of another mission that claims one refuses it, with whom to ask; in a worktree a claim is a notice that names the other mission, with no need to ask it.",
+  { name: "claim", description: "Claim files or folders for a mission before you change them. In a shared checkout a live lead of another mission that claims one refuses it, with whom to ask; in a worktree a claim is optional: a notice of what you plan to change, with no need to ask anyone.",
     props: { mission, paths: { type: "array", items: { type: "string" }, description: "files or folders" } }, required: ["mission", "paths"], writes: true },
   { name: "free", description: "Free the claims of a mission when its work there is shipped: these files or folders, or all of them.",
     props: { mission, paths: { type: "array", items: { type: "string" }, description: "files or folders" }, all: { type: "boolean", description: "every claim of the mission" } }, required: ["mission"], writes: true },
