@@ -5,6 +5,7 @@ import { Suspense, use, useDeferredValue } from "react";
 import { board } from "@/board";
 import { Worktree } from "@/board/life";
 import { missionPageOf, pageShown, pageTries, readPageAgain, showPage } from "@/board/page";
+import { Fact } from "@/components/fact";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -100,25 +101,24 @@ function MissionPage(key: Key) {
 }
 
 /**
- * How it runs, in one quiet line (the human, 12-15, new-new: "very subtle"): until done or a long run, and the main
- * checkout when it works there (a worktree has its own row under it).
+ * How it runs, as the first facts of the brief's facts group (the human, 12-16: "the type, workspace mode ... need to go
+ * inline with the overall theme"): its type, until done or a long run, and where it works, a worktree or the main
+ * checkout (the worktree's own state is under the road, read with the page).
  */
 export function HowItRuns({ project, slug }: { project: string; slug: string }) {
   const one = useData(board.live.missions.of({ project, slug }));
   const long = one?.long === true, main = one?.main === true;
   return (
-    <p data-how className="flex items-center gap-3 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1">
-        {long ? <Repeat aria-hidden="true" className="size-3" /> : null}
+    <>
+      <Fact label="Type">
+        {long ? <Repeat aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
         {long ? "Long run" : "Until done"}
-      </span>
-      {main ? (
-        <span className="flex items-center gap-1">
-          <GitCommitVertical aria-hidden="true" className="size-3" />
-          Main checkout
-        </span>
-      ) : null}
-    </p>
+      </Fact>
+      <Fact label="Where">
+        {main ? <GitCommitVertical aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
+        {main ? "Main checkout" : "Worktree"}
+      </Fact>
+    </>
   );
 }
 
@@ -150,7 +150,6 @@ function WhereItWorks(key: Key) {
       aria-label="Where it works"
       className="flex flex-col gap-4 px-6 pt-6 text-sm max-sm:px-4"
     >
-      <HowItRuns project={key.project} slug={key.slug} />
       <Suspense fallback={null}>
         <WorktreeRow {...key} />
       </Suspense>

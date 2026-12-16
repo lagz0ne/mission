@@ -519,7 +519,7 @@ function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-busy={busy || undefined}
-        render={<Button size="lg" variant="plain" className="shrink-0" />}
+        render={<Button variant="plain" className="shrink-0" />}
       >
         Actions
         {busy ? <Spinner /> : <ChevronUp />}
@@ -667,10 +667,14 @@ export function Worktree({
     <section
       aria-label="Worktree"
       data-worktree={`${project}/${slug}`}
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-2 text-xs"
     >
-      <h3 className="text-xs text-muted-foreground">Worktree</h3>
-      <div className="flex items-center gap-3">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <h3 className="text-muted-foreground">Worktree</h3>
+        <span className="text-foreground">
+          {/* A function, not a string: replace reads $' $` $& in a string as patterns, and a branch may hold them. */}
+          {worktreeHints[state].replace("{branch}", () => branch)}
+        </span>
         {state === "none" ? (
           <Button
             size="sm"
@@ -682,10 +686,6 @@ export function Worktree({
           </Button>
         ) : null}
         {busy ? <Spinner /> : null}
-        <span className="text-xs text-muted-foreground">
-          {/* A function, not a string: replace reads $' $` $& in a string as patterns, and a branch may hold them. */}
-          {worktreeHints[state].replace("{branch}", () => branch)}
-        </span>
         {/* its branch, to check out or push from a terminal */}
         {state === "none" ? null : <CopyButton label="Copy branch" text={() => branch} />}
       </div>

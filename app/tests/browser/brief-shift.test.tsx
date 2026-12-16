@@ -119,9 +119,8 @@ test.each([
       fill: true,
     });
     onTestFinished(close);
-    const settled = withSpace
-      ? ["Workspace", "Road", "Where it works"]
-      : ["Road", "Where it works"];
+    // the facts (how it runs, and the workspace with one) come with the mission: drawn either way (ux-detail)
+    const settled = ["Facts", "Road", "Where it works"];
     await expect.poll(sections, { timeout: 10_000 }).toEqual(settled);
     // the late answer came, and lands while the brief is watched
     await expect.poll(() => told.late, { timeout: 10_000 }).toBeGreaterThan(0);
@@ -166,14 +165,14 @@ test.each([
       router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "other" } }),
     );
     await frames();
-    expect(sections()).toEqual(["Road", "Where it works"]);
+    expect(sections()).toEqual(["Facts", "Road", "Where it works"]);
     // and this one again, its workspace with it
     await act(async () =>
       router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
     );
     await frames();
     expect(sections().slice(0, 2)).toEqual(
-      withSpace ? ["Workspace", "Road"] : ["Road", "Where it works"],
+      ["Facts", "Road"],
     );
 
     // another screen (the brief gone), then this brief again: drawn at once, the workspaces still held
@@ -185,7 +184,7 @@ test.each([
     );
     await frames();
     expect(sections().slice(0, 2)).toEqual(
-      withSpace ? ["Workspace", "Road"] : ["Road", "Where it works"],
+      ["Facts", "Road"],
     );
   },
 );
@@ -199,7 +198,7 @@ test("a brief whose workspaces cannot be read still draws: no blank brief", asyn
     fill: true,
   });
   onTestFinished(close);
-  await expect.poll(sections, { timeout: 10_000 }).toEqual(["Road", "Where it works"]);
+  await expect.poll(sections, { timeout: 10_000 }).toEqual(["Facts", "Road", "Where it works"]);
   // the read was refused, not just slow
   expect(told.refused).toBeGreaterThan(0);
 });

@@ -415,7 +415,7 @@ test("a mission's brief shows the workspace its lead works in: branch, lines, pu
 
   // the lead's workspace, in one line to skim; a mission whose lead works in none shows nothing
   const shown = () => host.querySelector("[data-mission-space='mission/app']");
-  await expect.poll(() => shown()?.textContent).toBe("Workspace#9feat+12 −3uiChangesCommits");
+  await expect.poll(() => shown()?.textContent).toBe("BranchfeatChanges+12 −3PR#9LabelsuiChangesCommits");
   expect(host.querySelectorAll("[data-mission-space]").length).toBe(1);
   expect(shown()?.querySelector("[aria-label='Labels of m: mission/app']")).not.toBeNull();
   expect(

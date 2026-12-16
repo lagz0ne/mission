@@ -51,12 +51,12 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
         <div data-case="plain">
           <Marks project="p" slug="plain" />
         </div>
-        <div data-case="how-both">
+        <dl data-case="how-both">
           <HowItRuns project="p" slug="both" />
-        </div>
-        <div data-case="how-plain">
+        </dl>
+        <dl data-case="how-plain">
           <HowItRuns project="p" slug="plain" />
-        </div>
+        </dl>
       </ScopeProvider>,
     ),
   );
@@ -76,8 +76,9 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
   expect(icon ? getComputedStyle(icon).width : "").toBe("12px");
   expect(at("[data-case=plain] [data-marks]")).toBeNull();
 
-  expect(at("[data-case=how-both] [data-how]")?.textContent).toBe("Long runMain checkout");
-  expect(at("[data-case=how-plain] [data-how]")?.textContent).toBe("Until done");
+  // in the brief's facts: its type and where it works, each a small label and its value (ux-detail)
+  expect(at("[data-case=how-both]")?.textContent).toBe("TypeLong runWhereMain checkout");
+  expect(at("[data-case=how-plain]")?.textContent).toBe("TypeUntil doneWhereWorktree");
 
   await act(async () => page.unmount());
   element.remove();

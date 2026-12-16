@@ -1,0 +1,72 @@
+import { act } from "react";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
+
+import { setChat } from "@/shell/state";
+
+import { openDetail } from "./detail-screen";
+
+// The brief, refined (ux-detail, the human 12-16): the facts in one quiet inline group, no card; a compact foot button;
+// the progress number on the bar, on a see-through backing; the long run's own icon; state by colour and type, no dots.
+
+const open = async (width: number, slug = "long") => {
+  await browser.viewport(width, 1100);
+  const screen = await openDetail(`/m/mission/${slug}`);
+  onTestFinished(async () => {
+    await screen.close();
+    await browser.viewport(414, 896);
+  });
+
+  await act(() => screen.tab.run(setChat, { input: false }));
+  const at = (sel: string) => screen.element.querySelector<HTMLElement>(sel);
+  await expect
+    .poll(() => at("[data-brief-foot]")?.textContent, { timeout: 10_000 })
+    .toMatch(/lead/i);
+  return { ...screen, at };
+};
+
+const texts = (all: Iterable<Element>) => [...all].map((one) => one.textContent?.trim());
+
+test("the facts are one inline group of small muted labels and foreground values, no card", async () => {
+  const { at } = await open(1440);
+  await expect
+    .poll(() => texts(at("[data-facts]")?.querySelectorAll("dt") ?? []))
+    .toEqual(["Type", "Where", "Branch", "Changes", "Labels"]);
+  const facts = at("[data-facts]");
+  if (!facts) throw new Error("no facts");
+
+  expect(texts(facts.querySelectorAll("dd"))).toEqual([
+    "Long run",
+    "Worktree",
+    "m-long",
+    "+12 −3",
+    "ui",
+  ]);
+  // flat: no border, no card
+  expect(getComputedStyle(facts).borderTopWidth).toBe("0px");
+  expect(facts.querySelector(".rounded-lg")).toBeNull();
+  // one or two lines, in the brief's column beside the chat
+  expect(facts.querySelector("dl")?.getBoundingClientRect().height ?? 99).toBeLessThanOrEqual(52);
+
+  const label = facts.querySelector("dt");
+  const value = facts.querySelector("dd");
+  expect(label && value && getComputedStyle(label).color !== getComputedStyle(value).color).toBe(
+    true,
+  );
+  // how it runs is said once, in the facts: not again under the road
+  expect(at("[aria-label='Where it works'] [data-how]")).toBeNull();
+});
+
+test("a main checkout says so in the facts", async () => {
+  const { at } = await open(1440, "solo");
+  await expect
+    .poll(() => texts(at("[data-facts]")?.querySelectorAll("dd") ?? []))
+    .toEqual(["Long run", "Main checkout"]);
+});
+
+test("the foot's action button is compact: its content's width, 32 px tall on a computer", async () => {
+  const { at } = await open(1440);
+  const box = at("[data-brief-foot] button[aria-haspopup='menu']")?.getBoundingClientRect();
+  expect(box?.height).toBe(32);
+  expect(box?.width ?? 999).toBeLessThan(110);
+});

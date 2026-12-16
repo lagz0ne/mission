@@ -29,7 +29,10 @@ const sure = () =>
 
 const asking = () => document.querySelector("[data-slot='alert-dialog-content']");
 
-/** The foot at this width: the lead's word, one menu button a finger can take, all on one line, nothing cut off. */
+/**
+ * The foot at this width: the lead's word, one compact menu button (ux-detail, the human 12-16: "should really be a
+ * compact one"; 32 px, 40 on a phone for the thumb as the theme's buttons), all on one line, nothing cut off.
+ */
 const oneLine = async (element: HTMLElement, word: string) => {
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain(word);
   const box = foot(element);
@@ -38,7 +41,7 @@ const oneLine = async (element: HTMLElement, word: string) => {
   expect(buttons.map((one) => one.textContent?.trim())).toEqual(["Actions"]);
   const trigger = buttons[0] ?? document.createElement("button");
   expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
-  expect(trigger.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+  expect(trigger.getBoundingClientRect().height).toBe(innerWidth < 640 ? 40 : 32);
 
   const row = box.querySelector<HTMLElement>("[data-admin-lead]") ?? box;
   expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);

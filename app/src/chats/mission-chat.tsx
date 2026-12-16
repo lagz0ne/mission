@@ -44,7 +44,7 @@ import { TopBar } from "@/shell/top-bar";
 
 import { Admin } from "./admin";
 import { Bar } from "./bar";
-import { BriefMore } from "./brief-more";
+import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
@@ -515,7 +515,9 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
-          <MissionSpace project={project} slug={slug} />
+          <MissionSpace project={project} slug={slug}>
+            <HowItRuns project={project} slug={slug} />
+          </MissionSpace>
           <Waits project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
           <BriefMore project={project} slug={slug} />

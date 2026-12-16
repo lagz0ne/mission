@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { Check, FolderOpen, SquareTerminal, Tag } from "lucide-react";
+import type { ReactNode } from "react";
 
+import { Fact } from "@/components/fact";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TopBar } from "@/shell/top-bar";
@@ -130,46 +132,84 @@ function TerminalsLink({ space }: { space: Workspace }) {
 }
 
 /**
- * The workspace a mission's lead works in, in its brief (P2, the human 12-13: "workspaces with their labels"): its
- * branch, its lines, its pull request and its labels in one line, the label menu beside it. The newest, when there are
- * several; none: nothing.
+ * The brief's facts (the human, 12-16: "compact the content ... inline with the overall theme"): one quiet inline group,
+ * no card. First what the brief gives (how it runs), then the workspace a mission's lead works in (P2, the human 12-13:
+ * "workspaces with their labels"): its branch, its lines, its pull request and its labels, its files, terminals and
+ * label menu at the end of the line, its changes and commits folded under it. The newest, when there are several;
+ * none and nothing given: nothing.
  */
-export function MissionSpace({ project, slug }: { project: string; slug: string }) {
+export function MissionSpace({ project, slug, children }: { project: string; slug: string; children?: ReactNode }) {
   const key = `${project}/${slug}`;
   const space = [...useData(bridge.live.workspaces.where({}))]
     .filter((one) => one.mission === key)
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
-  if (!space) return null;
+  if (!space && !children) return null;
 
   return (
     <section
-      aria-label="Workspace"
-      data-mission-space={key}
-      className="mx-6 mt-4 flex items-start gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 max-sm:mx-4"
+      aria-label="Facts"
+      data-facts
+      data-mission-space={space ? key : undefined}
+      className="flex items-start gap-2 px-6 pt-4 max-sm:px-4"
     >
       <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-2 text-xs text-muted-foreground">
-          <span>Workspace</span>
-          {space.pr ? (
-            <a
-              href={space.pr.url}
-              target="_blank"
-              rel="noreferrer"
-              title={space.pr.title}
-              className="text-foreground hover:underline"
-            >
-              {space.pr.number === null ? "PR" : `#${space.pr.number}`}
-            </a>
-          ) : null}
-        </p>
-        <SpaceFacts space={space} />
-        <ChangesList dir={space.dir} />
-        <CommitsList dir={space.dir} />
+        <dl className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          {children}
+          {space ? <SpaceFactList space={space} /> : null}
+        </dl>
+        {space ? (
+          <div className="flex flex-wrap gap-x-4 [&>[open]]:basis-full">
+            <ChangesList dir={space.dir} />
+            <CommitsList dir={space.dir} />
+          </div>
+        ) : null}
       </div>
-      <FilesLink space={space} />
-      <TerminalsLink space={space} />
-      <LabelMenu space={space} />
+      {space ? (
+        <div className="-my-1 -mr-2 flex shrink-0">
+          <FilesLink space={space} />
+          <TerminalsLink space={space} />
+          <LabelMenu space={space} />
+        </div>
+      ) : null}
     </section>
+  );
+}
+
+/** A workspace's facts in the brief's group: its branch, its lines (or that it has changes), its pull request, labels. */
+function SpaceFactList({ space }: { space: Workspace }) {
+  const changed = space.additions + space.deletions > 0;
+  return (
+    <>
+      {space.branch ? (
+        <Fact label="Branch">
+          <Branch name={space.branch} />
+        </Fact>
+      ) : null}
+      {changed || space.dirty ? (
+        <Fact label="Changes">
+          <Lines space={space} />
+        </Fact>
+      ) : null}
+      {space.pr ? (
+        <Fact label="PR">
+          <a href={space.pr.url} target="_blank" rel="noreferrer" title={space.pr.title} className="hover:underline">
+            {space.pr.number === null ? "Open" : `#${space.pr.number}`}
+          </a>
+        </Fact>
+      ) : null}
+      {space.labels.length ? <Fact label="Labels">{space.labels.join(", ")}</Fact> : null}
+    </>
+  );
+}
+
+/** Its lines added and removed, in the leg colours; none counted yet: that it has changes. */
+function Lines({ space }: { space: Workspace }) {
+  if (space.additions + space.deletions === 0) return <>uncommitted</>;
+  return (
+    <span className="tabular-nums">
+      <span className="text-leg-done">+{space.additions}</span>{" "}
+      <span className="text-signal">−{space.deletions}</span>
+    </span>
   );
 }
 
