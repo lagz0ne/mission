@@ -68,7 +68,7 @@ export function Answer({
   const kept = send.data !== undefined && send.data.kind !== "refused";
   return (
     <>
-      <AnswerSaid text={kept ? (send.variables?.input.text ?? "") : ""} />
+      <AnswerSaid text={kept ? (send.variables?.input?.text ?? "") : ""} />
       {answered ? (
         <p data-answered className="text-xs text-muted-foreground">
           Answered, waits on the lead

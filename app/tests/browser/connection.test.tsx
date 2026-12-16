@@ -89,7 +89,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
       ? `${bar()?.querySelector("[data-connection-title]")?.textContent} | ${bar()?.querySelector("[data-connection-text]")?.textContent}`
       : undefined;
   /** Its line, a button that opens the long words; and whether they show. */
-  const line = () => bar()?.querySelector("button[aria-expanded]");
+  const line = () => bar()?.querySelector<HTMLButtonElement>("button[aria-expanded]");
   const opened = () => [
     line()?.getAttribute("aria-expanded"),
     bar()?.querySelector("[data-connection-text]")?.checkVisibility() ?? false,

@@ -210,7 +210,7 @@ function FoldToggle({
   asks: number;
 }) {
   const fold = useRun(foldGroup);
-  const flip = () => fold.run({ input: { project, folded: !shut, projects } });
+  const flip = () => fold.run({ input: { project, folded: !shut, projects: [...projects] } });
   return (
     // a span with the button's role, not a <button>: Firefox starts no drag on a button inside the draggable head
     <span
@@ -273,14 +273,10 @@ function ProjectGroup({
   const kind = "application/x-mission-project";
   const at = projects.indexOf(group.project);
   const shut = useData(folded, (all) => all.includes(group.project));
-  const asks = useData(
-    board.live.missions.where({}),
-    (all) =>
-      all.filter(
-        (one) =>
-          one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
-      ).length,
-  );
+  const missions = useData(board.live.missions.where({}));
+  const asks = missions.filter(
+    (one) => one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
+  ).length;
   const id = useId();
 
   return (

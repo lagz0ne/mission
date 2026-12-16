@@ -329,7 +329,10 @@ test("a folded group still shows the missions that wait on you, and its head cou
 
   // folded: the open mission (b) and the one that asks (c) stay; the head says how many, and how many ask
   await act(async () =>
-    head("alpha") instanceof HTMLElement ? head("alpha")?.click() : undefined,
+    {
+      const one = head("alpha");
+      if (one instanceof HTMLElement) one.click();
+    },
   );
   await expect.poll(() => shown("alpha")).toEqual(["b", "c"]);
   const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
@@ -339,7 +342,10 @@ test("a folded group still shows the missions that wait on you, and its head cou
 
   // one with none that asks: no red count; one mission, said so
   await act(async () =>
-    head("gamma") instanceof HTMLElement ? head("gamma")?.click() : undefined,
+    {
+      const one = head("gamma");
+      if (one instanceof HTMLElement) one.click();
+    },
   );
   await expect.poll(() => head("gamma")?.getAttribute("aria-label")).toBe("gamma, 1 mission");
   expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
