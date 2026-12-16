@@ -419,19 +419,19 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. Open legs: aot-stable: the live server is a Bun AOT binary since 12-16 06:27 (633f81c, build 0626; the human: "yes
-please" to canary). The work folder's deploy.sh builds AOT by default (aot-build.sh: canary `--compile --aot` of dist/host.js
-and telemetry-worker.js, client as asset, a probe with no telemetry env); AOT=0 builds the old bundle; aot-revert.sh puts
-the previous dist back in one command. Bench 12-16 05:37 vibea2 (median of 7, rough): start 948 vs 1555 ms, 100 vs 144 MB,
-CPU for 2000 GETs 90 vs 250 ms; 140 MB per deploy vs 36. Left: watch memory and errors for a day, then done. 8fba572: the
-server starts with telemetry off when OTEL_SERVICE_NAME or a VICTORIA_* URL is unset (the human 12-16). test-load cut (the human 12-16: "no need, I'll report if there's"). (scratch-build done: 5911ede Scratch group first in Chats, purpose scratch, a new
-folder per chat from bridge.api scratch.make, root APP_SCRATCH_DIR else data/mission/scratch; fded458+a566f91 the chat's
-menu moves it: Move = fork of the whole chat into a folder, Move to a mission = New mission prefilled, the lead gets the
-chat in board/hand-over.ts; both archive the scratch chat.) (list-shifts done: 066da33
-holds the /agents order, 961c7e3 tints a new row and fades a gone one, the human's "highlight only" 12-16), test-load (newest, row-menu x2, stream-shift wait
-on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). (beside-match, 66b4b96: `otherAt` as embed's `running()`; one
-difference kept: with "own", the app reads PASEO_HOME before the config's paseoHome, embed does not.) (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
-`/agents/{agent}`; the routes table is first-fit by table order.)
+In the ledger: `mission ledger mission/app --verify`.
+- Home moved (12-16, mission/migrate-to-smith): this mission's lead, ledgers and the live app are on smith now; the old
+  address 301s to the new one (`~/.config/mission/public-origin` on smith holds the new one). Smith's app runs the plain
+  bundle from a release worktree (`current/dist/server`, build b5623c9 at 08:50), not AOT. Deploys to smith go as
+  `mission send mission/migrate-to-smith "deploy <sha> ..."` until a deploy over --host exists; the old box's deploy.sh
+  is not used any more.
+- aot-smith (ask): AOT on smith too, or wait for a stable Bun (aot-stable waits on it). The AOT notes of 12-16 (bench,
+  aot-build on the old box, 8fba572 telemetry off without its env) are on the aot-stable leg.
+- where-host (12-16, e6b7a81; the human: "show where the service is, use the name from paseo", then "A"): the brief's
+  facts show Host after Type: this Paseo's name (listHosts self) for a lead here, else the label (or address) of the host
+  whose agents list it. readLeadHost (src/paseo/hosts.ts) runs from the /m route's loader. Live after the deploy.
+  Known: a lead on another host is not this page's lead (MissionChat reads only the local agents): its brief shows
+  Host but the foot offers Start a lead.
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
@@ -507,6 +507,12 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
   deploy.sh with that sha (it builds origin/main on the offload box and refuses an older build).
 - Offload (work/perf, 12-14): one full check per change; single test files before it; screenshots and every
   browser or vitest run through offload too, never on this box.
+- On smith the shared checkout holds other leads' unfinished work: a full check there fails on their findings. Check
+  your change in your own worktree (`git worktree add` from origin/main, copy your files in), with a root
+  `bun install` first: offload --pull app/tinker.graph --pull app/tinker.effects -- bash -c 'bun install
+  --frozen-lockfile >/dev/null; cd app && bun install --frozen-lockfile >/dev/null && bun scripts/embed-client.ts
+  >/dev/null && bunx tinker check --write'. Without the root install tests/binary.test.ts cannot resolve @tinkered/core.
+- Smith runs at load ~37 on 8 cores: brief-shift and chat-scroll-shift tests can fail in a full check and pass alone.
 
 ## Start here
 1. Read this file and the mission page.
