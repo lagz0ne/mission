@@ -149,13 +149,15 @@ function ProjectLines({
         if (!by || !event.altKey || !event.shiftKey) return;
 
         const { slug } = kit.lineOf(event);
-        // folded, it steps over the lines style.css hides: a move past one changes nothing seen
-        const seen = shut
-          ? Array.from(event.currentTarget.querySelectorAll("[data-mission]"))
-              .filter(kit.seen)
-              .map((one) => kit.lineOf({ target: one }).slug)
-          : shown;
-        const next = seen[seen.indexOf(slug) + by];
+        // folded, it steps over the lines style.css hides: a move past one changes nothing seen. Only the lines the
+        // menu shows count: a row auto-animate still fades out (a retired mission) is not one
+        const lines = Array.from(event.currentTarget.querySelectorAll("[data-mission]"));
+        const visible = new Set(
+          lines.filter(kit.seen).map((one) => kit.lineOf({ target: one }).slug),
+        );
+        const seen = shut ? shown.filter((one) => visible.has(one)) : shown;
+        const at = seen.indexOf(slug);
+        const next = at < 0 ? undefined : seen[at + by];
         if (!next) return;
 
         event.preventDefault();

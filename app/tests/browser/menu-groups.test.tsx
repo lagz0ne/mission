@@ -114,7 +114,7 @@ const open = async (more: Mission[] = []) => {
     await tab.close();
     await server.close();
   };
-  return { element, close };
+  return { element, write, close };
 };
 
 /** What a class gives, as the browser computes it. */
@@ -529,5 +529,38 @@ test("a folded group's keys on a browser without checkVisibility (Safari before 
     window.removeEventListener("error", caught);
     if (had) Object.defineProperty(Element.prototype, "checkVisibility", had);
   }
+  await close();
+});
+
+test("in a folded group, Alt+Shift+↑/↓ goes by the lines the menu shows: a retired one still fading out is not one", async () => {
+  localStorage.removeItem("mission.folded");
+  // alpha: a, b (open), c, d (asks); folded, b and d show
+  const d = { ...mission("alpha", "d"), state: "ask" as const };
+  const { element, write, close } = await open([mission("alpha", "c"), d]);
+  const items = () =>
+    [...element.querySelectorAll("[data-group-of='alpha'] [data-mission]")].map(
+      (one) => one.getAttribute("data-mission")?.split("/")[1],
+    );
+  const toggle = () =>
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+  await expect
+    .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
+      timeout: 5000,
+    })
+    .toBe("ask");
+  await act(async () => toggle()?.click());
+  await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+  const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
+  link?.focus();
+
+  // d retires: its row fades out a moment (auto-animate keeps it in the list), seen, but no longer the menu's; ↓ on b
+  // has no line under it, so nothing moves (not b to the top, past a place d no longer has)
+  await act(async () => write.set({ ...d, retired: "2026-12-14T07:00:00Z" }));
+  expect(element.querySelector("[data-mission='alpha/d']")).not.toBeNull();
+  await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+  await expect.poll(() => element.querySelector("[data-mission='alpha/d']")).toBeNull();
+  await expect.poll(items).toEqual(["a", "b", "c"]);
+  await new Promise((done) => setTimeout(done, 100));
+  expect(items()).toEqual(["a", "b", "c"]);
   await close();
 });
