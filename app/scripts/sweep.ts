@@ -734,7 +734,7 @@ const listMissions = async (page: Page) =>
     await page.evaluate(
       "[...document.querySelectorAll(\"nav[aria-label='Missions menu'] li[data-mission]\")].map((li) => ({ " +
         "key: li.getAttribute('data-mission') || '', href: li.querySelector('a')?.getAttribute('href') || '', " +
-        "lead: !!li.querySelector(\"[aria-label^='Lead ']\") }))",
+        "lead: !!li.querySelector(\"[data-lead]\") }))",
     ),
   );
 
@@ -942,12 +942,12 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       timeout: 30000,
     });
 
-    // drawn: the menu is in the page (shown or not), and the live link has given the agents (a lead's dot)
+    // drawn: the menu is in the page (shown or not), and the live link has given the agents (a lead's mark, data-lead)
     await page
       .locator("nav[aria-label='Missions menu']")
       .waitFor({ state: "attached", timeout: 30000 });
     const live = await page
-      .locator("nav[aria-label='Missions menu'] [aria-label^='Lead ']")
+      .locator("nav[aria-label='Missions menu'] [data-lead]")
       .first()
       .waitFor({ state: "attached", timeout: 20000 })
       .then(
@@ -1793,9 +1793,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       timeout: 30000,
     });
     if (view === "phone") {
-      // as the first step: the menu drawn with the agents (a lead's dot), then opened
+      // as the first step: the menu drawn with the agents (a lead's mark, data-lead), then opened
       await page
-        .locator("nav[aria-label='Missions menu'] [aria-label^='Lead ']")
+        .locator("nav[aria-label='Missions menu'] [data-lead]")
         .first()
         .waitFor({ state: "attached", timeout: 20000 });
       await page.waitForTimeout(1000);
