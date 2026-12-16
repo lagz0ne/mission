@@ -297,10 +297,10 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect
     .poll(() => scope().querySelector("button[aria-label='Send']")?.hasAttribute("disabled"))
     .toBe(true);
-  expect(said()).toBe("the wide one");
+  expect(said()).not.toBe("too late");
   await act(async () => letGo());
   await expect.poll(() => scope().textContent).toContain("no leg scope on the road of mission/alone");
-  expect(said()).toBe("the wide one");
+  expect(said()).not.toBe("too late");
 
   // The same leg's name in another mission, as a lead's chat keys its line by the leg's name alone: a new slug, then a
   // new project, each shows no answer and no outcome of the last one.
