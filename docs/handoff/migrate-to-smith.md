@@ -1,6 +1,6 @@
 # Handoff: mission/migrate-to-smith
 
-Written 2026-12-16 by the generation 1 lead; updated 08:28 by generation 2. Mission page: `docs/missions/migrate-to-smith.md`.
+Written 2026-12-16 by the generation 1 lead; updated 08:28 and 10:4x by generation 2 (done). Mission page: `docs/missions/migrate-to-smith.md`.
 Leads so far: generation 1 (old home, retired there 08:27), generation 2 (on smith, smith's home).
 
 ## Goal
@@ -25,24 +25,36 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
 
 ## In flight
 In the ledger: `mission ledger mission/migrate-to-smith --verify`.
-- Done 10:11: every lead moved (mission on smith with --host smith; create and work on vibea, work looks after vibea
-  and vibea2). Old address 301s to the new one; old app, auth and old home daemon on vibea are off (hq-oof, hq-2n4,
-  hq-if5). perf-guard on vibea sends to work/perf with a send-only token (mission sender vibea perf-guard --to
-  work/perf; work repo 4cf09e5).
-- Smith: config.json = home-stage.json; bin built from origin/main per ship (last 8794509); app runs
-  current -> src-<sha>/app (last e6b7a81, stamp 2026.12.16-0956); a release link points at the last full build.
-- Deploys to smith's app come to this mission as "deploy <sha>" (bugee, app); vibea's deploy.sh is not used.
-- Open: ask-hooks: Claude Code's guard on smith runs the shared checkout's hook and matches Bash only, so terminal's
-  keys-guard is off. Pick: mission-setup --no-skill from the release build (settings backup first).
+- Done 2026-12-16: every Done when holds. Mission leads run on smith (--host smith); create and work leads on the old
+  machine, and work looks after it and vibea2. The old address 301s to the new one; old app, auth and old home daemon
+  are off (hq-oof, hq-2n4, hq-if5). perf-guard there sends to work/perf with a send-only token (work repo 4cf09e5).
+- Smith: config.json = home-stage.json; the bin built from origin/main (last 8794509); the app runs
+  current -> src-<sha>/app (last 3594b76); release -> src-8794509.
+- ask-hooks (yes 10:3x): mission-setup --no-skill ran from the release build. Keys-guard is live: a lead's
+  send_terminal_keys and the CLI keys form are denied. The Stop hook (mission-hook stop) was put back by hand, and the
+  old compact hook removed (it doubled the session-start text).
+- The human 10:37, sent to every live mission: a reversible step, go ahead; a step that is not, prepare it (what
+  changes, the way back, the command, the risk) as an ask for review.
+
+## How: deploy a sha to smith's app
+Owner: mission/app (bugee may run it too). The bin and the hook launcher are live tools: moving them needs the human's yes.
+1. `git worktree add --detach <mission-app>/src-<sha> <sha>`; `bun install --frozen-lockfile` at its root and in app.
+2. `cd app; rm -rf dist; bun run build:client; bun run build:server`.
+3. `ln -sfn <mission-app>/src-<sha>/app <mission-app>/current`; `systemctl --user restart mission-app`.
+4. Proof: `/api/health` 200, and the page meta `mission-build` shows the new stamp.
 
 ## Next steps
-1. On ask-hooks yes: cd <mission-app>/release && bun bin/mission-setup.ts --no-skill; test a lead's send-keys is denied.
-2. The end leg: Done when 1-6; State: done on the page; free the claims; hand the deploy job to a lasting owner.
+None: the mission is done. The human retires it: `mission retire mission/migrate-to-smith`.
 
 ## Waiting on the human
-- ask-hooks (on the road). smith is overloaded (load ~37 on 8 cores at 09:01): a box change in ~/work, not here.
+- Nothing on this road. smith is overloaded (load ~37 on 8 cores at 09:01): a box change in ~/work, not here.
 
 ## Traps
+- mission-setup drops the Stop hook (it trusts the mission plugin for the road nudge), but no Paseo on smith loads that
+  plugin. After a setup run, put `mission-hook stop` back under Stop. The launcher pins one src-<sha>, not the link.
+- The keys-guard denies a Bash command whose quoted text only names the CLI keys words (a mission send about them).
+  Reword the text.
+- A send fails with "more than one lead" when an old closed lead is still on the old machine: archive it there.
 - mission retire of a lead on vibea from smith exits 1 silently (cross-hosts knows): archive the agent in vibea's
   Paseo, run the retire (it revokes the token), then mission start --host smith.
 - Run a command on the old home: `MISSION_CONFIG=<smith home-stage.json> bun scripts/far-lead-proof.ts <its serverId>

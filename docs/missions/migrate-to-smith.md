@@ -8,7 +8,7 @@ The old machine stays a Paseo host that leads can still run on (`mission start -
 Asked by the human, 2026-12-16: "migrating the whole mission to smith. Host it to <the new address>."
 Agreed by the human, 2026-12-16 02:52 UTC: "that's right", to the page and the four picks (whole home moves; GitHub
 sign-in at the new address; a helper agent on smith runs the probe; the move in a window the human names).
-State: probe next.
+State: done (2026-12-16). Every Done when holds; the handoff file has the deploy steps and the traps.
 
 ## What is there today (checked 2026-12-16)
 - smith is a Paseo host, joined to Mission's daemon by the Paseo relay, online, Paseo 0.21.1 (this machine 0.21.0).
