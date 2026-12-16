@@ -368,11 +368,12 @@ const cmd = operation({
       // (a lead of the live daemon runs inside paseo.service), it would be that unit's, and a stop or restart of that unit
       // would end it and every agent on it (the human, 12-15). Every start goes through systemd-run with a new scope name,
       // so what a stopped daemon left in an old scope blocks nothing; one that runs already answers spawned: false, and
-      // its empty scope goes (--collect). The agents it starts stay in its scope. (IO class idle: not bundled, Fable
+      // its empty scope goes (--collect). The agents it starts stay in its scope. OOMPolicy=continue: an agent the kernel
+      // kills for memory does not make systemd stop the scope, and the daemon and every agent with it (h-mem, 12-16). (IO class idle: not bundled, Fable
       // 12-15: on mq-deadline it can hold each of a lead's reads up to 10 s behind the box's other IO.)
       let r: Ran;
       if (op === "start" && unit !== "") {
-        r = await run("systemd-run", ["--user", "--scope", "--quiet", "--collect", `--slice=${unit}.slice`, `--unit=${unit}-${Date.now()}-${process.pid}`, "--", where.node, ...argsOf("start")], server, env);
+        r = await run("systemd-run", ["--user", "--scope", "--quiet", "--collect", `--slice=${unit}.slice`, `--unit=${unit}-${Date.now()}-${process.pid}`, "--property=OOMPolicy=continue", "--", where.node, ...argsOf("start")], server, env);
         // systemd-run itself failed (it did not run at all, or it says "Failed to ..."): say so; any
         // other end (the runner killed by a signal, say) is the runner's
         const why = r.stderr.trim().split("\n").slice(-3).join(" ") || `exit ${r.code}`, notRun = r.unspawned === true;

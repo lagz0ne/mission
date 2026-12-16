@@ -185,7 +185,9 @@ describe("mission daemon", () => {
     const sr = a.calls[1]?.args ?? [];
     expect(sr.slice(0, 5)).toEqual(["--user", "--scope", "--quiet", "--collect", "--slice=mission-daemon.slice"]);
     expect(sr[5]).toMatch(/^--unit=mission-daemon-\d+-\d+$/);
-    expect(sr.slice(6)).toEqual(["--", "node", "--input-type=module", "-e", RUNNER, "start", w.home, sr[13] ?? "", "300000", ""]);
+    // an agent the kernel kills for memory must not make systemd stop the scope, and the daemon with it (h-mem)
+    expect(sr[6]).toBe("--property=OOMPolicy=continue");
+    expect(sr.slice(7)).toEqual(["--", "node", "--input-type=module", "-e", RUNNER, "start", w.home, sr[14] ?? "", "300000", ""]);
     // two starts, two scope names: what an old scope still holds blocks nothing
     const a2 = box(false);
     await new Promise((ok) => setTimeout(ok, 2));
