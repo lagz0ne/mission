@@ -166,11 +166,16 @@ paseo.profiles.token.codex exits{failed,saved} faults{} reads{} writes{} calls{}
 paseo.profiles.token.tab exits{failed,refused,saved} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/profiles.token,paseo.profiles.load} uses{} tree{paseo.bridge.api/profiles.token if paseo.profiles.load} own{1} depth{1} reach{3} weight{2}
 paseo.profiles.usage exits{failed,read} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .map(?? .map(?? ??) ?:(||)) catch(?:)} own{7} depth{2} reach{0} weight{7}
 paseo.server.agent exits{value} faults{} reads{} writes{} calls{paseo.server.usage,paseo.server.wait} uses{} tree{?? ?? ?? ?? ?? ?? paseo.server.wait paseo.server.usage} own{0} depth{1} reach{2} weight{2}
-paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule,paseo.server.config.patch,paseo.server.config.shown,paseo.server.folder.refusal} uses{paseo.server.link} tree{if ?:(paseo.host.rule ?:(paseo.server.config.patch ?:(paseo.server.folder.refusal))) if .then(?:(paseo.server.config.shown)) .then(?:)} own{12} depth{6} reach{6} weight{88}
+paseo.server.call exits{done,failed} faults{} reads{} writes{} calls{paseo.host.rule,paseo.server.config.patch,paseo.server.config.shown,paseo.server.folder.dir} uses{paseo.server.link} tree{if ?:(paseo.host.rule ?:(paseo.server.config.patch paseo.server.folder.dir)) if .then(?:(paseo.server.config.shown)) .then(?:)} own{9} depth{6} reach{11} weight{176}
 paseo.server.config.patch exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&(?? .some) ?:} own{2} depth{1} reach{0} weight{2}
 paseo.server.config.shown exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| if .map(?? .map)} own{2} depth{2} reach{0} weight{2}
+paseo.server.dirs.again exits{value} faults{} reads{?} writes{?} calls{paseo.server.dirs.read} uses{paseo.server.dirs,paseo.server.dirs.reads,paseo.server.link} tree{?? && || if ?:(paseo.server.dirs.read .then(.flatMap .map) .then) .then(.filter) if if} own{6} depth{3} reach{1} weight{18}
+paseo.server.dirs.read exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{for(?: .catch if .flatMap ?? if)} own{7} depth{2} reach{0} weight{7}
 paseo.server.file.inside exits{value} faults{} reads{} writes{} calls{} uses{} tree{||(.some(||)) if .every if ?: .map(for(&& if if && else)) ||(.some) if} own{18} depth{3} reach{0} weight{18}
-paseo.server.file.read exits{bytes,failed,large,text} faults{} reads{} writes{} calls{paseo.server.file.inside} uses{paseo.server.link} tree{paseo.server.file.inside if .catch(?:) if || if if} own{7} depth{3} reach{1} weight{25}
+paseo.server.file.read exits{bytes,failed,large,text} faults{} reads{} writes{} calls{paseo.server.file.inside,paseo.server.folder.known} uses{paseo.server.link} tree{paseo.server.file.inside if paseo.server.folder.known if .catch(?:) if || if if} own{8} depth{3} reach{4} weight{48}
+paseo.server.folder.dir exits{value} faults{} reads{} writes{} calls{paseo.server.folder.known,paseo.server.folder.named,paseo.server.folder.refusal} uses{} tree{?:(paseo.server.folder.refusal) if paseo.server.folder.named switch(case case(paseo.server.folder.known ?:))} own{5} depth{4} reach{6} weight{75}
+paseo.server.folder.known exits{value} faults{} reads{?,paseo.live.agents.get,paseo.live.workspaces.get} writes{?} calls{paseo.server.dirs.again,paseo.server.file.inside} uses{paseo.server.dirs} tree{||(paseo.server.file.inside) if fn(.some(paseo.server.file.inside)) ?:(.map .map) ??(??) if paseo.server.dirs.again} own{4} depth{3} reach{3} weight{40}
+paseo.server.folder.named exits{folder,none} faults{} reads{} writes{} calls{} uses{} tree{if(?:) ?:} own{4} depth{2} reach{0} weight{4}
 paseo.server.folder.refusal exits{value} faults{} reads{} writes{} calls{paseo.server.file.inside} uses{} tree{&&(paseo.server.file.inside) ?:} own{2} depth{3} reach{1} weight{20}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} tree{.watchHost(paseo.server.host.seen if) if(Promise)} own{3} depth{3} reach{4} weight{21}
@@ -512,4 +517,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2850}
-outside tests files{145} lines{26339}
+outside tests files{146} lines{26464}
