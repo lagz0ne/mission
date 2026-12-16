@@ -161,7 +161,13 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   of blank-lines findings in dist-new. Move it out of the worktree before a second full check.
 - Core's watch fires on change only, never with the current value: copy the value once, then watch.
 - A full check run while a subagent still edits the worktree checks a mix: run it again once the subagent has committed.
-- The hosted app's log is mostly `core.span` lines: filter them out before you look for errors.
+- The hosted app's log had one `core.span` line per span until 8ae512c (live 12-16 0326); logs from before that
+  need them filtered out. Spans still go to the trace store.
+- Offload: one run per round of checks (chain them in one bash -c), at most 2 runs at once across the lead and its
+  subagents (work/perf 12-16). No full reads of big files on vibea (a dbstat read tripped its IO guard).
+- In this worktree: claim and go on, no message to other missions first; settle clashes at rebase (the human,
+  12-16 03:07).
+- A chained `cd && git rebase ... | tail && git push` hides a failed rebase (tail exits 0): check the status before a push or a deploy.
 - vibea2 runs at load ~33 on 8 cores; a full check gets ~2 CPUs (OFFLOAD_CPUS). With Vitest's default workers each
   full check failed on a different starved test (6 of 7, 12-15); vite.config.ts now sizes maxWorkers to OFFLOAD_CPUS.
   A test that fails only in the full check: time it alone on main and on the branch (3 runs) before you call it a bug.
@@ -192,7 +198,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
   `offload -- bash -c "cd app && bun run check:plain"` (run with run_in_background).
-- Hosted app log: `journalctl --user -u mission-app --since -48h`, drop `core.span` lines.
+- Hosted app log: `journalctl --user -u mission-app --since -48h`.
+- Health: `bun scripts/health.ts` (limits in the user config dir, mission/health.json); exit 1 = a trip.
+- App full check in one offload run: `offload --host vibea2 --pull app/tinker.graph --pull app/tinker.effects -- bash -c 'cd app && bun install --frozen-lockfile >/dev/null 2>&1; bun scripts/embed-client.ts >/dev/null && bunx tinker check --write'`
+  (check:style on main reports ~85 files unformatted, not ours: run `bun --bun vp check <files>` on the changed files).
 
 ## Start here
 1. Read this file and the mission page.
