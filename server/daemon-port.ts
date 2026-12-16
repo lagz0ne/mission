@@ -129,6 +129,8 @@ export function portOn(c: any): PaseoPort {
     usage: () => as("Failed to list provider usage", async () =>
       ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "",
         windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),
+    providers: () => as("Failed to list providers", async () =>
+      ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
       await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });

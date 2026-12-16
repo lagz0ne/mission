@@ -37,13 +37,16 @@ export interface KeepAccounts {
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
   const now = o.now ?? Date.now;
   const ours = o.ours ?? (() => true);
+  // a host plans with only the accounts it has: a profile of another host is not there to move to
+  const here = (have: string[] | null): Config => (!o.cfg.rotation || !have ? o.cfg
+    : { ...o.cfg, rotation: { ...o.cfg.rotation, accounts: o.cfg.rotation.accounts.filter((a) => have.includes(a)) } });
   const asked = new Map<string, { from: string; at: number }>();
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
   const lookAt = async (name: string, port: PaseoPort): Promise<Move[]> => {
     if (!port.usage || !port.switchProvider) { o.say?.(`accounts: ${name} gives no usage or no switch: no rotation there`); return []; }
-    const [usage, agents] = await Promise.all([port.usage(), port.agents("all")]);
+    const [usage, agents, have] = await Promise.all([port.usage(), port.agents("all"), port.providers?.() ?? null]);
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
-    const p = rotation({ cfg: o.cfg });
+    const p = rotation({ cfg: here(have) });
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[];
     try { planned = await live.run(p.moves, { input: { leads, usage, now: now() } }); } finally { await live.close(); }

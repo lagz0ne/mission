@@ -207,3 +207,16 @@ test("a host whose route did not open is said; a lead of another controller is n
   expect(switched).toEqual(["ddddddd-1 claude-b"]);
   expect(said).toEqual(["accounts: gone: its route did not open: refused", "accounts: lead ddddddd (p/m) on box moves from claude to claude-b"]);
 });
+
+test("a host plans with only the accounts it has", async () => {
+  const switched: string[] = [];
+  const box = {
+    usage: async () => [used("claude", [100, at(1)]), used("claude-b", [5, at(2)])],
+    agents: async () => [lead("fffffff-1", "claude", "running")],
+    providers: async () => ["claude", "claude-c", "codex"],
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "box", port: box }], close: async () => {} }), now: () => NOW, everyMs: 0 });
+  expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["fffffff-1 claude-c"]);
+  expect(switched).toEqual(["fffffff-1 claude-c"]);
+});

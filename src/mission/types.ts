@@ -193,6 +193,8 @@ export interface PaseoPort {
   typeTerminal?(id: string, data: string): Promise<void>;
   /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
   usage?(): Promise<PortUsage[]>;
+  /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
+  providers?(): Promise<string[]>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
   switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;
