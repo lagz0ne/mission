@@ -1,0 +1,144 @@
+// The broker on a host, started and kept by the controller at home (docs/research/controller.md, parts 1 and 3): a
+// Paseo terminal on that host, through Mission's daemon's link, runs the broker's code with node or bun (node -e: no
+// file is written there). The secret goes on the terminal's input only after the broker said it reads with echo off.
+// keepHost holds one host: the broker there, a tunnel to it, the pool joined to lead-mcp here; when any of them ends
+// it starts them again with a backoff, on the same lead port, so a lead's URL stays good.
+import { randomBytes } from "node:crypto";
+
+import { BROKER, BROKER_ASK, BROKER_FAILED, BROKER_OK } from "./broker.ts";
+import { brokerPool, dialTunnel, toLocal, type Pool } from "./pool.ts";
+import { openTunnel, routedClient, type Tunnel } from "./tunnel-client.ts";
+
+/** sh on the host: node 18 or later, else bun, runs the code given as $1 with the two ports */
+export const LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2" "$3"; fi; if command -v bun >/dev/null 2>&1; then exec bun -e "$1" -- "$2" "$3"; fi; echo "' + BROKER_FAILED + ' node or bun is needed on this host"; exit 127';
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][0-9A-Za-z]/g;
+
+export interface HostBroker { leadPort: number; poolPort: number; ended: Promise<string>; stop(): Promise<void> }
+
+/** The workspace the broker's terminal lives in (Paseo makes no terminal without one): a background workspace on dir,
+ *  a folder that is there anyway (a project's clone on that host). The same key each time gives the same workspace. */
+export async function brokerWorkspace(rc: any, dir: string, fresh = ""): Promise<string> {
+  const r = await rc.createWorkspace({ source: { kind: "directory", path: dir }, title: "mission broker", background: true, idempotencyKey: "mission-broker:" + dir + (fresh ? ":" + fresh : "") });
+  if (!r?.workspace?.id) throw new Error("no workspace for the broker on " + dir + ": " + String(r?.error ?? "no reason"));
+  return String(r.workspace.id);
+}
+
+/** Starts the broker in a terminal of the host rc reaches (a routed DaemonClient); resolves its ports once it is up. */
+/** Kills the brokers an earlier round left in the workspace (a kill over a link that had died did not reach them): one
+ *  would hold the lead port, and every new broker would fail on it. */
+export async function killOldBrokers(rc: any, cwd: string, workspaceId: string): Promise<number> {
+  const list = await rc.listTerminals(cwd, undefined, { workspaceId }).catch(() => ({ terminals: [] }));
+  let n = 0;
+  for (const t of list?.terminals ?? []) {
+    if (!String(t.name ?? t.title ?? "").includes("mission broker")) continue;
+    await Promise.resolve().then(() => rc.killTerminal(t.id)).then(() => { n++; }, () => {});
+  }
+  return n;
+}
+
+export async function startBroker(rc: any, o: { cwd: string; leadPort: number; secret: string; ms?: number }): Promise<HostBroker> {
+  const ms = o.ms ?? 20_000;
+  const args = { command: "sh", args: ["-c", LAUNCH, "mission-broker", BROKER, String(o.leadPort), "0"] };
+  let workspaceId = await brokerWorkspace(rc, o.cwd);
+  if (await killOldBrokers(rc, o.cwd, workspaceId) > 0) await new Promise((r) => setTimeout(r, 500));
+  let made = await rc.createTerminal(o.cwd, "mission broker", undefined, { workspaceId, ...args }).catch((e: Error) => ({ error: e.message }));
+  // a workspace someone archived keeps its key: once more on a fresh one
+  if (!made?.terminal) {
+    workspaceId = await brokerWorkspace(rc, o.cwd, String(Date.now()));
+    made = await rc.createTerminal(o.cwd, "mission broker", undefined, { workspaceId, ...args }).catch((e: Error) => ({ error: e.message }));
+  }
+  if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));
+  const id = String(made.terminal.id);
+  let text = "", asked = false, endWith: (why: string) => void = () => {};
+  const ended = new Promise<string>((ok) => { endWith = ok; });
+  const words = new TextDecoder();
+  let lines: (l: string) => void = () => {};
+  let seen = "", events = 0;
+  const owned = rc.observeTerminal(id, (e: any) => {
+    events++;
+    const bytes = e.type === "output" ? e.data : e.replay?.type === "data" ? e.replay.data : null;
+    if (!bytes) return;
+    const piece = typeof bytes === "string" ? bytes : words.decode(bytes, { stream: true });
+    seen = (seen + piece).slice(-400);
+    text += piece;
+    const parts = text.replace(ANSI, "").split(/\r?\n|\r/);
+    text = parts.pop() ?? "";
+    for (const l of parts) lines(l.trim());
+    // Paseo's first event replays the screen, where the last line has no line end yet: the prompt is matched as it is
+    if (text.trim() === BROKER_ASK) { lines(BROKER_ASK); text = ""; }
+  });
+  owned.subscribe?.({ snapshot: () => {}, update: (m: any) => { if (m.type === "terminal_stream_exit") endWith(m.payload?.error ? "the terminal's stream ended: " + m.payload.error : "the broker's terminal ended"); }, error: (e: unknown) => endWith("the terminal's stream failed: " + (e instanceof Error ? e.message : String(e))) });
+  Promise.resolve(owned.ready).then((first: any) => { if (first?.error) endWith("no stream of the terminal: " + String(first.error)); }, (e: unknown) => endWith("no stream of the terminal: " + (e instanceof Error ? e.message : String(e))));
+  const stop = async (): Promise<void> => {
+    await Promise.resolve().then(() => owned.release?.()).catch(() => {});
+    await Promise.resolve().then(() => rc.killTerminal(id)).catch(() => {});
+    endWith("stopped here");
+  };
+  try {
+    const ports = await new Promise<[number, number]>((ok, no) => {
+      const t = setTimeout(() => no(new Error("the broker did not come up in " + ms + " ms (" + events + " terminal events; last: " + JSON.stringify(seen.replace(ANSI, "").slice(-200)) + ")")), ms);
+      void ended.then((why) => { clearTimeout(t); no(new Error(why)); });
+      lines = (l) => {
+        if (l === BROKER_ASK && !asked) { asked = true; rc.sendTerminalInput(id, { type: "input", data: o.secret + "\r" }); return; }
+        if (l.startsWith(BROKER_FAILED)) { clearTimeout(t); no(new Error(l.slice(BROKER_FAILED.length).trim() || "the broker failed")); return; }
+        if (l.startsWith(BROKER_OK + " ")) { clearTimeout(t); const [, a, b] = l.split(" "); ok([Number(a), Number(b)]); }
+      };
+    });
+    // after start, an error line is only said; the terminal's end is the broker's end
+    lines = () => {};
+    return { leadPort: ports[0], poolPort: ports[1], ended, stop };
+  } catch (e) { await stop(); throw e; }
+}
+
+export interface HostState { serverId: string; remotePort: number; via: "broker"; up: boolean; error: string }
+
+/** Holds the broker, tunnel and pool of one host while open; onState after each change. origin opens a client of
+ *  Mission's daemon (a fresh one for each round). */
+export function keepHost(o: { origin: () => Promise<{ c: any; close: () => Promise<void> }>; serverId: string; leadPort: number; leadMcpPort: () => number; cwd: string; onState: (s: HostState) => void; backoff?: number[]; say?: (l: string) => void }): { close: () => Promise<void> } {
+  const backoff = o.backoff ?? [1000, 2000, 5000, 10_000, 30_000];
+  let closed = false, fails = 0, stopNow: () => Promise<void> = async () => {};
+  const state = (up: boolean, error: string): void => o.onState({ serverId: o.serverId, remotePort: o.leadPort, via: "broker", up, error });
+  const SETUP_MS = 90_000;
+  const round = async (): Promise<string> => {
+    const parts: (() => Promise<void>)[] = [];
+    const down = async (): Promise<void> => { for (const p of parts.splice(0).reverse()) await p().catch(() => {}); };
+    stopNow = down;
+    // one deadline for the whole setup: a call whose link died may never settle (no reconnect on our clients); a step
+    // that ends after it, or after a close, is torn down at once; what it left on the host goes at the next round
+    let late = false;
+    const deadline = setTimeout(() => { late = true; }, SETUP_MS);
+    const step = async <T>(p: Promise<T>, undo: (v: T) => Promise<void>): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const v = await Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("the host's setup took over " + SETUP_MS / 1000 + " s")), SETUP_MS); })]).finally(() => clearTimeout(timer));
+      if (closed || late) { await undo(v).catch(() => {}); throw new Error(closed ? "closed" : "the host's setup took over " + SETUP_MS / 1000 + " s"); }
+      parts.push(() => undo(v));
+      return v;
+    };
+    try {
+      const origin = await step(o.origin(), (x) => x.close());
+      const r = await step(routedClient(origin.c, o.serverId), (x) => x.close());
+      const secret = randomBytes(32).toString("hex");
+      const b = await step(startBroker(r.c, { cwd: o.cwd, leadPort: o.leadPort, secret }), (x) => x.stop());
+      const tun: Tunnel = await step(openTunnel(origin.c, o.serverId), async (x) => { x.close("controller: host round over"); });
+      const pool: Pool = brokerPool({ dial: dialTunnel(() => tun, b.poolPort), secret, serve: toLocal(o.leadMcpPort) });
+      parts.push(async () => pool.close());
+      await step(pool.ready(20_000), async () => {});
+      clearTimeout(deadline);
+      fails = 0;
+      state(true, "");
+      o.say?.("host " + o.serverId.slice(0, 12) + ": broker up on port " + b.leadPort);
+      return await Promise.race([b.ended, tun.closed.then((w) => "the tunnel closed: " + w)]);
+    } finally { clearTimeout(deadline); await down(); }
+  };
+  void (async () => {
+    while (!closed) {
+      let why: string;
+      try { why = await round(); } catch (e) { why = e instanceof Error ? e.message : String(e); }
+      if (closed) break;
+      state(false, why);
+      o.say?.("host " + o.serverId.slice(0, 12) + ": " + why + "; again soon");
+      await new Promise((r) => { const t = setTimeout(r, backoff[Math.min(fails++, backoff.length - 1)]); (t as unknown as { unref?: () => void }).unref?.(); });
+    }
+  })();
+  return { close: async () => { closed = true; await stopNow(); } };
+}

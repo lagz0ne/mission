@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { keepHost } from "./host-broker.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -39,7 +40,22 @@ export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-
 export interface LeadState { pid: number; port: number; hosts: TunnelState }
 
 /** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
-export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void> }> {
+/** A host of the config file that has no ssh: reached through Paseo's link, with a broker there (server/host-broker.ts).
+ *  It needs serverId, a fixed port (the leads' URL holds it) and one project's clone (the broker's workspace folder). */
+export interface BrokerHost { name: string; serverId: string; port: number; cwd: string }
+export function brokerHostsOf(configFile: string): BrokerHost[] {
+  let raw: any = null;
+  try { raw = JSON.parse(readFileSync(configFile, "utf8")); } catch { return []; }
+  const out: BrokerHost[] = [];
+  for (const [name, v] of Object.entries((raw?.hosts ?? {}) as Record<string, any>)) {
+    if (v === null || typeof v !== "object" || (typeof v.ssh === "string" && v.ssh !== "")) continue;
+    const port = v.port, cwd = Object.values((v.projects ?? {}) as Record<string, unknown>).find((d) => typeof d === "string" && d.startsWith("/"));
+    if (typeof v.serverId === "string" && v.serverId !== "" && Number.isInteger(port) && port > 0 && port < 65536 && typeof cwd === "string") out.push({ name, serverId: v.serverId, port, cwd });
+  }
+  return out;
+}
+
+export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -68,10 +84,21 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   };
   // the file goes first, so nothing reads ports that are about to close; only our own file
   const drop = (): void => { if (readLeadState(o.ledgerDir)?.pid === process.pid) rmSync(file, { force: true }); };
-  const tunnels = keepTunnels(hostsOf(o.configFile), s.port, (st) => { hosts = st; save(); }, o.ssh ? { ssh: o.ssh } : {});
+  // the ssh hosts by ssh -R; the others through Paseo's link and a broker there, each kept by keepHost
+  let viaSsh: TunnelState = {};
+  const viaBroker: TunnelState = {};
+  const merge = (): void => { hosts = { ...viaSsh, ...viaBroker }; save(); };
+  const tunnels = keepTunnels(hostsOf(o.configFile), s.port, (st) => { viaSsh = st; merge(); }, o.ssh ? { ssh: o.ssh } : {});
+  let keepers: { close: () => Promise<void> }[] = [];
+  const keep = (): void => { keepers = o.daemon ? brokerHostsOf(o.configFile).map((h) => keepHost({
+    origin: o.daemon!, serverId: h.serverId, leadPort: h.port, leadMcpPort: () => s.port, cwd: h.cwd, say: o.say,
+    onState: (st) => { if (st.up) viaBroker[h.name] = { serverId: h.serverId, remotePort: h.port }; else delete viaBroker[h.name]; merge(); },
+  })) : []; };
   try {
-    hosts = tunnels.state();
-    save();
+    viaSsh = tunnels.state();
+    merge();
+    // the broker hosts only once the rest is up: a failed start leaves no keeper running
+    keep();
   } catch (e) {
     tunnels.close();
     await s.close();
@@ -80,7 +107,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   return {
     port: s.port,
     state: () => ({ pid: process.pid, port: s.port, hosts }),
-    close: async () => { closed = true; drop(); tunnels.close(); await s.close(); },
+    close: async () => { closed = true; drop(); tunnels.close(); await Promise.all(keepers.map((k) => k.close())); await s.close(); },
   };
 }
 
@@ -107,7 +134,13 @@ export function readLeadState(ledgerDir: string): LeadState | null {
 
 /** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */
 export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void): Promise<number> {
-  const s = await startLeadMcp({ ledgerDir, configFile, port });
+  // Mission's daemon, for the hosts with no ssh (a fresh client for each round of a host)
+  const daemon = async (): Promise<{ c: any; close: () => Promise<void> }> => {
+    const [{ loadConfig }, { daemonClient }] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
+    const c = await daemonClient(loadConfig(process.env, configFile), process.env, 10_000);
+    return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
+  };
+  const s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n") });
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });

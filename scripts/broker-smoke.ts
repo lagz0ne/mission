@@ -71,7 +71,7 @@ try {
   writeFileSync(file, BROKER);
   const br = spawn("node", [file, "0", "0"], { stdio: ["pipe", "pipe", "inherit"] });
   cleanup.unshift(() => br.kill());
-  const first = await new Promise<string>((ok) => { let o = ""; br.stdout!.on("data", (d) => { o += d; const i = o.indexOf("\n"); if (i !== -1) ok(o.slice(0, i)); }); br.stdin!.write(SECRET + "\n"); });
+  const first = await new Promise<string>((ok) => { let o = ""; br.stdout!.on("data", (d) => { o += d; const l = o.split("\n").find((x) => x.startsWith("mission-broker-ok") || x.startsWith("mission-broker-failed")); if (l !== undefined) ok(l); }); br.stdin!.write(SECRET + "\n"); });
   const [okWord, lp, pp] = first.split(" ");
   line(okWord === BROKER_OK, "broker up (node)");
   const leadPort = Number(lp), poolPort = Number(pp);

@@ -51,7 +51,7 @@ export async function hostLink(cfg: Config, serverId: string, env: Record<string
 }
 
 /** A connected client of the daemon of cfg.paseoHome (PASEO_HOST wins), as the paseo CLI reaches it. */
-async function daemonClient(cfg: Config, env: Record<string, string | undefined>, connectMs: number): Promise<any> {
+export async function daemonClient(cfg: Config, env: Record<string, string | undefined>, connectMs: number): Promise<any> {
   const { createHostClient } = await import("@getpaseo/client/node");
   const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
   const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };

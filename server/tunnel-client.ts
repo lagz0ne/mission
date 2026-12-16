@@ -321,28 +321,38 @@ export function hello(tr: HostTransport, ticket: string, ms = 15_000): Promise<{
 /** A tunnel to the host serverId through origin (a connected client of Mission's daemon): a routed client for the
  *  host's features and a one-use ticket (30 s), then a second route that says tunnel_hello. Each new tunnel needs a
  *  new ticket. The two client imports are the package's internal paths, as in server/daemon-port.ts hostPort. */
-export async function openTunnel(origin: any, serverId: string, o: { pingMs?: number; ms?: number } = {}): Promise<Tunnel> {
-  const [{ DaemonClient }, { createHostChannelTransport }, codec] = await Promise.all([
-    import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts"), import("@getpaseo/protocol/network-tunnel"),
-  ]);
-  const ms = o.ms ?? 15_000;
-  const scopeA = "mission-tunnel-" + crypto.randomUUID();
-  const routeA = await origin.openHostRoute(serverId, scopeA);
-  let ticket = "", rc: any = null;
+/** A whole DaemonClient of the host serverId over a route through origin, as Paseo's hosts.client opens one (and
+ *  server/daemon-port.ts hostPort). close() closes the client and its route. */
+export async function routedClient(origin: any, serverId: string): Promise<{ c: any; close: () => Promise<void> }> {
+  const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
+  const scope = "mission-route-" + crypto.randomUUID();
+  const route = await origin.openHostRoute(serverId, scope);
+  const shut = async (c: any): Promise<void> => {
+    if (c) await Promise.resolve().then(() => c.close()).catch(() => {});
+    await Promise.resolve().then(() => origin.closeHostRoute?.(route)).catch(() => {});
+  };
+  let c: any = null;
   try {
     const codecs = origin.getFrameCodecs?.() ?? [];
-    rc = new DaemonClient({ url: "ws://routed-host/ws", clientId: scopeA, ...(codecs.length > 0 ? { frameCodecs: codecs } : {}), transportFactory: createHostChannelTransport(origin, serverId, scopeA, routeA), reconnect: { enabled: false } } as any);
-    await rc.connect();
+    c = new DaemonClient({ url: "ws://routed-host/ws", clientId: scope, ...(codecs.length > 0 ? { frameCodecs: codecs } : {}), transportFactory: createHostChannelTransport(origin, serverId, scope, route), reconnect: { enabled: false } } as any);
+    await c.connect();
+  } catch (e) { await shut(c); throw e; }
+  return { c, close: () => shut(c) };
+}
+
+export async function openTunnel(origin: any, serverId: string, o: { pingMs?: number; ms?: number } = {}): Promise<Tunnel> {
+  const [{ createHostChannelTransport }, codec] = await Promise.all([import("@getpaseo/client/internal/hosts"), import("@getpaseo/protocol/network-tunnel")]);
+  const ms = o.ms ?? 15_000;
+  let ticket = "";
+  const r = await routedClient(origin, serverId);
+  try {
+    const rc = r.c;
     const feats = rc.getLastServerInfoMessage?.()?.features ?? {};
     if (feats.routedNetworkTunnel !== true) throw new TunnelError("host " + serverId + " has no routed tunnel (Paseo before 0.18.3)", R.ProtocolError);
     const tk = await rc.createNetworkTunnelTicket();
     ticket = tk?.ticket ?? tk?.payload?.ticket ?? "";
     if (ticket === "") throw new TunnelError("host " + serverId + " gave no tunnel ticket", R.ProtocolError);
-  } finally {
-    // the route is closed with the client; a client that was never made leaves the route to close here
-    if (rc) await Promise.resolve().then(() => rc.close()).catch(() => {});
-    await Promise.resolve().then(() => origin.closeHostRoute?.(routeA)).catch(() => {});
-  }
+  } finally { await r.close(); }
   const tr: HostTransport = createHostChannelTransport(origin, serverId, "mission-tunnel-" + crypto.randomUUID(), null)({ url: "ws://routed-host/ws" });
   let got: { wire: Wire; windows: Windows };
   try { got = await hello(tr, ticket, ms); } catch (e) { try { tr.close(); } catch { /* gone */ } throw e; }

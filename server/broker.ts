@@ -8,7 +8,7 @@
 // The code runs on the host under node 18+ or bun (the shim's launcher), so it needs no dependency: CommonJS, node: only.
 
 /** The broker's output lines that home reads (from the terminal it runs in). */
-export const BROKER_OK = "mission-broker-ok", BROKER_FAILED = "mission-broker-failed";
+export const BROKER_OK = "mission-broker-ok", BROKER_FAILED = "mission-broker-failed", BROKER_ASK = "mission-broker-secret?";
 /** The first line home reads on a pool stream, then the nonce. */
 export const BROKER_BANNER = "MISSION-BROKER 1";
 
@@ -16,11 +16,14 @@ export const BROKER_BANNER = "MISSION-BROKER 1";
 export const BROKER = String.raw`"use strict";
 const net = require("node:net");
 const crypto = require("node:crypto");
-const [leadPort, poolPort] = process.argv.slice(2, 4).map(Number);
+// the last two words: run as a file (node mission-broker.cjs L P) or as code (node -e <code> -- L P)
+const [leadPort, poolPort] = process.argv.slice(-2).map(Number);
 const WAIT_MS = Number(process.env.MISSION_BROKER_WAIT_MS) || 2000;
 const FIRST_MS = Number(process.env.MISSION_BROKER_FIRST_MS) || 30000;
 const MAX_IDLE = 32;
-let up = false;
+// with no pool stream from home for this long, the broker goes: it frees the lead port for the next one home starts
+const LONE_MS = Number(process.env.MISSION_BROKER_LONE_MS) || 120000;
+let up = false, pairs = 0, lastHome = Date.now();
 const idle = [], waiting = [];
 let secret = "";
 const say = (s) => process.stdout.write(s + "\n");
@@ -32,6 +35,8 @@ const BUSY = "mission: home not reached\n";
 // hears LEAD first, so it counts the stream as taken; a lead that sends nothing in FIRST_MS is dropped (it would hold
 // the stream). A pair whose tunnel stalls ends when Paseo's host closes the quiet session (45 s) and its sockets.
 function join(lead, pool) {
+  pairs++;
+  pool.once("close", () => { pairs--; lastHome = Date.now(); });
   pool.removeAllListeners("data"); pool.removeAllListeners("end");
   pool.write("LEAD\n");
   const quiet = setTimeout(() => { lead.destroy(); pool.destroy(); }, FIRST_MS);
@@ -70,6 +75,7 @@ const pool = net.createServer((s) => {
     // home says nothing more until a lead's bytes come back: anything else is not home
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want) || buf.length > i + 1) { s.end("NO\n"); setTimeout(() => s.destroy(), 1000); return; }
     s.write("OK\n");
+    lastHome = Date.now();
     give(s);
   };
   s.on("data", onData);
@@ -94,6 +100,8 @@ let line = "";
 // in a terminal the secret is read with echo off (raw), where Enter comes as \r
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding("utf8");
+// home sends the secret only after this line, so no echo can show it
+say("${BROKER_ASK}");
 process.stdin.on("data", (d) => {
   if (secret !== "") return;
   line += d;
@@ -105,4 +113,5 @@ process.stdin.on("data", (d) => {
   pool.listen(poolPort, "127.0.0.1", () => leads.listen(leadPort, "127.0.0.1", () => { up = true; say("${BROKER_OK} " + leads.address().port + " " + pool.address().port); }));
 });
 process.stdin.on("end", () => process.exit(0));
+setInterval(() => { if (up && idle.length === 0 && pairs === 0 && Date.now() - lastHome > LONE_MS) { say("mission-broker-alone no stream from home in " + LONE_MS + " ms"); process.exit(0); } if (idle.length > 0) lastHome = Date.now(); }, 5000).unref();
 `;

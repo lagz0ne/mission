@@ -22,7 +22,7 @@ function broker(args: string[], secret = SECRET, env: Record<string, string> = {
   const p = spawn(process.execPath, [file, ...args], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } });
   return new Promise((ok) => {
     let out = "";
-    p.stdout!.on("data", (d) => { out += d; const i = out.indexOf("\n"); if (i !== -1) ok({ p, line: out.slice(0, i) }); });
+    p.stdout!.on("data", (d) => { out += d; const l = out.split("\n").find((x) => x.startsWith("mission-broker-ok") || x.startsWith("mission-broker-failed")); if (l !== undefined) ok({ p, line: l }); });
     p.stdin!.write(secret + "\n");
   });
 }
