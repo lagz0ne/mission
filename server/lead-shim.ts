@@ -14,6 +14,8 @@ export const SHIM_PATH = "~/.local/share/mission/bin/mission";
 /** The tokens of the leads on that host: one file a lead, by its agent id, 0600 in a 0700 folder. A fixed folder: an ssh
  *  session and an agent there may see other XDG words. */
 const LEADS_DIR = "$HOME/.local/state/mission/leads";
+/** The tokens of the senders on that host (mission sender): one file a sender, by its name, as the leads'. */
+const SENDERS_DIR = "$HOME/.local/state/mission/senders";
 /** An agent id as Mission makes it (a UUID): the only word of a script here that comes from outside it. */
 const ID = /^[A-Za-z0-9-]{1,80}$/;
 /** The end of the launcher in the install script (a heredoc). */
@@ -34,11 +36,11 @@ const viaSh = (script: string): string => `sh -c '${script.replace(/'/g, "'\\''"
 
 /** The script that puts the command and a lead's token file on the host: the first line of stdin is the token file, the
  *  rest the command's code. Temp names per process, so two starts at once do not write one file. */
-export function installScript(agentId: string): string {
+export function installScript(agentId: string, into: "leads" | "senders" = "leads"): string {
   if (!ID.test(agentId)) throw new Error(`not an agent id: ${agentId}`);
   return [
     "umask 077",
-    `d="${LEADS_DIR}"; b="${SHIM_BIN}"`,
+    `d="${into === "senders" ? SENDERS_DIR : LEADS_DIR}"; b="${SHIM_BIN}"`,
     'mkdir -p "$d" "$b" && chmod 700 "$d" || exit 1',
     "IFS= read -r t || exit 1",
     `printf '%s\\n' "$t" > "$d/.${agentId}.$$.tmp" && mv -f "$d/.${agentId}.$$.tmp" "$d/${agentId}.json" || exit 1`,
@@ -63,6 +65,41 @@ export async function installShimVia(term: TermRun, lead: { agentId: string; url
   const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
   const r = await term(installScript(lead.agentId), [], `${file}\n${SHIM}`);
   if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
+}
+
+/** A sender's token file (mission sender): where the shim finds it, what it says. */
+export interface SenderFile { name: string; url: string; token: string; to: string[] }
+const senderJson = (s: SenderFile): string => JSON.stringify({ url: s.url, token: s.token, name: s.name, to: s.to });
+
+/** Puts the command and a sender's token file on the host by ssh (the token on stdin). Throws an Error that says what
+ *  failed. */
+export function installSender(ssh: SshRun, dest: string, s: SenderFile): void {
+  const r = ssh(dest, viaSh(installScript(s.name, "senders")), `${senderJson(s)}\n${SHIM}`);
+  if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`ssh ${dest}: ${r.out || `exit ${r.code}`}`);
+}
+
+/** The same, through a terminal on the host (server/term-run.ts). */
+export async function installSenderVia(term: TermRun, s: SenderFile): Promise<void> {
+  const r = await term(installScript(s.name, "senders"), [], `${senderJson(s)}\n${SHIM}`);
+  if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
+}
+
+/** The script that removes a sender's token file. */
+export function removeSenderScript(name: string): string {
+  if (!ID.test(name)) throw new Error(`not a sender name: ${name}`);
+  return `rm -f "${SENDERS_DIR}/${name}.json" && echo mission-shim-ok`;
+}
+
+/** Removes a sender's token file from the host by ssh; false when the host did not answer. */
+export function removeSenderFile(ssh: SshRun, dest: string, name: string): boolean {
+  const r = ssh(dest, viaSh(removeSenderScript(name)), "");
+  return r.code === 0 && r.out.includes("mission-shim-ok");
+}
+
+/** The same, through a terminal on the host. */
+export async function removeSenderFileVia(term: TermRun, name: string): Promise<boolean> {
+  const r = await term(removeSenderScript(name), [], "");
+  return r.code === 0 && r.out.includes("mission-shim-ok");
 }
 
 /** removeLeadFiles through a terminal on the host. */
@@ -165,7 +202,7 @@ function parse(argv) {
 
 /** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
  *  worktree holds this folder (reads only: a shell with no lead's id is not that lead). */
-function leadOf() {
+function leadOf(soft) {
   // a fixed folder, as the install over ssh writes it (an ssh session and the agent may see other XDG words)
   const dir = join(homedir(), ".local", "state", "mission", "leads");
   const read = (name) => {
@@ -184,16 +221,50 @@ function leadOf() {
   // a file left by a retire while this host was down, beside the new lead's: the newest is the lead here now
   const age = (l) => { try { return statSync(l.file).mtimeMs; } catch { return 0; } };
   at.sort((a, b) => age(b) - age(a));
-  if (at.length === 0) stop("no lead of this host works here. The mission command on this host is for a lead started from home (mission start <project>/<slug> --host <name>), in its worktree", 1);
+  if (at.length === 0) return soft ? null : stop("no lead of this host works here. The mission command on this host is for a lead started from home (mission start <project>/<slug> --host <name>), in its worktree", 1);
   return { lead: at[0], byId: false };
+}
+
+/** The folder of the senders' tokens (mission sender at home), as the install writes it. */
+const sendersDir = () => join(homedir(), ".local", "state", "mission", "senders");
+const senderNames = () => { try { return readdirSync(sendersDir()).filter((x) => /^[a-z0-9-]{1,40}\.json$/.test(x)).map((x) => x.slice(0, -5)).sort(); } catch { return []; } };
+
+/** The sender token this send goes with: the one MISSION_SENDER names, else the only one here; null when there is none. */
+function senderOf() {
+  const read = (name) => {
+    const file = join(sendersDir(), name + ".json");
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8"));
+      return v && typeof v.url === "string" && typeof v.token === "string" ? { ...v, name, file } : null;
+    } catch { return null; }
+  };
+  const want = process.env.MISSION_SENDER || "";
+  if (want !== "") {
+    if (!/^[a-z0-9-]{1,40}$/.test(want)) stop("MISSION_SENDER is a sender's name: a-z, 0-9 and -", 2);
+    return read(want) || stop("no sender " + want + " on this host: at home, mission sender <host> " + want + " --to <project>/<slug> puts it here", 1);
+  }
+  const names = senderNames();
+  if (names.length > 1) stop("this host has the senders " + names.join(", ") + ": say which with MISSION_SENDER=<name>", 2);
+  return names.length === 1 ? read(names[0]) : null;
+}
+
+/** Who this call goes as: the lead by its id; else, for send, a sender token; else the lead whose worktree holds this
+ *  folder (reads only). With only a sender token here, a command other than send is refused in one line. */
+function callerOf(cmd) {
+  const found = leadOf(true);
+  if (found && found.byId) return found;
+  if (cmd === "send") { const s = senderOf(); if (s) return { lead: s, byId: false, sender: true }; }
+  if (found) return found;
+  if (cmd !== "send" && (process.env.MISSION_SENDER || senderNames().length > 0)) stop("this host has only a sender token: it sends, nothing else (mission send <project>/<slug> \"<text>\")", 1);
+  return leadOf(false);
 }
 
 async function main(argv) {
   const cmd = argv[0] || "";
   const args = parse(argv);
-  const { lead, byId } = leadOf();
+  const { lead, byId, sender } = callerOf(cmd);
   if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
-  if (WRITES.includes(cmd) && !byId) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: road, who and rules, or run it at home", 1);
+  if (WRITES.includes(cmd) && !byId && !sender) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: road, who and rules, or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
   const read = READS.includes(cmd), ms = read ? READ_MS : 900000;
@@ -214,6 +285,7 @@ async function main(argv) {
     // only home's own answer: another program on that port (the tunnel down) is not home, and the file stays
     if (!text.includes("no lead has this token")) return notRun("the port of home answered 401, not as home does (is the tunnel up?)");
     try { rmSync(lead.file, { force: true }); } catch { /* gone */ }
+    if (sender) return stop("the token of sender " + lead.name + " is taken back at home: its file here is removed", 1);
     return stop("this lead's token is taken back at home (the lead is retired): its file here is removed", 1);
   }
   if (res.status >= 500) return notRun("home answered " + res.status);
