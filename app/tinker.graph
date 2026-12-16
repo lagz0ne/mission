@@ -138,11 +138,13 @@ paseo.hosts.saw exits{agent,all,gone,out} faults{} reads{paseo.hosts.views.get} 
 paseo.hosts.turn exits{failed,turned} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .map(?:)} own{3} depth{2} reach{1} weight{3}
 paseo.import exits{failed,imported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.import.sessions.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: ?: if .map(??(??)) ?? .map} own{3} depth{1} reach{1} weight{3}
-paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{} tree{.find ||(??)} own{1} depth{1} reach{0} weight{1}
-paseo.jobs.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.jobs.where} writes{paseo.jobs.delete,paseo.jobs.set} calls{paseo.bridge.api/daemon.call,paseo.jobs.of} uses{} tree{paseo.bridge.api/daemon.call if if .map for(if) for(paseo.jobs.of)} own{6} depth{2} reach{2} weight{10}
+paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads} tree{.find ||(??)} own{1} depth{1} reach{0} weight{1}
+paseo.jobs.list.read exits{failed,listed} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
+paseo.jobs.load exits{failed,read,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.jobs.list.read,paseo.jobs.put} uses{paseo.jobs.reads} tree{paseo.bridge.api/daemon.call if ?:(paseo.jobs.list.read) paseo.jobs.put ?: ?:} own{4} depth{2} reach{4} weight{15}
 paseo.jobs.nap exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.jobs.of exits{monitor,other,shell} faults{} reads{} writes{} calls{} uses{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
-paseo.jobs.stop exits{failed,stopped,unstoppable} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.jobs.of} writes{} calls{paseo.bridge.api/daemon.call,paseo.jobs.load} uses{} tree{|| if paseo.bridge.api/daemon.call if paseo.jobs.load} own{3} depth{2} reach{3} weight{13}
+paseo.jobs.put exits{value} faults{} reads{paseo.jobs.where} writes{paseo.jobs.delete,paseo.jobs.set} calls{paseo.jobs.of} uses{} tree{.map for(if) for(paseo.jobs.of)} own{4} depth{2} reach{1} weight{8}
+paseo.jobs.stop exits{failed,stopped,unstoppable} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.jobs.of} writes{} calls{paseo.bridge.api/daemon.call,paseo.jobs.load} uses{} tree{|| if paseo.bridge.api/daemon.call if paseo.jobs.load} own{3} depth{2} reach{5} weight{18}
 paseo.new.model exits{value} faults{} reads{paseo.chat.picker.get,paseo.new.models.get} writes{paseo.chat.picker.set,paseo.new.models.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 paseo.new.model.clear exits{value} faults{} reads{paseo.new.models.get} writes{paseo.new.models.set} calls{} uses{} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.new.providers.get} writes{paseo.new.providers.set,paseo.new.unprovided.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call switch(case case(.filter .map))} own{2} depth{2} reach{1} weight{2}
@@ -538,4 +540,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2851}
-outside tests files{148} lines{27327}
+outside tests files{150} lines{27570}
