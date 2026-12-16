@@ -13,7 +13,7 @@ export type Part = { label: string; text: string; pick: boolean };
 
 export type AskParts = { said: Said[]; parts: Part[] };
 
-/** An option letter where a label may start; the text has options when it has an A, or two letters or more. */
+/** An option letter where a label may start; the text has options when it has two letters, or one the pick names. */
 const letter = /(?:^|[.;!?)] |, |\n)([A-F])(?: \(my pick\))?:\s/g;
 
 /**
@@ -28,14 +28,15 @@ export const askText = resource({
   factory: () => {
     /**
      * The labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line (the
-     * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too). At a
-     * line's start an option letter counts only beside other options (`lettered`): "E: Unable to locate…" in a log is no
-     * option. The text's spaces are single within a line, so a clause ends at one space.
+     * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too). An option
+     * letter counts only beside another option letter, or when the pick names it (`lettered`), wherever it stands:
+     * "E: Unable to locate…" from a log is no option. The text's spaces are single within a line, so a clause ends at one space.
      */
     const label = (lettered: boolean) =>
       new RegExp(
-        `(?:^|(?<=[.;!?)] |, )${lettered ? "|(?<=\\n)" : "|(?<=\\n)(?![A-F](?: \\(my pick\\))?:)"})` +
-          "(ASK|[Pp]ick|PICK|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \\(my pick\\))?:\\s+",
+        "(?:^|(?<=[.;!?)] |, |\\n))" +
+          `(ASK|[Pp]ick|PICK|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why${lettered ? "|[A-F]" : ""})` +
+          "(?: \\(my pick\\))?:\\s+",
         "g",
       );
 
@@ -57,7 +58,8 @@ export const askText = resource({
           .filter((line) => line !== "")
           .join("\n");
         const letters = new Set(Array.from(flat.matchAll(letter), (one) => one[1]));
-        const lettered = letters.has("A") || letters.size > 1;
+        const named = (picked.exec(flat) ?? [""])[0];
+        const lettered = letters.size > 1 || (named !== "" && letters.has(named));
         // split keeps the label: [head, label, text, label, text, ...]
         const [head = "", ...rest] = flat.split(label(lettered));
         const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
@@ -75,7 +77,6 @@ export const askText = resource({
           .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
           .filter((one) => one !== "");
         const any = asked !== undefined || sentences.some((one) => one.includes("?"));
-        const named = (picked.exec(flat) ?? [""])[0];
 
         return {
           said: [

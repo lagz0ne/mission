@@ -129,3 +129,17 @@ test("a part's end is trimmed in linear time", async () => {
   const trailing = await parts(`Keep it? Pick: yes${", ;".repeat(30_000)}`);
   expect(trailing.parts).toEqual([{ label: "Pick", text: "yes", pick: true }]);
 });
+
+test("one option letter alone is an option only when the pick names it, wherever it stands", async () => {
+  const log = await parts("Log says. E: Unable to locate package foo. Retry? pick: yes");
+  expect(log.parts).toEqual([{ label: "pick", text: "yes", pick: true }]);
+
+  const apt = await parts("apt said\nA: something odd\nRetry?");
+  expect(apt.parts).toEqual([]);
+
+  const named = await parts("Which?\nB: cut\nPick: B");
+  expect(named.parts).toEqual([
+    { label: "B", text: "cut", pick: true },
+    { label: "Pick", text: "B", pick: true },
+  ]);
+});
