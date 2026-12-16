@@ -41,7 +41,7 @@ export const jobs = data({
  * if it is gone. Not a cell: a read starts inside a render (the list's first read), where no cell may be written. An
  * agent with no read out and no jobs has no entry.
  */
-const reads = resource({
+export const reads = resource({
   label: "paseo.jobs.reads",
   factory: () => {
     const newest = new Map<string, number>();
@@ -56,6 +56,8 @@ const reads = resource({
         newest.set(agent, count);
         return count;
       },
+      // whether the agent's last read failed, so it is read again
+      marked: (agent: string) => failing.has(agent),
       // whether no read of the agent started after this one
       last: (agent: string, read: number) => newest.get(agent) === read,
       // the newest read ended: failed, the agent is read again; read with no jobs, its entry goes
@@ -71,6 +73,12 @@ const reads = resource({
 
         failing.set(agent, null);
         return true;
+      },
+      // the agent's list closed: nothing reads it now, so its marks go (a read still out lands stale), and the map
+      // does not grow by one for each agent viewed whose read failed
+      drop: (agent: string) => {
+        failing.delete(agent);
+        newest.delete(agent);
       },
       // the agent is not in Paseo's list (its daemon may be out of reach): its failed read is kept from the time it
       // left; one gone longer than `kept` is forgotten, so the map does not grow with agents that never come back
@@ -227,7 +235,10 @@ export const pollJobs = resource({
   depends: { load: loadJobs, due: jobsDue, nap, numbers: reads },
   factory: ({ load, due, nap, numbers }, { config: { agent }, defer }) => {
     const left = new AbortController();
-    defer(left.abort.bind(left));
+    defer(() => {
+      left.abort();
+      numbers.drop(agent);
+    });
 
     const signal = left.signal;
     // a read at once, then one each 5 s while it is due; a read the daemon does not answer is given up at the deadline

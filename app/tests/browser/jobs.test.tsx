@@ -7,7 +7,7 @@ import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
-import { jobs, loadJobs, stopJob } from "@/paseo/jobs";
+import { jobs, loadJobs, reads as marks, stopJob } from "@/paseo/jobs";
 import { SubagentList } from "@/paseo/subagent-list";
 
 import "@/style.css";
@@ -130,12 +130,16 @@ async function mount(items: object[], subagents: object[] = [], listed: object[]
       </ScopeProvider>,
     ),
   );
-  const end = async () => {
+  // the list closes: the user leaves the agent; the scope stays
+  const close = async () => {
     await act(async () => root.unmount());
     host.remove();
+  };
+  const end = async () => {
+    await close();
     await live.close();
   };
-  return { fake, live, clock, host, end };
+  return { fake, live, clock, host, close, end };
 }
 
 /** The list's one line, once it is drawn. */
@@ -524,5 +528,26 @@ test("a read never answered counts as failed: an idle agent with no jobs is read
   expect(reads()).toBeGreaterThan(was + 1);
 
   gate.open();
+  await end();
+});
+
+test("an agent listed whose read failed: its failed mark goes when its list closes, so the marks do not grow", async () => {
+  const { fake, live, clock, host, close, end } = await mount([item("j1")], [], [listedAs("idle")]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+  const { pass } = counted(fake, clock);
+
+  // a read fails while Paseo lists the agent: it is marked, so the list reads it again
+  fake.now.down = true;
+  await pass(5);
+  await expect.poll(() => rows(host).length).toBe(0);
+  const read = live.resolve(marks);
+  expect(read.marked("a1")).toBe(true);
+
+  // the user closes its list: nothing reads it now, so its mark goes
+  await close();
+  await pass(5);
+  expect(read.marked("a1")).toBe(false);
+
   await end();
 });
