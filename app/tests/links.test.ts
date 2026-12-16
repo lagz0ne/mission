@@ -404,3 +404,15 @@ test("b-subagent-cwd: a sub-agent's file link starts from its own folder", async
 
   await close();
 });
+
+test("b-name-colon: a host and port or a chat scheme with digits is no file", async () => {
+  const { place, close } = await tab();
+
+  for (const href of ["localhost:3000", "irc:6667", "ircs:6697", "xmpp:123"]) {
+    expect(place(href)).toEqual({ kind: "web" });
+  }
+  // a name that only starts like one is still a file
+  expect(place("localhosts:3")).toMatchObject({ kind: "file", path: "localhosts", line: 3 });
+
+  await close();
+});

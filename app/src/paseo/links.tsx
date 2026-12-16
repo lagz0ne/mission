@@ -56,10 +56,11 @@ const missionRoots = new Set([
 
 /**
  * A bare name and its line ("Makefile:12", "README:3:1", "Makefile:12-20"): a file, not a scheme. A scheme a link of
- * digits can have (tel:, sms:, mailto:) or a script's stays a scheme.
+ * digits can have (tel:, sms:, mailto:, irc:, xmpp:), a host and its port (localhost:3000) or a script's stays a
+ * scheme.
  */
 export const nameLine =
-  /^(?!(?:tel|sms|fax|mailto|javascript|vbscript|data|blob):)[a-z0-9_][\w.-]*:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/i;
+  /^(?!(?:tel|sms|fax|mailto|irc|ircs|xmpp|localhost|javascript|vbscript|data|blob):)[a-z0-9_][\w.-]*:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/i;
 
 /** What a link is, by how it starts; the first that matches. "a.ts:12" has no scheme: a dot is in it. */
 const kinds: readonly (readonly [RegExp, string])[] = [
