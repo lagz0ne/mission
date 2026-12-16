@@ -55,7 +55,15 @@ type AskKey = { project: string; slug: string; leg: string; since: string };
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
  * the question; `answered` (it reached where it goes) shows it waits on the lead, with no box.
  */
-export function Answer({
+export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }) {
+  const { project, slug, leg, since } = props.ask;
+  // a run of its own for each ask: a caller keys its line by the leg's name alone, so another mission's leg of that
+  // name, or the leg asked again (a new since), would show the last answer and its outcome under the new question
+  return <AnswerTo key={[project, slug, leg, since].join("\n")} {...props} />;
+}
+
+/** Answer's body, for one ask: the run it sends, what it kept, and the box. */
+function AnswerTo({
   ask,
   agent,
   answered,
