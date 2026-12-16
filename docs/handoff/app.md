@@ -419,7 +419,10 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. Open legs: list-shifts (066da33 holds the /agents order; left: an agent
+In the ledger: `mission ledger mission/app --verify`. Open legs: scratch-build (s1 5911ede live: Scratch group first
+in Chats, purpose scratch, a new folder per chat from bridge.api scratch.make, root APP_SCRATCH_DIR else data/mission/scratch;
+s2 next: move a scratch chat to a mission or a project's Chats, waits on ask scratch-move), agents-new (ask: highlight only
+vs the pill), list-shifts (066da33 holds the /agents order; left: an agent
 arriving or leaving moves rows, run 1 0.093; /workspaces, files Back: 0 now; probes in the work folder), test-load (newest, row-menu x2, stream-shift wait
 on state; full check under 10 min), aot-stable (waits on a stable Bun with --aot). (beside-match, 66b4b96: `otherAt` as embed's `running()`; one
 difference kept: with "own", the app reads PASEO_HOME before the config's paseoHome, embed does not.) (archived-id, ba679c4: /agents/archived has its own row in `screens`, before
