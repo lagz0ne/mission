@@ -1,7 +1,7 @@
 # Handoff: test-standing-alone
 
-Written 2026-12-16 by the first lead. Repo: this repo (worktree branch `m-test-standing-alone`). Mission page:
-`docs/missions/test-standing-alone.md`.
+Written 2026-12-16 by the first lead. Repo: this repo (branch `m-test-standing-alone`).
+Mission page: `docs/missions/test-standing-alone.md`.
 Leads so far: one (this file's writer). Do not resume it.
 
 ## Goal
