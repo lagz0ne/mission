@@ -55,6 +55,11 @@ describe("the list", () => {
       cmdenv: { host: "far", command: "API_KEY=sk-1 db-mcp", missions: ["p/s"] },
       argtok: { host: "far", command: "db-mcp", args: ["--token", "ghp_x"], missions: ["p/s"] },
       argkey: { host: "far", command: "db-mcp", args: ["--api-key=sk-1"], missions: ["p/s"] },
+      arguser: { host: "far", command: "db-mcp", args: ["-u", "user:password"], missions: ["p/s"] },
+      arghead: { host: "far", command: "db-mcp", args: ["-H", "X-Thing: y"], missions: ["p/s"] },
+      argbearer: { host: "far", command: "db-mcp", args: ["Authorization: Bearer abc"], missions: ["p/s"] },
+      dots: { host: "far", url: "http://127.0.0.1:1/mcp/../admin", missions: ["p/s"] },
+      dot: { host: "far", url: "http://127.0.0.1:1/./mcp", missions: ["p/s"] },
     };
     const l = mcpListOf({ mcp: bad });
     expect(l.servers.map((s) => s.name)).toEqual(["ok"]);
@@ -65,7 +70,10 @@ describe("the list", () => {
     expect(why.far).toContain("loopback");
     expect(why.star).toContain("<project>/*");
     expect(why.star).not.toContain('"*"');
-    for (const k of ["query", "frag", "argtok", "argkey"]) expect(why[k]).toContain("no logins in Mission's config");
+    for (const k of ["query", "frag", "argtok", "argkey", "arguser", "arghead", "argbearer"]) expect(why[k]).toContain("no logins in Mission's config");
+    for (const k of ["dots", "dot"]) expect(why[k]).toContain("no . or ..");
+    // plain words still read
+    expect(mcpListOf({ mcp: { ok: { host: "far", command: "db-mcp", args: ["--port", "3000", "--read-only"], missions: ["p/s"] } } }).errors).toEqual([]);
     expect(why.cmdenv).toContain("one word");
   });
   test("the file: read at each call; no file is no servers; a file that is not JSON says so", () => {
@@ -75,6 +83,8 @@ describe("the list", () => {
     expect(mcpServersOf(f).servers).toHaveLength(2);
     writeFileSync(f, "{");
     expect(mcpServersOf(f).errors[0]).toContain("not JSON");
+    // a file there that cannot be read is not "no servers" with no word
+    expect(mcpServersOf(dir).errors[0]).toContain("cannot be read");
   });
 });
 

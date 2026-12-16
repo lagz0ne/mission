@@ -21,6 +21,10 @@ const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})(\/[A-
 /** A word that names a login (a flag such as --token or --api-key=…): its value would sit in the config and on the
  *  host's command line, so it goes in envFile on that host. */
 const LOGIN_WORD = /^(--?)?[a-z0-9_-]*(token|secret|passw(or)?d|api[-_]?key|apikey|auth|credential)[a-z0-9_-]*(=|$)/i;
+/** A word that carries a login itself (a header, a bearer, a cookie); and the flags whose next word is one (curl's -u,
+ *  -H). A guard against the plain cases, not a proof: the rule stays "logins in envFile on the host" (codex 12-16). */
+const LOGIN_TEXT = /(authorization|bearer\s|cookie|x-api-key)/i;
+const LOGIN_FLAG = /^(-u|--user|-H|--header|--cookie)$/;
 const LOGINS = "no logins in Mission's config; they stay on the server's host (its own env, or envFile there)";
 const KEYS = new Set(["host", "url", "command", "args", "envFile", "missions"]);
 
@@ -48,12 +52,15 @@ function serverOf(name: string, v: unknown): McpServer | string {
     if (typeof x.url === "string" && /[?#]/.test(x.url)) return `url: a query or fragment: ${LOGINS}`;
     const m = typeof x.url === "string" ? LOOPBACK_URL.exec(x.url) : null;
     const port = m ? Number(m[2]) : 0;
+    // no . or .. segment: a proxy that tidies the path would reach another endpoint there (codex 12-16)
+    if (m && (m[3] ?? "").split("/").some((s) => s === "." || s === "..")) return "url: a path with no . or .. in it";
     if (!m || port < 1 || port > 65535) return "url: http://127.0.0.1:<port>/<path> on its host's loopback (home reaches it through the host link)";
     return { name, host: x.host, reach: { kind: "http", url: x.url as string }, missions };
   }
   if (typeof x.command !== "string" || x.command === "" || /[\s=]/.test(x.command)) return "command: the program to run on its host, one word (its words go in args)";
   if (x.args !== undefined && (!Array.isArray(x.args) || x.args.some((a) => typeof a !== "string"))) return "args: a list of words";
-  if (Array.isArray(x.args) && x.args.some((a) => LOGIN_WORD.test(a as string))) return `args: a word names a login: ${LOGINS}`;
+  const args = (x.args as string[] | undefined) ?? [];
+  if (args.some((a, i) => LOGIN_WORD.test(a) || LOGIN_TEXT.test(a) || (i > 0 && LOGIN_FLAG.test(args[i - 1] ?? "")))) return `args: a word names or carries a login: ${LOGINS}`;
   if (x.envFile !== undefined && (typeof x.envFile !== "string" || !x.envFile.startsWith("/"))) return "envFile: a full path on the server's host";
   return { name, host: x.host, reach: { kind: "stdio", command: x.command, args: (x.args as string[] | undefined) ?? [], ...(x.envFile ? { envFile: x.envFile as string } : {}) }, missions };
 }
@@ -72,10 +79,12 @@ export function mcpListOf(raw: unknown): McpList {
 }
 
 /** The list in the config file, read now (a change counts at the next call); a file that does not read is no servers,
- *  with the reason. */
+ *  with the reason (none when there is no file). */
 export function mcpServersOf(configFile: string): McpList {
   let text: string;
-  try { text = readFileSync(configFile, "utf8"); } catch { return { servers: [], errors: [] }; }
+  // no file is no servers; a file that is there and cannot be read says so (codex 12-16)
+  try { text = readFileSync(configFile, "utf8"); }
+  catch (e) { return { servers: [], errors: e instanceof Error && "code" in e && e.code === "ENOENT" ? [] : [`config file cannot be read: ${e instanceof Error ? e.message : String(e)}`] }; }
   try { return mcpListOf(JSON.parse(text)); } catch (e) { return { servers: [], errors: [`config file is not JSON: ${e instanceof Error ? e.message : String(e)}`] }; }
 }
 
