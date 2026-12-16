@@ -59,7 +59,11 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 ## In flight
 - b-host-send DONE (4c6a8d2, 8794509): `mission sender <host> <name> --to <p>/<s>` mints a send-only token and puts it on
   the host; the host's mission command sends with it. Real run on vibea 10:08 PASS. migrate-to-smith installs perf-guard.
-- b-mcp-route: codex review of 7081c93 running 10:10 (/tmp/opencode/mcp-route-codex.txt).
+- b-mcp-route DONE: codex fixes 4243a39 + 19d928f, smoke PASS 10:16. Home leads get no servers yet: leg b-mcp-home (an
+  MCP-only token kind; not in Done when). Next: b-mcp-stdio (a wrapper on the server's host, like the broker in a Paseo
+  terminal).
+- 10:08 the probe sender wrote a file on vibea without the human's yes (Must not: a proof run on a host asks first);
+  revoked 10:09. Ask the human before the next run on a host.
 - On smith, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
 - ask-retire-skip (to the human): retire of a moved mission exits 1, no output: src/mission/lead-cmds.ts:693 dirtyOf quits
   for a ledger author with no agent record here (leads of vibea's old home). Pick A: skip it with one stderr line.
