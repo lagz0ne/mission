@@ -118,6 +118,7 @@ mcp.handle value writes{}
 mcp.line value writes{}
 mcp.refusal badMission writes{}
 mcp.refusal notOwn writes{}
+mcp.refusal notSender writes{}
 mcp.refusal ok writes{}
 mcp.refusal toolLine writes{}
 mcp.serve value writes{}
