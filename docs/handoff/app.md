@@ -440,6 +440,15 @@ In the ledger: `mission ledger mission/app --verify`.
 - Ops files with host names (the old host's deploy.sh, ship.sh, aot-*.sh, bench/serve-paseo.ts, records) are in a
   local git repo with no remote on the live host, mission-ops in the projects folder (the human 12-16: raw folders under
   control). Not in this public repo.
+- paseo-session (12-16, 9c75dc5, live 15:49): each server process says hello to Paseo as mission-server-<8 hex>
+  (bridge.server.ts daemonLinks). Paseo resumes a session by its client id: with one id for all, every check, probe or
+  sweep that started a built server joined the live app's session. A slow first connect (14:30) was the report; not
+  proven to be this.
+- far-lead (12-16, a07eb0c, deploy asked): the server reads the daemon's hosts every 30 s (link.hosts, listHosts) and
+  watches each online host's agents through its route (farMirror); leads go to paseo.live.farLeads (src/paseo/far.ts),
+  stale while their host is out of reach. The board's key takes one when home lists none. A route that failed to open
+  is cancelled or closed; a lost one is dropped and opened again at the next call. Next: the mission page (MissionChat,
+  src/chats/mission-chat.tsx) still finds its lead only at home, so a far lead's page offers Start a lead.
 - Time code with benchctl: `benchctl exec --cwd app --rw /tmp --net -- bun scripts/bench-server.ts --runs 5 a=<server> b=<server>`.
 - A ledger check skipped as "the lead ... is not on host ..." after the move: an old lead token or an old `host:` note.
   Fixed 12-16 by mission/make-mission-works-cross-hosts and `mission log mission/app - "host: here"`.
