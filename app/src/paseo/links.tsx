@@ -6,7 +6,7 @@ import { createContext, use, type ReactNode } from "react";
 import { agents } from "./chat";
 import { openFile } from "./files";
 import { homes } from "./homes";
-import { hostList } from "./hosts";
+import { hostList, hostViews } from "./hosts";
 import { openSubagent, subagents } from "./subagents";
 
 // The links Paseo makes or opens, each to the Mission page that shows the same thing (the human, 12-16: "the current
@@ -134,7 +134,7 @@ export const linkText = resource({
 /**
  * Where each link Paseo makes or opens goes in Mission, from the chat of `from` (its workspace for a file, its
  * sub-agents for an agent link); `origin` is Mission's own address. It reads the agents, their hosts and the
- * sub-agents as they are when it is called.
+ * sub-agents (and each host's agents, from its view) as they are when it is called.
  */
 export const paseoLinks = resource({
   label: "paseo.links",
@@ -144,8 +144,9 @@ export const paseoLinks = resource({
     hosts: hostList.controller,
     subs: subagents.controller,
     text: linkText,
+    views: hostViews.controller,
   },
-  factory: ({ agents, homes, hosts, subs, text }) => {
+  factory: ({ agents, homes, hosts, subs, text, views }) => {
     const enc = encodeURIComponent;
 
     /** A server that is another host of the daemon's (one this daemon is not). */
@@ -298,12 +299,19 @@ export const paseoLinks = resource({
       return null;
     };
 
+    /** An agent here, or on its host: in the host's view, not this daemon's list (an own key only). */
+    const agentOf = (id: string, host: string) => {
+      const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
+      return [...agents.get(), ...theirs].find((agent) => agent.id === id);
+    };
+
     /**
      * A file an agent names: in its workspace, the path from the agent's folder, at the line its mark names (the first
      * of a range); as Paseo's app does it, beside the chat, and its own page (`to`) for a new tab.
      */
     const filePlace = (raw: string, from: string): Place => {
-      const one = agents.get().find((agent) => agent.id === from);
+      const host = hostOf(from);
+      const one = agentOf(from, host);
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
 
       // a query string after its name ("a.ts?x") is no part of the file; a folder with a trailing slash is the same folder
@@ -316,7 +324,6 @@ export const paseoLinks = resource({
       const path = text.inside(under);
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
-      const host = hostOf(from);
       const space = one.workspaceId;
       const to = `/workspaces/${enc(space)}/file${text.search({ path, host })}`;
       return { kind: "file", agent: from, space, host, path, line, to };

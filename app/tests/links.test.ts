@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 
 import { agents } from "@/paseo/chat";
 import { homes } from "@/paseo/homes";
-import { hostList } from "@/paseo/hosts";
+import { hostList, hostViews } from "@/paseo/hosts";
 import { paseoLinks } from "@/paseo/links";
 import { subagents } from "@/paseo/subagents";
 
@@ -40,7 +40,7 @@ const agent = (id: string, cwd: string, workspaceId: string) =>
     }),
   );
 
-/** A tab that knows agents a1 and a2 here, a3 on the host "far", and a1's sub-agent s1. */
+/** A tab that knows agents a1 and a2 here, a3 on the host "far", h1 only in that host's view, and a1's sub-agent s1. */
 async function tab() {
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
   live
@@ -50,7 +50,17 @@ async function tab() {
       agent("a2", "/repo/w2", "w2"),
       agent("a3", "/far/w3", "w3"),
     ]);
-  live.controller(homes).set({ a3: "far" });
+  live.controller(homes).set({ a3: "far", h1: "far" });
+  live.controller(hostViews).set({
+    far: {
+      state: "done",
+      read: true,
+      out: false,
+      workspaces: [],
+      agents: [agent("h1", "/far/w4", "w4")],
+      error: "",
+    },
+  });
   live.controller(hostList).set(
     JSON.parse(
       JSON.stringify({
@@ -324,6 +334,27 @@ test("p-file-hash: a file: URL or Mission's own address keeps its #L line", asyn
 
   // a hash that names no line is no part of the file
   expect(place("file:///repo/w1/src/a.ts#top")).toEqual(file(0));
+
+  await close();
+});
+
+test("b-host-file-link: a file link in a host agent's chat opens the host's file", async () => {
+  const { place, close } = await tab();
+
+  expect(place("src/a.ts#L3", "h1")).toEqual({
+    kind: "file",
+    agent: "h1",
+    space: "w4",
+    host: "far",
+    path: "src/a.ts",
+    line: 3,
+    to: "/workspaces/w4/file?path=src%2Fa.ts&host=far",
+  });
+  expect(place("/far/w4/src/a.ts:7", "h1")).toMatchObject({
+    host: "far",
+    path: "src/a.ts",
+    line: 7,
+  });
 
   await close();
 });
