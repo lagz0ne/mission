@@ -2,7 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import type { Profile } from "./contract";
+import type { HostUsage, Profile } from "./contract";
 
 // Settings' profiles (profiles.server.ts): each of Paseo's providers, or one built on Claude or Codex, with whether its
 // CLI is signed in. Read when Settings shows, and again on a tap; never watched.
@@ -11,12 +11,14 @@ import type { Profile } from "./contract";
 export type ProfileList = {
   state: "loading" | "done" | "failed";
   profiles: readonly Profile[];
+  /** the accounts of each linked host, with their usage */
+  hosts: readonly HostUsage[];
   error: string;
 };
 
 export const profileList = data<ProfileList>({
   label: "paseo.profiles",
-  initial: { state: "loading", profiles: [], error: "" },
+  initial: { state: "loading", profiles: [], hosts: [], error: "" },
 });
 
 /** Reads the profiles into `profileList`: what it read before stays while it reads. */
@@ -32,7 +34,7 @@ export const readProfiles = operation({
       return answer;
     }
 
-    list.set({ state: "done", profiles: answer.profiles, error: "" });
+    list.set({ state: "done", profiles: answer.profiles, hosts: answer.hosts, error: "" });
     return { kind: "read", count: answer.profiles.length } as const;
   },
 });

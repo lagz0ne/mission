@@ -96,6 +96,13 @@ const usage = {
   ],
 };
 
+/** The daemon's answers by method: one linked host, whose usage comes through its route (the server says which). */
+const answers: Record<string, unknown> = {
+  getProvidersSnapshot: listed,
+  listProviderUsage: usage,
+  listHosts: { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] },
+};
+
 test("Settings lists the profiles as it shows, says how each signs in, and reads them again on a tap", async () => {
   const asked: string[] = [];
   const down = { now: false };
@@ -103,8 +110,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
     call: async (method) => {
       asked.push(method);
       if (down.now) throw new Error("Paseo is down");
-      if (method === "listProviderUsage") return usage;
-      return method === "getProvidersSnapshot" ? listed : config;
+      return answers[method] ?? config;
     },
   });
   const run = async (
@@ -153,6 +159,13 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(used("work")).toBeNull();
   expect(used("gemini")).toBe("Free");
   expect(used("opencode")).toBe("Day —");
+
+  // the accounts of the linked host, under "Accounts on box"
+  const box = host.querySelector("[data-host-accounts='srv_box']")?.textContent;
+  expect(box).toContain("Accounts on box");
+  expect(used("srv_box/claude")).toBe(
+    `Max 20x5-hour 100% · resets ${at("2026-12-16T09:10:00Z")}Weekly 54% · resets ${at("2026-12-20T07:00:00Z")}`,
+  );
 
   // a tap reads them again; a daemon that does not answer says why, and what was read stays
   down.now = true;

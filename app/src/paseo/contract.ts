@@ -190,8 +190,19 @@ export type UsageWindow = { id: string; label: string; usedPct: number | null; r
 /** An account's usage: its plan and its windows; `note` says why there is none ("" when Paseo reported it). */
 export type AccountUsage = { plan: string; windows: readonly UsageWindow[]; note: string };
 
+/**
+ * The accounts of a host the daemon links to, with their usage: a lead that runs there uses that host's accounts, not
+ * this daemon's. `note` says why there is none ("" when read).
+ */
+export type HostUsage = {
+  name: string;
+  serverId: string;
+  accounts: readonly ({ id: string } & AccountUsage)[];
+  note: string;
+};
+
 export type ProfilesRead =
-  | { kind: "read"; profiles: readonly Profile[] }
+  | { kind: "read"; profiles: readonly Profile[]; hosts: readonly HostUsage[] }
   | { kind: "failed"; error: string };
 
 /** A profile's sign-in: the terminal it runs in; or why not. */

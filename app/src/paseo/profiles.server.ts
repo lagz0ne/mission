@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { link } from "./bridge.server";
 import {
   type AccountUsage,
+  type HostUsage,
   paseoApi,
   type Profile,
   type ProfileAdded,
@@ -176,9 +177,9 @@ const usageSaid = z.object({
 export const usageRead = operation({
   label: "paseo.profiles.usage",
   depends: { link },
-  run: async ({ link }) => {
+  run: async ({ link }, { input }: { input: { server?: string } }) => {
     try {
-      const said = usageSaid.safeParse(await link.call("listProviderUsage", []));
+      const said = usageSaid.safeParse(await link.call("listProviderUsage", [], input.server));
       if (!said.success) {
         return { kind: "failed", error: "Paseo's usage list is not one Mission can read." } as const;
       }
@@ -202,6 +203,57 @@ export const usageRead = operation({
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) } as const;
     }
+  },
+});
+
+/** The hosts the daemon links to, as Paseo lists them. */
+const hostsSaid = z.object({
+  hosts: z.array(
+    z.object({
+      serverId: z.nullable(z.string()),
+      label: z.nullable(z.string()),
+      status: z.string(),
+      enabled: z.boolean(),
+    }),
+  ),
+});
+
+const HOST_MS = 5_000;
+
+/**
+ * The accounts of each host the daemon links to and reaches now, with their usage, read through its route (12-16:
+ * Mission's own daemon runs no lead and reports no Claude usage; the leads and their accounts are on a linked host).
+ * A host list that cannot be read gives none: the daemon's own profiles still show.
+ */
+export const hostsUsage = operation({
+  label: "paseo.profiles.hosts",
+  depends: { link, usageRead },
+  run: async ({ link, usageRead }): Promise<readonly HostUsage[]> => {
+    const listed = hostsSaid.safeParse(await link.call("listHosts", []).catch(() => null));
+    if (!listed.success) return [];
+
+    const online = listed.data.hosts.flatMap((one) =>
+      one.serverId !== null && one.enabled && one.status === "online"
+        ? [{ serverId: one.serverId, name: one.label || one.serverId }]
+        : [],
+    );
+    // a slow host must not hold the profiles of this daemon: each host has HOST_MS to answer
+    return Promise.all(
+      online.map(async (one) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<{ kind: "failed"; error: string }>((done) => {
+          timer = setTimeout(() => done({ kind: "failed", error: `no answer in ${HOST_MS / 1000} s` }), HOST_MS);
+        });
+        const used = await Promise.race([usageRead.run({ input: { server: one.serverId } }), late]).finally(() => clearTimeout(timer));
+        return used.kind === "read"
+          ? {
+              ...one,
+              accounts: Object.entries(used.byId).map(([id, usage]) => ({ id, ...usage })),
+              note: "",
+            }
+          : { ...one, accounts: [], note: `Could not read its usage: ${used.error}` };
+      }),
+    );
   },
 });
 
@@ -240,13 +292,14 @@ export const profileOf = operation({
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { link, profileOf, usageRead },
-  run: async ({ link, profileOf, usageRead }): Promise<ProfilesRead> => {
+  depends: { link, profileOf, usageRead, hostsUsage },
+  run: async ({ link, profileOf, usageRead, hostsUsage }): Promise<ProfilesRead> => {
     try {
-      const [listed, config, used] = await Promise.all([
+      const [listed, config, used, hosts] = await Promise.all([
         link.call("getProvidersSnapshot", [{}]),
         link.call("getDaemonConfig", []),
-        usageRead.run(),
+        usageRead.run({ input: {} }),
+        hostsUsage.run(),
       ]);
       const sets = settingsSaid.parse(config).config.providers ?? {};
 
@@ -265,7 +318,7 @@ export const profilesRead = operation({
           }),
         ),
       );
-      return { kind: "read", profiles };
+      return { kind: "read", profiles, hosts };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
-import type { Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
+import type { AccountUsage, HostUsage, Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
 import {
   addProfile,
   profileList,
@@ -56,6 +56,9 @@ export function ProfilesSection() {
           ))}
           <AddProfile />
         </SettingsCard>
+        {list.hosts.map((one) => (
+          <HostAccounts key={one.serverId} host={one} />
+        ))}
       </div>
     </SettingsSection>
   );
@@ -82,7 +85,7 @@ function ProfileRow({ profile }: { profile: Profile }) {
           </span>
         </SettingsRow>
       </div>
-      <Usage profile={profile} />
+      <Usage id={profile.id} usage={profile.usage} />
       <TokenForm profile={profile} />
     </>
   );
@@ -92,13 +95,13 @@ function ProfileRow({ profile }: { profile: Profile }) {
  * How much of its plan an account has used, as the daemon reports it: each window, how full, and when it resets (in
  * this device's time); a full one in red. Or why Mission cannot say. Nothing when the daemon reports nothing.
  */
-function Usage({ profile }: { profile: Profile }) {
-  const { plan, windows, note } = profile.usage;
+function Usage({ id, usage }: { id: string; usage: AccountUsage }) {
+  const { plan, windows, note } = usage;
   if (windows.length === 0 && !note && !plan) return null;
 
   return (
     <p
-      data-usage={profile.id}
+      data-usage={id}
       className="flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground"
     >
       {plan ? <span>{plan}</span> : null}
@@ -120,6 +123,27 @@ function Usage({ profile }: { profile: Profile }) {
       ))}
       {note ? <span className="text-destructive">{note}</span> : null}
     </p>
+  );
+}
+
+/**
+ * The accounts of a host the daemon links to, with their usage: a lead that runs there uses these (12-16: the leads
+ * and their Claude account are on a linked host, not on Mission's own daemon).
+ */
+function HostAccounts({ host }: { host: HostUsage }) {
+  return (
+    <div data-host-accounts={host.serverId} className="contents">
+      <p className="px-1 pt-2 text-xs font-medium text-muted-foreground">Accounts on {host.name}</p>
+      <SettingsCard>
+        {host.note ? <p className="px-3 py-2 text-xs text-destructive">{host.note}</p> : null}
+        {host.accounts.map((one) => (
+          <div key={one.id} data-host-account={one.id}>
+            <SettingsRow label={one.id} />
+            <Usage id={`${host.serverId}/${one.id}`} usage={one} />
+          </div>
+        ))}
+      </SettingsCard>
+    </div>
   );
 }
 

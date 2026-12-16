@@ -82,13 +82,41 @@ const usage = {
   ],
 };
 
-/** The daemon's answers by method; `usage` answers listProviderUsage. */
+/** The hosts the daemon links to: one online, one offline (not asked), one turned off (not asked). */
+const hosts = {
+  hosts: [
+    { serverId: "srv_box", label: "box", status: "online", enabled: true },
+    { serverId: "srv_far", label: null, status: "offline", enabled: true },
+    { serverId: "srv_off", label: "off", status: "online", enabled: false },
+  ],
+};
+
+/** A linked host's usage: its own Claude account. */
+const boxUsage = {
+  providers: [
+    {
+      providerId: "claude",
+      displayName: "Claude",
+      status: "available",
+      planLabel: "Max 5x",
+      windows: [{ id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" }],
+    },
+  ],
+};
+
+/** The daemon's answers by method (and host); `said` answers this daemon's listProviderUsage. */
 const answers =
   (said: unknown = usage) =>
-  async (method: string) =>
-    method === "getProvidersSnapshot" ? listed : method === "listProviderUsage" ? said : config;
+  async (method: string, _args?: readonly unknown[], server?: string) => {
+    const byMethod: Record<string, unknown> = {
+      getProvidersSnapshot: listed,
+      listProviderUsage: server === "srv_box" ? boxUsage : said,
+      listHosts: hosts,
+    };
+    return byMethod[method] ?? config;
+  };
 
-async function side(call: (method: string) => Promise<unknown>) {
+async function side(call: (method: string, args?: readonly unknown[], server?: string) => Promise<unknown>) {
   const fake = fakeLink([], false, { call });
   const made = clis();
   const scope = await createScope({
@@ -178,6 +206,22 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         usage: { plan: "", windows: [], note: "" },
       },
     ],
+    // the linked host that is online and on: its own accounts, read through its route
+    hosts: [
+      {
+        serverId: "srv_box",
+        name: "box",
+        accounts: [
+          {
+            id: "claude",
+            plan: "Max 5x",
+            windows: [{ id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" }],
+            note: "",
+          },
+        ],
+        note: "",
+      },
+    ],
   });
 
   // each CLI got only its profile's env; a provider Mission has no check for ran none
@@ -215,6 +259,26 @@ test("usage that the daemon cannot give, or gives in a shape Mission cannot read
     );
     await scope.close();
   }
+});
+
+test("a host whose usage cannot be read says why; a host list that cannot be read gives no hosts", async () => {
+  const { scope } = await side(async (method, args, server) => {
+    if (server === "srv_box") throw new Error("route down");
+    return answers()(method, args, server);
+  });
+  const read = await scope.run(profilesRead, { input: {} });
+  expect(read.kind === "read" ? read.hosts : read).toEqual([
+    { serverId: "srv_box", name: "box", accounts: [], note: "Could not read its usage: route down" },
+  ]);
+  await scope.close();
+
+  const none = await side(async (method, args, server) => {
+    if (method === "listHosts") throw new Error("no hosts here");
+    return answers()(method, args, server);
+  });
+  const alone = await none.scope.run(profilesRead, { input: {} });
+  expect(alone.kind === "read" ? alone.hosts : alone).toEqual([]);
+  await none.scope.close();
 });
 
 test("a daemon that does not answer: the profiles say why", async () => {
