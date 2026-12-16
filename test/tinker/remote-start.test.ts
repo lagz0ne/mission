@@ -192,13 +192,13 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);
 
-test("no clone at home: start --host reads the handoff on the host's clone, a clone with no remote starts from main", async () => {
+test("no clone at home: start --host reads the handoff on the host's clone; a clone with no remote works in its main folder", async () => {
   const dir = mkdtempSync(join(tmpdir(), "remote-start-nohome-")), led = join(dir, "led"), bRepo = join(dir, "b", "proj");
   try {
     for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(bRepo, "docs", "handoff")]) mkdirSync(d, { recursive: true });
-    // B's clone has no remote; its main has the handoff of far, none of none
+    // B's clone has no remote and its branch is master (as the work repo); it has the handoff of far, none of none
     const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
-    git(bRepo, "init", "-q", "-b", "main");
+    git(bRepo, "init", "-q", "-b", "master");
     writeFileSync(join(bRepo, "docs", "handoff", "far.md"), "# Handoff: far\n");
     git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "one");
     // home's config names the project, but home has no clone of it
@@ -233,29 +233,30 @@ test("no clone at home: start --host reads the handoff on the host's clone, a cl
     const s1 = await run("start", "gamma/far", "--host", "hostb");
     expect(s1.out).not.toContain("origin/main does not resolve");
     expect(s1.code).toBe(0);
-    expect(loadState(bState).calls.filter((c) => c.op === "wt-create").at(-1)).toMatchObject({ repo: bRepo, branch: "m-far", base: "main" });
+    // no worktree: the lead's workspace is the clone's main folder there, tagged as the mission's
+    expect(loadState(bState).calls.filter((c) => c.op === "wt-create")).toEqual([]);
+    expect(loadState(bState).calls.find((c) => c.op === "ws-create")).toMatchObject({ dir: bRepo });
+    expect(s1.out).toContain(`Works in the main folder ${bRepo} on host hostb`);
     expect(probes.length).toBe(1);
-    expect(probes[0]).toContain("m-far");
     const bRun = loadState(bState).calls.find((c) => c.op === "run");
-    // the lead catches up from main there, as its clone has no remote
-    expect(String(bRun?.prompt ?? "")).toContain("git merge --ff-only main when you have no work of your own");
+    expect(String(bRun?.prompt ?? "")).toContain("You work in the main folder of the clone on this host");
     expect(String(bRun?.prompt ?? "")).not.toContain("git fetch origin main");
-    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: hostb (worktree ');
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain(`"text":"host: hostb (main folder ${bRepo} there; gen `);
     expect(loadState(homeState).calls.filter((c) => c.op === "run")).toEqual([]);
 
     // a mission whose handoff is nowhere on B: refused, its token back, no lead
     const s2 = await run("start", "gamma/none", "--host", "hostb");
     expect(s2.code).not.toBe(0);
-    expect(s2.out).toContain("docs/handoff/none.md is not in the worktree");
-    expect(s2.out).toContain("Commit it on main there");
+    expect(s2.out).toContain("docs/handoff/none.md is not in the main folder");
+    expect(s2.out).toContain("Commit it there");
     expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
     expect(loadState(bState).calls.filter((c) => c.op === "run").length).toBe(1);
 
-    // once it is committed on main there, the next start finds it from the worktree that is there already
+    // once it is there, the next start finds it in the main folder it uses already
     writeFileSync(join(bRepo, "docs", "handoff", "none.md"), "# Handoff: none\n");
     git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "two");
     const s3 = await run("start", "gamma/none", "--host", "hostb");
     expect(s3.code).toBe(0);
-    expect(s3.out).toContain("Using worktree");
+    expect(s3.out).toContain(`Using main folder ${bRepo}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);

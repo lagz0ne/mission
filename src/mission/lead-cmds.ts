@@ -445,25 +445,35 @@ export const hostStart = operation({
     try {
       const branch = `m-${m.s}`;
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
-      let w = had?.id ?? "", dir = had?.dir ?? "";
+      let w = had?.id ?? "", dir = had?.dir ?? "", inMain = had !== undefined && had.dir === plan.repo;
+      const look = async (): Promise<Awaited<ReturnType<NonNullable<HostLeadPlan["handoff"]>>>> => {
+        if (!plan.handoff) throw new Die(`${m.dir} here is not a clone of ${m.p} with origin/main, and this command line cannot look for the handoff on host ${name}`);
+        try { return await plan.handoff(dir, w, m.s); }
+        catch (err) { throw new Die(`could not look for docs/handoff/${m.s}.md on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
+      };
+      let found: Awaited<ReturnType<typeof look>> | null = null;
       if (!had) {
-        // a branch of its own from origin/main; when the clone there has it already, that branch. With no clone at home,
-        // a clone there with no remote starts it from its main.
-        const make = (base: string) => P.createWorktree({ repo: plan.repo, branch, base, fresh: true, host: plan.serverId })
-          .catch(() => P.createWorktree({ repo: plan.repo, branch, base, fresh: false, host: plan.serverId }));
-        const r = atHome ? await make("origin/main") : await make("origin/main").catch(() => make("main"));
-        w = r.id; dir = r.dir;
+        // a branch of its own from origin/main; when the clone there has it already, that branch
+        const made1 = await P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: true, host: plan.serverId })
+          .catch(() => P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: false, host: plan.serverId }))
+          .catch((err: unknown): Error => { if (atHome) throw err; return err instanceof Error ? err : new Error(String(err)); });
+        if (made1 instanceof Error) {
+          // no clone at home, and no worktree there: a clone with no origin/main works in its main folder, as a project
+          // with no origin/main does here (the human's yes 12-16; mission/migrate-to-smith: work on master, no remote)
+          w = await P.createWorkspace(plan.repo, `m: ${key}`, { [HOST_KEY]: plan.serverId, [ON_HOST]: key });
+          dir = plan.repo; inMain = true;
+          found = await look();
+          if (found.remote) throw new Die(`could not make the worktree of ${key} on host ${name}: ${made1.message}`);
+        } else { w = made1.id; dir = made1.dir; }
         await P.setWorkspaceMetadata(w, { [HOST_KEY]: plan.serverId, [ON_HOST]: key });
         await P.setWorkspaceTitle(w, `m: ${key}`);
       }
-      h.err(`${had ? "Using" : "Made"} worktree ${dir} on host ${name}\n`);
+      const where = inMain ? "main folder" : "worktree";
+      h.err(`${had ? "Using" : inMain ? "Works in the" : "Made"} ${where} ${dir} on host ${name}\n`);
       let remote = true;
       if (!atHome) {
-        if (!plan.handoff) throw new Die(`${m.dir} here is not a clone of ${m.p} with origin/main, and this command line cannot look for the handoff on host ${name}`);
-        let found: Awaited<ReturnType<NonNullable<HostLeadPlan["handoff"]>>>;
-        try { found = await plan.handoff(dir, w, m.s); }
-        catch (err) { throw new Die(`could not look for docs/handoff/${m.s}.md on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
-        if (found.at === "") throw new Die(`docs/handoff/${m.s}.md is not in the worktree ${dir} on host ${name}, nor on main or origin/main of its clone there. Commit it on main there, then start again.`);
+        found ??= await look();
+        if (found.at === "") throw new Die(`docs/handoff/${m.s}.md is not in the ${where} ${dir} on host ${name}, nor on origin/main of its clone there. Commit it there, then start again.`);
         remote = found.remote;
       }
       // the mission command there, for checks, scripts and the shell; the token goes with it (server/lead-shim.ts)
@@ -479,7 +489,7 @@ export const hostStart = operation({
       const rulesText = d.rules.run({ input: m }), prompt = d.takeover.run({ input: m });
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
       const catchUp = (remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
-        : "First, in your worktree: git merge --ff-only main when you have no work of your own (the clone on this host has no remote: its main is where the work lands).\n")
+        : `You work in the main folder of the clone on this host (${dir}): it has no remote, so no worktree, as for such a project at home.\n`)
         + (shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt);
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { mission: plan.mcp } };
@@ -493,7 +503,7 @@ export const hostStart = operation({
         throw new Die(`the daemon of host ${name} gave the lead id ${id}, not ${plan.agentId}: its token would not fit`);
       }
       await d.mtag.run({ input: { m, id, gen, prev, w } });
-      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host: ${name} (worktree ${dir} there; gen ${gen})` } } });
+      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host: ${name} (${where} ${dir} there; gen ${gen})` } } });
       h.say(id);
       return 0;
     } catch (err) {
