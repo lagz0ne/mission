@@ -82,3 +82,21 @@ test("a question wrapped over lines stays one question, in full weight", async (
   ]);
   expect(read.parts).toEqual([{ label: "Pick", text: "cut it", pick: true }]);
 });
+
+test("a single letter at a line's start is an option only beside other options", async () => {
+  const log = await parts(
+    "Error log says\nE: Unable to locate package foo\nShould I retry? pick: yes",
+  );
+  expect(log.parts).toEqual([{ label: "pick", text: "yes", pick: true }]);
+  expect(log.said.map((one) => one.text).join(" ")).toContain("E: Unable to locate package foo");
+
+  const wrapped = await parts("Rename it to A or B or\nC: both work.\nPick: rename");
+  expect(wrapped.parts).toEqual([{ label: "Pick", text: "rename", pick: true }]);
+
+  const options = await parts("Which one?\nA: keep it\nB: cut it\nPick: B");
+  expect(options.parts).toEqual([
+    { label: "A", text: "keep it", pick: false },
+    { label: "B", text: "cut it", pick: true },
+    { label: "Pick", text: "B", pick: true },
+  ]);
+});

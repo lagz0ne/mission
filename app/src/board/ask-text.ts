@@ -13,12 +13,8 @@ export type Part = { label: string; text: string; pick: boolean };
 
 export type AskParts = { said: Said[]; parts: Part[] };
 
-/**
- * The labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line (the
- * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too).
- */
-const label =
-  /(?:^|(?<=[.;!?)]\s|,\s|\n))(ASK|[Pp]ick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \(my pick\))?:\s+/g;
+/** An option letter where a label may start; the text has options when it has an A, or two letters or more. */
+const letter = /(?:^|[.;!?)] |, |\n)([A-F])(?: \(my pick\))?:\s/g;
 
 /** The option the lead picks: the one "Pick:" names, or the one marked "(my pick)". */
 const picked = /(?<=[Pp]ick: )[A-F]\b|[A-F](?= \(my pick\):)/;
@@ -26,49 +22,66 @@ const picked = /(?<=[Pp]ick: )[A-F]\b|[A-F](?= \(my pick\):)/;
 /** Reads an ask into what it said and its labelled parts. */
 export const askText = resource({
   label: "board.askText",
-  factory: () => ({
-    parts: (text: string): AskParts => {
-      // each line's spaces as one, its line breaks kept: a label at a line's start starts a part
-      const flat = text
-        .split(/\r?\n/)
-        .map((line) => line.replace(/\s+/g, " ").trim())
-        .filter((line) => line !== "")
-        .join("\n");
-      // split keeps the label: [head, label, text, label, text, ...]
-      const [head = "", ...rest] = flat.split(label);
-      const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
-        label: rest[i * 2] ?? "",
-        text: (rest[i * 2 + 1] ?? "").replace(/\s+/g, " ").replace(/[\s,;]+$/, ""),
-      }));
+  factory: () => {
+    /**
+     * The labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line (the
+     * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too). At a
+     * line's start an option letter counts only beside other options (`lettered`): "E: Unable to locate…" in a log is no
+     * option. The text's spaces are single within a line, so a clause ends at one space.
+     */
+    const label = (lettered: boolean) =>
+      new RegExp(
+        `(?:^|(?<=[.;!?)] |, )${lettered ? "|(?<=\\n)" : "|(?<=\\n)(?![A-F](?: \\(my pick\\))?:)"})` +
+          "(ASK|[Pp]ick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \\(my pick\\))?:\\s+",
+        "g",
+      );
 
-      // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
-      // when none does, all of it is the question
-      const asked = marked.find((one) => one.label === "ASK")?.text;
-      // a line break in the head is a wrap, not a sentence's end: only labels start at a line
-      const sentences = head
-        .replace(/\n/g, " ")
-        .trim()
-        .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
-        .filter((one) => one !== "");
-      const any = asked !== undefined || sentences.some((one) => one.includes("?"));
-      const named = (picked.exec(flat) ?? [""])[0];
+    return {
+      parts: (text: string): AskParts => {
+        // each line's spaces as one, its line breaks kept: a label at a line's start starts a part
+        const flat = text
+          .split(/\r?\n/)
+          .map((line) => line.replace(/\s+/g, " ").trim())
+          .filter((line) => line !== "")
+          .join("\n");
+        const letters = new Set(Array.from(flat.matchAll(letter), (one) => one[1]));
+        const lettered = letters.has("A") || letters.size > 1;
+        // split keeps the label: [head, label, text, label, text, ...]
+        const [head = "", ...rest] = flat.split(label(lettered));
+        const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
+          label: rest[i * 2] ?? "",
+          text: (rest[i * 2 + 1] ?? "").replace(/\s+/g, " ").replace(/[\s,;]+$/, ""),
+        }));
 
-      return {
-        said: [
-          ...sentences.map((one) => ({
-            text: one,
-            asked: asked === undefined && (!any || one.includes("?")),
-          })),
-          ...(asked === undefined ? [] : [{ text: asked, asked: true }]),
-        ],
-        parts: marked
-          .filter((one) => one.label !== "ASK")
-          .map((one) => ({
-            label: one.label,
-            text: one.text,
-            pick: one.label.toLowerCase() === "pick" || one.label === named,
-          })),
-      };
-    },
-  }),
+        // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
+        // when none does, all of it is the question
+        const asked = marked.find((one) => one.label === "ASK")?.text;
+        // a line break in the head is a wrap, not a sentence's end: only labels start at a line
+        const sentences = head
+          .replace(/\n/g, " ")
+          .trim()
+          .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
+          .filter((one) => one !== "");
+        const any = asked !== undefined || sentences.some((one) => one.includes("?"));
+        const named = (picked.exec(flat) ?? [""])[0];
+
+        return {
+          said: [
+            ...sentences.map((one) => ({
+              text: one,
+              asked: asked === undefined && (!any || one.includes("?")),
+            })),
+            ...(asked === undefined ? [] : [{ text: asked, asked: true }]),
+          ],
+          parts: marked
+            .filter((one) => one.label !== "ASK")
+            .map((one) => ({
+              label: one.label,
+              text: one.text,
+              pick: one.label.toLowerCase() === "pick" || one.label === named,
+            })),
+        };
+      },
+    };
+  },
 });
