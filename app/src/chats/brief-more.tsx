@@ -113,7 +113,8 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
   // not read yet: nothing (the facts' line holds its height), not the defaults that flip as it comes
   if (!one) return null;
 
-  const long = one.long === true, main = one.main === true;
+  const long = one.long === true,
+    main = one.main === true;
   return (
     <>
       <Fact label="Type">
@@ -135,7 +136,11 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
  * over the Mission page fold as the read came, and moved it 72 px down.
  */
 export function BriefMore({ project, slug }: { project: string; slug: string }) {
-  const key = usePageKey(project, slug);
+  // its page read: its last ledger time, and the round (the link back, Read again); no last: not read yet
+  const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
+  const rounds = useData(linkRounds);
+  const tries = useData(pageTries);
+  const key = { project, slug, last, round: rounds + tries };
   return (
     <>
       <HeldPages />
@@ -150,14 +155,6 @@ export function BriefMore({ project, slug }: { project: string; slug: string }) 
   );
 }
 
-/** A mission's page read: its last ledger time, and the round (the link back, Read again); no last: not read yet. */
-function usePageKey(project: string, slug: string): Key {
-  const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
-  const rounds = useData(linkRounds);
-  const tries = useData(pageTries);
-  return { project, slug, last, round: rounds + tries };
-}
-
 /**
  * The page reads of the missions the tab showed last (the recents, shell/state.ts), held while a brief shows: back on
  * one, its section draws with the brief at once, as TanStack Query's cache and the chat's kept lines (paseo/feed.ts)
@@ -167,20 +164,26 @@ function usePageKey(project: string, slug: string): Key {
  */
 function HeldPages() {
   const shown = useData(recents);
-  return shown.map((one) => (
-    <HeldPage key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
-  ));
+  return (
+    <>
+      {shown.map((one) => (
+        <HeldPage key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
+      ))}
+    </>
+  );
 }
 
 /** One mission's page read, held: reading it holds it, as its last ledger time and the round move on. */
 function HeldPage({ project, slug }: { project: string; slug: string }) {
-  const key = usePageKey(project, slug);
-  return key.last ? <Held {...key} /> : null;
+  const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
+  const rounds = useData(linkRounds);
+  const tries = useData(pageTries);
+  return last ? <Held project={project} slug={slug} last={last} round={rounds + tries} /> : null;
 }
 
 function Held(key: Key) {
   void useData(missionPageOf(key));
-  return null;
+  return <></>;
 }
 
 /** The section under the road, once its page is read; a read again keeps it as it was until the answer is in. */

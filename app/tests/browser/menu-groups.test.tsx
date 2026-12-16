@@ -328,12 +328,10 @@ test("a folded group still shows the missions that wait on you, and its head cou
   expect(head("alpha")?.getAttribute("aria-label")).toBeNull();
 
   // folded: the open mission (b) and the one that asks (c) stay; the head says how many, and how many ask
-  await act(async () =>
-    {
-      const one = head("alpha");
-      if (one instanceof HTMLElement) one.click();
-    },
-  );
+  await act(async () => {
+    const one = head("alpha");
+    if (one instanceof HTMLElement) one.click();
+  });
   await expect.poll(() => shown("alpha")).toEqual(["b", "c"]);
   const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
   expect(asks?.textContent).toBe("1");
@@ -341,12 +339,10 @@ test("a folded group still shows the missions that wait on you, and its head cou
   expect(head("alpha")?.getAttribute("aria-label")).toBe("alpha, 3 missions, 1 waits on you");
 
   // one with none that asks: no red count; one mission, said so
-  await act(async () =>
-    {
-      const one = head("gamma");
-      if (one instanceof HTMLElement) one.click();
-    },
-  );
+  await act(async () => {
+    const one = head("gamma");
+    if (one instanceof HTMLElement) one.click();
+  });
   await expect.poll(() => head("gamma")?.getAttribute("aria-label")).toBe("gamma, 1 mission");
   expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha", "gamma"]));

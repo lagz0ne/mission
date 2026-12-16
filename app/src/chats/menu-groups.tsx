@@ -275,7 +275,8 @@ function ProjectGroup({
   const shut = useData(folded, (all) => all.includes(group.project));
   const missions = useData(board.live.missions.where({}));
   const asks = missions.filter(
-    (one) => one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
+    (one) =>
+      one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
   ).length;
   const id = useId();
 

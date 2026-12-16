@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
 import { CircleAlert, GitCommitVertical } from "lucide-react";
-import { cloneElement, lazy, memo, Suspense, type ComponentType } from "react";
+import { cloneElement, lazy, memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { LongRun } from "@/components/long-run";
 import { Tip } from "@/components/tip";
@@ -122,17 +122,6 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
  * (--signal-text, AA on every row ground); waiting on you (an ask), that red in medium; its lead at work or starting, the foreground in semibold (a step past medium, so it parts from at rest's normal); done or quiet,
  * muted; else the foreground; no lead at all, in italics. A reader hears it after the slug.
  */
-const inkOf = (status: string, state: Mission["state"]) => {
-  if (status === "error") return "text-signal-text";
-  if (state === "ask") return "font-medium text-signal-text";
-  if (status === "running" || status === "initializing") return "font-semibold text-foreground";
-  return state === "now" ? "text-foreground" : "text-muted-foreground";
-};
-
-/** The slug's tone: its ink (inkOf), and no lead at all in italics, so it parts from a lead at rest. */
-const toneOf = (status: string, state: Mission["state"]) =>
-  cn(inkOf(status, state), status === "" && "italic");
-
 /** What a reader hears of a lead, by its state; at rest, or not known yet, nothing. */
 const leadSaid = new Map([
   ["", "no lead"],
@@ -143,14 +132,7 @@ const leadSaid = new Map([
   ["error", "lead error"],
 ]);
 
-/** What a reader hears after the slug: an ask, then the lead's state, each when there is one. */
-const saidOf = (status: string, state: Mission["state"]) =>
-  [state === "ask" ? "waits on you" : "", leadSaid.get(status) ?? `lead ${status}`]
-    .filter((one) => one !== "")
-    .map((one) => `, ${one}`)
-    .join("");
-
-/** The mission's slug in its state's tone (toneOf), and what a reader hears of it. */
+/** The mission's slug in its state's tone (its ink, and no lead at all in italics), and what a reader hears of it. */
 export function LeadName({
   slug,
   status,
@@ -161,22 +143,75 @@ export function LeadName({
   state: Mission["state"];
 }) {
   return (
-    <span
-      data-lead={status === "" || status === "unknown" ? undefined : status}
-      data-lead-of={slug}
-      className={cn("inline-flex max-w-full min-w-0 items-center gap-1", toneOf(status, state))}
-    >
+    <Toned slug={slug} status={status} state={state}>
       {/* the slug alone is cut short: the mark beside it stays whole */}
       <span className="truncate">{slug}</span>
       {/* failed has a mark that is not colour: in dark it is the same red as an ask */}
       {status === "error" ? <CircleAlert aria-hidden className="size-3 shrink-0" /> : null}
-      <span className="sr-only">{saidOf(status, state)}</span>
+      <LeadSaid status={status} state={state} />
+    </Toned>
+  );
+}
+
+/**
+ * A mission's state and its lead's, by its slug's colour and weight, not a dot (the human, 12-16: "get loose of dot
+ * (for example the leads work) ... it should be implicit using color and typography"): its lead failed, the red as text
+ * (--signal-text, AA on every row ground); waiting on you (an ask), that red in medium; its lead at work or starting,
+ * the foreground in semibold (a step past medium, so it parts from at rest's normal); in progress, the foreground;
+ * done or quiet, muted. No lead at all is in italics, so it parts from a lead at rest.
+ */
+function Toned({
+  slug,
+  status,
+  state,
+  children,
+}: {
+  slug: string;
+  status: string;
+  state: Mission["state"];
+  children: ReactNode;
+}) {
+  const ink =
+    status === "error"
+      ? "text-signal-text"
+      : state === "ask"
+        ? "font-medium text-signal-text"
+        : status === "running" || status === "initializing"
+          ? "font-semibold text-foreground"
+          : state === "now"
+            ? "text-foreground"
+            : "text-muted-foreground";
+  return (
+    <span
+      data-lead={status === "" || status === "unknown" ? undefined : status}
+      data-lead-of={slug}
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center gap-1",
+        ink,
+        status === "" && "italic",
+      )}
+    >
+      {children}
     </span>
   );
 }
 
+/** What a reader hears after the slug: an ask, then the lead's state (leadSaid), each when there is one. */
+function LeadSaid({ status, state }: { status: string; state: Mission["state"] }) {
+  const said = [state === "ask" ? "waits on you" : "", leadSaid.get(status) ?? `lead ${status}`]
+    .filter((one) => one !== "")
+    .map((one) => `, ${one}`)
+    .join("");
+  return <span className="sr-only">{said}</span>;
+}
+
 /** A mark's icon: a lucide one, or Mission's own (LongRun). */
-type MarkIcon = ComponentType<{ role: string; "aria-label": string; "data-mark": string; className: string }>;
+type MarkIcon = ComponentType<{
+  role: string;
+  "aria-label": string;
+  "data-mark": string;
+  className: string;
+}>;
 
 /**
  * How a mission runs, where it is not the default (the human, 12-15, new-new: "an indicator onto the sidebar, onto menu

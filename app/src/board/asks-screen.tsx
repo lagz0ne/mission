@@ -58,7 +58,7 @@ type AskKey = { project: string; slug: string; leg: string; since: string };
 export function Answer({
   ask,
   agent,
-  answered = false,
+  answered,
 }: {
   ask: AskKey;
   agent: string;

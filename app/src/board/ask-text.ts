@@ -26,29 +26,6 @@ const picked = /(?<=(?:[Pp]ick|PICK): )[A-F](?=[.,;:!?)]|$| [-–—] | \()|[A-F
 export const askText = resource({
   label: "board.askText",
   factory: () => {
-    /**
-     * The labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line (the
-     * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too). An option
-     * letter counts only beside another option letter, or when the pick names it (`lettered`), wherever it stands:
-     * "E: Unable to locate…" from a log is no option. The text's spaces are single within a line, so a clause ends at one space.
-     */
-    const label = (lettered: boolean) =>
-      new RegExp(
-        "(?:^|(?<=[.;!?)] |, |\\n))" +
-          `(ASK|[Pp]ick|PICK|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why${lettered ? "|[A-F]" : ""})` +
-          "(?: \\(my pick\\))?:\\s+",
-        "g",
-      );
-
-    /** A part's text, its spaces as one and the spaces, commas and semicolons at its end cut: walked back once. */
-    const tidy = (part: string) => {
-      const one = part.replace(/\s+/g, " ");
-      let end = one.length;
-      while (end > 0 && " ,;".includes(one.charAt(end - 1))) end--;
-
-      return one.slice(0, end);
-    };
-
     return {
       parts: (text: string): AskParts => {
         // each line's spaces as one, its line breaks kept: a label at a line's start starts a part
@@ -58,14 +35,29 @@ export const askText = resource({
           .filter((line) => line !== "")
           .join("\n");
         const letters = new Set(Array.from(flat.matchAll(letter), (one) => one[1]));
-        const named = (picked.exec(flat) ?? [""])[0];
-        const lettered = letters.size > 1 || (named !== "" && letters.has(named));
+        const named = picked.exec(flat)?.[0];
+        // named: undefined when the pick names no letter, and "undefined" is no letter
+        const lettered = letters.size > 1 || letters.has(String(named));
         // split keeps the label: [head, label, text, label, text, ...]
-        const [head = "", ...rest] = flat.split(label(lettered));
-        const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
-          label: rest[i * 2] ?? "",
-          text: tidy(rest[i * 2 + 1] ?? ""),
-        }));
+        // the labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line
+        // (the human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes
+        // "pick:" too). An option letter counts only beside another option letter, or when the pick names it
+        // (lettered), wherever it stands: "E: Unable to locate…" from a log is no option. The text's spaces are single
+        // within a line, so a clause ends at one space.
+        const label = new RegExp(
+          "(?:^|(?<=[.;!?)] |, |\\n))" +
+            `(ASK|[Pp]ick|PICK|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why${lettered ? "|[A-F]" : ""})` +
+            "(?: \\(my pick\\))?:\\s+",
+          "g",
+        );
+        const [head = "", ...rest] = flat.split(label);
+        const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => {
+          // the part's text, its spaces as one and the spaces, commas and semicolons at its end cut: walked back once
+          const one = (rest[i * 2 + 1] ?? "").replace(/\s+/g, " ");
+          let end = one.length;
+          while (end > 0 && " ,;".includes(one.charAt(end - 1))) end--;
+          return { label: rest[i * 2] ?? "", text: one.slice(0, end) };
+        });
 
         // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
         // when none does, all of it is the question
