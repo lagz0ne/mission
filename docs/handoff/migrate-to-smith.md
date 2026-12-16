@@ -9,21 +9,30 @@ human's machine smith; the app is served at the new address behind GitHub sign-i
 
 ## Done
 - Mission page agreed by the human 12-16 02:52 UTC, with four picks (on leg ask-page).
+- probe (12-16): smith fits; facts on leg probe. smith already had a Mission setup (clone, config, ledgers, bin): untouched.
+- standup on smith (12-16): clone fast-forwarded and built; Mission's daemon started by `mission daemon start` with a
+  staging config (home-stage.json, daemon own); app and oauth2-proxy as user services on the docker_gwbridge address;
+  one Traefik file for the new address (entrypoint web, forwardAuth). Paths on leg standup (evidence note).
+  The check of stream standup passes (health 200, signed-out / goes to GitHub).
 
 ## In flight
 In the ledger: `mission ledger mission/migrate-to-smith --verify`. Take the probe leg first: every later leg needs its facts.
 
 ## Next steps
-1. probe: a helper agent on smith, started through Mission's daemon (Paseo `create_agent` with smith's serverId from
-   `list_hosts`), read only: OS, CPU, memory, disk, Bun, Node, git/gh, Claude Code, what serves the domain, free ports.
-2. portable: machine facts from config/env (telemetry off when unset; full checks local when offload is absent).
-3. standup on smith: list each change first, get the human's yes, then clone, build, user services, route, sign-in.
-4. move: only after mission/embed's b-past ships and the human answers its ask-install.
+1. ask-signin: the human signs in from the phone; then close standup.
+2. ask-install (carried from retired mission/embed): on yes, install the bin built at origin/main (backup, mission.new,
+   mv -f, sha check), then tell mission/hosts.
+3. portable: checks local on smith under one lock and a capped scope (work/perf's numbers on leg portable).
+4. move: window pick 20-23 UTC (work/perf); vibea-repo missions and hub timers after cross-hosts' relay --host proof.
 
 ## Waiting on the human
-- none now. Each batch of changes on smith needs a yes (page, Rules).
+- ask-signin, ask-install (on the road). Each batch of changes on smith needs a yes (page, Rules).
 
 ## Traps
+- Changes on smith go through a helper agent there (`send_agent_prompt` with smith's serverId); d25502a2 did batch 1.
+- dokploy-network is a swarm overlay: bind host services to docker_gwbridge (172.18.0.1), not its gateway.
+- A pre-written daemon home is refused (cmds/daemon.ts:352): let `mission daemon start` make it.
+- The app exits 78 without the three telemetry vars; dead URLs (127.0.0.1:9) are fine.
 - No command here reaches smith: no ssh entry; Paseo's terminal tools take no serverId. Use an agent on smith.
 - The new address is a Cloudflare wildcard: a 404 from Traefik there means "no route yet", not "down".
 - Repo is public: no host names other than the slug, no home paths, no user names in commits.
