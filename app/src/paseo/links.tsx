@@ -374,10 +374,12 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
 }
 
 /**
- * What a person writes as a link in plain text: a markdown link (`[words](href)`), or a bare address (http, https,
- * paseo). A bare address ends before the stop or the bracket after it, as GitHub's autolinks do.
+ * What a person writes as a link in plain text: a markdown link (`[words](href)`, its href with one level of paired
+ * parentheses, as Wikipedia's "Rust_(programming_language)"), or a bare address (http, https, paseo). A bare address
+ * ends before the stop after it, and a ) at its end that pairs no ( is the sentence's (GitHub's autolink rule).
  */
-const inline = /\[([^\]\n]+)\]\(([^)\s]+)\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/gi;
+const inline =
+  /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'"\]])/gi;
 
 /** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
 const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
@@ -388,10 +390,18 @@ const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
  * stays its text.
  */
 export function LinkedText({ text }: { text: string }) {
+  // a bare address gives back each ) at its end that pairs no (
+  const unpaired = (url: string): string =>
+    url.endsWith(")") && url.split(")").length > url.split("(").length
+      ? unpaired(url.slice(0, -1))
+      : url;
   const parts: ReactNode[] = [];
   let from = 0;
   for (const match of text.matchAll(inline)) {
-    const [whole, words, href = match[3] ?? ""] = match;
+    const [found, words, written, bare = ""] = match;
+    const href = written ?? unpaired(bare);
+    const whole = written ? found : href;
+
     parts.push(text.slice(from, match.index));
     parts.push(
       safe.test(href) ? (

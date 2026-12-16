@@ -15,6 +15,7 @@ import { Markdown } from "@/components/markdown";
 import { agents } from "@/paseo/chat";
 import { Row } from "@/paseo/chat-screen";
 import { lines } from "@/paseo/feed";
+import { LinkedText } from "@/paseo/links";
 import { SubagentPanel } from "@/paseo/subagent-panel";
 import { subagentPanel, subagents } from "@/paseo/subagents";
 
@@ -328,4 +329,26 @@ test("a link in the human's message to a script is no link, and the rest is not 
   expect(message?.querySelector("strong")).toBeNull();
 
   await end();
+});
+
+/** Draws a person's text (no scope: a web link needs none) and gives back its links' addresses and its words. */
+async function linked(text: string) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<LinkedText text={text} />));
+
+  const hrefs = [...host.querySelectorAll("a")].map((one) => one.getAttribute("href"));
+  const words = host.textContent;
+
+  await act(async () => root.unmount());
+  host.remove();
+  return { hrefs, words };
+}
+
+test("parentheses in an address: kept when they pair, the one that closes the sentence left out", async () => {
+  const rust = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
+  const read = await linked(`See ${rust} and [Rust](${rust}). (Also https://example.com/a)`);
+  expect(read.hrefs).toEqual([rust, rust, "https://example.com/a"]);
+  expect(read.words).toBe(`See ${rust} and Rust. (Also https://example.com/a)`);
 });
