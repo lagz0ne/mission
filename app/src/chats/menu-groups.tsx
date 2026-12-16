@@ -139,7 +139,13 @@ function ProjectLines({
       onKeyDown={(event: KeyboardEvent) => {
         const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
         const { slug } = kit.lineOf(event);
-        const next = shown[shown.indexOf(slug) + by];
+        // folded, it steps over the lines style.css hides: a move past one changes nothing seen
+        const seen = shut
+          ? Array.from(event.currentTarget.querySelectorAll("[data-mission]"))
+              .filter((one) => one.checkVisibility())
+              .map((one) => kit.lineOf({ target: one }).slug)
+          : shown;
+        const next = seen[seen.indexOf(slug) + by];
         if (!by || !event.altKey || !event.shiftKey || !next) return;
 
         event.preventDefault();
