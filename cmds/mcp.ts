@@ -409,7 +409,9 @@ const refusal = operation({
     const t = TOOLS.find((x) => x.name === m.params?.name);
     if (!t) return { kind: "ok" };
     if ("mission" in a && (typeof a.mission !== "string" || !MISSION_KEY.test(a.mission))) return { kind: "badMission", text: "mission: a mission is <project>/<slug>, letters, digits, . _ -" };
-    if (t.writes && t.name !== "send" && a.mission !== lead.mission) return { kind: "notOwn", text: `mission: a lead on host ${lead.name ?? lead.serverId} writes only its own mission, ${lead.mission}` };
+    // term and terms name no mission: they act for the caller's own, which the command takes from the token (callerMission)
+    const own = t.name === "term" || t.name === "terms";
+    if (t.writes && t.name !== "send" && !own && a.mission !== lead.mission) return { kind: "notOwn", text: `mission: a lead on host ${lead.name ?? lead.serverId} writes only its own mission, ${lead.mission}` };
     if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return { kind: "toolLine", text: "mission: worktree, checkout, run and host lines of the mission note are the tool's own" };
     return { kind: "ok" };
   },

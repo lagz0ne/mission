@@ -106,6 +106,28 @@ test("with node and no bun on the host, the same", async () => {
   expect(ran).toEqual([["road", "proj/remote", "--all"]]);
 });
 
+test("term and terms: a far lead asks the human through home, for its own mission", async () => {
+  const before = ran.length;
+  expect((await shim(["term", "--name", "For you", "--", "sudo", "true"])).code).toBe(0);
+  expect((await shim(["terms", "--read", "term-1"])).code).toBe(0);
+  expect((await shim(["terms", "--keys", "term-1", "yes", "--enter"])).code).toBe(0);
+  expect((await shim(["terms"])).code).toBe(0);
+  // a text that starts with -- is typed as it is
+  expect((await shim(["terms", "--keys", "term-1", "--enter"])).code).toBe(0);
+  expect(ran.slice(before)).toEqual([
+    ["term", "--name", "For you", "--wait", "9", "--", "sudo", "true"],
+    ["terms", "--read", "term-1"],
+    ["terms", "--keys", "term-1", "yes", "--enter"],
+    ["terms"],
+    ["terms", "--keys", "term-1", "--enter"],
+  ]);
+  // no command, or a shell with no lead's id: not sent
+  expect((await shim(["term", "--name", "x"])).code).toBe(2);
+  expect((await shim(["terms", "--read"])).code).toBe(2);
+  expect((await shim(["term", "--", "true"], {})).code).toBe(1);
+  expect(ran.length).toBe(before + 5);
+});
+
 test("out, err and the exit code as the command gives them; a refusal of home is a fail", async () => {
   const c = await shim(["close", "proj/remote", "s1", "done at abc123"]);
   expect(c).toEqual({ code: 3, out: "closed out\n", err: "close err\n" });

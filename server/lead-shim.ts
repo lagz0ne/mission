@@ -149,7 +149,7 @@ const VERSION = "1";
 /** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
 const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
 const READS = ["road", "who", "rules"];
-const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send"];
+const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send", "term", "terms"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
 /** No answer from home: 75, and the mark a check reads (server/remote-check.ts), so the check is "not run". */
@@ -161,7 +161,15 @@ const notRun = (msg) => {
 /** The tool's arguments for these words, as cmds/mcp.ts mcp.argv makes the words from them. */
 function parse(argv) {
   const [cmd = "", ...rest] = argv;
-  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"] }[cmd] || [];
+  // terms by position, as home reads it: the text to type may start with -- (codex review)
+  if (cmd === "terms") {
+    const [v, id, text, e] = rest;
+    if (rest.length === 0) return {};
+    if (v === "--read" && rest.length === 2) return { read: id };
+    if (v === "--keys" && (rest.length === 3 || (rest.length === 4 && e === "--enter"))) return { keys: id, text, ...(e ? { enter: true } : {}) };
+    stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
+  }
+  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
   const bools = { road: ["--all"], free: ["--all"], send: ["--ask"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
@@ -201,6 +209,14 @@ function parse(argv) {
       n(2, Infinity, "<project>/<slug> <file or folder>... | --all"); return { mission: p[0], paths: p.slice(1) };
     case "who": return p.length > 0 ? { paths: p } : {};
     case "rules": n(1, 1, "<project>/<slug>"); return { mission: p[0] };
+    // a terminal on this host for the human (home opens it in the lead's workspace here, through Paseo's link)
+    case "term": {
+      n(1, Infinity, "[--name \"<title>\"] [--wait <minutes>] -- <command> [<arg>...]");
+      const a = { command: p };
+      if (f["--name"]) a.name = f["--name"];
+      if (f["--wait"]) a.wait = f["--wait"];
+      return a;
+    }
     case "send": n(2, 2, "<project>/<slug> \"<text>\" [--ask]"); return { mission: p[0], text: p[1], ...(f["--ask"] ? { ask: true } : {}) };
     default: return stop((cmd === "" ? "a command" : cmd) + " runs at home only. On this host: " + READS.concat(WRITES).join(", "), 1);
   }
