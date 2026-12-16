@@ -540,5 +540,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{156}
-outside scripts files{14} lines{2885}
+outside scripts files{14} lines{2887}
 outside tests files{154} lines{28064}
