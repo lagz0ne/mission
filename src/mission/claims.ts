@@ -147,12 +147,15 @@ export const merges = resource({
         const z = out.split("\0"), tree = z[0] ?? "", by = new Map<string, Conflict>();
         let i = z.indexOf("", 1);
         if (i === -1) return { tree, conflicts: [] };
+        // a message counts only when one of its paths is conflicted: some notices (a directory rename) are not
+        const hit = new Set(z.slice(1, i));
         for (i++; i < z.length;) {
           const n = Number(z[i]);
           if (!Number.isInteger(n) || n < 1) break;
           const paths = z.slice(i + 1, i + 1 + n), m = /^CONFLICT \((.+)\)$/.exec(z[i + 1 + n] ?? "");
           i += n + 3;
           if (!m) continue;
+          if (!paths.some((f) => hit.has(f))) continue;
           const file = paths.find((f) => mine.has(f)) ?? paths[0] ?? "";
           if (file !== "" && !by.has(file) && !GENERATED.includes(file.slice(file.lastIndexOf("/") + 1))) by.set(file, { file, kind: m[1] ?? "", ranges: [] });
         }
@@ -168,7 +171,7 @@ export const merges = resource({
           if (l.startsWith("diff --git ")) { file = ""; head = true; start = 0; continue; }
           const h = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(l);
           if (h) { head = false; const a = Number(h[1]); cur = h[2] === "0" ? a + 1 : a; continue; }
-          if (head) { if (l.startsWith("+++ ")) file = l.startsWith("+++ b/") ? l.slice(6) : ""; continue; }
+          if (head) { if (l.startsWith("+++ ")) file = l.startsWith("+++ b/") ? l.slice(6).replace(/\t$/, "") : ""; continue; }
           if (file === "") continue;
           if (l.startsWith("-")) cur++;
           else if (l.startsWith("+<<<<<<< ")) start = cur;
@@ -215,7 +218,7 @@ export const conflictsOf = operation({
     const pairs = await Promise.all(others.map(async ([o, od]) => ({ o, od, r: await run(od, [...MT, oid, "HEAD"]) })));
     const ranged = async (tree: string, cs: Conflict[]): Promise<void> => {
       if (cs.length === 0) return;
-      const d = await run(dir, ["diff-tree", "-p", "-U0", "--no-renames", oid, tree, "--", ...cs.map((x) => x.file)]), rs = g.rangesOf(d.code === 0 ? d.out : "");
+      const d = await run(dir, ["-c", "core.quotePath=false", "diff-tree", "-p", "-U0", "--no-renames", oid, tree, "--", ...cs.map((x) => x.file)]), rs = g.rangesOf(d.code === 0 ? d.out : "");
       for (const x of cs) x.ranges = rs.get(x.file) ?? [];
     };
     const late: Promise<void>[] = [ranged(atMain.tree, atMain.conflicts)];
@@ -414,10 +417,12 @@ export const cmdWho = operation({
     const memo: { cf: Promise<Conflicts> | null } = { cf: null };
     const conflicts = (): Promise<Conflicts> => {
       if (memo.cf) return memo.cf;
+      // the caller is where it runs, not a path it names: who <a path in another worktree> says nothing of "your lines"
       let s = "";
+      const here = locate(d.canon.run({ input: d.caller.cwd }) + "/");
       for (const k of [...L.keys()].sort()) {
         const o = k.startsWith(base.p + "/") ? k.slice(base.p.length + 1) : "", w = o !== "" ? d.worktreeOf.run({ input: { p: base.p, s: o } }).dir : "";
-        if (w !== "" && d.canon.run({ input: w }) === d.canon.run({ input: base.dir })) { s = o; break; }
+        if (here.p === base.p && w !== "" && d.canon.run({ input: w }) === d.canon.run({ input: here.dir })) { s = o; break; }
       }
       memo.cf = s === "" ? Promise.resolve({ found: [], failed: [] }) : git(base.p).then((got) => d.conflictsOf.run({ input: { p: base.p, s, got, live: L } }));
       return memo.cf;

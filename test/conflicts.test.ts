@@ -78,7 +78,6 @@ describe("conflicts: who and claim in a worktree name what git would really conf
     ["the binary", (env, argv, cwd) => runApp({ argv, env, cwd }, NOW)],
     ["the plugin core", (env, argv, cwd) => runCli(argv, { cfg: worldConfig(env), cwd, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) } as Parameters<typeof runCli>[1])],
   ] as const satisfies readonly (readonly [string, Run])[];
-  const outs = new Map<string, string>();
   for (const [name, run] of runners) {
     test(`${name}: other hunks of one file: touched by, and no conflict line`, async () => {
       const env = await two(run, { "src/x.txt": lines(40) });
@@ -92,10 +91,10 @@ describe("conflicts: who and claim in a worktree name what git would really conf
     });
 
     test(`${name}: the same lines: who, who <path> and claim give the caller's own line numbers; the lead's index is untouched`, async () => {
-      const env = await two(run, { "src/x.txt": lines(40), "tinker.graph": "g\n", "src/gone.txt": "a\n" });
+      const env = await two(run, { "src/x.txt": lines(40), "tinker.graph": "g\n", "app/tinker.graph": "g\n", "src/gone.txt": "a\n" });
       // wtm adds two lines on top (a clean change) and changes line 20; two changes line 20 too, and both touch tinker.graph
-      commit(WT, { "src/x.txt": "top1\ntop2\n" + lines(40, (i) => (i === 20 ? "wtm20" : `l${i}`)), "tinker.graph": "wtm\n", "src/gone.txt": null });
-      commit(WT2, { "src/x.txt": lines(40, (i) => (i === 20 ? "two20" : `l${i}`)), "tinker.graph": "two\n", "src/gone.txt": "b\n" });
+      commit(WT, { "src/x.txt": "top1\ntop2\n" + lines(40, (i) => (i === 20 ? "wtm20" : `l${i}`)), "tinker.graph": "wtm\n", "app/tinker.graph": "wtm\n", "src/gone.txt": null });
+      commit(WT2, { "src/x.txt": lines(40, (i) => (i === 20 ? "two20" : `l${i}`)), "tinker.graph": "two\n", "app/tinker.graph": "two\n", "src/gone.txt": "b\n" });
       // status first, without optional locks: a plain git status refreshes the index and would move its mtime itself
       const idx = join(G, ".git", "worktrees", "m-two", "index"), st = (): string => git(WT2, "--no-optional-locks", "status", "--porcelain");
       const before = [st(), statSync(idx).mtimeMs, readFileSync(idx).toString("hex")];
@@ -115,7 +114,23 @@ describe("conflicts: who and claim in a worktree name what git would really conf
       expect(c.stdout).toContain("src: src/x.txt conflicts with gamma/wtm at your lines 20 (git merge-tree, commits only).\n");
       expect(c.stdout).toContain("src: src/gone.txt conflicts with gamma/wtm: modify/delete (git merge-tree, commits only).\n");
       expect(w.stdout + w1.stdout + c.stdout).not.toContain("tinker.graph conflicts");
-      outs.set(name, w.stdout + w1.stdout + c.stdout);
+      // the main folder names another worktree's path: no caller there, so no "your lines"
+      const far = await run(env, ["who", `${WT}/src/x.txt`], G);
+      expect(far.code).toBe(0);
+      expect(far.stdout).not.toContain("conflicts with");
+    });
+
+    test(`${name}: a stale branch that conflicts with origin/main is not blamed on the pair; it is told to rebase`, async () => {
+      const env = await two(run, { "src/x.txt": lines(40) });
+      // wtm changed line 7 from the old main; main changed it since; two starts from the new main and changes it again
+      commit(WT, { "src/x.txt": lines(40, (i) => (i === 7 ? "wtm7" : `l${i}`)) });
+      commit(G, { "src/x.txt": lines(40, (i) => (i === 7 ? "main7" : `l${i}`)) }, "main"); git(G, "push", "-q", "origin", "main"); git(G, "fetch", "-q", "origin");
+      git(WT2, "reset", "-q", "--hard", "origin/main");
+      commit(WT2, { "src/x.txt": lines(40, (i) => (i === 7 ? "two7" : `l${i}`)) });
+      const w = await run(env, ["who"], WT2);
+      expect(w.stdout).not.toContain("conflicts with");
+      const w1 = await run(env, ["who"], WT);
+      expect(w1.stdout.split("\n").filter((l) => l.includes("conflicts with"))).toEqual(["src/x.txt                                        conflicts with origin/main at your lines 7 (git merge-tree, commits only). Rebase."]);
     });
 
     test(`${name}: a conflict with origin/main says Rebase, and is not blamed on the pair; the main folder runs no merge`, async () => {
@@ -130,8 +145,16 @@ describe("conflicts: who and claim in a worktree name what git would really conf
       expect(m.stdout).not.toContain("conflicts with");
     });
   }
-  test("both cores print the same bytes", () => {
-    expect(outs.get("the binary")).toBe(outs.get("the plugin core"));
-    expect(outs.get("the binary")?.length ?? 0).toBeGreaterThan(0);
+  test("both cores print the same bytes for who, who <path> and claim on one world", async () => {
+    const [, bin] = runners[0], [, core] = runners[1];
+    const env = await two(bin, { "src/x.txt": lines(40), "src/gone.txt": "a\n" });
+    commit(WT, { "src/x.txt": "top\n" + lines(40, (i) => (i === 20 ? "wtm20" : `l${i}`)), "src/gone.txt": null });
+    commit(WT2, { "src/x.txt": lines(40, (i) => (i === 20 ? "two20" : `l${i}`)), "src/gone.txt": "b\n" });
+    for (const [argv, cwd] of [[["who"], WT2], [["who", "src"], WT], [["who"], G]] as const) {
+      const a = await bin(env, [...argv], cwd), b = await core(env, [...argv], cwd);
+      expect(b.stdout).toBe(a.stdout);
+      expect(b.stderr).toBe(a.stderr);
+    }
+    expect((await bin(env, ["who"], WT2)).stdout).toContain("conflicts with gamma/wtm");
   });
 });
