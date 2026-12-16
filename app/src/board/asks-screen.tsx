@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useResource, useRun } from "@tinkered/react";
+import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { SendHorizontal } from "lucide-react";
-import { Fragment, memo } from "react";
+import { memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { agents } from "@/paseo/chat";
@@ -10,7 +10,7 @@ import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
 import { answer } from "./answer";
-import { askText } from "./ask-text";
+import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
@@ -26,46 +26,6 @@ type Done =
   | { kind: "sent" }
   | { kind: "refused"; why: string }
   | { kind: "failed"; error: string };
-
-/**
- * An ask, to skim: the question in full weight, its context muted, then each labelled part (the pick, the options,
- * the reason, the cost) a row of its own, the pick marked (src/board/ask-text.ts). `small`: a size down, as in a brief.
- */
-export function AskText({ text, small = false }: { text: string; small?: boolean }) {
-  const read = useResource(askText).parts(text);
-  return (
-    <div data-ask-text className="flex flex-col gap-2.5">
-      <p className={cn("break-words", small ? "text-sm leading-5" : "text-[15px] leading-6")}>
-        {read.said.map((one, i) => (
-          <Fragment key={i}>
-            {i > 0 ? " " : null}
-            <span className={one.asked ? "font-medium" : "text-muted-foreground"}>{one.text}</span>
-          </Fragment>
-        ))}
-      </p>
-      {read.parts.length > 0 ? (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-          {read.parts.map((one, i) => (
-            <Fragment key={i}>
-              <dt
-                data-pick={one.pick ? "" : undefined}
-                className={cn(
-                  "pt-0.5 font-mono text-xs leading-5",
-                  one.pick ? "text-signal" : "text-muted-foreground",
-                )}
-              >
-                {one.label}
-              </dt>
-              <dd className={cn("break-words", !one.pick && "text-muted-foreground")}>
-                {one.text}
-              </dd>
-            </Fragment>
-          ))}
-        </dl>
-      ) : null}
-    </div>
-  );
-}
 
 /** What became of an answer, in a word or the reason it did not go. */
 function Outcome({ done }: { done: Done }) {
@@ -87,19 +47,53 @@ function Outcome({ done }: { done: Done }) {
   );
 }
 
+/** An ask an answer goes to: its mission, its leg, and when the leg was asked. */
+type AskKey = { project: string; slug: string; leg: string; since: string };
+
 /**
- * The answer box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the
- * lead (`agent`) when one runs; with none, the next lead finds it there.
+ * The answer, then the box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the lead
+ * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
+ * the question; `answered` (it reached where it goes) shows it waits on the lead, with no box.
  */
 export function Answer({
   ask,
   agent,
+  answered = false,
 }: {
-  ask: { project: string; slug: string; leg: string; since: string };
+  ask: AskKey;
   agent: string;
+  answered?: boolean;
 }) {
   const send = useRun(answer);
+  const kept = send.data !== undefined && send.data.kind !== "refused";
+  return (
+    <>
+      <AnswerSaid text={kept ? (send.variables?.input.text ?? "") : ""} />
+      {answered ? (
+        <p data-answered className="text-xs text-muted-foreground">
+          Answered, waits on the lead
+        </p>
+      ) : (
+        <AnswerBox
+          leg={ask.leg}
+          placeholder={agent ? "Answer" : "Answer, for its next lead"}
+          pending={send.status === "pending"}
+          done={send.data}
+          onSend={(text) => send.run({ input: { ...ask, text, agent } })}
+        />
+      )}
+    </>
+  );
+}
 
+/** The box to answer in, its send button and what came of the last answer. */
+function AnswerBox(props: {
+  leg: string;
+  placeholder: string;
+  pending: boolean;
+  done: Done | undefined;
+  onSend: (text: string) => void;
+}) {
   return (
     <form
       className="flex items-end gap-2"
@@ -111,28 +105,28 @@ export function Answer({
         if (!text) return;
 
         form.reset();
-        send.run({ input: { ...ask, text, agent } });
+        props.onSend(text);
       }}
     >
       <textarea
         name="text"
         rows={1}
         maxLength={answerMax}
-        aria-label={`Answer ${ask.leg}`}
-        placeholder={agent ? "Answer" : "Answer, for its next lead"}
+        aria-label={`Answer ${props.leg}`}
+        placeholder={props.placeholder}
         className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
         onKeyDown={(event) => {
           // on a phone, Enter is a new line; the send button sends
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            if (matchMedia("(pointer: coarse)").matches) return;
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (matchMedia("(pointer: coarse)").matches) return;
           event.preventDefault();
           event.currentTarget.form?.requestSubmit();
         }}
       />
-      <Button type="submit" size="icon" aria-label="Send" disabled={send.status === "pending"}>
+      <Button type="submit" size="icon" aria-label="Send" disabled={props.pending}>
         <SendHorizontal />
       </Button>
-      {send.data ? <Outcome done={send.data} /> : null}
+      {props.done ? <Outcome done={props.done} /> : null}
     </form>
   );
 }

@@ -14,7 +14,8 @@ import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { answered } from "@/board/answer";
-import { Answer, AskText } from "@/board/asks-screen";
+import { AskText } from "@/board/ask-view";
+import { Answer } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { groupsOf } from "@/board/order";
@@ -371,13 +372,8 @@ function AskLine(props: {
         </summary>
         <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
           <AskText text={props.text} small />
-          {props.answered ? (
-            <p data-answered className="text-xs text-muted-foreground">
-              Answered, waits on the lead
-            </p>
-          ) : (
-            <Answer ask={props.ask} agent={props.lead} />
-          )}
+          {/* one Answer, answered or not: the answer it sent stays in sight under the question */}
+          <Answer ask={props.ask} agent={props.lead} answered={props.answered} />
         </div>
       </details>
     </li>

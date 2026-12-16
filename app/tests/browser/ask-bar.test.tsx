@@ -59,6 +59,9 @@ test("over the composer, one line an ask; it opens to the question and its box; 
     .toBe("Answered, waits on the lead");
   expect(one(line("logo"), "summary").textContent).toBe("logo answered · waits on the lead");
   expect(line("logo").querySelector("textarea")).toBeNull();
+  // the answer under the question, labelled
+  expect(one(line("logo"), "[data-answer-said] dt").textContent).toBe("Answer");
+  expect(one(line("logo"), "[data-answer-said] dd").textContent).toBe("The round one");
   expect(one(line("name"), "summary").textContent).toBe("name waits on you · Answer");
 
   await close();

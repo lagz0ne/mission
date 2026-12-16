@@ -223,6 +223,8 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   // An answer goes on its leg, then to the lead, with the leg it answers.
   await reply(0, "yes, keep it");
   await expect.poll(() => ask(0).textContent).toContain("Sent");
+  // the answer stays in sight under the question and its pick, labelled
+  expect(ask(0).querySelector("[data-answer-said] dd")?.textContent).toBe("yes, keep it");
   expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
   expect(lead.sent).toEqual([
     "lead-1: Answer to ask logo (on the leg as a human: note): yes, keep it",

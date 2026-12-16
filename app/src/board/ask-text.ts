@@ -13,24 +13,32 @@ export type Part = { label: string; text: string; pick: boolean };
 
 export type AskParts = { said: Said[]; parts: Part[] };
 
-/** The labels a part starts with, after the start or the end of a sentence or clause. */
+/**
+ * The labels a part starts with, after the start or the end of a sentence or clause, or at the start of a line (the
+ * human, 12-16: "The current one doesn't have line break between question and pick"; a lead writes "pick:" too).
+ */
 const label =
-  /(?:^|(?<=[.;!?)]\s|,\s))(ASK|Pick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \(my pick\))?:\s+/g;
+  /(?:^|(?<=[.;!?)]\s|,\s|\n))(ASK|[Pp]ick|Reason|Costs?|Cost of no|Until then|Until the answer|Other|Or|Why|[A-F])(?: \(my pick\))?:\s+/g;
 
 /** The option the lead picks: the one "Pick:" names, or the one marked "(my pick)". */
-const picked = /(?<=Pick: )[A-F]\b|[A-F](?= \(my pick\):)/;
+const picked = /(?<=[Pp]ick: )[A-F]\b|[A-F](?= \(my pick\):)/;
 
 /** Reads an ask into what it said and its labelled parts. */
 export const askText = resource({
   label: "board.askText",
   factory: () => ({
     parts: (text: string): AskParts => {
-      const flat = text.replace(/\s+/g, " ").trim();
+      // each line's spaces as one, its line breaks kept: a label at a line's start starts a part
+      const flat = text
+        .split(/\r?\n/)
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter((line) => line !== "")
+        .join("\n");
       // split keeps the label: [head, label, text, label, text, ...]
       const [head = "", ...rest] = flat.split(label);
       const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
         label: rest[i * 2] ?? "",
-        text: (rest[i * 2 + 1] ?? "").replace(/[\s,;]+$/, ""),
+        text: (rest[i * 2 + 1] ?? "").replace(/\s+/g, " ").replace(/[\s,;]+$/, ""),
       }));
 
       // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
@@ -38,7 +46,7 @@ export const askText = resource({
       const asked = marked.find((one) => one.label === "ASK")?.text;
       const sentences = head
         .trim()
-        .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
+        .split(/\n|(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
         .filter((one) => one !== "");
       const any = asked !== undefined || sentences.some((one) => one.includes("?"));
       const named = (picked.exec(flat) ?? [""])[0];
@@ -56,7 +64,7 @@ export const askText = resource({
           .map((one) => ({
             label: one.label,
             text: one.text,
-            pick: one.label === "Pick" || one.label === named,
+            pick: one.label.toLowerCase() === "pick" || one.label === named,
           })),
       };
     },

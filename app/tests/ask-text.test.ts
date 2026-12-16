@@ -53,3 +53,19 @@ test("Pick names its option; ASK parts the context from the question; no label, 
     { text: "T644: the fix e4-live-1740: is live, plan A: done", asked: true },
   ]);
 });
+
+test("a pick after the question, in small letters or on a line of its own, is a part of its own", async () => {
+  // the human, 12-16: "The current one doesn't have line break between question and pick"
+  const small = await parts("rails or an indented tree? pick: rails");
+  expect(small.said).toEqual([{ text: "rails or an indented tree?", asked: true }]);
+  expect(small.parts).toEqual([{ label: "pick", text: "rails", pick: true }]);
+
+  const lines = await parts(
+    "Which logo should the app use\nPick: the round one\nReason: it reads at 16 px",
+  );
+  expect(lines.said).toEqual([{ text: "Which logo should the app use", asked: true }]);
+  expect(lines.parts).toEqual([
+    { label: "Pick", text: "the round one", pick: true },
+    { label: "Reason", text: "it reads at 16 px", pick: false },
+  ]);
+});

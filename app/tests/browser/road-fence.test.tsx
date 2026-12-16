@@ -1,3 +1,6 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
@@ -29,16 +32,26 @@ const road = [
   "  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word",
 ].join("\n");
 
+// in a scope, as in the app: an ask's question under a leg reads through askText (src/board/ask-view.tsx)
 const draw = async (text: string) => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<Markdown>{text}</Markdown>));
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={scope}>
+        <Markdown>{text}</Markdown>
+      </ScopeProvider>,
+    ),
+  );
   return {
     host,
     close: async () => {
       await act(async () => root.unmount());
       host.remove();
+      await scope.close();
     },
   };
 };
@@ -141,7 +154,12 @@ test("a road with legs under a leg draws a branch off the trunk: the parent's ta
   expect(at("[data-fence-leg='tint'] [data-step]")).toBe(
     "tint.1the chats test fails beforebehavior, not run",
   );
-  expect(at("[data-fence-leg='look'] [data-asked]")).toBe("rails or an indented tree? pick: rails");
+  // the question, then the pick a row of its own (the human, 12-16: no line break between question and pick)
+  expect(at("[data-fence-leg='look'] [data-asked] [data-ask-text] p")).toBe(
+    "rails or an indented tree?",
+  );
+  expect(at("[data-fence-leg='look'] [data-asked] dt[data-pick]")).toBe("pick");
+  expect(at("[data-fence-leg='look'] [data-asked] dd")).toBe("rails");
   expect(at("[data-fence-leg='fence'] [data-said]")).toBe("the chat road block draws the rails");
   expect(at("[data-fence-leg='fence'] [data-waits]")).toBe("⊘ waits on brief");
   expect(host.querySelector("[data-trunk]")).not.toBeNull();

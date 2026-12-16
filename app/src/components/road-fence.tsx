@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { Flag } from "lucide-react";
 import { Fragment, isValidElement, type ReactNode } from "react";
 
+import { AskText } from "@/board/ask-view";
 import type { LegState } from "@/board/contract";
 import { LegIcon } from "@/board/road";
 
@@ -279,7 +280,7 @@ function FenceEnds({
 }
 
 /** What is indented under a leg: its open streams, a line each; what it holds (`blocks:`); the rest (an ask's question)
- *  as one text. A branch's rail comes off first. */
+ *  read as an ask. A branch's rail comes off first. */
 function FenceUnder({ lines }: { lines: string[] }) {
   const said = lines.map((one) => one.replace(/^ {2}│/, "").trim());
   const steps = said.filter((one) => one.startsWith("· "));
@@ -290,9 +291,10 @@ function FenceUnder({ lines }: { lines: string[] }) {
   return (
     <>
       {asked ? (
-        <span data-asked className="mt-1 block pl-6 text-sm">
-          {asked}
-        </span>
+        // the question, then its pick and each other part a row of its own (src/board/ask-view.tsx)
+        <div data-asked className="mt-1 pl-6">
+          <AskText text={asked} small />
+        </div>
       ) : null}
       {blocks.map((one) => (
         <span
