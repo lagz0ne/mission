@@ -62,11 +62,11 @@ describe("a start on a host from the list (hostLead)", () => {
     expect(() => go("box")).toThrow("the controller does not run here: mission daemon start");
   });
 
-  test("a broker host by its label: its port in the URL, the MCP tools only (no ssh), the token taken back on revoke", () => {
+  test("a broker host by its label: its port in the URL, the MCP tools only (no ssh), the token taken back on revoke", async () => {
     state({ box: { serverId: "srv_1", remotePort: LEAD_PORT } });
     const plan = go("box");
     expect([plan.name, plan.serverId, plan.repo, plan.mcp.url, plan.install]).toEqual(["box", "srv_1", "/r/p", `http://127.0.0.1:${LEAD_PORT}/mcp`, undefined]);
-    plan.revoke();
+    await plan.revoke();
   });
 
   test("refusals: its link down, no clone, a label that is no name, an ssh host with no fixed port, an unknown host", () => {

@@ -135,13 +135,14 @@ if (bad === "" && process.argv[2] === "daemon") {
   const dargv = process.argv.slice(3), op = dargv[0];
   const ok = op === "start" || op === "status" ? dargv.length === 1 : op === "stop" && (dargv.length === 1 || (dargv.length === 2 && dargv[1] === "--force"));
   // none when PASEO_HOST names another daemon (this program names no self then)
-  const ctl = async (o: "start" | "stop" | "status"): Promise<number> => cfg.selfWhy === "remote" ? 0 : (await import("../server/controller.ts")).controller(o, { ledgerDir: cfg.ledgerDir, self: cfg.self ?? [], unit: w.unit, env }, (s) => process.stdout.write(s), (s) => process.stderr.write(s), undefined, dargv[1] === "--force");
-  const before = ok && op === "stop" ? await ctl("stop") : 0;
+  const controller = ok && cfg.selfWhy !== "remote" ? (await import("../server/controller.ts")).controller : null;
+  const at = { ledgerDir: cfg.ledgerDir, self: cfg.self ?? [], unit: w.unit, env }, force = dargv[1] === "--force";
+  const before = controller && op === "stop" ? await controller("stop", at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
   const live = await createScope({ capsules: [daemonTool] }).ready;
   const code = await live.run(daemonTool.cmd, { input: { argv: dargv, where: w, env } });
   await live.close();
   // status keeps the daemon's code (an init script's); a start whose daemon failed starts no controller
-  const after = ok && (op === "status" || (op === "start" && code === 0)) ? await ctl(op) : 0;
+  const after = controller && (op === "status" || (op === "start" && code === 0)) ? await controller(op, at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
   process.exit(op === "status" ? code : code || before || after);
 }
 
