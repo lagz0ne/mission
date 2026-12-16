@@ -1266,13 +1266,30 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     if (!box) throw new Error("no row in sight");
     const [x, y] = [box.x + box.width * 0.6, box.y + box.height / 2];
 
-    // held, never let go over the menu: a phone's touch is cancelled, a desktop gets the contextmenu event alone
+    // held, never let go over the menu: a phone's touch is cancelled, a desktop gets the contextmenu event alone, on
+    // what is under the pointer there, as a real right click lands (not on the row's li, which a user never hits)
     if (view === "phone") {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
       await page.waitForTimeout(800);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     } else {
-      await row.dispatchEvent("contextmenu", { clientX: x, clientY: y, button: 2, bubbles: true });
+      const hit = await page.evaluate(
+        ({ left, top }) => {
+          const under = document.elementFromPoint(left, top);
+          under?.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: left,
+              clientY: top,
+              button: 2,
+            }),
+          );
+          return under !== null;
+        },
+        { left: x, top: y },
+      );
+      if (!hit) throw new Error("nothing under the pointer on the row");
     }
 
     const menu = page.locator("[role='menu']").filter({ visible: true }).first();
