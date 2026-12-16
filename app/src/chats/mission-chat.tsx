@@ -118,7 +118,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
             className="flex flex-col gap-2.5 px-6 py-3 max-sm:px-4"
           >
             <span className="flex items-center gap-3 text-xs">
-              <span className="flex min-w-0 items-center gap-2 font-mono text-signal">
+              <span className="flex min-w-0 items-center gap-2 font-mono text-signal-text">
                 <LegIcon state="ask" />
                 <span className="truncate">{leg.leg}</span>
               </span>
@@ -359,7 +359,7 @@ function AskLine(props: {
       <details name="ask" className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
           <LegIcon state="ask" className="size-3.5" />
-          <span className="min-w-0 truncate font-mono text-signal">{props.ask.leg}</span>
+          <span className="min-w-0 truncate font-mono text-signal-text">{props.ask.leg}</span>
           {props.answered ? (
             <span className="shrink-0"> answered · waits on the lead</span>
           ) : (

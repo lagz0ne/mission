@@ -218,7 +218,7 @@ function SpaceFacts({ space, line = false }: { space: Workspace; line?: boolean 
       {changed ? (
         <span className="shrink-0 tabular-nums">
           <span className="text-leg-done">+{space.additions}</span>{" "}
-          <span className="text-signal">−{space.deletions}</span>
+          <span className="text-signal-text">−{space.deletions}</span>
         </span>
       ) : null}
       {space.dirty && !changed ? <span className="shrink-0">changes</span> : null}

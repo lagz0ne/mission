@@ -106,7 +106,9 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
           {leg}
         </span>
         <span className="truncate">{text}</span>
-        {more > 0 ? <span className="shrink-0 font-mono text-xs text-signal">+{more}</span> : null}
+        {more > 0 ? (
+          <span className="shrink-0 font-mono text-xs text-signal-text">+{more}</span>
+        ) : null}
       </span>
     </>
   );

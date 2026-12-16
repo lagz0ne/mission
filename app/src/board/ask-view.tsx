@@ -35,7 +35,7 @@ export function AskText({ text, small = false }: { text: string; small?: boolean
             <Fragment key={i}>
               <dt
                 data-pick={one.pick ? "" : undefined}
-                className={cn(labelLook, one.pick ? "text-signal" : "text-muted-foreground")}
+                className={cn(labelLook, one.pick ? "text-signal-text" : "text-muted-foreground")}
               >
                 {one.label}
               </dt>

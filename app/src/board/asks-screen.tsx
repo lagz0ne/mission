@@ -157,7 +157,7 @@ function Ask({
           <span className="text-muted-foreground">{project}/</span>
           <span className="font-medium">{slug}</span>
         </Link>
-        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-signal">
+        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-signal-text">
           <LegIcon state="ask" className="size-4" />
           <span className="truncate">{leg.leg}</span>
         </span>
