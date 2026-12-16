@@ -121,8 +121,16 @@ test.each([
     const watch = new PerformanceObserver((list) => keep(list.getEntries()));
     watch.observe({ type: "layout-shift" });
 
-    // a mission with no lead open: the menu is a column beside its chat on a desktop
-    const { element, close } = await openMission("/m/mission/m2", { missions, leads });
+    // a mission with no lead open: the menu is a column beside its chat on a desktop. The tab keeps its state in its
+    // own store: the files a worker runs one after another share localStorage, and one that leaves the menu kept shut
+    // (keys-typing folds it with Ctrl+B) folds this one away on a desktop, each row 0 px tall (full checks 12-16: held
+    // -1, drawn -1)
+    const own = new Map<string, string>();
+    const store = {
+      getItem: (key: string) => own.get(key) ?? null,
+      setItem: (key: string, value: string) => void own.set(key, value),
+    };
+    const { element, close } = await openMission("/m/mission/m2", { missions, leads, store });
     const rows = () => [
       ...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]"),
     ];
@@ -136,6 +144,7 @@ test.each([
     await frames();
     await frames();
     const menu = element.querySelector("[aria-label='Missions menu']");
+    const fold = menu?.getAttribute("data-fold");
     await expect.poll(() => [still(menu), rows().length], { timeout: 5_000 }).toEqual([0, 40]);
 
     // the last row is far below the view, not drawn: the height a row holds until it draws
@@ -187,7 +196,9 @@ test.each([
       view,
       JSON.stringify({ total, held, drawn, before, after, legs }),
     );
-    expect({ shift: total < 0.001, held, drawn, before, after, alike }).toEqual({
+    expect({ fold, shift: total < 0.001, held, drawn, before, after, alike }).toEqual({
+      // no lead: a column on a desktop, a menu under the chat on a phone
+      fold: "narrow",
       shift: true,
       // two lines of 20 px, 4 between, and the row's padding
       held: 64,

@@ -111,6 +111,12 @@ export async function openMission(
     spacesLate?: number;
     /** The server refuses the tab's read of the workspaces, as one that cannot answer it: a fault. */
     spacesRefused?: boolean;
+    /**
+     * Where the tab keeps its own state (the menu's fold, the theme): none given, the page's localStorage. The test
+     * files a worker runs one after another share that one, and a menu an earlier file left shut folds this one's on a
+     * desktop.
+     */
+    store?: Pick<Storage, "getItem" | "setItem">;
     /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
     fill?: boolean;
     /**
@@ -250,7 +256,7 @@ export async function openMission(
       }),
       board.api({ remote: memory.client }),
       ...paseoTab,
-      shell({ store: localStorage }),
+      shell({ store: given.store ?? localStorage }),
       backend,
     ],
     presets: [preset(backend.daemon, async () => daemon)],
