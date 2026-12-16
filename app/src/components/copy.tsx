@@ -15,9 +15,10 @@ const timers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 const frames = new WeakMap<HTMLButtonElement, number>();
 
 /**
- * A button that copies `text` (read when pressed, from the button): navigator.clipboard where the page may use it,
- * else a hidden field and the copy command (a page on plain http, or a browser that refuses). It says "Copied" a
- * moment, or "Not copied" when neither worked, on the button and to a screen reader (a status beside it, not in its
+ * A button that copies `text` (read when pressed, from the button): navigator.clipboard where the page has it, else
+ * (a page on plain http) a hidden field and the copy command, in the click's own task. When the clipboard refuses, the
+ * copy command is tried too, but after the await: a browser that lets it copy only in the click's own task (Safari)
+ * refuses it as well, so that is no sure fallback. It says "Copied" a moment, or "Not copied" when neither worked, on the button and to a screen reader (a status beside it, not in its
  * name); `data-copied` or `data-failed` is set meanwhile, for its look.
  */
 export function CopyButton({
