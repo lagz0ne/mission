@@ -5,6 +5,8 @@ import { createServer, type Server, Socket } from "node:net";
 import { decodeNetworkTunnelFrame as dec, encodeNetworkTunnelFrame as enc } from "@getpaseo/protocol/network-tunnel";
 
 import { REASONS, tunnel, TunnelError, type Windows, type Wire } from "../server/tunnel-client.ts";
+import { duplexOf } from "../server/pool.ts";
+import { createServer as httpServer } from "node:http";
 
 const codec = { enc, dec };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -249,4 +251,27 @@ describe("tunnel client", () => {
     expect(calls).toBe(1);
     t.close();
   });
+
+  test("a Duplex over a stream carries 1 MiB each way to an HTTP echo", async () => {
+    const svc = httpServer((req, res) => { const parts: Buffer[] = []; req.on("data", (d) => parts.push(d)); req.on("end", () => res.end(Buffer.concat(parts))); });
+    await new Promise<void>((ok) => svc.listen(0, "127.0.0.1", ok));
+    const h = fakeHost(WIN), t = tunnel(h.wire, codec, WIN, { pingMs: 60_000 });
+    const d = duplexOf(await t.open("127.0.0.1", (svc.address() as any).port));
+    const body = Buffer.from(bytes(1024 * 1024, 5));
+    const got: Buffer[] = [];
+    const done = new Promise<Buffer>((ok) => {
+      d.on("data", (c: Buffer) => {
+        got.push(c);
+        const all = Buffer.concat(got), i = all.indexOf("\r\n\r\n");
+        if (i !== -1 && all.length - i - 4 >= body.length) ok(all.subarray(i + 4));
+      });
+    });
+    d.write("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n");
+    d.write(body);
+    const back = await Promise.race([done, sleep(10_000).then(() => Buffer.alloc(0))]);
+    expect(back.length).toBe(body.length);
+    expect(Buffer.compare(back, body)).toBe(0);
+    expect(h.overrun).toEqual([]);
+    d.destroy(); t.close(); svc.close();
+  }, 15_000);
 });

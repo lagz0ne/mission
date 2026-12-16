@@ -34,6 +34,8 @@ export interface Tunnel {
   close(why?: string): void;
   readonly closed: Promise<string>;
   readonly size: number;
+  /** windows and queues, for status lines and for finding a stall */
+  stats(): { connSend: number; connRecv: number; streams: { id: number; state: string; send: number; recv: number; queued: number; early: number; gone: boolean }[] };
 }
 
 /** NetworkTunnelCloseReason of the codec, by number (a type import only: the package loads when a tunnel opens). */
@@ -271,6 +273,7 @@ export function tunnel(wire: Wire, codec: Codec, win: Windows, o: { pingMs?: num
     close: (why = "closed here") => stop(why),
     closed,
     get size() { return streams.size; },
+    stats: () => ({ connSend, connRecv, streams: [...streams.values()].map((s) => ({ id: s.id, state: s.state, send: s.send, recv: s.recv, queued: s.queue.reduce((n, c) => n + c.buf.byteLength, 0), early: s.early.length, gone: s.gone })) }),
   };
 }
 
