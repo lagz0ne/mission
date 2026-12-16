@@ -1,7 +1,8 @@
 # Handoff: embed
 
 Repo: `dev/mission`. Mission page: `docs/missions/embed.md` (agreed by the human 2026-12-14).
-Leads so far: 1 (2026-12-14); generation 2 starts on Mission's daemon (12-15).
+Leads so far: 1 (2026-12-14); generation 2 starts on Mission's daemon (12-15); generation 3 (12-16) is the first on
+Mission's daemon (the move of this lead, mig-embed).
 
 ## Goal
 Mission as its own Paseo client: README says so; research how to embed a Paseo daemon in Mission, reach other
@@ -91,6 +92,18 @@ own; the human picks; then plan the build.
   (seen in Mission's schedule list); throughput's crons and design-from-app's /loop are session-only (their word).
   Left on the live daemon: this lead (moves last) and four closed agents of no mission.
 
+## Done 12-16 (generation 3)
+- mig-embed: this lead runs on Mission's daemon (PASEO_HOME is its home; worktree m-embed under its worktrees folder).
+- b-past: retire after the live daemon stops. A moved mission's ledger names leads that ran on the live daemon, and
+  dirtyOf reads each author's agent record; with the live daemon off, retire ended with exit 1 and no output. Now
+  `pastHome` (server/daemon-port.ts pastHomeOf; cmds/mission.ts) names the other home while it is stopped and its
+  agents folder is there; src/mission/ctx.ts agentFiles reads it, and agentIndex never counts its records as live
+  leads, nor does `mission who @paseo-<id>` (Fable 12-16, two rounds). test/past-home.test.ts. Not covered: bin/run.ts and the plugin (server/core is stamped; that
+  path never read otherHome either); PASEO_HOST set (one daemon named).
+- Next step 1 (start reusing an untagged worktree workspace on the live daemon) is cut: every lead has moved, so the
+  case needs a mission still on the live daemon. If one comes, archive that workspace before its start.
+- The checked live home (12-16 02:27): 999 agent records, no unarchived lead, no bad JSON.
+
 ## In flight
 - The go (ask-move, 12-15 ~05:55 UTC) ran: the server 0.21.0 in Mission's daemon folder, the bin built at 03e57ff
   (backup mission.bak.20261215), `mission daemon start` (parity: ON PAR; plugins and relay loaded), mission-app
@@ -115,13 +128,8 @@ own; the human picks; then plan the build.
 - b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
 
 ## Next steps
-0. After this lead moves: install the bin again with mission/hosts' r-fix (a6ac315, far leads parked on an
-   offline host), with the human's yes: build at origin/main, backup, copy to mission.new, `mv -f`, sha check; then
-   tell mission/hosts (its real-host rerun waits on it). Remove the scratch worktree under the hub's tmp folder
-   (2026-12-15-embed-unit) with `git worktree remove`.
-1. Fix start and retire for the case codex-backend hit: an untagged worktree workspace on m-<slug> is not archived by
-   retire, and start then reuses it "(there already)" on the other daemon. Find it by branch, or refuse a
-   there-already workspace on the daemon that is not home.
+0. ask-install, then tell mission/hosts (its real-host rerun waits on it). ask-scratch: the scratch worktree.
+1. (cut 12-16) Start reusing an untagged worktree workspace on the live daemon: every lead has moved.
 1b. (done 12-15) The move of the live daemon's leads (the human's yes 12-15 on mission/hosts' ask-migrate; legs mig-*). Per lead,
    one at a time, stop at the first surprise. First the read-only preflight (GO/HOLD: running, background tasks, a
    workspace shared with another lead, uncommitted or unshipped work, the handoff where start reads it, heartbeats on the
@@ -129,9 +137,7 @@ own; the human picks; then plan the build.
    for a worktree mission, "retired <m>"); `mission start` (new id on Mission's daemon only, `Setup (...): ok`, gen+1).
    Heartbeats on a lead are completed when it is archived: carry each prompt and cron in the handoff, make it again
    from the new lead. Projects with worktrees (mission, create) start from a new worktree off origin/main or m-<slug>.
-2. After the move, retire of a moved mission reads the old lead's agent record from the live home only while the live
-   daemon runs (dirtyOf; a missing record ends retire with exit 1 and no output). Read the live home's agents folder
-   whenever it exists, before the live daemon goes for good.
+2. (done 12-16, b-past) Retire with the live daemon off reads its agents folder as pastHome.
 3. Leads on Mission's daemon need it up: `mission daemon start` after a reboot (its scope does not survive one).
 4. Tell mission/app: app/src/paseo/own.server.ts prefers PASEO_HOME for the daemon beside its own.
 5. Setup (bin/mission-setup.ts) does not install the server yet: `npm install --prefix <daemonServer>
@@ -144,12 +150,20 @@ own; the human picks; then plan the build.
   server/core (the old plugin core, stamped) still doubles; the compiled bin runs src/mission.
 
 ## Waiting on the human
+- ask-install (12-16): install the bin built at origin/main (mission/hosts' r-fix a6ac315 and b-past), as before:
+  build, backup mission.bak.20261216, copy to mission.new, `mv -f`, sha check; then tell mission/hosts.
+- ask-scratch (12-16): `git worktree remove --force` of the hub tmp folder 2026-12-15-embed-unit/mission (detached at
+  6570e57). Its uncommitted files are an older draft of b-unit/b-half; 215aca3 shipped the reviewed version. The
+  auto-mode check denied the forced remove, so it waits on the human's yes.
 - The bin was installed again 12-15 ~11:05 (f4e6063; backup mission.bak.20261215b) and 15:39 (215aca3; backup
   mission.bak.20261215c).
 - The install of the bin with mission/hosts' r-fix (Next steps 0).
 - ask-pair: the app paired with Mission's daemon; genui in mission/hosts' chat.
 
 ## How
+- Every offload run of this repo (tests, tsc, tinker check) is pinned: `offload --host vibea2 -- …` (work/perf 12-16:
+  a fallover to vibea copies a new worktree base, 22k files, and loads the disks the live apps share).
+- Ship from the worktree: `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 - The mcp smoke: `bun run build`, then `bun scripts/mcp-smoke.ts` (the MCP SDK client from the `paseo` install, or
   MCP_SDK_DIR; about 25s).
 - The daemon smoke: `bun run build`, then `bun scripts/daemon-smoke.ts` (a real daemon in the cache folder, HOME a
