@@ -16,9 +16,10 @@ export const GUARD_REASON = "A lead is made only by the mission tool. To make th
 export const KEYS_TOOL = "mcp__paseo__send_terminal_keys";
 export const KEYS_REASON = "A lead types into a terminal only with mission terms --keys <terminal> <text> [--enter] (the terms tool of the mission server): it checks that the terminal is your mission's or that the human handed it to you in the Mission app. Paseo's send_terminal_keys checks nothing. For the human's password or yes: mission term -- <command>.";
 
-/** Does this shell command type into a terminal with the paseo CLI (paseo [options] terminal send-keys)? */
+/** Does this shell command type into a terminal with the paseo CLI (paseo [options] terminal [options] send-keys)? Only
+ *  the options of paseo that take a value (--host, --home, -o, --format) take the word after them. */
 export function sendsKeys(command: string): boolean {
-  return /paseo(?![\p{L}\p{N}_-])[^\n]*?[^\S\n]terminal[^\S\n]+send-keys(?![\p{L}\p{N}_-])/u.test(command);
+  return /paseo(?![\p{L}\p{N}_-])[^\n]*?[^\S\n]terminal(?:[^\S\n]+(?:(?:--host|--home|-o|--format)[^\S\n]+[^\s]+|-[^\s]*))*[^\S\n]+send-keys(?![\p{L}\p{N}_-])/u.test(command);
 }
 
 /** Does this PreToolUse event type into a terminal through Paseo (its tool, or its CLI in a shell)? Then the hook asks
