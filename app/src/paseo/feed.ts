@@ -259,6 +259,22 @@ export const follow = resource({
         closed = true;
       },
 
+      // Whether two values of the daemon's JSON say the same: a line read again that says the same need not be written.
+      same: (a: unknown, b: unknown): boolean => {
+        if (Object.is(a, b)) return true;
+        if (typeof a !== "object" || a === null) return false;
+        if (typeof b !== "object" || b === null) return false;
+        if (Array.isArray(a) !== Array.isArray(b)) return false;
+
+        const keys = Object.keys(a);
+        return (
+          keys.length === Object.keys(b).length &&
+          keys.every(
+            (key) => Object.hasOwn(b, key) && feed.same(Reflect.get(a, key), Reflect.get(b, key)),
+          )
+        );
+      },
+
       put: (line: Line) => {
         const at = shown.findLastIndex((kept) => kept.id === line.id);
         if (at < 0) shown.push(line);
@@ -393,11 +409,11 @@ export const follow = resource({
             return { ...kept, item, phase: busy ? "streaming" : "complete", time };
           },
 
+          // places the line in the shown lines; the caller writes them
           put: (line: Line) => {
             const at = places.get(line.id) ?? shown.length;
             shown[at] = line;
             note(at, line);
-            lines.set(line);
           },
         };
       },
@@ -421,11 +437,22 @@ export const follow = resource({
 
       replace: (page: TimelinePage) => {
         const wrote = feed.together(() => {
-          for (const gone of shown.splice(0)) lines.delete({ agent, id: gone.id });
+          const was = new Map(shown.splice(0).map((line) => [line.id, line]));
           const index = feed.index();
           for (const entry of page.entries) {
             index.put(index.again(entry.item, entry.timestamp) ?? lineOf(entry));
           }
+
+          // a line that comes back the same keeps its row: no write, so its readers and React keep it; only the lines
+          // the page lost go
+          shown.forEach((line, at) => {
+            const old = was.get(line.id);
+            if (old && feed.same(old, line)) shown[at] = old;
+            else lines.set(line);
+          });
+
+          const now = new Set(shown.map((line) => line.id));
+          for (const id of was.keys()) if (!now.has(id)) lines.delete({ agent, id });
         });
         if (!wrote) return false;
 

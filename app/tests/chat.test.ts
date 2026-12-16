@@ -449,8 +449,46 @@ test("shown again with a cursor the daemon lost, the chat reads the newest again
   tab.show();
   await tab.draw();
   await expect.poll(() => fake.asked.length).toBe(1);
-  await expect.poll(() => chat.line("10")).not.toBe(kept);
+  await expect.poll(() => fake.reads.timeline).toBe(3);
   expect(chat.order()).toBe("10 11");
+  // the newest page brings the same lines: they stay as they were, drawn once
+  expect(chat.line("10")).toBe(kept);
+
+  chat.release();
+  await live.close();
+});
+
+test("read again, a line that comes back the same stays the same row; only a line the page lost goes", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11");
+  const row = (id: string) => live.resolve(lines.of({ agent: "a1", id })).get();
+  const ten = row("10");
+  const eleven = row("11");
+
+  // the daemon lost the chat's cursor: the chat reads the newest page again, the same lines
+  tab.hide();
+  await expect.poll(() => fake.listeners.size).toBe(0);
+  fake.lost.reset = true;
+  tab.show();
+  await tab.draw();
+  await expect.poll(() => fake.reads.timeline).toBe(3);
+  expect(chat.order()).toBe("10 11");
+  expect(row("10")).toBe(ten);
+  expect(row("11")).toBe(eleven);
+
+  // read again with line 10 gone from the page: it goes, line 11 stays the same row
+  fake.head.page = { ...page, entries: page.entries.slice(1) };
+  tab.hide();
+  await expect.poll(() => fake.listeners.size).toBe(0);
+  tab.show();
+  await tab.draw();
+  await expect.poll(() => fake.reads.timeline).toBe(5);
+  await expect.poll(() => chat.order()).toBe("11");
+  expect(row("10")).toBeUndefined();
+  expect(row("11")).toBe(eleven);
 
   chat.release();
   await live.close();
