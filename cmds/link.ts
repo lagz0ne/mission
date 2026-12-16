@@ -45,6 +45,8 @@ export const paseoLink = resource({
           followTerminal: p.followTerminal,
           killTerminal: p.killTerminal,
           listTerminals: p.listTerminals,
+          captureTerminal: p.captureTerminal,
+          typeTerminal: p.typeTerminal,
         };
       },
     };

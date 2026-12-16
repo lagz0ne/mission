@@ -165,6 +165,10 @@ export interface PaseoPort {
   killTerminal?(id: string): Promise<void>;
   /** every live terminal of the daemon (mission terms) */
   listTerminals?(): Promise<PortTerminal[]>;
+  /** the text a terminal shows now, line by line, with no escape codes */
+  captureTerminal?(id: string): Promise<string[]>;
+  /** keys to a terminal, as text */
+  typeTerminal?(id: string, data: string): Promise<void>;
 }
 /** The way to Paseo: opened on the first call that needs it, once for a command. */
 export interface PaseoLink { open(): Promise<PaseoPort> }

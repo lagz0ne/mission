@@ -59,6 +59,12 @@ export const TOOLS: Tool[] = [
       + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
     props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" } },
     required: ["mission", "text"], writes: true },
+  { name: "term", description: "Ask the human to type in a terminal: it opens one in your workspace that runs the command (sudo, a sign-in, a yes), tells the human, waits, and gives the screen and the exit code. You never see the keys the human types (a password stays theirs). 124: the human did not come in time.",
+    props: { command: { type: "array", items: { type: "string" }, description: "the command and its arguments, such as [\"sudo\", \"dnf\", \"install\", \"-y\", \"jq\"]" }, name: { type: "string", description: "a title for the terminal, what the human sees" }, wait: { type: "string", description: "minutes to wait for the human, at most 9 (the call ends at 10); 9 when left out" } },
+    required: ["command"], writes: true },
+  { name: "terms", description: "The terminals your mission may use: the ones it opened with term and the ones the human handed to it (a lead types into a terminal of the human only after the human hands it over). read: what one shows. keys: type into one (enter: and Enter). Use this, not Paseo's terminal tools, for a terminal of the human.",
+    props: { read: { type: "string", description: "a terminal id: print what it shows" }, keys: { type: "string", description: "a terminal id: type text into it" }, text: { type: "string", description: "the text to type, with keys" }, enter: { type: "boolean", description: "press Enter after the text" } },
+    required: [], writes: true },
 ];
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
@@ -111,6 +117,8 @@ const argv = operation({
       case "who": return ["who", ...list(a.paths)];
       case "rules": return ["rules", str(a.mission)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : [])];
+      case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
+      case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];
       default: return [];
     }
   },
@@ -136,6 +144,8 @@ const wrong = operation({
       case "free": return a.all === true && list(a.paths).length > 0 ? "give paths or all, not both" : list(a.paths).some((p) => p.startsWith("--")) ? "a path does not start with --" : "";
       // the command reads this word as its flag
       case "send": return str(a.text) === "--ask" ? "the text cannot be --ask" : "";
+      case "term": return a.wait !== undefined && !(Number(a.wait) > 0 && Number(a.wait) <= 9) ? "wait: minutes, more than 0 and at most 9" : "";
+      case "terms": return str(a.read) !== "" && str(a.keys) !== "" ? "give read or keys, not both" : str(a.keys) !== "" && a.text === undefined ? "keys needs text" : "";
       default: return "";
     }
   },

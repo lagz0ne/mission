@@ -130,6 +130,7 @@ term.options value writes{}
 terms.end value writes{}
 terms.endOwned value writes{}
 terms.file value writes{}
+terms.mayUse value writes{}
 terms.own value writes{}
 terms.ownerGone value writes{}
 terms.read value writes{}

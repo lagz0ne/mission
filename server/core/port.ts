@@ -68,6 +68,10 @@ export interface PaseoPort {
   killTerminal?(id: string): Promise<void>;
   /** every live terminal of the daemon (mission terms) */
   listTerminals?(): Promise<PortTerminal[]>;
+  /** the text a terminal shows now, line by line, with no escape codes */
+  captureTerminal?(id: string): Promise<string[]>;
+  /** keys to a terminal, as text */
+  typeTerminal?(id: string, data: string): Promise<void>;
 }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */

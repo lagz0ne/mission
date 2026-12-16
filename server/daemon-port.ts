@@ -149,6 +149,8 @@ export function portOn(c: any): PaseoPort {
       const r = await c.listTerminals();
       return (r.terminals ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), workspaceId: String(x.workspaceId ?? ""), cwd: String(x.cwd ?? ""), createdAt: String(x.createdAt ?? "") }));
     }),
+    captureTerminal: (id) => as("Failed to capture terminal", async () => (await c.captureTerminal(id, { stripAnsi: true })).lines.map(String)),
+    typeTerminal: (id, data) => as("Failed to send to terminal", async () => { c.sendTerminalInput(id, { type: "input", data }); }),
   };
   return port;
 }

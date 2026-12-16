@@ -110,6 +110,16 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       // the terminals of each daemon (a host that does not answer gives none), each kept to the daemon that has it, so a
       // kill goes there
       listTerminals: async () => (await read(termsAt, (p) => (p.listTerminals ? p.listTerminals() : Promise.resolve([])))).flat(),
+      captureTerminal: async (id) => {
+        const p = termsAt.get(id) ?? home;
+        if (!p.captureTerminal) throw noTerminals();
+        return p.captureTerminal(id);
+      },
+      typeTerminal: async (id, data) => {
+        const p = termsAt.get(id) ?? home;
+        if (!p.typeTerminal) throw noTerminals();
+        return p.typeTerminal(id, data);
+      },
     },
   };
 }

@@ -50,7 +50,7 @@ describe("mission mcp: the messages", () => {
   });
   test("tools/list: the tools the human said yes to (the eight, then rules, free and send), each with a schema", async () => {
     const r: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fake().run, AGENT);
-    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "claim", "free", "who", "rules", "send"]);
+    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "claim", "free", "who", "rules", "send", "term", "terms"]);
     for (const t of r.result.tools) { expect(t.inputSchema.type).toBe("object"); for (const k of t.inputSchema.required) expect(Object.keys(t.inputSchema.properties)).toContain(k); }
   });
   test("each tool is the words of its command", async () => {
@@ -73,6 +73,17 @@ describe("mission mcp: the messages", () => {
     await handle(call("rules", { mission: m }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "hi" }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "why?", ask: true }), f.run, AGENT);
+    await handle(call("term", { command: ["sudo", "true"] }), f.run, AGENT);
+    await handle(call("term", { command: ["sudo", "dnf", "install", "jq"], name: "jq", wait: "5" }), f.run, AGENT);
+    await handle(call("terms", {}), f.run, AGENT);
+    await handle(call("terms", { read: "t1" }), f.run, AGENT);
+    await handle(call("terms", { keys: "t1", text: "y" }), f.run, AGENT);
+    await handle(call("terms", { keys: "t1", text: "ls", enter: true }), f.run, AGENT);
+    expect(f.calls.slice(-6)).toEqual([
+      ["term", "--wait", "9", "--", "sudo", "true"], ["term", "--name", "jq", "--wait", "5", "--", "sudo", "dnf", "install", "jq"],
+      ["terms"], ["terms", "--read", "t1"], ["terms", "--keys", "t1", "y"], ["terms", "--keys", "t1", "ls", "--enter"],
+    ]);
+    f.calls.splice(-6);
     expect(f.calls).toEqual([
       ["road", m, "--all"], ["road", m],
       ["leg", m, "a", "next", "x y", "--after", "b", "--under", "c", "--waits", "d,e"], ["leg", m, "a", "done", "w (abc123)"], ["leg", m, "a", "done", ""], ["leg", m, "a", "next", "", "--under", "", "--waits", ""],
@@ -106,6 +117,10 @@ describe("mission mcp: the messages", () => {
     expect((await say("free", { mission: "p/s", paths: ["a.ts"], all: true })).result.content[0].text).toBe("give paths or all, not both");
     expect((await say("free", { mission: "p/s", paths: ["--all"] })).result.content[0].text).toBe("a path does not start with --");
     expect((await say("send", { mission: "p/t", text: "--ask" })).result.content[0].text).toBe("the text cannot be --ask");
+    expect((await say("term", { command: ["true"], wait: "15" })).result.content[0].text).toBe("wait: minutes, more than 0 and at most 9");
+    expect((await say("term", { command: ["true"], wait: "soon" })).result.content[0].text).toBe("wait: minutes, more than 0 and at most 9");
+    expect((await say("terms", { read: "t1", keys: "t2", text: "x" })).result.content[0].text).toBe("give read or keys, not both");
+    expect((await say("terms", { keys: "t2" })).result.content[0].text).toBe("keys needs text");
     expect(TOOLS.find((t) => t.name === "send")?.description).toContain("without ask the message goes as the human's word");
     expect(f.calls).toEqual([]);
   });
@@ -120,7 +135,7 @@ describe("mission mcp: the messages", () => {
     await handle(call("rules", { mission: "p/s" }), f.run, {});
     expect(f.calls).toEqual([["road", "p/s"], ["who"], ["rules", "p/s"]]);
   });
-  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(11); });
+  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(13); });
 });
 
 describe("mission mcp: the framing", () => {
@@ -218,7 +233,7 @@ describe("mission mcp: the real program over stdio", () => {
     expect(code).toBe(0);
     const out = got.trim().split("\n").map((l) => JSON.parse(l));
     expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(out[1].result.tools.length).toBe(11);
+    expect(out[1].result.tools.length).toBe(13);
     expect(out[2].result).toEqual({ content: [{ type: "text", text: "ledger demo/one: open s1 (check: proxy, fails first: yes)" }], isError: false });
     expect(out[3].result.isError).toBe(false);
     const road = spawnSync(process.execPath, [main, "road", "demo/one"], { env, cwd: proj, encoding: "utf8" });

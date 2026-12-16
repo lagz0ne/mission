@@ -47,7 +47,7 @@ test("the owners: the last own of a terminal holds, an end takes it away, a brok
   writeFileSync(FILE, readFileSync(FILE, "utf8") + '{"kind":"own","id":"t9"\n');
   await live.run(endTerminal, { input: { id: "t2" } });
   const owners = await live.run(readOwners, {});
-  expect([...owners.values()]).toEqual([{ id: "t1", owner: "beta/two", name: "apt", by: "human", t: "2026-12-01T04:00:00Z" }]);
+  expect([...owners.values()]).toEqual([{ id: "t1", owner: "beta/two", name: "apt", by: "human", t: "2026-12-01T04:00:00Z", handedTo: "" }]);
   // the file is the ledger's kind of line, at the root of the ledgers (no project folder reads it)
   expect(readFileSync(FILE, "utf8").split("\n")[0]).toBe('{"t":"2026-12-01T04:00:00Z","by":"human","kind":"own","id":"t1","owner":"alpha/one","name":"apt"}');
   await live.close();
@@ -97,10 +97,15 @@ test("mission term gives its terminal to the caller's mission while it runs, and
 
 /** A made-up daemon with these terminals live; what it was asked to end. */
 function daemon(ids: string[], lists = true) {
-  const killed: string[] = [];
+  const killed: string[] = [], typed: [string, string][] = [];
   const live = (): PortTerminal[] => ids.filter((i) => !killed.includes(i)).map((id) => ({ id, name: `shell ${id}`, workspaceId: "w1", cwd: ROOT, createdAt: "2026-12-01T01:00:00Z" }));
-  const p: PaseoPort = { ...fakePort(STATE, NOW), ...(lists ? { listTerminals: async () => live(), killTerminal: async (id: string) => { killed.push(id); } } : {}) };
-  return { p, killed };
+  const p: PaseoPort = { ...fakePort(STATE, NOW), ...(lists ? {
+    listTerminals: async () => live(),
+    killTerminal: async (id: string) => { killed.push(id); },
+    captureTerminal: async (id: string) => [`$ sudo apt update   `, `[sudo] password for you: ${id}`],
+    typeTerminal: async (id: string, data: string) => { typed.push([id, data]); },
+  } : {}) };
+  return { p, killed, typed };
 }
 async function terms(argv: string[], p: PaseoPort, agentId = "") {
   const { live, app, said } = await scope(p);
@@ -121,6 +126,8 @@ test("terms lists each live terminal with its owner, unmanaged when it has none;
   const d = daemon(["t1", "t2", "t3"]);
   const all = await terms([], d.p);
   expect(all).toEqual({ code: 0, err: "", out: "ID\tOWNER\tAGE\tNAME\nt1\talpha/term-x\t3h\tfor alpha/term-x\nt2\talpha\t3h\tfor alpha\nt3\tunmanaged\t3h\tshell t3\n" });
+  // an agent on no mission may use none
+  expect((await terms([], d.p, "dddddddd-4444-4444-8444-444444444444")).out).toBe("no terminals of your mission\n");
   const mine = await terms([], d.p, LEAD);
   expect(mine.out).toBe("ID\tOWNER\tAGE\tNAME\nt1\talpha/term-x\t3h\tfor alpha/term-x\n");
   expect((await terms([], daemon([]).p)).out).toBe("no terminals\n");
@@ -152,8 +159,11 @@ test("terms refuses: a wrong option, a lead's sweep, a sweep while an agent reco
   fresh();
   agent(LEAD, { project: "alpha", mission: "live", role: "lead" });
   const d = daemon(["t1"]);
-  expect(await terms(["--all"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --all is not an option: mission terms [--sweep]\n" });
-  expect(await terms(["--sweep", "x"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --sweep x is not an option: mission terms [--sweep]\n" });
+  expect(await terms(["--all"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --all is not an option: mission terms [--sweep | --read <terminal> | --keys <terminal> <text> [--enter]]\n" });
+  expect(await terms(["--sweep", "x"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --sweep x is not an option: mission terms [--sweep | --read <terminal> | --keys <terminal> <text> [--enter]]\n" });
+  expect((await terms(["--read"], d.p)).code).toBe(1);
+  expect((await terms(["--keys", "t1"], d.p)).code).toBe(1);
+  expect((await terms(["--keys", "t1", "x", "--now"], d.p)).code).toBe(1);
   expect((await terms(["--sweep"], d.p, LEAD)).err).toBe("mission: terms --sweep is the human's: it ends the terminals of every mission whose lead is gone\n");
   expect((await terms([], daemon([], false).p)).err).toBe("mission: this way to Paseo has no terminals: run the mission bin on the daemon\n");
   const failing: PaseoPort = { ...d.p, listTerminals: async () => { throw new Error("daemon down"); } };
@@ -177,4 +187,34 @@ test("retire's part: endOwned ends the live terminals of one owner and closes th
   expect(await live.run(endOwned, { input: { P: p, owner: "alpha/z" } })).toEqual([]);
   expect(await live.run(endOwned, { input: { P: daemon([], false).p, owner: "alpha/y" } })).toEqual([]);
   await live.close();
+});
+
+test("a lead reads and types only into a terminal its mission owns or the human handed to it", async () => {
+  fresh();
+  agent(LEAD, { project: "alpha", mission: "term-x", role: "lead" });
+  await own([["t1", "alpha/term-x"], ["t2", "alpha"], ["t3", "alpha"]]);
+  const { live } = await scope();
+  // the human hands t2 over (the app writes this line); a new owner keeps the hand-over, an end takes it
+  const { appendFileSync } = await import("node:fs");
+  appendFileSync(FILE, '{"t":"2026-12-01T04:00:00Z","by":"human","kind":"hand","id":"t2","to":"alpha/term-x"}\n{"kind":"hand","id":"t9","to":"alpha/term-x"}\n');
+  expect((await live.run(readOwners, {})).get("t2")?.handedTo).toBe("alpha/term-x");
+  await live.close();
+  const d = daemon(["t1", "t2", "t3"]);
+  expect((await terms([], d.p, LEAD)).out).toBe("ID\tOWNER\tAGE\tNAME\nt1\talpha/term-x\t3h\tfor alpha/term-x\nt2\talpha (handed to alpha/term-x)\t3h\tfor alpha\n");
+  expect(await terms(["--read", "t2"], d.p, LEAD)).toEqual({ code: 0, err: "", out: "$ sudo apt update\n[sudo] password for you: t2\n" });
+  expect(await terms(["--keys", "t1", "y"], d.p, LEAD)).toEqual({ code: 0, err: "", out: "sent to t1\n" });
+  expect(await terms(["--keys", "t2", "ls", "--enter"], d.p, LEAD)).toEqual({ code: 0, err: "", out: "sent to t2\n" });
+  expect(await terms(["--keys", "t3", "ls"], d.p, LEAD)).toEqual({ code: 1, out: "", err: "mission: terminal t3 is not alpha/term-x's: the human hands it over from the Terminals list of the Mission app\n" });
+  expect((await terms(["--read", "t3"], d.p, "dddddddd-4444-4444-8444-444444444444")).err).toBe("mission: terminal t3 is not your mission's: the human hands it over from the Terminals list of the Mission app\n");
+  expect((await terms(["--read", "t8"], d.p, LEAD)).err).toBe("mission: no live terminal t8: mission terms lists them\n");
+  // the human may use any
+  expect((await terms(["--keys", "t3", "q"], d.p)).out).toBe("sent to t3\n");
+  expect(d.typed).toEqual([["t1", "y"], ["t2", "ls\r"], ["t3", "q"]]);
+  // a way to Paseo that lists but cannot read or type
+  const half: PaseoPort = { ...d.p, captureTerminal: undefined, typeTerminal: undefined };
+  expect((await terms(["--read", "t1"], half, LEAD)).err).toBe("mission: this way to Paseo has no terminals: run the mission bin on the daemon\n");
+  expect((await terms(["--keys", "t1", "y"], half, LEAD)).err).toBe("mission: this way to Paseo has no terminals: run the mission bin on the daemon\n");
+  const failing: PaseoPort = { ...d.p, captureTerminal: async () => { throw new Error("gone"); }, typeTerminal: async () => { throw new Error("gone"); } };
+  expect((await terms(["--read", "t1"], failing, LEAD)).err).toBe("Error: gone\n");
+  expect((await terms(["--keys", "t1", "y"], failing, LEAD)).err).toBe("Error: gone\n");
 });
