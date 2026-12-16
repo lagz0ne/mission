@@ -89,6 +89,9 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
+- ask-ssh-host (12-16 12:45): the ssh host (vibea2) is linked by ssh only to vibea's old home; smith cannot reach it.
+  Pick A: proof done for relay hosts, ssh-host proof moves to a later mission. B: the human gives smith a way to
+  vibea2, then the same proof runs there.
 - none open. Decisions: the human 12-16 10:2x said ok to ask-retire-skip A: retire skips a lead with no agent record here
   and prints one stderr line naming it (a change of the bash CLI's output: this is the yes the repo rules ask for).
   The human 12-16 10:37: a reversible step goes ahead unasked; an irreversible one is prepared and put on the road
