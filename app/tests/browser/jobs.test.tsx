@@ -445,7 +445,7 @@ const counted = (fake: { asked: string[] }, clock: { advance: (ms: number) => vo
   return { reads, pass };
 };
 
-test("an agent gone from Paseo is not read again, and its failed read is forgotten", async () => {
+test("an agent gone from Paseo is not read again; its failed read is kept, so it is read once when it comes back", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
   const summary = await line(host);
   await expect.poll(() => summary.textContent).toBe("1 job");
@@ -462,10 +462,37 @@ test("an agent gone from Paseo is not read again, and its failed read is forgott
   await pass(130);
   expect(reads()).toBe(was);
 
-  // it comes back, idle, with no jobs: its old failed read is forgotten, so it is not read
+  // it comes back, idle, with no count of jobs (its daemon was out of reach): its failed read is kept, so it is read
+  // once, and its job shows again
+  fake.now.down = false;
+  fake.tell({ kind: "all", entries: [listedAs("idle")] });
+  await pass(5);
+  expect(reads()).toBe(was + 1);
+  await expect.poll(() => rows(host).length).toBe(1);
+
+  await end();
+});
+
+test("an agent gone from Paseo longer than 10 min: its failed read is forgotten, so it is not read when it comes back", async () => {
+  const { fake, clock, host, end } = await mount([], [], [listedAs("idle")]);
+  const { reads, pass } = counted(fake, clock);
+  await pass(1);
+
+  // a read fails, then the agent leaves Paseo's list for 11 min
+  fake.now.down = true;
+  fake.tell({ kind: "all", entries: [listedAs("running")] });
+  await pass(5);
+  fake.tell({ kind: "all", entries: [] });
+  const was = reads();
+  await pass(660);
+  expect(reads()).toBe(was);
+
+  // it comes back, idle, with no jobs: its old failed read is gone, so it is not read
+  fake.now.down = false;
   fake.tell({ kind: "all", entries: [listedAs("idle")] });
   await pass(70);
   expect(reads()).toBe(was);
+  expect(rows(host)).toHaveLength(0);
 
   await end();
 });

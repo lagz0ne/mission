@@ -37,14 +37,16 @@ export const jobs = data({
 
 /**
  * Each agent's newest read of its jobs, by its number: an answer to an older one lands too late and is dropped; and the
- * agents whose last read failed, so the list reads them again until one is read. Not a cell: a read starts inside a
- * render (the list's first read), where no cell may be written. An agent with no read out and no jobs has no entry.
+ * agents whose last read failed, so the list reads them again until one is read, with the time each left Paseo's list
+ * if it is gone. Not a cell: a read starts inside a render (the list's first read), where no cell may be written. An
+ * agent with no read out and no jobs has no entry.
  */
 const reads = resource({
   label: "paseo.jobs.reads",
   factory: () => {
     const newest = new Map<string, number>();
-    const failing = new Set<string>();
+    // the agent whose last read failed: null while Paseo lists it, else the time it left the list
+    const failing = new Map<string, number | null>();
     // one count for all agents, so a number is never given twice, even after an agent's entry goes
     let count = 0;
     return {
@@ -58,17 +60,33 @@ const reads = resource({
       last: (agent: string, read: number) => newest.get(agent) === read,
       // the newest read ended: failed, the agent is read again; read with no jobs, its entry goes
       end: (agent: string, read: boolean, jobs: number) => {
-        if (!read) return void failing.add(agent);
+        if (!read) return void failing.set(agent, failing.get(agent) ?? null);
 
         failing.delete(agent);
         if (jobs === 0) newest.delete(agent);
       },
-      failed: (agent: string) => failing.has(agent),
-      // the agent left Paseo: its failed read is forgotten, so a read that can never succeed is not tried again
-      forget: (agent: string) => void failing.delete(agent),
+      // Paseo lists the agent: a failed read it had while gone makes it due, so its jobs are read once it is back
+      failed: (agent: string) => {
+        if (!failing.has(agent)) return false;
+
+        failing.set(agent, null);
+        return true;
+      },
+      // the agent is not in Paseo's list (its daemon may be out of reach): its failed read is kept from the time it
+      // left; one gone longer than `kept` is forgotten, so the map does not grow with agents that never come back
+      gone: (agent: string, now: number) => {
+        const since = failing.get(agent);
+        if (since === null) failing.set(agent, now);
+        for (const [each, left] of failing) {
+          if (left !== null && now - left > kept) failing.delete(each);
+        }
+      },
     };
   },
 });
+
+/** A failed read of an agent gone from Paseo's list this long is forgotten: it is not read when it comes back. */
+const kept = 10 * 60_000;
 
 /** The list reads again this often while it shows. */
 const every = 5_000;
@@ -166,21 +184,23 @@ export const stopJob = operation({
 /**
  * Whether the list reads again now: the agent works, Paseo or the list says it has jobs, or its last read failed (the
  * rows went with it; an idle agent Paseo gives no count for would not be read again). An agent gone from Paseo's list
- * is never due: each read of it would fail, so its failed mark goes.
+ * is never due, as each read of it would fail; its failed mark is kept (up to 10 min), so it is read once when it is
+ * back, as when its daemon was out of reach.
  */
 const jobsDue = operation({
   label: "paseo.jobs.due",
   depends: { all: agents, mine: jobs.controller, numbers: reads },
-  run: ({ all, mine, numbers }, { input: { agent } }: Operation.Ctx<{ agent: string }>) => {
+  run: ({ all, mine, numbers }, { input: { agent }, clock }: Operation.Ctx<{ agent: string }>) => {
     const one = all.find((each) => each.id === agent);
     if (!one) {
-      numbers.forget(agent);
+      numbers.gone(agent, clock.currentTimeMillis());
       return false;
     }
 
+    // the failed mark is read first, so an agent back from gone is marked as listed even while it works
     return (
-      one.status === "running" ||
       numbers.failed(agent) ||
+      one.status === "running" ||
       (one.background ?? 0) > 0 ||
       mine.where({ agent }).get().length > 0
     );
