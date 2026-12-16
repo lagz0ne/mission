@@ -10,7 +10,9 @@
 // id; a POST of notifications (or answers) only is a 202. A request with no answer in its time gets a JSON-RPC error.
 // What it does not carry: no stream from the server (GET is a 405) and no session. A notification of the server is
 // dropped; a request of the server to the client (sampling, roots, elicitation) is answered with an error at once, so
-// the server does not wait for an answer that cannot come. A cancel is passed on only when its id names one call.
+// the server does not wait for an answer that cannot come. A cancel of a lead is dropped (the bridge cannot tell the
+// leads apart: all come through home), and so is an answer of a lead (to a request the bridge answered itself). The
+// server's stderr goes to a 0600 file on its host (logFile in BRIDGE), never to home or the terminal.
 import { type ChildProcess, spawn } from "node:child_process";
 
 import { brokerWorkspace } from "./host-broker.ts";
@@ -21,7 +23,9 @@ import { routedClient } from "./tunnel-client.ts";
 export const BRIDGE_OK = "mission-bridge-ok", BRIDGE_FAILED = "mission-bridge-failed";
 
 /** What a bridge runs: the last word of its command line, as JSON (no secret: the config holds none). */
-export interface BridgeSpec { name: string; port: number; command: string; args: string[]; envFile?: string; timeoutMs?: number; backoff?: number[] }
+/** leaseMs: the bridge stops when no byte came on its stdin for this long (the controller in a terminal on a host sends
+ *  one every leaseMs / 4) */
+export interface BridgeSpec { name: string; port: number; command: string; args: string[]; envFile?: string; timeoutMs?: number; backoff?: number[]; leaseMs?: number }
 
 export { BRIDGE_PORT_BASE, BRIDGE_PORTS } from "./mcp-list.ts";
 /** The port of a stdio server's bridge (server/mcp-list.ts bridgePortOf: the config's, else one derived from the name). */
@@ -32,20 +36,25 @@ export function bridgeSpec(s: McpServer): BridgeSpec {
   return { name: s.name, port: bridgePort(s), command: s.reach.command, args: s.reach.args, ...(s.reach.envFile ? { envFile: s.reach.envFile } : {}) };
 }
 
-/** mission-bridge.cjs: argv's last word is the spec (JSON). stdin's end stops it when stdin is not a terminal. */
+/** mission-bridge.cjs: argv's last word is the spec (JSON). stdin's end stops it when stdin is not a terminal; with
+ *  leaseMs, any byte on stdin renews its lease, and it stops when none came for leaseMs (a bridge in a terminal on a host
+ *  outlives a controller that died: the lease ends it). */
 export const BRIDGE = String.raw`"use strict";
 const http = require("node:http");
 const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const cp = require("node:child_process");
 const spec = JSON.parse(process.argv[process.argv.length - 1]);
 const say = (s) => process.stdout.write(s + "\n");
 const TIMEOUT_MS = Number(spec.timeoutMs) || 60000;
+const LEASE_MS = Number(spec.leaseMs) || 0;
 const BACKOFF = Array.isArray(spec.backoff) && spec.backoff.length > 0 ? spec.backoff : [500, 1000, 2000, 5000, 10000];
 // a server that ends this many times in a row, each before it lived LIVED_MS, cannot start: the bridge gives up
-const GIVE_UP = 5, LIVED_MS = 10000, MAX_BODY = 4 << 20;
+const GIVE_UP = 5, LIVED_MS = 10000, MAX_BODY = 4 << 20, MAX_LOG = 1 << 20;
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const LOCAL_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
-let child = null, up = false, stopping = false, fails = 0, nextId = 1;
+let child = null, up = false, stopping = false, fails = 0, nextId = 1, logFd = -1, lastWord = Date.now();
 const pending = new Map();
 function stop(code) {
   if (stopping) return;
@@ -73,6 +82,19 @@ function envOf() {
   }
   return env;
 }
+// the server's stderr may hold its logins (an error that prints its env): it goes to a file of this user only on this
+// host, $XDG_STATE_HOME/mission/mcp/<name>.stderr.log (else ~/.local/state/...), 0600, never to the terminal or home;
+// a file over 1 MiB starts again empty when the bridge starts
+function logFile() {
+  const dir = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "mission", "mcp");
+  const file = path.join(dir, spec.name + ".stderr.log");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let big = false;
+  try { big = fs.statSync(file).size > MAX_LOG; } catch (e) { /* none yet */ }
+  const fd = fs.openSync(file, big ? "w" : "a", 0o600);
+  fs.fchmodSync(fd, 0o600);
+  return fd;
+}
 function write(m) {
   if (!child || !child.stdin.writable) return false;
   child.stdin.write(JSON.stringify(m) + "\n");
@@ -88,6 +110,7 @@ function onLine(l) {
       if (x.id !== undefined && x.id !== null) write({ jsonrpc: "2.0", id: x.id, error: { code: -32601, message: "the Mission bridge carries no request from the server to the client" } });
       continue;
     }
+    // only the bridge's own ids reach the server, so an answer matches the one call that asked it
     const p = pending.get(x.id);
     if (!p) continue;
     pending.delete(x.id);
@@ -98,7 +121,7 @@ function onLine(l) {
 function start() {
   let env;
   try { env = envOf(); } catch (e) { fail(e.message); return; }
-  const c = cp.spawn(spec.command, spec.args || [], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const c = cp.spawn(spec.command, spec.args || [], { env, stdio: ["pipe", "pipe", logFd] });
   const at = Date.now();
   let spawned = false, buf = "";
   child = c;
@@ -127,6 +150,7 @@ function start() {
     setTimeout(start, wait);
   });
 }
+const invalid = (id, why) => ({ jsonrpc: "2.0", id: typeof id === "string" || typeof id === "number" ? id : null, error: { code: -32600, message: why } });
 const server = http.createServer((req, res) => {
   const send = (code, body, head) => {
     res.writeHead(code, Object.assign(body === undefined ? {} : { "content-type": "application/json" }, head || {}));
@@ -148,24 +172,26 @@ const server = http.createServer((req, res) => {
     if (Array.isArray(m) && m.length === 0) { send(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "an empty batch" } }); return; }
     if (!child || !child.stdin.writable) { send(503, { error: "the stdio server " + spec.name + " is starting again" }); return; }
     const waits = [];
+    // what goes to the server: a request under an id of the bridge, or a notification (no id); nothing with a caller's
+    // own id, so no answer of the server can reach another caller
     for (const x of Array.isArray(m) ? m : [m]) {
-      if (x === null || typeof x !== "object" || Array.isArray(x)) { waits.push(Promise.resolve({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } })); continue; }
-      if (typeof x.method === "string" && x.id !== undefined && x.id !== null) {
-        const id = nextId++;
-        waits.push(new Promise((done) => {
-          const timer = setTimeout(() => { pending.delete(id); done({ jsonrpc: "2.0", id: x.id, error: { code: -32001, message: "no answer from the stdio server in " + TIMEOUT_MS + " ms" } }); }, TIMEOUT_MS);
-          pending.set(id, { orig: x.id, done, timer });
-        }));
-        write(Object.assign({}, x, { id }));
+      if (x === null || typeof x !== "object" || Array.isArray(x)) { waits.push(Promise.resolve(invalid(null, "invalid request"))); continue; }
+      // an answer of the client: to a request of the server, which the bridge answered itself; dropped
+      if (x.method === undefined && x.id !== undefined && (x.result !== undefined || x.error !== undefined)) continue;
+      if (typeof x.method !== "string") { waits.push(Promise.resolve(invalid(x.id, "invalid request: no method"))); continue; }
+      if (x.id === undefined) {
+        // a cancel names a caller's id, and the bridge cannot tell callers apart (they all come through home): it is
+        // dropped, so no caller cancels another's call; the call runs on, to its answer or its timeout
+        if (x.method !== "notifications/cancelled") write(x);
         continue;
       }
-      if (x.method === "notifications/cancelled" && x.params && typeof x.params === "object") {
-        const ids = [...pending].filter(([, p]) => p.orig === x.params.requestId).map(([id]) => id);
-        if (ids.length !== 1) continue;
-        write(Object.assign({}, x, { params: Object.assign({}, x.params, { requestId: ids[0] }) }));
-        continue;
-      }
-      write(x);
+      if (typeof x.id !== "string" && typeof x.id !== "number") { waits.push(Promise.resolve(invalid(null, "invalid request: an id is a string or a number"))); continue; }
+      const id = nextId++;
+      waits.push(new Promise((done) => {
+        const timer = setTimeout(() => { pending.delete(id); done({ jsonrpc: "2.0", id: x.id, error: { code: -32001, message: "no answer from the stdio server in " + TIMEOUT_MS + " ms" } }); }, TIMEOUT_MS);
+        pending.set(id, { orig: x.id, done, timer });
+      }));
+      write(Object.assign({}, x, { id }));
     }
     if (waits.length === 0) { send(202); return; }
     Promise.all(waits).then((got) => { if (!res.destroyed) send(200, Array.isArray(m) ? got : got[0]); });
@@ -173,8 +199,16 @@ const server = http.createServer((req, res) => {
 });
 server.on("error", (e) => fail("port " + spec.port + ": " + e.message));
 for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => stop(0));
-if (!process.stdin.isTTY) { process.stdin.on("end", () => stop(0)); process.stdin.on("error", () => stop(0)); process.stdin.resume(); }
-server.listen(spec.port, "127.0.0.1", start);
+if (process.stdin.isTTY) {
+  // in a terminal the controller's lease words come with no echo
+  if (LEASE_MS > 0) { process.stdin.setRawMode(true); process.stdin.on("data", () => { lastWord = Date.now(); }); process.stdin.resume(); }
+} else {
+  process.stdin.on("data", () => { lastWord = Date.now(); });
+  process.stdin.on("end", () => stop(0)); process.stdin.on("error", () => stop(0)); process.stdin.resume();
+}
+if (LEASE_MS > 0) setInterval(() => { if (Date.now() - lastWord > LEASE_MS) { say("mission-bridge-lease no word from the controller in " + LEASE_MS + " ms: the bridge stops"); stop(0); } }, Math.min(1000, LEASE_MS / 4)).unref();
+try { logFd = logFile(); } catch (e) { fail("the server's stderr file: " + e.message); }
+if (!stopping) server.listen(spec.port, "127.0.0.1", start);
 `;
 
 /** sh: node 18 or later, else bun, runs the code given as $1 with the spec as $2 */

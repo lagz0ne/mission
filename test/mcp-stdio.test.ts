@@ -4,7 +4,8 @@
 // the bridge, a request of the server to the client refused. Then the route through lead-mcp's door (mcpRoute with the
 // bridge), and the controller (startLeadMcp) keeping a bridge for each stdio server of the config.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { connect, createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,11 +16,14 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { leadStateFile, leadTokensFile, readLeadState, serveLeadMcp, startLeadMcp, tokenStore } from "../server/lead-mcp.ts";
-import { type Bridge, BRIDGE_PORT_BASE, BRIDGE_PORTS, bridgePort, bridgeSpec, type BridgeSpec, keepBridge, startHomeBridge } from "../server/mcp-bridge.ts";
+import { type Bridge, BRIDGE, BRIDGE_LAUNCH, BRIDGE_PORT_BASE, BRIDGE_PORTS, bridgePort, bridgeSpec, type BridgeSpec, keepBridge, startHomeBridge } from "../server/mcp-bridge.ts";
 import { bridgePortOf, mcpListOf } from "../server/mcp-list.ts";
 import { mcpRoute } from "../server/mcp-route.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mcp-stdio-"));
+// the bridges' stderr files go here (the bridge reads XDG_STATE_HOME on its host)
+process.env.XDG_STATE_HOME = join(dir, "state");
+const said: string[] = [];
 const open: Bridge[] = [];
 afterAll(async () => { for (const b of open) await b.stop(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -30,8 +34,11 @@ const rl = require("node:readline").createInterface({ input: process.stdin });
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
 process.stdout.write("a log line, not JSON\n");
 const waiting = new Map();
+let others = 0, cancels = 0;
 rl.on("line", (l) => {
   const m = JSON.parse(l);
+  if (m.method === "notifications/cancelled") cancels++;
+  if (m.method === undefined && !waiting.has(m.id)) others++;
   if (m.method === undefined) { const w = waiting.get(m.id); if (w !== undefined) { waiting.delete(m.id); out({ jsonrpc: "2.0", id: w, result: { content: [{ type: "text", text: JSON.stringify(m.error || m.result) }] } }); } return; }
   if (m.id === undefined) return;
   const ok = (result) => out({ jsonrpc: "2.0", id: m.id, result });
@@ -44,6 +51,8 @@ rl.on("line", (l) => {
       case "echo": setTimeout(() => text(a.text), a.wait || 0); return;
       case "env": return text(process.env.FAKE_LOGIN);
       case "pid": return text(process.pid);
+      case "others": return text(others + " " + cancels);
+      case "err": process.stderr.write("stderr of the server: secret-in-stderr\n"); return text("said");
       case "slow": return;
       case "crash": process.exit(3);
       case "ask": out({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "hi" } }); out({ jsonrpc: "2.0", id: "s1", method: "roots/list" }); waiting.set("s1", m.id); return;
@@ -55,7 +64,7 @@ rl.on("line", (l) => {
 const ENV = join(dir, "fake.env");
 writeFileSync(ENV, "# the fake's login, on its host only\nexport FAKE_LOGIN=\"from-env-file\"\n\nOTHER=1\n");
 const spec = (o: Partial<BridgeSpec> = {}): BridgeSpec => ({ name: "fake", port: 0, command: "node", args: [FAKE], envFile: ENV, timeoutMs: 600, backoff: [50], ...o });
-const up = async (s: BridgeSpec): Promise<Bridge> => { const b = await startHomeBridge(s); open.push(b); return b; };
+const up = async (s: BridgeSpec): Promise<Bridge> => { const b = await startHomeBridge(s, { say: (l) => said.push(l) }); open.push(b); return b; };
 
 /** a POST to the bridge with node's http (a Host header of our own); the status and the parsed body */
 const post = (port: number, body: unknown, o: { host?: string; method?: string; path?: string } = {}) => new Promise<{ status: number; body: any }>((done, fail) => {
@@ -115,6 +124,29 @@ describe("the bridge", () => {
     expect(r.body.id).toBe(4);
     expect(JSON.parse(textOf(r.body)).code).toBe(-32601);
   });
+  test("a message with no method is refused with its id, a lead's answer is dropped: no caller's id reaches the server", async () => {
+    const r = await post(b.port, [{ jsonrpc: "2.0", id: 1 }, { jsonrpc: "2.0", id: 2, result: {} }, { jsonrpc: "2.0", id: null, method: "tools/list" }, call(3, "others")]);
+    expect(r.body.map((m: any) => [m.id, m.error?.code ?? 0])).toEqual([[1, -32600], [null, -32600], [3, 0]]);
+    expect(textOf(r.body[2])).toBe("0 0");
+    const only = await post(b.port, { jsonrpc: "2.0", id: 9, result: {} });
+    expect(only.status).toBe(202);
+    expect(textOf((await post(b.port, call(4, "others"))).body)).toBe("0 0");
+  });
+  test("a cancel is dropped: one lead cannot cancel another's call of the same id", async () => {
+    const slow = post(b.port, call(7, "echo", { text: "kept", wait: 200 }));
+    await Bun.sleep(50);
+    expect((await post(b.port, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } })).status).toBe(202);
+    expect(textOf((await slow).body)).toBe("kept");
+    expect(textOf((await post(b.port, call(5, "others"))).body)).toBe("0 0");
+  });
+  test("the server's stderr goes to a 0600 file on its host, not to the bridge's output", async () => {
+    expect(textOf((await post(b.port, call(6, "err"))).body)).toBe("said");
+    const log = join(dir, "state", "mission", "mcp", "fake.stderr.log");
+    for (let i = 0; i < 50 && !(existsSync(log) && readFileSync(log, "utf8").includes("secret-in-stderr")); i++) await Bun.sleep(20);
+    expect(readFileSync(log, "utf8")).toContain("secret-in-stderr");
+    expect(statSync(log).mode & 0o777).toBe(0o600);
+    expect(said.join("\n")).not.toContain("secret-in-stderr");
+  });
   test("a server that ends: its call gets an error, and it runs again", async () => {
     const before = textOf((await post(b.port, call(5, "pid"))).body);
     const r = await post(b.port, call(6, "crash"));
@@ -133,6 +165,25 @@ describe("the bridge", () => {
     expect((await post(b.port, "", { method: "GET" })).status).toBe(405);
     expect((await post(b.port, call(1, "pid"), { path: "/other" })).status).toBe(404);
     expect((await post(b.port, "{nope")).status).toBe(400);
+  });
+});
+
+describe("the lease", () => {
+  test("a bridge with leaseMs runs while bytes come on its stdin, and stops when none come", async () => {
+    const p = spawn("sh", ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(spec({ leaseMs: 400 }))], { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", exited = false;
+    p.stdout.on("data", (d) => { out += d; });
+    p.on("exit", () => { exited = true; });
+    try {
+      const ping = setInterval(() => p.stdin.write("."), 100);
+      for (let i = 0; i < 100 && !out.includes("mission-bridge-ok"); i++) await Bun.sleep(20);
+      await Bun.sleep(1000);
+      expect(exited).toBe(false);
+      clearInterval(ping);
+      for (let i = 0; i < 150 && !exited; i++) await Bun.sleep(20);
+      expect(exited).toBe(true);
+      expect(out).toContain("mission-bridge-lease");
+    } finally { if (!exited) p.kill(); }
   });
 });
 
