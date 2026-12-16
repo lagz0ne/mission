@@ -691,12 +691,16 @@ export const dirtyOf = operation({
     if (m.dir === "" || !h.exists(`${m.dir}/.git`) || !d.hasData.run({ input: f })) return [];
     // a lead on another host (paseo-<id7>@<host>) has no agent file here, and its edits are in its own checkout
     const bys = [...new Set(d.readLedger.run({ input: f }).map((l) => (typeof l.by === "string" && l.by.startsWith("paseo-") && !l.by.includes("@") ? l.by.slice(6) : "")).filter((x) => x !== ""))].sort();
-    const ed: string[] = [], root = `${d.cfg.claudeHome}/projects`;
+    const ed: string[] = [], root = `${d.cfg.claudeHome}/projects`, told = new Set<string>();
     for (const id of [...ids, ...bys]) {
       const recs = d.agentRecords.run({ input: { id, exact: false } });
       // a lead with no agent record here (it ran on the home before a move, or its record is gone): its edits cannot be
       // read here, so retire names it and runs on (the bash CLI ended with exit 1 and no word; the human's yes 12-16)
-      if (recs.length === 0) { h.err(`mission: lead ${id.slice(0, 7)} has no agent record here (a lead of another home?): the files it edited are not listed\n`); continue; }
+      if (recs.length === 0) {
+        if (!told.has(id.slice(0, 7))) h.err(`mission: lead ${id.slice(0, 7)} has no agent record here (a lead of another home?): the files it edited are not listed\n`);
+        told.add(id.slice(0, 7));
+        continue;
+      }
       const st = t.get(t.get(recs[0], "persistence"), "sessionId");
       if (st == null || st === false || st === "") continue;
       for (const dn of [...(h.list(root) ?? [])].sort(t.collate)) {

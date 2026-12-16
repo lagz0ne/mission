@@ -24,3 +24,14 @@ test("the launcher finds mission.cjs beside it, called by its path, a link, or a
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a loop of links ends with a line and 127, not forever", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shim-launcher-"));
+  try {
+    symlinkSync(join(dir, "b"), join(dir, "a"));
+    symlinkSync(join(dir, "a"), join(dir, "b"));
+    writeFileSync(join(dir, "run.sh"), LAUNCHER.replace('p="$0"', `p="${join(dir, "a")}"`));
+    const r = spawnSync("sh", [join(dir, "run.sh")], { encoding: "utf8", timeout: 10_000 });
+    expect({ code: r.status, err: r.stderr.includes("a loop of links") }).toEqual({ code: 127, err: true });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
