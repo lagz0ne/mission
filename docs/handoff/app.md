@@ -435,6 +435,15 @@ difference kept: with "own", the app reads PASEO_HOME before the config's paseoH
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
+0. (12-16 06:45, parked for the move to smith; the next lead starts from smith's home with --host vibea, works on vibea.)
+   Only aot-stable is open: the live server is the Bun AOT binary (633f81c, build 0626). Watch it for a day (memory:
+   `systemctl --user show -p MainPID --value mission-app`, then VmRSS in /proc; errors: `journalctl --user -u mission-app`,
+   drop core.span lines); then close the leg done. Trouble: `bash ~/work/tmp/2026-12-11-mission-app/aot-revert.sh`, then
+   `AOT=0` in deploy.sh runs. A stable Bun with --aot: build with it in aot-build.sh in place of the canary download.
+   Ships from the worktree: rebase, full check `offload --host vibea2 --pull app/tinker.graph --pull app/tinker.effects --
+   bash -c 'cd app && bun install --frozen-lockfile && bun scripts/embed-client.ts && bunx tinker check --write'`, commit the
+   graph, `git push origin HEAD:main`, then `bash <work folder>/deploy.sh <run> <sha>` (it refuses only when main changed
+   what the build reads). Schedules or heartbeats held: none.
 1. A page call to Paseo goes through `bridge.api["daemon.call"]` (the server's `calls` list in
    `bridge.server.ts` allows it), so the start contract does not grow. `src/paseo/relay.ts` is the
    stand-in DaemonClient plugins use; the page build swaps `daemon-client.js` for a stub.
@@ -447,6 +456,9 @@ Heartbeats and crons: none; this lead relies on none.
 Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mission.
 
 ## Traps
+- Browser test files share one localStorage (bugee 12-16): a test that reads stored state (menu shut, order) gets what
+  an earlier file left. Give such a test its own store.
+- offload (work/perf 12-16): every run `--host vibea2`, one run per round (tests, tsc, lint chained), at most 2 at once.
 - Paseo 0.21 refuses a terminal tied to an agent ("Agent-backed terminals are no longer supported"): createTerminal
   by workspaceId only. A terminal whose process has exited is gone at once (subscribe says "Terminal not found"), so
   mission term's shell sleeps after its mark until the command kills it.
