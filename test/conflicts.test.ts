@@ -146,6 +146,37 @@ describe("conflicts: who and claim in a worktree name what git would really conf
       expect(w1.stdout).toContain("src/x.txt: src/x.txt conflicts with gamma/two at your lines 20 (git merge-tree, commits only).\n  gamma/two (lead twolead, live): no note or leg names src/x.txt.\n");
     });
 
+    test(`${name}: lookback: the full path only; claim prints it once a conflict, also when two paths cover it; the first 5 conflicts only`, async () => {
+      const six = [1, 2, 3, 4, 5, 6], at20 = (who: string): Record<string, string> => Object.fromEntries(six.map((n) => [`src/f${n}.txt`, lines(40, (i) => (i === 20 ? `${who}20` : `l${i}`))]));
+      const env = await two(run, Object.fromEntries(six.map((n) => [`src/f${n}.txt`, lines(40)])));
+      commit(WT, at20("wtm"));
+      commit(WT2, at20("two"));
+      appendFileSync(join(ROOT, "ledgers", "gamma", "wtm.jsonl"), [
+        { t: "2026-12-16T03:09:00Z", by: "x", kind: "note", leg: "b-x", text: "found: src/f1.txt.bak, lib/src/f1.txt and src/f1.txtx" },
+        { t: "2026-12-16T03:10:00Z", by: "x", kind: "note", leg: "b-x", text: "found: src/f2.txt: line 20." },
+      ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+      const c = await run(env, ["claim", K2, `${WT2}/src`, `${WT2}/src/f2.txt`], WT2);
+      expect(c.code).toBe(0);
+      const out = c.stdout.split("\n"), i = out.indexOf("src: src/f1.txt conflicts with gamma/wtm at your lines 20 (git merge-tree, commits only).");
+      expect(i).toBeGreaterThan(-1);
+      expect(out[i + 1]).toMatch(/^  gamma\/wtm \(lead \S+, live\): no note or leg names src\/f1\.txt\.$/);
+      expect(out.filter((l) => /^  gamma\/wtm \(lead \S+, live\), 12-16 03:10 note on b-x: found: src\/f2\.txt: line 20\.$/.test(l))).toHaveLength(1);
+      expect(out.filter((l) => l.startsWith("  gamma/wtm "))).toHaveLength(5);
+      expect(out.filter((l) => l === "  (lookback for the first 5 conflicts only)")).toHaveLength(1);
+      const j = out.indexOf("src/f2.txt: src/f2.txt conflicts with gamma/wtm at your lines 20 (git merge-tree, commits only).");
+      expect(j).toBeGreaterThan(i);
+      expect(out[j + 1] ?? "").not.toMatch(/^  /);
+    });
+
+    test(`${name}: lookback: a ledger that cannot be read says so, not that it names nothing`, async () => {
+      const env = await two(run, { "src/x.txt": lines(40) });
+      commit(WT, { "src/x.txt": lines(40, (i) => (i === 20 ? "wtm20" : `l${i}`)) });
+      commit(WT2, { "src/x.txt": lines(40, (i) => (i === 20 ? "two20" : `l${i}`)) });
+      appendFileSync(join(ROOT, "ledgers", "gamma", "two.jsonl"), "not json\n");
+      const w = await run(env, ["who", "src/x.txt"], WT);
+      expect(w.stdout).toContain("src/x.txt: src/x.txt conflicts with gamma/two at your lines 20 (git merge-tree, commits only).\n  gamma/two (lead twolead, live): its ledger cannot be read.\n");
+    });
+
     test(`${name}: a stale branch that conflicts with origin/main is not blamed on the pair; it is told to rebase`, async () => {
       const env = await two(run, { "src/x.txt": lines(40) });
       // wtm changed line 7 from the old main; main changed it since; two starts from the new main and changes it again

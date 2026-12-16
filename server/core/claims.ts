@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Config } from "./config.ts";
 import { actor, agentFiles, callerMission, type Ctx, die, globLedgers, lfile, type Mission, quit, scope, split, worktreeOf } from "./ctx.ts";
 import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
-import { type Line, parseLedger } from "./ledger.ts";
+import { type Line, parseLedger, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 
@@ -139,12 +139,12 @@ export function conflictText(c: Conflict, whom: string): string {
   return `conflicts with ${whom}${m.length > 0 ? ` at your lines ${t}` : `: ${c.kind}`} (git merge-tree, commits only).${whom === "origin/main" ? " Rebase." : ""}`;
 }
 /** Lookback (docs/research/lookback.md, the human's yes 12-16): what the record of another mission says of a file:
- *  its notes and legs whose text names the full path, newest first, 3 at most, each text cut to 160 characters. */
+ *  its notes and legs whose text names the full path (not a part of a longer one), newest first, 3 at most, each text cut to 160 characters. */
 export function lookback(lines: readonly Line[], file: string, who: string): string[] {
-  const seen = new Set<string>(), hits: string[] = [];
+  const seen = new Set<string>(), hits: string[] = [], named = new RegExp(`(^|[^\\w./-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-]|\\.\\w)`);
   for (let i = lines.length - 1; i >= 0 && hits.length < 3; i--) {
     const e = lines[i], text = e?.text, kind = e?.kind, leg = e?.leg, t = e?.t;
-    if ((kind !== "note" && kind !== "leg") || typeof text !== "string" || !text.includes(file)) continue;
+    if ((kind !== "note" && kind !== "leg") || typeof text !== "string" || !named.test(text)) continue;
     const key = `${kind}\0${String(leg)}\0${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -248,15 +248,16 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
     // the checkout another mission works in: the same as this one's, and a claim there locks
     const where = (k: string): string => { try { return split(c, k).dir; } catch { return m.dir; } };
     // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
-    const backs = { n: 0, cut: false };
+    const backs = { n: 0, cut: false, seen: new Set<string>() };
     const back = (f: { with: string; c: Conflict }): string[] => {
-      if (f.with === "origin/main") return [];
+      if (f.with === "origin/main" || backs.seen.has(`${f.with}\0${f.c.file}`)) return []; // one lookback a conflict, also when two paths cover it
       if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
-      backs.n++;
+      backs.n++; backs.seen.add(`${f.with}\0${f.c.file}`);
       const at = f.with.indexOf("/");
-      let lines: Line[] = [];
-      try { lines = parseLedger(readFileSync(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`), "utf8")); } catch { /* no ledger: no record */ }
-      return lookback(lines, f.c.file, `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`);
+      const who = `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`;
+      let lines: Line[]; // no ledger: no record; a line that is not JSON: it cannot be read, so it is not "no note"
+      try { lines = readLedger(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`)); } catch { return [`  ${who}: its ledger cannot be read.`]; }
+      return lookback(lines, f.c.file, who);
     };
     for (const arg of args) {
       const x = cpath(c, m.dir, arg); files.push(x);
@@ -357,15 +358,16 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
   // the conflicts of the mission whose worktree this is (docs/research/conflicts.md); none in the main folder
   const memo: { cf: Promise<Conflicts> | null } = { cf: null };
   // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
-  const backs = { n: 0, cut: false };
+  const backs = { n: 0, cut: false, seen: new Set<string>() };
   const back = (f: { with: string; c: Conflict }): string[] => {
-    if (f.with === "origin/main") return [];
+    if (f.with === "origin/main" || backs.seen.has(`${f.with}\0${f.c.file}`)) return []; // one lookback a conflict, also when two paths cover it
     if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
-    backs.n++;
+    backs.n++; backs.seen.add(`${f.with}\0${f.c.file}`);
     const at = f.with.indexOf("/");
-    let lines: Line[] = [];
-    try { lines = parseLedger(readFileSync(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`), "utf8")); } catch { /* no ledger: no record */ }
-    return lookback(lines, f.c.file, `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`);
+    const who = `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`;
+    let lines: Line[]; // no ledger: no record; a line that is not JSON: it cannot be read, so it is not "no note"
+    try { lines = readLedger(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`)); } catch { return [`  ${who}: its ledger cannot be read.`]; }
+    return lookback(lines, f.c.file, who);
   };
   const conflicts = (): Promise<Conflicts> => {
     if (memo.cf) return memo.cf;
