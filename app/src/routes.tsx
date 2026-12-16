@@ -157,13 +157,24 @@ const spaceTerminals = createRoute({
   component: () => <TerminalsScreen {...spaceTerminals.useParams()} />,
 });
 
-// A workspace's files (src/paseo/files-screen.tsx): a folder, and one file whole; the path in the search.
+// A workspace's files (src/paseo/files-screen.tsx): a folder, and one file whole; the path in the search. The router
+// reads "123" in a search as a number (JSON): a path, a host or a space id of digits is its text again.
 const spaceFiles = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/files",
   validateSearch: (search: Record<string, unknown>) => ({
-    path: typeof search.path === "string" ? search.path : "",
-    host: typeof search.host === "string" ? search.host : "",
+    path:
+      typeof search.path === "number"
+        ? String(search.path)
+        : typeof search.path === "string"
+          ? search.path
+          : "",
+    host:
+      typeof search.host === "number"
+        ? String(search.host)
+        : typeof search.host === "string"
+          ? search.host
+          : "",
   }),
   // a workspace on another host: its host is read, for the workspace's folder
   loaderDeps: ({ search }) => ({ host: search.host }),
@@ -186,8 +197,18 @@ const spaceFile = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/file",
   validateSearch: (search: Record<string, unknown>) => ({
-    path: typeof search.path === "string" ? search.path : "",
-    host: typeof search.host === "string" ? search.host : "",
+    path:
+      typeof search.path === "number"
+        ? String(search.path)
+        : typeof search.path === "string"
+          ? search.path
+          : "",
+    host:
+      typeof search.host === "number"
+        ? String(search.host)
+        : typeof search.host === "string"
+          ? search.host
+          : "",
   }),
   loaderDeps: ({ search }) => ({ host: search.host }),
   loader: ({ context, deps }) => {
@@ -209,7 +230,12 @@ const terminal = createRoute({
   getParentRoute: () => root,
   path: "/terminals/$terminal",
   validateSearch: (search: Record<string, unknown>) => ({
-    space: typeof search.space === "string" ? search.space : "",
+    space:
+      typeof search.space === "number"
+        ? String(search.space)
+        : typeof search.space === "string"
+          ? search.space
+          : "",
   }),
   component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
 });

@@ -66,12 +66,34 @@ export const linkText = resource({
         return part;
       }
     },
-    /** A search of these values, the empty ones left out. */
+    /**
+     * A search of these values, the empty ones left out. A value the router would read as JSON ("123", "true") is
+     * quoted, as TanStack Router writes it (its stringifySearch), so it reads back as the same text.
+     */
     search: (values: Readonly<Record<string, string>>) => {
       const search = new URLSearchParams(
-        Object.entries(values).filter(([, value]) => value),
+        Object.entries(values)
+          .filter(([, value]) => value)
+          .map(([key, value]) => {
+            try {
+              JSON.parse(value);
+              return [key, JSON.stringify(value)];
+            } catch {
+              return [key, value];
+            }
+          }),
       ).toString();
       return search ? `?${search}` : "";
+    },
+    /**
+     * A file's path from its agent's folder, cleaned ("./" parts go); null when it climbs out ("..") or is still
+     * absolute ("//etc/passwd" less one "/"). Checked after every decode.
+     */
+    inside: (path: string) => {
+      const parts = path.split(/[/\\]/);
+      if (/^([/\\]|[a-z]:)/i.test(path) || parts.includes("..")) return null;
+
+      return parts.filter((part) => part !== "" && part !== ".").join("/") || null;
     },
     /** Paseo's base64url text, read; null when it is not one (it must write back the same). */
     unb64: (text: string) => {
@@ -114,6 +136,10 @@ export const paseoLinks = resource({
       hosts.get().hosts.some((one) => one.serverId === server) ||
       Object.values(homes.get()).includes(server);
 
+    /** The host an agent lives on, "" for this daemon (an own key only: "constructor" is no agent's). */
+    const hostOf = (agent: string) =>
+      Object.hasOwn(homes.get(), agent) ? (homes.get()[agent] ?? "") : "";
+
     /** A host's page; this daemon's: its agents. */
     const homeOf = (server: string) => (far(server) ? `/hosts/${enc(server)}` : "/agents");
 
@@ -128,7 +154,7 @@ export const paseoLinks = resource({
         : [...subs.get()].find((one) => one.id === id);
       if (!lead) return { kind: "route", to: chatOf(id, server) };
 
-      const to = chatOf(lead.agent, homes.get()[lead.agent] ?? "");
+      const to = chatOf(lead.agent, hostOf(lead.agent));
       return { kind: "subagent", agent: lead.agent, id, to };
     };
 
@@ -157,13 +183,19 @@ export const paseoLinks = resource({
           to: host ? homeOf(host) : `/terminals/${enc(id)}${text.search({ space })}`,
         }),
         file: () => {
-          const path = text.unb64(id)?.replace(/^\.?\//, "");
+          const read = text.unb64(id);
+          const path = read === null ? null : text.inside(read);
+          if (read !== null && path === null) {
+            return { kind: "none", note: "outside this agent's workspace" };
+          }
+
           const to = path ? `/workspaces/${enc(space)}/file${text.search({ path, host })}` : files;
           return { kind: "route", to };
         },
       };
 
-      const tab = id && kind ? tabs[kind] : undefined;
+      // an own key only: "?open=constructor:x" or "__proto__:x" is no tab
+      const tab = id && kind && Object.hasOwn(tabs, kind) ? tabs[kind] : undefined;
       // a draft or a setup tab: Mission has neither; the workspace's files
       return tab ? tab() : { kind: "route", to: files };
     };
@@ -255,16 +287,19 @@ export const paseoLinks = resource({
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
 
       const bare = text.decode(raw).replace(lineMark, "");
-      const inside = bare.startsWith(`${one.cwd}/`) ? bare.slice(one.cwd.length + 1) : "";
-      const path = bare.startsWith("/") ? inside : bare.replace(/^\.\//, "");
+      const under = bare.startsWith(`${one.cwd}/`) ? bare.slice(one.cwd.length + 1) : bare;
+      const path = text.inside(under);
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
-      const search = text.search({ path, host: homes.get()[from] ?? "" });
+      const search = text.search({ path, host: hostOf(from) });
       return { kind: "route", to: `/workspaces/${enc(one.workspaceId)}/file${search}` };
     };
 
     /** A path on Mission's own address: Mission's page, Paseo's route, or a file. */
     const pathPlace = (raw: string, url: URL, from: string): Place => {
+      // "//evil.com/x" as a path is another site's address, never a route of Mission's
+      if (url.pathname.startsWith("//")) return { kind: "web" };
+
       const top = url.pathname.split("/")[1] ?? "";
       if (missionRoots.has(top)) return { kind: "route", to: url.pathname + url.search };
 
@@ -320,10 +355,15 @@ export const LinkFrom = createContext("");
  * page for is no link, and says why beside its words.
  */
 export function ChatLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+  // a link react-markdown dropped (javascript:, "Makefile:12"): its words only, no link to this page
+  if (!href) return <>{children}</>;
+
+  // Mission's own address, as a path; its server's own files (a picture Paseo kept, through /api/attachment) and the web
+  // outside Mission and Paseo open in a new tab, as before
+  const own = href.startsWith(`${location.origin}/`) ? href.slice(location.origin.length) : href;
   const web =
-    /^(https?:|mailto:|tel:|#)/i.test(href) &&
-    !href.startsWith(`${location.origin}/`) &&
-    !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(href);
+    own.startsWith("/api/") ||
+    (/^(https?:|mailto:|tel:|#)/i.test(own) && !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(own));
   return web ? (
     <a href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
       {children}
@@ -373,6 +413,10 @@ function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
         <a
           href={place.to}
           onClick={(event) => {
+            // a new tab or window, as the browser does it: the href is its lead's chat
+            const tab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+            if (event.button || tab) return;
+
             event.preventDefault();
             if (place.agent !== from) router.history.push(place.to);
 

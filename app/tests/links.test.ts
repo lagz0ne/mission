@@ -230,3 +230,62 @@ test("Mission's own pages stay in the tab, and the rest of the web is the browse
   expect(place("#user-content-fn-1")).toEqual({ kind: "web" });
   await close();
 });
+
+test("a file path never climbs out of its agent's folder, after any decode", async () => {
+  const { place, close } = await tab();
+  const outside = { kind: "none", note: "outside this agent's workspace" };
+  expect(place("src/../../etc/passwd")).toEqual(outside);
+
+  expect(place("file:///repo/w1/..%2F..%2Fetc%2Fpasswd")).toEqual(outside);
+
+  expect(place("/repo/w1//etc/passwd")).toEqual(outside);
+
+  expect(place("/repo/w1/src/..")).toEqual(outside);
+
+  expect(place(`/h/srv1/workspace/w1?open=file:${b64("../secret")}`)).toEqual(outside);
+
+  expect(place(`/h/srv1/workspace/w1?open=file:${b64("/etc/passwd")}`)).toEqual(outside);
+
+  // a path that starts "//" is another site's address: the browser's
+  expect(place("//etc/passwd")).toEqual({ kind: "web" });
+
+  await close();
+});
+
+test("a path that is another site's address is never a route", async () => {
+  const { place, close } = await tab();
+  expect(place("/.//evil.com/x")).toEqual({ kind: "web" });
+
+  expect(place("https://mission.test//evil.com/x")).toEqual({ kind: "web" });
+
+  await close();
+});
+
+test("an open= or an agent named as an object's own key maps as any unknown one", async () => {
+  const { place, close } = await tab();
+  const files = { kind: "route", to: "/workspaces/w1/files" };
+  for (const open of ["constructor:x", "toString:x", "__proto__:x", "hasOwnProperty:x"]) {
+    expect(place(`/h/srv1/workspace/w1?open=${open}`)).toEqual(files);
+  }
+
+  expect(place("paseo://h/srv1/agent/constructor")).toEqual({
+    kind: "route",
+    to: "/agents/constructor",
+  });
+
+  expect(place("src/a.ts", "constructor")).toEqual({
+    kind: "none",
+    note: "no workspace to open it in",
+  });
+
+  await close();
+});
+
+test("a path of digits reads back as its text: quoted, as the router writes it", async () => {
+  const { place, close } = await tab();
+  expect(place("src/123")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=src%2F123" });
+
+  expect(place("123")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=%22123%22" });
+
+  await close();
+});

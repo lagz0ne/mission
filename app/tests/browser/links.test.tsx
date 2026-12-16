@@ -11,6 +11,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import { Markdown } from "@/components/markdown";
 import { agents } from "@/paseo/chat";
 import { Row } from "@/paseo/chat-screen";
 import { lines } from "@/paseo/feed";
@@ -213,4 +214,68 @@ test("a sub-agent's link opens its panel over the chat; a place Mission lacks sa
   expect(said?.closest("a")).toBeNull();
 
   await end();
+});
+
+test("a sub-agent's link opened with a modifier key or another button is the browser's: no panel", async () => {
+  const { live, link, end } = await setUp();
+  const helper = link("the helper");
+  const seen: boolean[] = [];
+  // after React's handler: what it did to the click, then the test keeps the frame where it is
+  const after = (event: MouseEvent) => {
+    seen.push(event.defaultPrevented);
+    event.preventDefault();
+  };
+  window.addEventListener("click", after);
+  window.addEventListener("auxclick", after);
+
+  for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+    await act(async () =>
+      helper.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })),
+    );
+  }
+  await act(async () =>
+    helper.dispatchEvent(
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    ),
+  );
+
+  window.removeEventListener("click", after);
+  window.removeEventListener("auxclick", after);
+  expect(seen).toEqual([false, false, false, false]);
+
+  expect(live.controller(subagentPanel).get()).toBeNull();
+
+  await end();
+});
+
+test("a picture Paseo kept links to Mission's server in a new tab; a dropped link is words only", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = createRoot(host);
+  await act(async () =>
+    view.render(
+      <Markdown>
+        {
+          "[shot](file:///tmp/paseo-attachments/a.png), [bad](javascript:alert(1)) and [make](Makefile:12)"
+        }
+      </Markdown>,
+    ),
+  );
+
+  const anchors = [...host.querySelectorAll("a")];
+  expect(anchors.map((one) => one.textContent)).toEqual(["shot"]);
+
+  const shot = anchors[0];
+  expect(shot?.getAttribute("href")).toBe(
+    `/api/attachment?path=${encodeURIComponent("/tmp/paseo-attachments/a.png")}`,
+  );
+
+  expect(shot?.target).toBe("_blank");
+
+  expect(shot?.rel).toBe("noreferrer noopener");
+
+  expect(host.textContent).toBe("shot, bad and make");
+
+  await act(async () => view.unmount());
+  host.remove();
 });
