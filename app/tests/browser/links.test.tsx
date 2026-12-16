@@ -395,3 +395,9 @@ test("a stop before a closing bracket is the sentence's, not the address's", asy
     "(see https://example.com/a.) (https://x.com/a?) and https://example.com/b.). Fine: https://x.com/c_(d).",
   );
 });
+
+test("a link to //host written with a backslash is no link: the browser reads /\\ as //", async () => {
+  const read = await linked("[x](/\\evil.com) and [y](/agents)");
+  expect(read.hrefs).toEqual(["/agents"]);
+  expect(read.words).toBe("[x](/\\evil.com) and y");
+});

@@ -382,8 +382,11 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
 const inline =
   /\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]+)/gi;
 
-/** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
-const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
+/**
+ * The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script, and no
+ * "//host" or "/\host" (a browser reads both as another site).
+ */
+const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?![/\\]))/i;
 
 /** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
 export type Piece = { text: string; href: string };
