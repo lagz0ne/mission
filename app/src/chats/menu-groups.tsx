@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { ChevronRight, Plus } from "lucide-react";
 import { Fragment, useId, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
+import { board } from "@/board";
 import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject } from "@/board/order";
 import { Tip } from "@/components/tip";
@@ -185,6 +186,10 @@ function NewIn({ project }: { project: string }) {
   );
 }
 
+/** A folded head's name for a reader: the project, how many missions, how many wait on you. */
+const foldedName = (project: string, count: number, asks: number) =>
+  `${project}, ${count} ${count === 1 ? "mission" : "missions"}${asks > 0 ? `, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : ""}`;
+
 /**
  * A head's fold: its chevron, its name and, folded, its count of lines, in one button (WAI-ARIA's disclosure). The keys
  * of the head (Alt+Shift+↑/↓) reach it from here; a drag of the head starts on it too.
@@ -194,11 +199,13 @@ function FoldToggle({
   lines,
   shut,
   count,
+  asks,
 }: {
   project: string;
   lines: string;
   shut: boolean;
   count: number;
+  asks: number;
 }) {
   const fold = useRun(foldGroup);
   return (
@@ -207,6 +214,7 @@ function FoldToggle({
       data-group-toggle
       aria-expanded={!shut}
       aria-controls={lines}
+      aria-label={shut ? foldedName(project, count, asks) : undefined}
       className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none active:cursor-grabbing"
       onClick={() => fold.run({ input: { project, folded: !shut } })}
     >
@@ -221,6 +229,12 @@ function FoldToggle({
       {shut ? (
         <span data-group-count className="shrink-0 font-normal text-primary/60 tabular-nums">
           {count}
+        </span>
+      ) : null}
+      {/* folded, how many of its missions wait on you, in the red as text (their lines still show) */}
+      {shut && asks > 0 ? (
+        <span data-group-asks className="shrink-0 text-signal-text tabular-nums">
+          {asks}
         </span>
       ) : null}
     </button>
@@ -246,6 +260,14 @@ function ProjectGroup({
   const kind = "application/x-mission-project";
   const at = projects.indexOf(group.project);
   const shut = useData(folded, (all) => all.includes(group.project));
+  const asks = useData(
+    board.live.missions.where({}),
+    (all) =>
+      all.filter(
+        (one) =>
+          one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
+      ).length,
+  );
   const id = useId();
 
   return (
@@ -293,7 +315,13 @@ function ProjectGroup({
           });
         }}
       >
-        <FoldToggle project={group.project} lines={id} shut={shut} count={group.missions.length} />
+        <FoldToggle
+          project={group.project}
+          lines={id}
+          shut={shut}
+          count={group.missions.length}
+          asks={asks}
+        />
         <NewIn project={group.project} />
       </h3>
       <ProjectLines

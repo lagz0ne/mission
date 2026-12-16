@@ -26,6 +26,18 @@ const mission = (project: string, slug: string): Mission => ({
 });
 
 /** The menu's groups as the tab reads them, each row the mission's slug; and a stand-in for the New mission button. */
+/** A row as the menu's (an li with data-mission and its mission's state); alpha/b is the open one, as the router marks it. */
+function Row({ project, slug }: { project: string; slug: string }) {
+  const state = useData(board.live.missions.of({ project, slug }))?.state;
+  return (
+    <li data-mission={`${project}/${slug}`} data-state={state}>
+      <a href={`/m/${project}/${slug}`} aria-current={slug === "b" ? "page" : undefined}>
+        {slug}
+      </a>
+    </li>
+  );
+}
+
 function Shown() {
   const groups = useData(groupsOf({}));
   const picked = useData(newFor);
@@ -40,21 +52,14 @@ function Shown() {
       <MenuGroups
         groups={groups.active}
         all={groups.all}
-        row={(project, slug) => (
-          <li data-mission={`${project}/${slug}`}>
-            {/* alpha/b is the open mission, as the router marks its link */}
-            <a href={`/m/${project}/${slug}`} aria-current={slug === "b" ? "page" : undefined}>
-              {slug}
-            </a>
-          </li>
-        )}
+        row={(project, slug) => <Row project={project} slug={slug} />}
       />
     </>
   );
 }
 
 /** A server with alpha's two missions and gamma's one, its order in memory, and the menu drawn in a tab. */
-const open = async () => {
+const open = async (more: Mission[] = []) => {
   // the server keeps the order in its live cell, as order.server.ts does without a file
   const set = operation({
     label: "test.menu.order",
@@ -74,7 +79,12 @@ const open = async () => {
     ],
   }).ready;
   const write = server.controller(missions);
-  for (const one of [mission("alpha", "b"), mission("alpha", "a"), mission("gamma", "z")]) {
+  for (const one of [
+    mission("alpha", "b"),
+    mission("alpha", "a"),
+    mission("gamma", "z"),
+    ...more,
+  ]) {
     write.set(one);
   }
 
@@ -291,4 +301,39 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
   await expect.poll(() => shown(second.element, "gamma")).toEqual(["z"]);
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha"]));
   await second.close();
+});
+
+test("a folded group still shows the missions that wait on you, and its head counts them in the red", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
+  const head = (project: string) =>
+    element.querySelector(`[data-group-of='${project}'] [data-group-toggle]`);
+  const shown = (project: string) =>
+    [...element.querySelectorAll<HTMLElement>(`[data-group-of='${project}'] [data-mission]`)]
+      .filter((one) => one.checkVisibility())
+      .map((one) => one.getAttribute("data-mission")?.split("/")[1]);
+  await expect.poll(() => head("alpha"), { timeout: 5000 }).not.toBeNull();
+  await expect
+    .poll(() => element.querySelector("[data-mission='alpha/c']")?.getAttribute("data-state"))
+    .toBe("ask");
+  // open, the head is its name alone
+  expect(head("alpha")?.getAttribute("aria-label")).toBeNull();
+
+  // folded: the open mission (b) and the one that asks (c) stay; the head says how many, and how many ask
+  await act(async () =>
+    head("alpha") instanceof HTMLElement ? head("alpha")?.click() : undefined,
+  );
+  await expect.poll(() => shown("alpha")).toEqual(["b", "c"]);
+  const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
+  expect(asks?.textContent).toBe("1");
+  expect(getComputedStyle(asks ?? document.body).color).toBe(computed("text-signal-text").color);
+  expect(head("alpha")?.getAttribute("aria-label")).toBe("alpha, 3 missions, 1 waits on you");
+
+  // one with none that asks: no red count; one mission, said so
+  await act(async () =>
+    head("gamma") instanceof HTMLElement ? head("gamma")?.click() : undefined,
+  );
+  await expect.poll(() => head("gamma")?.getAttribute("aria-label")).toBe("gamma, 1 mission");
+  expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
+  await close();
 });

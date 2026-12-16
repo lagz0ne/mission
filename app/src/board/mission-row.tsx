@@ -278,6 +278,7 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
   const row = (
     <li
       data-mission={`${project}/${slug}`}
+      data-state={mission.state}
       className={cn(
         // held, the line's own menu opens (row-menu.tsx): not the phone's menu for a link, nor a selection
         "[-webkit-touch-callout:none] select-none",
