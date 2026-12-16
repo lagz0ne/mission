@@ -24,10 +24,12 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
   ledger copied (sha equal). Not started yet: it waits on ask-dup-leads. The gen-1 lead retired on the old home.
 
 ## In flight
-In the ledger: `mission ledger mission/migrate-to-smith --verify`. Three asks wait on the human:
+In the ledger: `mission ledger mission/migrate-to-smith --verify`.
+- Batch 4 (the human's yes 08:28): smith's config.json is now home-stage.json and its bin is the 598d96a build
+  (backups `*.bak.20261216` beside both). The old machine's part is hub request hq-oof (stream switch.hub).
 - ask-work-remote: work's 2 missions still run on the old home (the hub refused a GitHub remote for its repo).
-- ask-dup-leads: bugee and cross-hosts each have a lead on smith (started 08:08) and one on the old machine.
-- ask-switch: smith's plain `mission` is a 12-12 build that reads config.json (no create, easel); batch 4 fixes it.
+- ask-dup-leads: the human's 08:22 word (keep the old machine's lead of each moved mission; done) and 08:29 yes
+  (keep smith's) differ. No lead stopped. terminal starts where the answer says.
 
 ## Next steps
 1. On ask-dup-leads: start mission/terminal where the human picks; the other lead of bugee and cross-hosts stops.
