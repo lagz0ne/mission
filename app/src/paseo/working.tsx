@@ -36,19 +36,16 @@ export function Working({ agent }: { agent: string }) {
         className="absolute right-0 bottom-0 left-0 flex items-center gap-2.5 bg-background px-3 pb-0.5 text-xs text-muted-foreground tabular-nums empty:hidden"
       >
         {/* one line always: the sub-agents' words give way first (subagent-list.tsx) */}
-        {since === null ? null : <Strip agent={agent} since={since} />}
+        {since === null ? null : <Strip since={since} />}
         <SubagentList agent={agent} />
       </div>
     </div>
   );
 }
 
-/** The line's facets while a turn runs: the ring, Working, the turn's time, its jobs. */
-function Strip({ agent, since }: { agent: string; since: string }) {
-  const background = useData(
-    agents,
-    (list) => list.find((one) => one.id === agent)?.background ?? 0,
-  );
+/** The line's facets while a turn runs: the ring, Working, the turn's time. Its jobs are counted once, by the list
+ *  beside it (subagent-list.tsx, p-jobs). */
+function Strip({ since }: { since: string }) {
   const start = Date.parse(since);
   return (
     <div data-working role="status" className="flex items-center gap-2 whitespace-nowrap">
@@ -79,12 +76,6 @@ function Strip({ agent, since }: { agent: string; since: string }) {
           }}
         />
       )}
-      {/* short, so the line holds on a phone */}
-      {background ? (
-        <span>
-          · {background} job{background === 1 ? "" : "s"}
-        </span>
-      ) : null}
     </div>
   );
 }

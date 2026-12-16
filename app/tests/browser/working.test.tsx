@@ -75,7 +75,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
     ),
   );
 
-  // over the box: the dot, Working, the turn's time (by the second), the jobs that still run
+  // over the box: the dot, Working, the turn's time (by the second); the jobs are counted by the list beside it (p-jobs)
   await expect
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
@@ -83,7 +83,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
   expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
   await expect
     .poll(() => strip?.textContent ?? "", { timeout: 3_000 })
-    .toMatch(/^Working1m 1\ds· 2 jobs$/);
+    .toMatch(/^Working1m 1\ds$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
   // beside send: the ring; a tap shows the context in tokens and the provider's own figures
@@ -152,14 +152,14 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
     ),
   );
 
-  // one line: Working, its time, its jobs, then the sub-agents; on a phone it never wraps
+  // one line: Working, its time, then the sub-agents and jobs; on a phone it never wraps
   const line = host.querySelector("[data-work-line]");
   if (!(line instanceof HTMLElement)) throw new Error("no working line");
   const said = () =>
     [...line.querySelectorAll("[data-working], summary")].map((one) => one.textContent).join("");
   await expect
     .poll(said, { timeout: 3_000 })
-    .toMatch(/^Working1m 1\ds· 2 jobs1 sub-agent running$/);
+    .toMatch(/^Working1m 1\ds1 sub-agent running/);
   const list = line.querySelector("[data-subagents]");
   const summary = list?.querySelector("summary");
   if (!(list instanceof HTMLDetailsElement) || !summary) throw new Error("no sub-agents facet");
