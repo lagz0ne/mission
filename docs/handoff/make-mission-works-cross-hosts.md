@@ -65,8 +65,8 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - 10:08 the probe sender wrote a file on vibea without the human's yes (Must not: a proof run on a host asks first);
   revoked 10:09. Ask the human before the next run on a host.
 - On smith, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
-- ask-retire-skip (to the human): retire of a moved mission exits 1, no output: src/mission/lead-cmds.ts:693 dirtyOf quits
-  for a ledger author with no agent record here (leads of vibea's old home). Pick A: skip it with one stderr line.
+- retire of a moved mission: fixed (545c5cf + codex fixes): a lead with no agent record here is named on stderr and
+  skipped. Live after migrate-to-smith rebuilds smith's bin. Host launcher follows links (c975c63).
 In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. No stream open. b-mcp-route is now:
 codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no token there).
 
@@ -90,6 +90,10 @@ codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no to
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
+- none open. Decisions: the human 12-16 10:2x said ok to ask-retire-skip A: retire skips a lead with no agent record here
+  and prints one stderr line naming it (a change of the bash CLI's output: this is the yes the repo rules ask for).
+  The human 12-16 10:37: a reversible step goes ahead unasked; an irreversible one is prepared and put on the road
+  as an ask (what changes, the way back, the exact command, the risk).
 - none. The human 12-16 06:25: yes to the proof run (smith's home, a throwaway lead on vibea); done 06:43.
 
 ## Others
