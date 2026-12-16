@@ -299,8 +299,9 @@ export const newMission = operation({
     waitReady,
     failWords,
     handOver,
+    newFrom: newFrom.controller,
   },
-  run: async ({ making, agents, runNew, stepTo, waitReady, failWords, handOver }, { input, clock }) => {
+  run: async ({ making, agents, runNew, stepTo, waitReady, failWords, handOver, newFrom }, { input, clock }) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
     const { from, ...asking } = input;
     const { project, slug } = asking;
@@ -329,8 +330,11 @@ export const newMission = operation({
 
       made = true;
       await waitReady.run({ input: { project, slug, known } });
-      // from a scratch chat: its lead gets that chat
-      if (from) await handOver.run({ input: { project, slug, from } });
+      // from a scratch chat: its lead gets that chat, and the next New mission is for none
+      if (from) {
+        await handOver.run({ input: { project, slug, from } });
+        newFrom.set("");
+      }
       return { ...told, project, slug };
     } catch (error) {
       const what = error instanceof Error ? error.message : String(error);
