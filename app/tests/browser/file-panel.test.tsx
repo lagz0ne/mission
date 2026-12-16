@@ -227,7 +227,7 @@ test("a file link in a reply opens its text beside the chat, scrolled to its lin
 
   const named = link("long.ts");
   // a new tab, as the browser opens it, still gets the file's whole page
-  expect(named.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts");
+  expect(named.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts&line=150");
   await userEvent.click(named);
 
   await expect

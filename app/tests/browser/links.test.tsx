@@ -203,7 +203,7 @@ test("a file path in a reply opens the file in its agent's workspace", async () 
   const { host, link, end } = await setUp();
 
   const file = link("a.ts");
-  expect(file.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Fa.ts");
+  expect(file.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Fa.ts&line=3");
 
   await act(async () => file.click());
   await expect

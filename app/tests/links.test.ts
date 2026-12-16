@@ -207,7 +207,7 @@ test("Paseo's other places open Mission's own, and one Mission lacks says so", a
 test("a file an agent names opens beside its chat, at its line; one outside it says so", async () => {
   const { place, close } = await tab();
 
-  const to = "/workspaces/w1/file?path=src%2Fa.ts";
+  // p-file-hash: its own page (a new tab, a chat with no panel) is at its line too
   const file = (line: number) => ({
     kind: "file",
     agent: "a1",
@@ -215,7 +215,7 @@ test("a file an agent names opens beside its chat, at its line; one outside it s
     host: "",
     path: "src/a.ts",
     line,
-    to,
+    to: `/workspaces/w1/file?path=src%2Fa.ts${line ? `&line=${line}` : ""}`,
   });
   expect(place("file:///repo/w1/src/a.ts")).toEqual(file(0));
 
@@ -326,10 +326,11 @@ test("p-file-hash: a file: URL or Mission's own address keeps its #L line", asyn
     host: "",
     path: "src/a.ts",
     line,
-    to: "/workspaces/w1/file?path=src%2Fa.ts",
+    to: `/workspaces/w1/file?path=src%2Fa.ts${line ? `&line=${line}` : ""}`,
   });
 
   expect(place("file:///repo/w1/src/a.ts#L12")).toEqual(file(12));
+  expect(place("src/a.ts:12")).toMatchObject({ to: "/workspaces/w1/file?path=src%2Fa.ts&line=12" });
   expect(place("https://mission.test/repo/w1/src/a.ts#L12-L20")).toEqual(file(12));
 
   // a hash that names no line is no part of the file
@@ -348,7 +349,7 @@ test("b-host-file-link: a file link in a host agent's chat opens the host's file
     host: "far",
     path: "src/a.ts",
     line: 3,
-    to: "/workspaces/w4/file?path=src%2Fa.ts&host=far",
+    to: "/workspaces/w4/file?path=src%2Fa.ts&host=far&line=3",
   });
   expect(place("/far/w4/src/a.ts:7", "h1")).toMatchObject({
     host: "far",
@@ -386,7 +387,7 @@ test("b-subagent-cwd: a sub-agent's file link starts from its own folder", async
     host: "",
     path: ".claude/worktrees/s1/src/a.ts",
     line: 5,
-    to: "/workspaces/w1/file?path=.claude%2Fworktrees%2Fs1%2Fsrc%2Fa.ts",
+    to: "/workspaces/w1/file?path=.claude%2Fworktrees%2Fs1%2Fsrc%2Fa.ts&line=5",
   };
 
   expect(place("src/a.ts:5", "a1", folder)).toEqual(inSub);

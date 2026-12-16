@@ -205,15 +205,17 @@ const spaceFiles = createRoute({
 const spaceFile = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/file",
-  // the line to mark, when there is one (a file link's, through Open full); "12" too, as the router reads a quoted
-  // number
+  // the line to mark, when there is one (a file link's, Open full's): a whole number above 0; "12" too, as the router
+  // reads a quoted number
   validateSearch: (
     search: Record<string, unknown>,
-  ): { path: string; host: string; line?: number } => ({
-    ...(typeof search.line === "number" ? { line: search.line } : {}),
-    ...(typeof search.line === "string" && /^\d+$/.test(search.line)
-      ? { line: Number(search.line) }
-      : {}),
+  ): { path: string; host: string; line?: number | undefined } => ({
+    // always set: the router keeps a search value its route leaves out, so a bad one would stay
+    line:
+      (typeof search.line === "number" || typeof search.line === "string") &&
+      /^[1-9]\d*$/.test(String(search.line))
+        ? Number(search.line)
+        : undefined,
     path:
       typeof search.path === "number"
         ? String(search.path)

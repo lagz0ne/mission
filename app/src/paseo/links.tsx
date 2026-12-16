@@ -337,7 +337,9 @@ export const paseoLinks = resource({
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
       const space = one.workspaceId;
-      const to = `/workspaces/${enc(space)}/file${text.search({ path, host })}`;
+      // its own page at its line too (a new tab, a chat with no panel); a plain number, as the router writes one
+      const at = line ? `&line=${line}` : "";
+      const to = `/workspaces/${enc(space)}/file${text.search({ path, host })}${at}`;
       return { kind: "file", agent: from, space, host, path, line, to };
     };
 
