@@ -25,21 +25,26 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
 
 ## In flight
 In the ledger: `mission ledger mission/migrate-to-smith --verify`.
-- Batch 4 (the human's yes 08:28): smith's config.json is now home-stage.json and its bin is the 598d96a build
-  (backups `*.bak.20261216` beside both). The old machine's part is hub request hq-oof (stream switch.hub).
-- ask-work-remote: work's 2 missions still run on the old home (the hub refused a GitHub remote for its repo).
-- ask-dup-leads: the human's 08:22 word (keep the old machine's lead of each moved mission; done) and 08:29 yes
-  (keep smith's) differ. No lead stopped. terminal starts where the answer says.
+- The human's design (12-16 08:33): Mission runs on its own Paseo on smith, behind the new address. It links smith's own
+  Paseo (later moved and shut down), vibea and vibea2. The ledgers on smith are the source of truth. Each lead runs on
+  the machine of its project (config `hosts.<label>.projects`).
+- Batch 4 (yes 08:28): smith's config.json = home-stage.json, bin = 598d96a build (`*.bak.20261216` beside both).
+  Hub request hq-oof (stream switch.hub): old address 301 to the new one, old app and auth units stop.
+- Batch 5 (yes 08:3x): host smith linked (smith's own Paseo), hosts.smith = tinkered, timjobs-ds; controller restarted
+  alone: hosts smith, vibea. vibea2 waits on ask-vibea2 (its relay pairing is off).
+- Duplicate leads: the vibea leads stay (the human 08:22, again 08:3x); the smith twins 4e97d3b, 9cf7a2e archived.
+- terminal moved 08:35 (--host vibea). work waits on cross-hosts (stream move.work): start --host must read the
+  handoff on the host when the home has no clone (src/mission/lead-cmds.ts:434). Asked 08:34.
 
 ## Next steps
-1. On ask-dup-leads: start mission/terminal where the human picks; the other lead of bugee and cross-hosts stops.
-2. Wave 3 (work), on a remote: the same; the old machine's work clone needs origin/main; work runs in its main folder.
-   Its leads hold heartbeats (perf hourly, creative-prod daily): the new leads remake them from their handoffs.
-3. switch: smith's staging config becomes its main config and smith's bin gets the build (a yes first); the old address
-   redirects to the new one; hubq stops the old app and auth units; hub timers that call mission send reach the new home.
+1. When cross-hosts sends its sha: pull and build on smith, install with a backup (yes 08:28 covers the bin), park
+   work/perf and work/creative-prod from the old home, retire them there, copy work/*.jsonl (sha equal), start each
+   from smith with --host vibea. Their heartbeats are remade from their handoffs.
+2. Then the old home's Mission daemon stops (hubq); hub timers that send to work/* point at smith's home.
+3. On ask-vibea2: pair vibea2 to Mission's own Paseo.
 
 ## Waiting on the human
-- ask-create-access, ask-work-remote (on the road). Each batch of changes on smith needs a yes (page, Rules).
+- ask-vibea2 (on the road). Each other batch of changes on smith needs a yes (page, Rules).
 
 ## Traps
 - Run a command on the old home: `MISSION_CONFIG=<smith home-stage.json> bun scripts/far-lead-proof.ts <its serverId>
