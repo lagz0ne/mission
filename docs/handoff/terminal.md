@@ -16,28 +16,23 @@ sudo password or yes, and never sees the keys.
   forgets adopted ones, takes back hand-overs. A lead reads/types only into its own or a handed terminal.
 - MCP tools `term` and `terms` on the mission server. Secret test: a typed password reaches no output and no file.
 - App: Terminals on the Rail (`/terminals`, app/src/terms/*), set owner, hand over, end, new; a mission's chat shows
-  its terminals; the menu tones a lead## Shipped by generation 3 (main d9ad9ad, 12-16 09:36), not live yet
-- sweep-safe ed28e30: `mission terms --sweep` keeps the record of a terminal that is not listed (a host that does not
-  answer lists none: `server/many-port.ts`). Codex's 2nd finding (an unlisted adopted record is still forgotten) was
-  rejected: owner gone is a home fact (liveLeads), and retire (endOwned) forgets the same way.
-- keys-guard 9ec51a6 + 2296210: the `mission-hook guard` matcher `Bash|mcp__paseo__send_terminal_keys` refuses a lead's
-  keys through Paseo's tool or `paseo [opts] terminal [opts] send-keys` (codex fix: only --host/--home/-o/--format take
-  a value). A lead is found by its token file on a far host or its record at home (`isLeadAgent`).
-- Live: ships go through mission/migrate-to-smith (never deploy.sh on the old machine). Asked it 09:37 to take d9ad9ad.
-- Branch `m-terminal-gen2` is merged in spirit (rebased); it can be deleted.
-
-ore/hooks.ts`). Other sessions pass.
+  its terminals; the menu tones a lead## Shipped by generation 3 (12-16)
+- Live on smith since 09:38 (d9ad9ad): sweep-safe ed28e30 (sweep keeps the record of an unlisted terminal), keys-guard
+  9ec51a6 + 2296210 (guard refuses a lead's keys through Paseo's tool or its CLI). The human said yes to ask-hooks and
+  mission/migrate-to-smith ran mission-setup on smith.
+- Sweep timer on smith (the human 11:07 "Yes to all"): user units mission-terms-sweep.{service,timer}, hourly
+  `mission terms --sweep`. First run 11:07: 0 ended, 3 unmanaged. Way back: `systemctl --user disable --now
+  mission-terms-sweep.timer`, remove the two unit files.
+- On main add17e5, not live yet (asked mission/migrate-to-smith 11:30 to ship): bugs it found: 2ca230c (guard: quoted
+  text does not count, paseo only as the command), 59fb68a (setup: Stop hook where no Paseo loads the plugin,
+  --stop-hook / --no-stop-hook; launchers keep the release link through MISSION_SETUP_DIR), f35cefb (terms: a terminal
+  two members list shows once).
+- Branch `m-terminal-gen2` is rebased into main; it can be deleted.
 
 ## Next steps
-1. Wait for mission/migrate-to-smith to say d9ad9ad is live.
-2. ask-sweep-timer: a systemd user timer at home (smith) that runs `mission terms --sweep` hourly, after the switch and
-   only after sweep-safe is live. Prior art: systemd timers; the plugin cannot run it (`terms` is in src/mission, not in
-   server/core's runCli), and the old machine's old home still loads the plugin with a stale config.
-3. ask-keys-install: `mission-setup` writes the new matcher into Claude Code's settings where the leads run (now smith).
-   That is a change to the live settings: Duke's yes first (CLAUDE.md).
-
-## Waiting on the human
-- ask-sweep-timer, ask-keys-install (on the road, under their legs).
+1. When migrate-to-smith says add17e5 is live: check a lead's send with the keys words in quotes passes, and the hook
+   launcher names the release link.
+2. The end leg: run `mission ledger mission/terminal --verify` on the Done when items; then State: done on the page.
 
 ## Traps
 - Leads on a far host have no `mission term` / `mission terms` (lead-shim READS/WRITES, and no term/terms in the mission
