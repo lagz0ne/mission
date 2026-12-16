@@ -238,12 +238,13 @@ const handle = operation({
         if (w !== "") return reply(m.id, said(w, true));
         // the command takes a caller with no agent id for the human: here the caller is always an agent, so a tool that
         // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
-        if (t.writes && !env.PASEO_AGENT_ID) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
+        // a sender's send (server/lead-mcp.ts, MISSION_FAR_SENDER) goes with no agent id: never as a lead
+        if (t.writes && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
         const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both
         // streams and ends with the code, as the command here does (mission/hosts, the shim)
-        const meta = env.MISSION_FAR_MISSION ? { _meta: { mission: { exit: r.code, out: r.out, err: r.err } } } : {};
+        const meta = env.MISSION_FAR_MISSION || env.MISSION_FAR_SENDER ? { _meta: { mission: { exit: r.code, out: r.out, err: r.err } } } : {};
         return reply(m.id, { ...said(text === "" ? `exit ${r.code}` : text, r.code !== 0), ...meta });
       }
       case undefined:
@@ -380,13 +381,13 @@ const serve = operation({
 });
 
 /** A lead on another host as its token names it (server/lead-tokens.ts Lead). */
-export interface FarCaller { mission: string; agentId: string; serverId: string; name?: string }
+export interface FarCaller { mission: string; agentId: string; serverId: string; name?: string; kind?: "sender"; to?: string[] }
 /** A mission as a lead names it: <project>/<slug>, no path in it (as server/lead-tokens.ts MISSION). */
 const MISSION_KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 /** The lines of the mission note that the tool itself writes and reads back (src/mission/ctx.ts worktreeOf, worktreeMade,
  *  checkoutOf): a lead on another host may not write them, or it would choose the folder where this machine runs git. */
 const TOOL_LINES = /^\s*(worktree( made| gone)?:|checkout:|run:|host:)/i;
-export type Refusal = { kind: "ok" } | { kind: "badMission"; text: string } | { kind: "notOwn"; text: string } | { kind: "toolLine"; text: string };
+export type Refusal = { kind: "ok" } | { kind: "badMission"; text: string } | { kind: "notOwn"; text: string } | { kind: "toolLine"; text: string } | { kind: "notSender"; text: string };
 
 /** Whether a lead on another host may make this call (server/lead-mcp.ts asks before each one): the trust boundary of the
  *  lead MCP (docs/research/hosts.md, Trust). A call that is not a tool call, or names no tool, is the handler's to answer. */
@@ -395,8 +396,16 @@ const refusal = operation({
   depends: { words },
   run: (d, { input }: Operation.Ctx<{ lead: FarCaller; m: Msg }>): Refusal => {
     const { lead, m } = input;
-    if (m.method !== "tools/call") return { kind: "ok" };
     const raw = m.params?.arguments, a = d.words.isRecord(raw) ? raw : {};
+    // a sender (a plain process on a host, not a lead): the list and send, only to the missions of its token
+    if (lead.kind === "sender") {
+      const at = `a sender on host ${lead.name ?? lead.serverId}`;
+      if (m.method !== "tools/call") return m.method === "initialize" || m.method === "ping" || m.method === "tools/list" ? { kind: "ok" } : { kind: "notSender", text: `mission: ${at} only sends (send), not ${String(m.method)}` };
+      if (m.params?.name !== "send") return { kind: "notSender", text: `mission: ${at} only sends (send), not ${String(m.params?.name)}` };
+      if (typeof a.mission !== "string" || !(lead.to ?? []).includes(a.mission)) return { kind: "notSender", text: `mission: ${at} sends only to ${(lead.to ?? []).join(", ")}, not ${String(a.mission)}` };
+      return { kind: "ok" };
+    }
+    if (m.method !== "tools/call") return { kind: "ok" };
     const t = TOOLS.find((x) => x.name === m.params?.name);
     if (!t) return { kind: "ok" };
     if ("mission" in a && (typeof a.mission !== "string" || !MISSION_KEY.test(a.mission))) return { kind: "badMission", text: "mission: a mission is <project>/<slug>, letters, digits, . _ -" };

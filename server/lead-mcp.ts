@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 
 import { createScope } from "@tinkered/core";
 
-import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { mcpTool, type Msg, toolList, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
@@ -238,6 +238,16 @@ export function remoteCaller(ledgerDir: string, env: Record<string, string | und
   return l ? { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8) } : undefined;
 }
 
+/** A sender's call (a plain process on a host, server/lead-tokens.ts kind "sender") as it runs: its text says who sent
+ *  it, and it goes with no agent id (never as a lead); MISSION_FAR_SENDER lets mission mcp run that send. */
+export function asSender(lead: Lead, m: Msg): { m: Msg; env: Record<string, string> } {
+  const name = lead.agentId.replace(/^sender-/, ""), host = lead.name ?? lead.serverId.slice(0, 8);
+  const a = m.params?.arguments;
+  const args = a !== null && typeof a === "object" && !Array.isArray(a) && typeof (a as Record<string, unknown>).text === "string"
+    ? { ...a, text: `From ${name} on host ${host}: ${(a as Record<string, unknown>).text as string}` } : a;
+  return { m: { ...m, params: { ...m.params, arguments: args } }, env: { PASEO_AGENT_ID: "", MISSION_FAR_MISSION: "", MISSION_FAR_HOST: "", MISSION_FAR_SENDER: name } };
+}
+
 /** Serves until close. */
 export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   // the runner runs this program again with the lead's words: it must be the mission program, not a host of this module
@@ -277,6 +287,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     }
     const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
+    // a sender sees only send; its send runs as asSender says
+    if (lead.kind === "sender" && x.method === "tools/list") return { jsonrpc: "2.0", id: x.id, result: { tools: toolList.filter((y) => y.name === "send") } };
+    const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId } };
     const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
     if (running.has(key)) return { jsonrpc: "2.0", id: x.id, error: { code: -32600, message: `id ${JSON.stringify(x.id)} is pending already` } };
     running.set(key, stop);
@@ -286,7 +299,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (stop.signal.aborted) return Promise.resolve(null);
         // a write that waited behind another while a retire took the token back: not made, nor a send as nobody
         if (!still()) return Promise.resolve({ jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: "mission: this lead's token is taken back (the lead is retired): not run" }], isError: true } });
-        return scope.run(mcpTool.handle, { input: { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId }, signal: stop.signal } });
+        return scope.run(mcpTool.handle, { input: { m: run.m, env: run.env, signal: stop.signal } });
       };
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
@@ -319,6 +332,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
       // an MCP server of the config: the token's mission must be granted, at each call (docs/research/controller.md part 6)
       if (served !== null) {
+        if (lead.kind === "sender") { send(res, 403, { error: "a sender token only sends" }); return; }
         const grant = () => grantOf(o.mcp?.() ?? { servers: [], errors: [] }, served, lead.mission);
         const g = grant();
         if (!g.ok) { send(res, g.code, { error: g.why }); return; }
