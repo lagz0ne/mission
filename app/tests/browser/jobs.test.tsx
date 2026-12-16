@@ -1,10 +1,12 @@
 import { exits } from "@tinkered/cli/test";
-import { makeTestClock } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
 import { jobs, loadJobs, stopJob } from "@/paseo/jobs";
 import { SubagentList } from "@/paseo/subagent-list";
 
@@ -25,14 +27,19 @@ const item = (id: string, more: object = {}) => ({
   ...more,
 });
 
-/** A daemon whose agent a1 has these jobs and the sub-agents given; `asked` keeps each call; a stop of "bad" fails. */
-function daemon(items: object[], subagents: object[] = []) {
+/**
+ * A daemon whose agent a1 has these jobs and the sub-agents given; `asked` keeps each call; a stop of "bad" fails.
+ * `now.down`: a1's list fails, as when Paseo is down; `now.held`: a1's list is read at once, its answer sent when it
+ * settles, as over a slow link.
+ */
+function daemon(items: object[], subagents: object[] = [], listed: object[] = []) {
   const asked: string[] = [];
+  const now: { down: boolean; held: Promise<void> | null } = { down: false, held: null };
   const answers: Record<string, (args: readonly unknown[]) => unknown> = {
     listProviderSubagents: (args) => ({ parentAgentId: args[0], subagents, error: null }),
     // a2 answers in a shape Mission does not read; a3 is out of reach
     listAgentBackgroundWork: (args) => {
-      if (args[0] === "a3") throw new Error("Paseo is down");
+      if (args[0] === "a3" || (args[0] === "a1" && now.down)) throw new Error("Paseo is down");
       return args[0] === "a1" ? items : { items: "no" };
     },
     stopAgentBackgroundWork: ([, one]) => {
@@ -47,27 +54,66 @@ function daemon(items: object[], subagents: object[] = []) {
       return null;
     },
   };
-  const fake = fakeLink([], false, {
+  const fake = fakeLink(JSON.parse(JSON.stringify(listed)), false, {
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
       const answer = answers[method];
       if (!answer) throw new Error(`no ${method} here`);
-      return JSON.parse(JSON.stringify(answer(args) ?? null));
+
+      const value: unknown = JSON.parse(JSON.stringify(answer(args) ?? null));
+      const held = method === "listAgentBackgroundWork" && args[0] === "a1" ? now.held : null;
+      if (held) await held;
+      return value;
     },
     observe: (_method, _args, listener) => {
       setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
       return () => undefined;
     },
   });
-  return { link: fake.link, asked, items };
+  return { link: fake.link, asked, items, now };
 }
 
-async function mount(items: object[], subagents: object[] = []) {
-  const fake = daemon(items, subagents);
+/** A daemon with no plugins. */
+const plugins: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** Agent a1 as the daemon lists it, at work (its jobs are read every 5 s while it works). */
+const working = JSON.parse(
+  JSON.stringify({
+    agent: {
+      id: "a1",
+      title: "a1",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      createdAt: "2026-12-16T10:00:00Z",
+      updatedAt: "2026-12-16T10:00:00Z",
+      requiresAttention: false,
+      labels: {},
+      pendingPermissions: [],
+    },
+    project: { projectName: "mission" },
+  }),
+);
+
+async function mount(items: object[], subagents: object[] = [], listed: object[] = []) {
+  const fake = daemon(items, subagents, listed);
+  const backend = paseo({ store: localStorage, go: () => undefined });
   const clock = makeTestClock({ now: Date.parse("2026-12-16T10:05:00Z") });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
-    capsules: [],
+    // the agents a1 is listed among (whether it works) come through the app's own Paseo side
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => plugins)],
     clock,
   });
 
@@ -231,6 +277,86 @@ test("the jobs read again every 5 s while the list shows; a stop that fails says
   const read = await live.run(loadJobs, { input: { agent: "a1" } });
   expect(read).toEqual({ kind: "read", count: 0 });
   expect(live.resolve(jobs.where({ agent: "a1" })).get()).toHaveLength(0);
+
+  await end();
+});
+
+test("a list that fails shows no job as current; the reads come slower while they fail, at 5 s again once one is read", async () => {
+  const { fake, clock, host, end } = await mount([item("j1")], [], [working]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+
+  const reads = () => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length;
+  // the clock a second at a time; the second of each read
+  const times: number[] = [];
+  const pass = async (seconds: number) => {
+    for (let at = 0; at < seconds; at++) {
+      const was = reads();
+      await act(async () => clock.advance(1_000));
+      await new Promise((done) => setTimeout(done, 30));
+      if (reads() > was) times.push(clock.currentTimeMillis() / 1_000);
+    }
+  };
+
+  // while the agent works: a read each 5 s
+  await pass(10);
+  expect(times.slice(-2).map((one, at, all) => one - (all[at - 1] ?? one))).toEqual([0, 5]);
+
+  // Paseo goes down: the next read fails, and the job it listed is not shown as if it ran now
+  fake.now.down = true;
+  times.length = 0;
+  await pass(5);
+  expect(times).toHaveLength(1);
+  await expect.poll(() => rows(host).length).toBe(0);
+
+  // while it fails, each wait is twice the last: 10 s, then 20 s
+  await pass(30);
+  expect(times.map((one) => one - (times[0] ?? 0))).toEqual([0, 10, 30]);
+
+  // Paseo is back: the read after the last wait shows the job, and the next comes 5 s on
+  fake.now.down = false;
+  times.length = 0;
+  await pass(60);
+  expect(times.map((one) => one - (times[0] ?? 0)).slice(0, 3)).toEqual([0, 5, 10]);
+  await expect.poll(() => rows(host).length).toBe(1);
+
+  await end();
+});
+
+test("a slow read that lands after a newer one (Stop's) is dropped: the stopped job does not come back", async () => {
+  const { fake, live, host, end } = await mount([
+    item("j1", { canStop: true, stopToken: "t1" }),
+    item("j2"),
+  ]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("2 jobs");
+
+  // a read goes out and its answer (j1 and j2) is slow to come
+  const gate: { open: () => void } = { open: () => undefined };
+  fake.now.held = new Promise<void>((done) => {
+    gate.open = done;
+  });
+  const slow = live.run(loadJobs, { input: { agent: "a1" } });
+  await expect
+    .poll(() => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length)
+    .toBe(2);
+  fake.now.held = null;
+
+  // Stop: Paseo stops j1, and the list reads again: j2 alone
+  const out = await live.run(stopJob, { input: { agent: "a1", id: "j1" } });
+  expect(out).toEqual({ kind: "stopped" });
+  await expect.poll(() => rows(host).map((one) => one.dataset.job)).toEqual(["j2"]);
+
+  // the slow answer lands last: it is older than Stop's read, so it is dropped
+  gate.open();
+  expect(await slow).toEqual({ kind: "stale" });
+  expect(
+    live
+      .resolve(jobs.where({ agent: "a1" }))
+      .get()
+      .map((one) => one.id),
+  ).toEqual(["j2"]);
+  expect(rows(host).map((one) => one.dataset.job)).toEqual(["j2"]);
 
   await end();
 });

@@ -35,8 +35,32 @@ export const jobs = data({
   key: (one: Job) => ({ agent: one.agent, id: one.id }),
 });
 
+/**
+ * Each agent's newest read of its jobs, by its number: an answer to an older one lands too late and is dropped. Not a
+ * cell: a read starts inside a render (the list's first read), where no cell may be written.
+ */
+const reads = resource({
+  label: "paseo.jobs.reads",
+  factory: () => {
+    const newest = new Map<string, number>();
+    return {
+      // a read starts: its number, the agent's newest
+      start: (agent: string) => {
+        const read = (newest.get(agent) ?? 0) + 1;
+        newest.set(agent, read);
+        return read;
+      },
+      // whether no read of the agent started after this one
+      last: (agent: string, read: number) => newest.get(agent) === read,
+    };
+  },
+});
+
 /** The list reads again this often while it shows. */
 const every = 5_000;
+
+/** A read that fails waits twice as long as the last before the next one, up to this. */
+const most = 60_000;
 
 /** A list the daemon has not answered in this long is given up, so the next one can go. */
 const deadline = 15_000;
@@ -55,29 +79,53 @@ const jobOf = operation({
   }),
 });
 
-/** Reads an agent's jobs whole: one the daemon no longer lists leaves; a list that fails keeps what the list has. */
-export const loadJobs = operation({
-  label: "paseo.jobs.load",
-  input: z.object({ agent: z.string() }),
-  depends: { call: bridge.api["daemon.call"], entry: jobOf, all: jobs.controller },
-  run: async ({ call, entry, all }, { input: { agent } }) => {
-    const answer = await call.run({ input: { method: "listAgentBackgroundWork", args: [agent] } });
-    if (answer.kind === "failed") return answer;
+/** A list as the daemon gives it, read: its jobs, or why it cannot be read. */
+const listOf = operation({
+  label: "paseo.jobs.list.read",
+  run: (_, { input }: Operation.Ctx<unknown>) => {
+    const read = z.array(described).safeParse(input);
+    return read.success
+      ? ({ kind: "listed", items: read.data } as const)
+      : ({ kind: "failed", error: "Paseo listed jobs in a shape Mission does not read" } as const);
+  },
+});
 
-    const read = z.array(described).safeParse(answer.value);
-    if (!read.success) {
-      return {
-        kind: "failed",
-        error: "Paseo listed jobs in a shape Mission does not read",
-      } as const;
-    }
-
-    const kept = new Set(read.data.map((one) => one.id));
+/** An agent's jobs are these, whole: one not among them leaves. */
+const putJobs = operation({
+  label: "paseo.jobs.put",
+  depends: { entry: jobOf, all: jobs.controller },
+  run: (
+    { entry, all },
+    {
+      input: { agent, items },
+    }: Operation.Ctx<{ agent: string; items: z.infer<typeof described>[] }>,
+  ) => {
+    const kept = new Set(items.map((one) => one.id));
     for (const one of [...all.where({ agent }).get()]) {
       if (!kept.has(one.id)) all.delete({ agent, id: one.id });
     }
-    for (const item of read.data) all.set(entry.run({ input: { agent, item } }));
-    return { kind: "read", count: read.data.length } as const;
+    for (const item of items) all.set(entry.run({ input: { agent, item } }));
+    return items.length;
+  },
+});
+
+/**
+ * Reads an agent's jobs whole: one the daemon no longer lists leaves. A list that fails shows none, so no row says a job
+ * runs that may have ended. An answer that lands after a newer read's (a poll that was slow, then Stop's read) is
+ * stale: it changes nothing, so a stopped job does not come back.
+ */
+export const loadJobs = operation({
+  label: "paseo.jobs.load",
+  input: z.object({ agent: z.string() }),
+  depends: { call: bridge.api["daemon.call"], list: listOf, put: putJobs, numbers: reads },
+  run: async ({ call, list, put, numbers }, { input: { agent } }) => {
+    const mine = numbers.start(agent);
+    const answer = await call.run({ input: { method: "listAgentBackgroundWork", args: [agent] } });
+    if (!numbers.last(agent, mine)) return { kind: "stale" } as const;
+
+    const read = answer.kind === "failed" ? answer : list.run({ input: answer.value });
+    const count = put.run({ input: { agent, items: read.kind === "failed" ? [] : read.items } });
+    return read.kind === "failed" ? read : ({ kind: "read", count } as const);
   },
 });
 
@@ -124,7 +172,8 @@ const agentId = tag<string>({ label: "paseo.jobs.agent" });
 
 /**
  * Reads an agent's jobs while something shows them: at once, then every 5 s while the agent works or has jobs, and
- * not while the tab hides. An idle agent with none is not asked again.
+ * not while the tab hides. An idle agent with none is not asked again. A read that fails or is not answered waits twice
+ * as long before the next (10 s, 20 s, up to 60 s); one that is read goes back to 5 s.
  */
 export const pollJobs = resource({
   label: "paseo.jobs.poll",
@@ -136,16 +185,20 @@ export const pollJobs = resource({
 
     const signal = left.signal;
     // a read at once, then one each 5 s while it is due; a read the daemon does not answer is given up at the deadline
+    let wait = every;
     const loop = async () => {
       for (let first = true; !signal.aborted; first = false) {
         const hidden = typeof document !== "undefined" && document.hidden;
         if (first || (!hidden && due.run({ input: { agent } }))) {
-          await Promise.race([
-            load.settle({ input: { agent } }),
-            nap.run({ input: deadline, signal }),
+          const read = await Promise.race([
+            load
+              .settle({ input: { agent } })
+              .then((out) => out.status === "success" && out.value.kind !== "failed"),
+            nap.run({ input: deadline, signal }).then(() => false),
           ]);
+          wait = read ? every : Math.min(wait * 2, most);
         }
-        await nap.run({ input: every, signal });
+        await nap.run({ input: wait, signal });
       }
     };
     void loop().catch(() => undefined);
