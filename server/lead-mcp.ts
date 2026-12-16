@@ -140,7 +140,13 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     const c = await daemonClient(loadConfig(process.env, configFile), process.env, 10_000);
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
-  const s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n") });
+  let s: Awaited<ReturnType<typeof startLeadMcp>>;
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n") }); }
+  catch (e) {
+    // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
+    if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
+    throw e;
+  }
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });

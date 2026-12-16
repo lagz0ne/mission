@@ -130,10 +130,19 @@ if (bad === "" && process.argv[2] === "daemon") {
     unit: env.MISSION_DAEMON_UNIT ?? (typeof raw.daemonUnit === "string" ? raw.daemonUnit : process.platform === "linux" ? "mission-daemon" : ""),
   };
   // a scope of its own, before the app's: the daemon needs no app
+  // the controller beside the daemon (server/controller.ts): stopped before it (its links use the daemon), started
+  // after it, shown with it
+  const dargv = process.argv.slice(3), op = dargv[0];
+  const ok = op === "start" || op === "status" ? dargv.length === 1 : op === "stop" && (dargv.length === 1 || (dargv.length === 2 && dargv[1] === "--force"));
+  // none when PASEO_HOST names another daemon (this program names no self then)
+  const ctl = async (o: "start" | "stop" | "status"): Promise<number> => cfg.selfWhy === "remote" ? 0 : (await import("../server/controller.ts")).controller(o, { ledgerDir: cfg.ledgerDir, self: cfg.self ?? [], unit: w.unit, env }, (s) => process.stdout.write(s), (s) => process.stderr.write(s), undefined, dargv[1] === "--force");
+  const before = ok && op === "stop" ? await ctl("stop") : 0;
   const live = await createScope({ capsules: [daemonTool] }).ready;
-  const code = await live.run(daemonTool.cmd, { input: { argv: process.argv.slice(3), where: w, env } });
+  const code = await live.run(daemonTool.cmd, { input: { argv: dargv, where: w, env } });
   await live.close();
-  process.exit(code);
+  // status keeps the daemon's code (an init script's); a start whose daemon failed starts no controller
+  const after = ok && (op === "status" || (op === "start" && code === 0)) ? await ctl(op) : 0;
+  process.exit(op === "status" ? code : code || before || after);
 }
 
 // mission mcp: the mission tools as an MCP server on stdio (cmds/mcp.ts); each tool runs this program once

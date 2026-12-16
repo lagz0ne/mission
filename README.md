@@ -139,7 +139,9 @@ your edits to it stay; when that file goes, the next start puts Mission's own ba
    mission daemon status   # exit 0 running, 3 not running, 150 starting, 4 error
    mission doctor
    ```
-   `mission daemon stop` stops it (`--force` when it does not stop by itself). The app's server reads `daemon`
+   `mission daemon stop` stops it (`--force` when it does not stop by itself). Start also starts the controller
+   (`mission lead-mcp`: the tools for leads on other hosts and the links to those hosts) in the daemon's slice; stop
+   ends it first, and status shows it on a line of its own. The app's server reads `daemon`
    and `daemonHome` too (`app/README.md`); restart it after you change them.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
