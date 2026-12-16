@@ -373,6 +373,42 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
   );
 }
 
+/**
+ * What a person writes as a link in plain text: a markdown link (`[words](href)`), or a bare address (http, https,
+ * paseo). A bare address ends before the stop or the bracket after it, as GitHub's autolinks do.
+ */
+const inline = /\[([^\]\n]+)\]\(([^)\s]+)\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/gi;
+
+/** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
+const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
+
+/**
+ * A person's own text in a chat (the human, 12-16: "user post content sometime goes with link, render it as well"):
+ * its links as a reply's (ChatLink), the rest as written, not as markdown. A markdown link to anywhere else (a script)
+ * stays its text.
+ */
+export function LinkedText({ text }: { text: string }) {
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const match of text.matchAll(inline)) {
+    const [whole, words, href = match[3] ?? ""] = match;
+    parts.push(text.slice(from, match.index));
+    parts.push(
+      safe.test(href) ? (
+        <ChatLink key={match.index} href={href}>
+          {words ?? href}
+        </ChatLink>
+      ) : (
+        whole
+      ),
+    );
+    from = match.index + whole.length;
+  }
+
+  parts.push(text.slice(from));
+  return <>{parts}</>;
+}
+
 /** A link Paseo makes or opens, to its place in Mission. */
 function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
   const from = use(LinkFrom);

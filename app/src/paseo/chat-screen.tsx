@@ -29,7 +29,7 @@ import { Composer } from "./composer";
 import type { Agent } from "./contract";
 import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
 import { find, finds, marks, step, toggleFind } from "./find";
-import { LinkFrom } from "./links";
+import { LinkedText, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { approve } from "./plugins";
@@ -654,7 +654,10 @@ function History({ text }: { text: string }) {
 /** A fork's history at the start of a message, and what follows it. */
 const forked = /^<chat-history-summary>\n([^]*)\n<\/chat-history-summary>\n*([^]*)$/;
 
-/** A message from the human; beside it on hover, rewind to before it. A fork's first message folds its history. */
+/**
+ * A message from the human, as written, its links live (links.tsx); beside it on hover, rewind to before it. A fork's
+ * first message folds its history.
+ */
 function You({ line }: { line: Line }) {
   const item = line.item;
   if (item.type !== "user_message") return null;
@@ -671,9 +674,9 @@ function You({ line }: { line: Line }) {
         ) : null}
         <div
           data-said
-          className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap sm:text-base"
+          className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap sm:text-base [&_a]:underline [&_a]:underline-offset-2"
         >
-          {said}
+          <LinkedText text={said} />
         </div>
       </div>
     </div>

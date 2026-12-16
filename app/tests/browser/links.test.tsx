@@ -32,6 +32,12 @@ const reply = [
   "and [the schedules](paseo://schedules).",
 ].join(" ");
 
+// the human, 12-16: "user post content sometime goes with link, render it as well"
+const said = [
+  "The issue: https://example.com/issues/12, and [my terminal](paseo://h/srv1/workspace/w1?open=terminal:t1).",
+  "Not [this](javascript:alert(1)) nor **bold**.",
+].join("\n");
+
 async function setUp() {
   const fake = fakeLink([], false, {
     call: async () => JSON.parse(JSON.stringify({ subagentId: "s1", rows: [], error: null })),
@@ -74,6 +80,19 @@ async function setUp() {
       }),
     ),
   );
+  // the human's own message, with a bare address and a markdown link in it
+  live.controller(lines).set(
+    JSON.parse(
+      JSON.stringify({
+        agent: "a1",
+        id: "2",
+        at: 2,
+        phase: "complete",
+        time: "t2",
+        item: { type: "user_message", text: said },
+      }),
+    ),
+  );
   live.controller(subagents).set({
     agent: "a1",
     id: "s1",
@@ -97,6 +116,7 @@ async function setUp() {
     component: () => (
       <>
         <Row agent={chat.useParams().agent} id="1" />
+        <Row agent={chat.useParams().agent} id="2" />
         <SubagentPanel agent={chat.useParams().agent} />
       </>
     ),
@@ -278,4 +298,34 @@ test("a picture Paseo kept links to Mission's server in a new tab; a dropped lin
 
   await act(async () => view.unmount());
   host.remove();
+});
+
+test("the human's own message links its addresses and markdown links as a reply does, and stays plain text", async () => {
+  const { host, router, link, end } = await setUp();
+
+  const message = host.querySelector("[data-at='2'] [data-said]");
+  const web = link("https://example.com/issues/12");
+  expect(web.getAttribute("href")).toBe("https://example.com/issues/12");
+  expect(web.target).toBe("_blank");
+  // the comma after the address is the sentence's, not the link's
+  expect(message?.textContent).toContain("https://example.com/issues/12, and my terminal.");
+
+  // a link Paseo would open goes to Mission's page, in the tab
+  const terminal = link("my terminal");
+  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1");
+  await act(async () => terminal.click());
+  await expect.poll(() => router.state.location.pathname).toBe("/terminals/t1");
+
+  await end();
+});
+
+test("a link in the human's message to a script is no link, and the rest is not markdown", async () => {
+  const { host, end } = await setUp();
+
+  const message = host.querySelector("[data-at='2'] [data-said]");
+  expect(message?.querySelector("a[href^='javascript']")).toBeNull();
+  expect(message?.textContent).toContain("Not [this](javascript:alert(1)) nor **bold**.");
+  expect(message?.querySelector("strong")).toBeNull();
+
+  await end();
 });
