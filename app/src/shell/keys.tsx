@@ -196,11 +196,18 @@ const tipWatch = resource({
   label: "shell.tipWatch",
   depends: {},
   factory: (_, { closing }) => {
-    const at: { timer: number; on: Element | null; shown: boolean; gone: number } = {
+    const at: {
+      timer: number;
+      on: Element | null;
+      shown: boolean;
+      gone: number;
+      closing: AbortSignal;
+    } = {
       timer: 0,
       on: null,
       shown: false,
       gone: 0,
+      closing,
     };
     // a tip still to come when the scope closes comes no more: its setTip would run on a closed scope
     closing.addEventListener("abort", () => window.clearTimeout(at.timer), { once: true });
@@ -233,6 +240,9 @@ function TipWatch() {
             at.on = target;
             const wait = Date.now() - at.gone < 400 ? 0 : 500;
             at.timer = window.setTimeout(() => {
+              // a timer that got past the clear as the scope closed shows nothing
+              if (at.closing.aborted) return;
+
               at.shown = true;
               show.run({
                 input: {
