@@ -39,14 +39,38 @@ export interface HookSpec { event: string; matcher?: string; command: string; ti
 const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "session-start", Stop: "stop" };
 /**
  * The lead hooks that Claude Code must run, since Paseo has no hook for them: the guard and the ledger after a
- * compaction. The road nudge is not here: the plugin sends it, for the leads of each provider. (mission-hook stop is
- * the same nudge inside the turn; set up by hand, it and the plugin would both speak.)
+ * compaction. The road nudge (mission-hook stop) goes in only with stop: where Paseo loads the mission plugin, the
+ * plugin sends it for the leads of each provider, and both would speak; where no Paseo loads it, the hook is the only
+ * nudge (mission/migrate-to-smith 12-16: setup took it out on a machine with no plugin).
  */
-export const wantedHooks = (hookBin: string): HookSpec[] => [
+export const wantedHooks = (hookBin: string, stop = false): HookSpec[] => [
   // Bash, and Paseo's tool that types into a terminal (server/core/guard.ts KEYS_TOOL)
   { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
+  ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop`, timeout: 30 }] : []),
 ];
+
+/** Does the Paseo of this home load the mission plugin: an installed plugin folder (plugins/<id>/<some id>/checkout)
+ *  that holds the mission bin, or this checkout is one. */
+export function missionPluginIn(paseoHome: string, checkout: string): boolean {
+  if (/\/plugins\/[^/]+\/[^/]+\/checkout\/?$/.test(checkout)) return true;
+  const root = join(paseoHome, "plugins");
+  let ids: string[];
+  try { ids = readdirSync(root); } catch { return false; }
+  for (const id of ids) {
+    let subs: string[];
+    try { subs = readdirSync(join(root, id)); } catch { continue; }
+    if (subs.some((s) => existsSync(join(root, id, s, "checkout", "bin", "mission-hook.ts")))) return true;
+  }
+  return false;
+}
+
+/** The checkout the launchers name: the folder as the caller gave it (a link such as a release link stays a link, so the
+ *  launcher follows it when it moves), when it is the same folder as the one this code runs from; else that one. */
+export function checkoutFor(running: string, given: string | undefined): string {
+  if (given === undefined || given === "") return running;
+  try { return realpathSync(given) === realpathSync(running) ? given : running; } catch { return running; }
+}
 /** The hooks of the bash tools that the new ones stand in for. */
 const BASH_HOOKS = ["lead-budget.mjs", "lead-ledger.sh", "mission-guard.sh"];
 
@@ -109,6 +133,8 @@ export interface SetupOptions {
   /** take the bash tools out of the way: their hooks out of the settings, a "mission" that is not a launcher moved aside */
   replaceBash?: boolean;
   remove?: boolean; dryRun?: boolean;
+  /** put the Stop hook (the road nudge) in too: for a machine whose Paseo does not load the mission plugin */
+  stop?: boolean;
   now?: Date;
   /** the skill folders the mission pointer skill goes into (a folder "mission" in each); none: no skill */
   skillDirs?: string[];
@@ -243,7 +269,7 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
     let before: unknown = {};
     if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
     let merged: ReturnType<typeof mergeHooks>;
-    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook")), { remove: o.remove, replaceBash: o.replaceBash }); }
+    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook"), o.stop === true), { remove: o.remove, replaceBash: o.replaceBash }); }
     catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
     lines.push(...merged.notes);
     // the file keeps its own indent and its last line end

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launcherText, mergeHooks, setup, wantedHooks } from "../bin/setup-lib.ts";
+import { checkoutFor, launcherText, mergeHooks, missionPluginIn, setup, wantedHooks } from "../bin/setup-lib.ts";
 import { buildWorld, fixtures, ROOT } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-setup-"));
@@ -262,7 +262,7 @@ describe("the launchers", () => {
     const r = spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings], { encoding: "utf8", env: e });
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(r.stdout).toContain("no config file yet");
-    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(2);
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);  // and stop: no Paseo plugin of mission in this made-up home
     const launcher = readFileSync(join(f.bin, "mission"), "utf8");
     expect(launcher).toContain(`for d in '${join(REPO, "bin")}'; do`);
     expect(launcher).toMatch(/if \[ -x '[^']*bun[^']*' \]; then exec/);
@@ -279,4 +279,42 @@ describe("the launchers", () => {
     expect(d.stdout).toContain(join(f.home, ".claude", "settings.json"));
     expect(existsSync(join(f.home, ".local"))).toBe(false);
   }, 60_000);
+});
+
+describe("the Stop hook where no Paseo loads the plugin, and a release link in the launchers (mission/migrate-to-smith 12-16)", () => {
+  test("with stop, the road nudge goes in once; a hand-put one is put right, not doubled; without stop it goes out", () => {
+    const got = mergeHooks(OLD, wantedHooks("/b/mission-hook", true)).settings;
+    expect(got.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
+    const byHand = { hooks: { Stop: [{ hooks: [{ type: "command", command: "/b/mission-hook stop", timeout: 30 }] }] } };
+    expect(mergeHooks(byHand, wantedHooks("/b/mission-hook", true)).settings.hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
+    expect(mergeHooks(got, wantedHooks("/b/mission-hook", true)).settings).toEqual(got);
+    expect(mergeHooks(got, wantedHooks("/b/mission-hook")).settings.hooks.Stop).toEqual(OLD.hooks.Stop);
+  });
+  test("the plugin is there when a plugin folder of Paseo holds the mission bin, or the checkout is one", () => {
+    const home = join(dir, "paseo-" + ++n);
+    expect(missionPluginIn(home, REPO)).toBe(false);
+    mkdirSync(join(home, "plugins", "genui", "a1", "checkout", "bin"), { recursive: true });
+    expect(missionPluginIn(home, REPO)).toBe(false);
+    mkdirSync(join(home, "plugins", "mission", "b2", "checkout", "bin"), { recursive: true });
+    writeFileSync(join(home, "plugins", "mission", "b2", "checkout", "bin", "mission-hook.ts"), "");
+    expect(missionPluginIn(home, REPO)).toBe(true);
+    expect(missionPluginIn(join(dir, "none"), "/x/plugins/mission/c3/checkout")).toBe(true);
+  });
+  test("the launchers name the release link as it was called, not the folder it points to today", () => {
+    const f = fresh(), link = join(f.home, "release"), other = join(f.home, "other");
+    symlinkSync(REPO, link);
+    mkdirSync(other);
+    expect(checkoutFor(REPO, link)).toBe(link);
+    expect(checkoutFor(REPO, other)).toBe(REPO);
+    expect(checkoutFor(REPO, undefined)).toBe(REPO);
+    // through the sh wrapper, called by a link to it in a bin folder
+    mkdirSync(join(f.home, "tools"));
+    symlinkSync(join(link, "bin", "mission-setup"), join(f.home, "tools", "mission-setup"));
+    const env = { PATH: process.env.PATH ?? "", HOME: f.home, PASEO_HOME: join(f.home, "paseo"), MISSION_CONFIG: join(f.home, "none.json") };
+    const r = spawnSync(join(f.home, "tools", "mission-setup"), ["--bin-dir", f.bin, "--settings", f.settings, "--no-skill"], { encoding: "utf8", env });
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(f.bin, "mission-hook"), "utf8")).toContain(`for d in '${join(link, "bin")}'`);
+    expect(r.stdout).toContain("the Stop hook (road nudge) is in");
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8")))).toEqual([`'${join(f.bin, "mission-hook")}' guard`, `'${join(f.bin, "mission-hook")}' session-start`, `'${join(f.bin, "mission-hook")}' stop`]);
+  }, 30_000);
 });

@@ -1,7 +1,13 @@
 #!/bin/sh
 # mission-setup: puts the mission tools to work on this machine (see mission-setup.ts). It runs with bun, which starts fast; with node when there is no bun.
+# A link to this file is followed one step at a time, so a folder link on the way (a release link) stays in the path:
+# the launchers name the folder as it was called (MISSION_SETUP_DIR), not where the link points today.
 self="$0"
-if [ -L "$self" ]; then self="$(readlink -f "$self" 2>/dev/null || readlink "$self")"; fi
+while [ -L "$self" ]; do
+  t="$(readlink "$self")"
+  case "$t" in /*) self="$t" ;; *) self="$(dirname "$self")/$t" ;; esac
+done
 dir="$(cd "$(dirname "$self")" && pwd)"
+export MISSION_SETUP_DIR="$dir"
 if command -v bun >/dev/null 2>&1; then exec bun "$dir/mission-setup.ts" "$@"; fi
 exec node "$dir/mission-setup.ts" "$@"
