@@ -83,6 +83,20 @@ const status = data<Status>({
  */
 export const linkRounds = data({ label: "connection.linkRounds", initial: 0 });
 
+/** The toast's long words open under it (connection-bar.tsx): a tap or a key on its line, so a phone reaches them too. */
+const detail = data({ label: "connection.detail", initial: false });
+
+/** Opens or shuts the toast's long words. */
+const showDetail = operation({
+  label: "connection.showDetail",
+  input: z.boolean(),
+  depends: { detail: detail.controller },
+  run: ({ detail }, { input }) => {
+    detail.set(input);
+    return input;
+  },
+});
+
 /** Goes up at each Retry now, so the tab looks again at once. */
 const nudge = data({ label: "connection.nudge", initial: 0 });
 
@@ -271,7 +285,7 @@ const retry = operation({
 export const connection = capsule({
   label: "connection",
   config: { probe: asker.required },
-  exports: { status, retry, look },
+  exports: { status, retry, look, detail, showDetail },
   hooks: {
     async start({ next, run, load, clock, closing }) {
       const done = await next();

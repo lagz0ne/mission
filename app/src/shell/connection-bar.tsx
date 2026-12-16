@@ -1,7 +1,7 @@
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Check, Loader2, Unplug, WifiOff, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, Info, Loader2, Unplug, WifiOff, type LucideIcon } from "lucide-react";
+import { useId, type ReactNode } from "react";
 
 import { connection, type Status } from "./connection";
 
@@ -26,7 +26,8 @@ const spoken = {
  * A small toast while the link to Mission is not well (src/shell/connection.ts), as Sonner's or Linear's: one line, what
  * is wrong in a word, with a quiet icon; Retry now as a small text button while it reconnects (it asks the worker's
  * probe at once, connection.retry). Its long words (what Mission does, how old the data on screen is: the human, for a
- * wait, "expose the underneath logic ... so user knows what to expect") are its tip. "Back online" for 2 s after, and it
+ * wait, "expose the underneath logic ... so user knows what to expect") open under it at a tap, a click or a key on its
+ * line (a button, aria-expanded), so a phone and a keyboard reach them. "Back online" for 2 s after, and it
  * fades on its way. Nothing while all is well, and nothing for a blip. Signed out has its own bar (frame.tsx). The
  * human, 12-16: "the reconnecting panel block is quite funny ... shoudn't be a select ... should be a very refined toast".
  * It lies over the page, top centre on every size: under the update line (its row comes after it, frame.tsx) and the
@@ -87,11 +88,14 @@ function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> 
     `${nextCheck(now.next)}${asOf(now.since)}`;
   return (
     <Line kind="reconnecting" icon={Loader2} title="Reconnecting…" detail={detail}>
+      {/* aria-disabled while it asks, not disabled: the focus stays on it */}
       <button
         type="button"
-        disabled={retry.status === "pending"}
-        onClick={() => retry.run()}
-        className="h-6 cursor-pointer rounded px-2 font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        aria-disabled={retry.status === "pending"}
+        onClick={() => {
+          if (retry.status !== "pending") retry.run();
+        }}
+        className="h-6 cursor-pointer rounded px-2 font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50"
       >
         Retry now
       </button>
@@ -108,8 +112,8 @@ const icons = {
 } as const;
 
 /**
- * The toast itself: one line of one height, its words in the theme's small type, the long ones as its tip. Back fades
- * out over its last half second (tw-animate-css), so it does not blink away.
+ * The toast itself: one line of one height, its words in the theme's small type; its line opens the long ones under it.
+ * Back fades out over its last half second (tw-animate-css), so it does not blink away.
  */
 function Line({
   kind,
@@ -124,6 +128,9 @@ function Line({
   detail: string;
   children?: ReactNode;
 }) {
+  const open = useData(connection.detail);
+  const show = useRun(connection.showDetail);
+  const id = useId();
   return (
     <div
       data-connection-wrap
@@ -131,18 +138,37 @@ function Line({
     >
       <div
         data-connection={kind}
-        title={detail}
         className={cn(
-          "pointer-events-auto flex h-8 max-w-full items-center gap-2 rounded-md border bg-popover pl-3 text-xs text-popover-foreground shadow-md",
-          children ? "pr-1" : "pr-3",
+          "pointer-events-auto relative flex h-8 max-w-full items-center gap-1 rounded-md border bg-popover pl-1 text-xs text-popover-foreground shadow-md",
+          children ? "pr-1" : "pr-2",
           kind === "back" && "animate-out fade-out fill-mode-forwards delay-1500 duration-500",
         )}
       >
-        <Icon className={cn("size-3.5 shrink-0 text-muted-foreground", icons[kind])} aria-hidden />
-        <span data-connection-title className="truncate font-medium">
-          {title}
-        </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => show.run({ input: !open })}
+          className="flex h-6 min-w-0 cursor-pointer items-center gap-2 rounded px-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Icon
+            className={cn("size-3.5 shrink-0 text-muted-foreground", icons[kind])}
+            aria-hidden
+          />
+          <span data-connection-title className="truncate font-medium">
+            {title}
+          </span>
+          <Info className="size-3 shrink-0 text-muted-foreground/70" aria-hidden />
+        </button>
         {children}
+        <p
+          id={id}
+          data-connection-text
+          hidden={!open}
+          className="absolute top-full left-1/2 mt-1 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-xs text-muted-foreground shadow-md"
+        >
+          {detail}
+        </p>
       </div>
     </div>
   );

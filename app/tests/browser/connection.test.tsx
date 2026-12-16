@@ -83,11 +83,17 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     ),
   );
   const bar = () => host.querySelector("[data-connection]");
-  /** What the toast says: its one line, then its long words (its tip). */
+  /** What the toast says: its one line, then its long words (they open under it). */
   const says = () =>
     bar()
-      ? `${bar()?.querySelector("[data-connection-title]")?.textContent} | ${bar()?.getAttribute("title")}`
+      ? `${bar()?.querySelector("[data-connection-title]")?.textContent} | ${bar()?.querySelector("[data-connection-text]")?.textContent}`
       : undefined;
+  /** Its line, a button that opens the long words; and whether they show. */
+  const line = () => bar()?.querySelector("button[aria-expanded]");
+  const opened = () => [
+    line()?.getAttribute("aria-expanded"),
+    bar()?.querySelector("[data-connection-text]")?.checkVisibility() ?? false,
+  ];
   /** What a screen reader hears now, and the toast's animation (Back fades). */
   const heard = () => host.querySelector("[role='status']")?.textContent;
   const motion = () => getComputedStyle(bar() ?? document.body).animationName;
@@ -116,6 +122,12 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await pass(2_000);
   await expect.poll(says).toBe("Offline | Offline. Mission reconnects when the network is back.");
   expect(toast()).toEqual(["absolute", null, 32]);
+  // the long words are shut; a tap on the line opens them (a phone or a key reaches them), another shuts them
+  expect(opened()).toEqual(["false", false]);
+  await act(async () => line()?.click());
+  expect(opened()).toEqual(["true", true]);
+  await act(async () => line()?.click());
+  expect(opened()).toEqual(["false", false]);
   // a screen reader hears the title, from a status region that is there all the time
   expect(host.querySelector("[role='status']")?.textContent).toBe("Offline");
   expect(bar()?.getAttribute("role")).toBeNull();
@@ -161,6 +173,8 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   const retry = [...(bar()?.querySelectorAll("button") ?? [])].find(
     (one) => one.textContent === "Retry now",
   );
+  // aria-disabled while it asks, never disabled: the focus stays on it
+  expect(retry?.hasAttribute("disabled")).toBe(false);
   await act(async () => retry?.click());
   await expect.poll(says).toBe(said(closed + 2_000 + 15_000));
   expect(tab.controller(asked).get()).toBe(1);
