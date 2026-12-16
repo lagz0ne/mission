@@ -137,6 +137,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt is 1f90e751 (hourly :17 UTC).
    Also: b-observer-microtask (tinkered 0.48.2: drop the microtask in telemetry/queue.ts except a span ending inside
    another reader's build), b-new-flow (lead rules: start another mission with mission new, then mission send).
+   08:44 (gen 3): u-review shipped 2b31b5b..eb6f542, live build 2026.12.16-0843 (two Fable reviews; the per-Answer
+   session for the kept answer was reverted: it hid "answered" from the ask bar and threw Disposed on a late answer;
+   the edge is leg b-answer-kept). Sweep fixes 9ef9172 ([data-lead]) and 2c7fc4f (termOwners cell). Sweep on 0843:
+   5 failures from the move to smith (vibea's app lists only work/*), not the build. Asked mission/migrate-to-smith
+   08:48 which app is live now and how to deploy and sweep it; until it answers, deploy and sweep vibea's app.
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
    of `tinker check --write` plus the build (pull graph, effects and app/dist-new; always --host vibea2: work/perf
    12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
