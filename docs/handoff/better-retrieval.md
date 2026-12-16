@@ -1,6 +1,7 @@
 # Handoff: better-retrieval
 
 Written 2026-12-16 06:55 UTC by lead f63e495 (generation 1), parked for the move of Mission's home to smith.
+Updated 2026-12-16 07:52 UTC by the generation-2 lead: the lookback review is done and its fixes are in (bab0ac3).
 Repo: `dev/mission` on vibea, worktree branch `m-better-retrieval`. Mission page: `docs/missions/better-retrieval.md`
 (merge first; the human's yes 12-16 03:46). Leads so far: f63e495. Do not resume it.
 
@@ -19,17 +20,17 @@ proof day shows questions remain.
   median (old 127-129), slowest 324 ms, rough.
 - lookback and claims (the human's yes 06:28 to docs/research/lookback.md): under each conflict with a mission, its
   notes and legs that name the file (3 at most, first 5 conflicts); in a worktree a claim is optional. 6ebce8e.
+- lookback review (12-16 07:04-07:50): a fresh subagent found 4 bugs (codex did not finish). Fixed in bab0ac3: only the
+  full path counts, one lookback a conflict, a ledger that cannot be read says so, and tests for both cores. A second review
+  found nothing. Record: docs/research/lookback-review.md. tinker.graph refreshed after the rebase in the same commit.
 
 ## In flight
-`mission ledger mission/better-retrieval --verify`. No stream open.
+No stream open. (`mission ledger` runs only at home; on vibea it says so.)
 
 ## Next steps
-1. Cross-review the lookback diff (git diff 633f81c..6ebce8e -- src server cmds test); codex if it connects, else a
-   fresh subagent. Fix in one round.
-2. Root tinker.graph: refresh after a rebase (see Traps). If the commit after 6ebce8e did not land, do it first.
-3. proof leg: 1 day on live leads (messages by kind vs the 589; conflicts caught before a rebase). It needs the new bin
+1. proof leg: 1 day on live leads (messages by kind vs the 589; conflicts caught before a rebase). It needs the new bin
    installed for live leads; the install waits on Duke's yes (migrate-to-smith held ask-install). Until then live
-   leads run the old who.
+   leads run the old who. The install now rides on migrate-to-smith's switch leg (next, behind its move leg).
 
 ## Waiting on the human
 - none on this road (proof waits on the install, which is another mission's ask).
@@ -44,8 +45,12 @@ proof day shows questions remain.
   run it). Two leads reported it on 12-16 when I missed it.
 - work/perf 12-16: one offload run per round (tests and checks in one bash -c), at most 2 runs at a time.
 - A ledger check that runs offload times out at close (queue wait). Prove with a kept offload log read by the check.
+- In Code Mode, write offload output to a file from the shell (`> log 2>&1`): a .then(write) after the script ends is dropped.
 - This worktree has no node_modules: tests run only through offload.
-- codex exec kept reconnecting on 12-16 (three times, no verdict). Fallback: a fresh subagent review.
+- codex exec kept reconnecting on 12-16 (four times, no verdict; the last run was stopped at the 30 min limit). Go
+  straight to a fresh subagent review.
+- worktree.test.ts 'start makes the worktree … a check runs there' timed out (23 s against 5 s) in a full check on a
+  loaded vibea2 at 07:36; it passed in the 5-file run. Treat it as load until it fails alone.
 - Tinker rules: no `as` casts, no plain helper functions (use an operation, a resource entry, or a closure in run).
 
 ## Schedules and heartbeats
