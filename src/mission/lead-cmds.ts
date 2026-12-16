@@ -428,10 +428,15 @@ export const hostStart = operation({
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
     if (!TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "")) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
-    // the handoff the new lead reads is on origin/main, where its worktree there starts
-    const stale = await d.git.freshMain(m.dir);
-    if (stale !== "") throw new Die(stale);
-    if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `origin/main:docs/handoff/${m.s}.md`])) ?? "").trim() === "") throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
+    // the handoff the new lead reads is on origin/main, where its worktree there starts; a home with no clone of the
+    // project (or one with no origin/main) looks on the host's clone instead, once the worktree is there (the human's
+    // yes 12-16: the source of truth at home, the agents and their repos on their machines)
+    const atHome = h.exists(`${m.dir}/.git`) && (await d.git.ownRepo(m.dir));
+    if (atHome) {
+      const stale = await d.git.freshMain(m.dir);
+      if (stale !== "") throw new Die(stale);
+      if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `origin/main:docs/handoff/${m.s}.md`])) ?? "").trim() === "") throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
+    }
     let plan: HostLeadPlan;
     try { plan = h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
     catch (err) { throw new Die(err instanceof Error ? err.message : String(err)); }
@@ -442,14 +447,25 @@ export const hostStart = operation({
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
       let w = had?.id ?? "", dir = had?.dir ?? "";
       if (!had) {
-        // a branch of its own from origin/main; when the clone there has it already, that branch
-        const r = await P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: true, host: plan.serverId })
-          .catch(() => P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: false, host: plan.serverId }));
+        // a branch of its own from origin/main; when the clone there has it already, that branch. With no clone at home,
+        // a clone there with no remote starts it from its main.
+        const make = (base: string) => P.createWorktree({ repo: plan.repo, branch, base, fresh: true, host: plan.serverId })
+          .catch(() => P.createWorktree({ repo: plan.repo, branch, base, fresh: false, host: plan.serverId }));
+        const r = atHome ? await make("origin/main") : await make("origin/main").catch(() => make("main"));
         w = r.id; dir = r.dir;
         await P.setWorkspaceMetadata(w, { [HOST_KEY]: plan.serverId, [ON_HOST]: key });
         await P.setWorkspaceTitle(w, `m: ${key}`);
       }
       h.err(`${had ? "Using" : "Made"} worktree ${dir} on host ${name}\n`);
+      let remote = true;
+      if (!atHome) {
+        if (!plan.handoff) throw new Die(`${m.dir} here is not a clone of ${m.p} with origin/main, and this command line cannot look for the handoff on host ${name}`);
+        let found: Awaited<ReturnType<NonNullable<HostLeadPlan["handoff"]>>>;
+        try { found = await plan.handoff(dir, w, m.s); }
+        catch (err) { throw new Die(`could not look for docs/handoff/${m.s}.md on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
+        if (found.at === "") throw new Die(`docs/handoff/${m.s}.md is not in the worktree ${dir} on host ${name}, nor on main or origin/main of its clone there. Commit it on main there, then start again.`);
+        remote = found.remote;
+      }
       // the mission command there, for checks, scripts and the shell; the token goes with it (server/lead-shim.ts)
       let shim = "";
       if (plan.install) {
@@ -462,7 +478,8 @@ export const hostStart = operation({
       if (prev !== "") labels.prev = prev.slice(0, 7);
       const rulesText = d.rules.run({ input: m }), prompt = d.takeover.run({ input: m });
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
-      const catchUp = "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
+      const catchUp = (remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
+        : "First, in your worktree: git merge --ff-only main when you have no work of your own (the clone on this host has no remote: its main is where the work lands).\n")
         + (shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt);
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { mission: plan.mcp } };

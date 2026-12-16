@@ -30,6 +30,23 @@ import { findHost, type HostEntry, hostWordsOf, joinHosts } from "./host-list.ts
 import { hostsOf } from "./lead-tunnel.ts";
 import type { Member } from "./many-port.ts";
 
+/** Where the handoff of $1 is, run in the worktree on the host: the file in it, else origin/main or main of the clone. */
+export const HANDOFF_PROBE = [
+  'f="docs/handoff/$1.md"; at=""; remote=no',
+  'git rev-parse --verify --quiet origin/main >/dev/null 2>&1 && remote=yes',
+  'if [ -f "$f" ]; then at=file',
+  'elif git cat-file -e "origin/main:$f" 2>/dev/null; then at=origin/main',
+  'elif git cat-file -e "main:$f" 2>/dev/null; then at=main; fi',
+  'echo "mission-handoff at=$at remote=$remote"',
+].join("\n");
+const q = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
+/** What HANDOFF_PROBE said; an Error with its output when it said nothing that reads. */
+export function handoffOf(out: string): { at: "" | "file" | "origin/main" | "main"; remote: boolean } {
+  const m = /mission-handoff at=(file|origin\/main|main|) remote=(yes|no)/.exec(out);
+  if (!m) throw new Error(out.trim() || "no answer");
+  return { at: (m[1] ?? "") as "" | "file" | "origin/main" | "main", remote: m[2] === "yes" };
+}
+
 /** The MCP entry of a lead on another host: the lead MCP through the tunnel, with its token. */
 export interface HttpMcp { type: "http"; url: string; headers: Record<string, string> }
 
@@ -73,10 +90,18 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
       try { put = true; await installShimVia(t.run, lead(cwd)); } finally { await t.close(); }
       return SHIM_PATH;
     } } : {};
+  // the handoff on the host, for a start whose home has no clone of the project (the human's yes 12-16)
+  const handoff = h.ssh !== ""
+    ? { handoff: async (cwd: string, _w: string, slug: string) => handoffOf(ssh(h.ssh, `cd ${q(cwd)} && sh -s -- ${q(slug)}`, HANDOFF_PROBE).out) }
+    : term ? { handoff: async (cwd: string, workspaceId: string, slug: string) => {
+      const t = await term(h.serverId, cwd, workspaceId);
+      try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
+    } } : {};
   return {
     name: h.name, serverId: h.serverId, repo, agentId,
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
     ...install,
+    ...handoff,
     revoke: () => {
       store.revoke((l) => l.agentId === agentId && l.mission === o.mission);
       if (!put) return;

@@ -49,6 +49,10 @@ export interface HostLeadPlan {
   /** puts the mission command and the lead's token on the host, for the lead working in cwd there; gives where the
    *  command is, as the lead reads it. Throws what failed. None: the lead has the MCP tools only. */
   install?: (cwd: string, workspaceId?: string) => string | Promise<string>;
+  /** where the handoff of slug is on the host, looked at in the worktree cwd there: the file in it, or the ref of its
+   *  clone that has it ("" none); remote: the clone there has origin/main. Throws when the host does not answer. None:
+   *  this command line cannot look there. */
+  handoff?: (cwd: string, workspaceId: string, slug: string) => Promise<{ at: "" | "file" | "origin/main" | "main"; remote: boolean }>;
 }
 
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }

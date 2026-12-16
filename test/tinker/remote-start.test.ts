@@ -191,3 +191,71 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).not.toContain(token);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);
+
+test("no clone at home: start --host reads the handoff on the host's clone, a clone with no remote starts from main", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "remote-start-nohome-")), led = join(dir, "led"), bRepo = join(dir, "b", "proj");
+  try {
+    for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(bRepo, "docs", "handoff")]) mkdirSync(d, { recursive: true });
+    // B's clone has no remote; its main has the handoff of far, none of none
+    const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+    git(bRepo, "init", "-q", "-b", "main");
+    writeFileSync(join(bRepo, "docs", "handoff", "far.md"), "# Handoff: far\n");
+    git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "one");
+    // home's config names the project, but home has no clone of it
+    const cfgFile = join(dir, "config.json");
+    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: join(dir, "not-here") }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
+    writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+    const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
+    for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
+    let said = "";
+    // ssh to B: the probe runs there (here, in B's folders); the install and the removal only say ok
+    const probes: string[] = [];
+    const ssh: SshRun = (_dest, script, input) => {
+      if (!input.includes("mission-handoff")) return { code: 0, out: "mission-shim-ok" };
+      probes.push(script);
+      const r = spawnSync("sh", ["-c", script], { input, encoding: "utf8" });
+      return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() };
+    };
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => true, ssh) });
+    const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+    const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
+    const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+    const run = async (...argv: string[]): Promise<{ code: number; out: string }> => {
+      said = "";
+      let code = 0;
+      const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+      try { code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
+      await live.close();
+      return { code, out: said };
+    };
+    const tokens = (): { mission: string }[] => { try { return Object.values(JSON.parse(readFileSync(leadTokensFile(led), "utf8")).leads); } catch { return []; } };
+
+    const s1 = await run("start", "gamma/far", "--host", "hostb");
+    expect(s1.out).not.toContain("origin/main does not resolve");
+    expect(s1.code).toBe(0);
+    expect(loadState(bState).calls.filter((c) => c.op === "wt-create").at(-1)).toMatchObject({ repo: bRepo, branch: "m-far", base: "main" });
+    expect(probes.length).toBe(1);
+    expect(probes[0]).toContain("m-far");
+    const bRun = loadState(bState).calls.find((c) => c.op === "run");
+    // the lead catches up from main there, as its clone has no remote
+    expect(String(bRun?.prompt ?? "")).toContain("git merge --ff-only main when you have no work of your own");
+    expect(String(bRun?.prompt ?? "")).not.toContain("git fetch origin main");
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: hostb (worktree ');
+    expect(loadState(homeState).calls.filter((c) => c.op === "run")).toEqual([]);
+
+    // a mission whose handoff is nowhere on B: refused, its token back, no lead
+    const s2 = await run("start", "gamma/none", "--host", "hostb");
+    expect(s2.code).not.toBe(0);
+    expect(s2.out).toContain("docs/handoff/none.md is not in the worktree");
+    expect(s2.out).toContain("Commit it on main there");
+    expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
+    expect(loadState(bState).calls.filter((c) => c.op === "run").length).toBe(1);
+
+    // once it is committed on main there, the next start finds it from the worktree that is there already
+    writeFileSync(join(bRepo, "docs", "handoff", "none.md"), "# Handoff: none\n");
+    git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "two");
+    const s3 = await run("start", "gamma/none", "--host", "hostb");
+    expect(s3.code).toBe(0);
+    expect(s3.out).toContain("Using worktree");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 60_000);
