@@ -66,16 +66,19 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   not in its list. A killed bridge came back. Removing the entries stopped the bridges. Evidence: the proof leg's notes.
 
 ## In flight
-- No stream open. The proof leg has one part left: the ssh host. It waits on ask-ssh-host (below).
+- No stream open. Proof on the former ssh host PASS 12-16 14:42 (the human 14:2x: "whatever gets it working as designed";
+  that host is now linked to the home by relay): the same steps as on the relay host, MCP home + far 200, the refused
+  grant 403 and not listed. A controller restart with a far lead live: its tools worked after it (14:48).
+- Left on the proof leg: the app view. At 14:49 the staging app showed "Reconnecting" and "no lead" for every mission,
+  live leads too; mission/app is asked. When it shows live leads, start the far lead again and look.
 - Open legs: b-term-retire, b-far-term, b-mcp-home; b-drop-ssh after the proof leg is done.
-- Retire leaves the dead token file on a host with no ssh (b-term-retire). One such file is on the relay host from
-  lead efddfd3; it is harmless (401).
+- Retire leaves the dead token file on a host with no ssh (b-term-retire). Such files are on both far hosts; harmless (401).
+- A far lead's tool `who` with a relative path fails; a full path of the home checkout works.
 - On the new home host, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
-- The new home's config has `hosts.<relay host>.projects.mission` (the clone there), added for `start --host`.
+- The new home's config has `hosts.<host>.projects.mission` for both far hosts (the clones there), for `start --host`.
 
 ## Next steps
-1. Act on the human's answer to ask-ssh-host. A: mark the proof leg done for relay hosts, then b-drop-ssh.
-   B: run the same proof on the ssh host (about 20 min), then b-drop-ssh.
+1. The app view for the proof leg (above), then mark proof done and do b-drop-ssh.
 2. b-term-retire: retire removes the token file over a Paseo terminal on a host with no ssh (today the next use's
    401 removes it).
 3. b-far-term: a far lead (start --host) gets mission term/terms (shim READS/WRITES and host MCP tools). Do not run
@@ -83,11 +86,11 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 4. b-mcp-home: leads at home get the granted MCP servers too. Not in Done when.
 
 ## Waiting on the human
-- ask-ssh-host (12-16 12:45): the ssh host is linked by ssh only to the relay host's old home; the new home cannot
-  reach it. Pick A: proof done for relay hosts, the ssh-host proof moves to a later mission. B: the human gives the new
-  home a way to the ssh host, then the same proof runs there.
+- none.
 
 ## Decisions
+- The human 12-16 14:2x on ask-ssh-host: "Whatever things back to be working as designed". Done: the same proof ran on
+  the former ssh host over the relay.
 - The human 12-16 10:2x: ok to ask-retire-skip A. Retire skips a lead with no agent record here and prints one stderr
   line naming it (a change of the bash CLI's output: this is the yes the repo rules ask for).
 - The human 12-16 10:37: a reversible step goes ahead unasked; an irreversible one is prepared and put on the road
