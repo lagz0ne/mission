@@ -101,10 +101,11 @@ function fakeDaemon(down = false) {
         behind.push(earlier);
         return before[earlier.seq];
       }
-      if (!after) return head.page;
+      // a fresh copy each read, as a real daemon sends: the feed compares the lines, not the objects
+      if (!after) return JSON.parse(JSON.stringify(head.page));
 
       asked.push(after);
-      if (lost.reset) return { ...page, reset: true };
+      if (lost.reset) return JSON.parse(JSON.stringify({ ...page, reset: true }));
       return JSON.parse(
         JSON.stringify({
           entries: later,
@@ -489,6 +490,19 @@ test("read again, a line that comes back the same stays the same row; only a lin
   await expect.poll(() => chat.order()).toBe("11");
   expect(row("10")).toBeUndefined();
   expect(row("11")).toBe(eleven);
+
+  // read again with line 11's text changed: it is a new row with the new text
+  fake.head.page = {
+    ...page,
+    entries: [{ ...page.entries[1], item: { type: "assistant_message", text: "Hello again." } }],
+  };
+  tab.hide();
+  await expect.poll(() => fake.listeners.size).toBe(0);
+  tab.show();
+  await tab.draw();
+  await expect.poll(() => fake.reads.timeline).toBe(7);
+  await expect.poll(() => row("11")).not.toBe(eleven);
+  expect(JSON.stringify(row("11"))).toContain("Hello again.");
 
   chat.release();
   await live.close();
