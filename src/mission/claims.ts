@@ -183,9 +183,9 @@ export const cmdClaim = operation({
           const k = `${m.p}/${o}`, lead = L.get(k);
           if (lead === undefined) took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
           else if (where(k) === m.dir) bad.push(`${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."`);
-          else told.push(`${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout. Agree on the approach: mission send ${k} "..."`);
+          else told.push(`${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
         }
-        for (const [o, ys] of d.changes.changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${m.p}/${o} "..."`);
+        for (const [o, ys] of d.changes.changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files } } });
@@ -303,7 +303,7 @@ export const cmdWho = operation({
       for (const f of files) {
         const who = new Set(ch.filter(([, g]) => g === f).map(([o]) => o));
         for (const [o, y] of claims) if (o !== "" && L.has(`${base.p}/${o}`) && d.changes.over(f, y)) who.add(o);
-        if (who.size > 1) h.say(`${t.padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main). Agree on the approach`);
+        if (who.size > 1) h.say(`${t.padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main).`);
       }
       for (const o of got.failed) h.err(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown\n`);
       return;
@@ -325,7 +325,7 @@ export const cmdWho = operation({
       for (const [o, ys] of d.changes.changesAt(got.files, x, "")) {
         hit = true;
         const k = `${p}/${o}`;
-        h.say(k === me ? `${x}: yours (your worktree changes ${d.changes.some(ys)})` : `${x}: ${k} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${k} "..."`);
+        h.say(k === me ? `${x}: yours (your worktree changes ${d.changes.some(ys)})` : `${x}: ${k} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
       }
       if (!hit && got.failed.length > 0) h.say(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
       else if (!hit) h.say(`${x}: free (no mission claims it)`);

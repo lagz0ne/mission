@@ -349,13 +349,14 @@ describe("worktrees: a claim is a notice across checkouts, and git shows the ove
     ["the binary", (env: Record<string, string>, argv: string[], cwd?: string) => runApp({ argv, env, cwd }, NOW)],
     ["the plugin core", (env: Record<string, string>, argv: string[], cwd?: string) => runCli(argv, { cfg: worldConfig(env), cwd, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) } as Parameters<typeof runCli>[1])],
   ] as const) {
-    test(`${name}: a file another live mission claims in another worktree is claimed, with whom to agree`, async () => {
+    test(`${name}: a file another live mission claims in another worktree is claimed, naming that mission, with no ask to agree`, async () => {
       const env = await two(run);
       expect((await run(env, ["claim", K, `${WT}/docs/a.md`])).code).toBe(0);
       const c = await run(env, ["claim", K2, `${WT2}/docs`]);
       expect(c.code).toBe(0);
       expect(c.stdout).toContain("claimed for gamma/two: docs\n");
-      expect(c.stdout).toMatch(/docs: gamma\/wtm claims docs\/a\.md too \(lead \S+, live\), in another checkout\. Agree on the approach: mission send gamma\/wtm "\.\.\."/);
+      expect(c.stdout).toMatch(/docs: gamma\/wtm claims docs\/a\.md too \(lead \S+, live\), in another checkout\.\n/);
+      expect(c.stdout).not.toContain("Agree on the approach");
       expect(c.stderr).not.toContain("not claimed");
     });
 
@@ -367,7 +368,8 @@ describe("worktrees: a claim is a notice across checkouts, and git shows the ove
       writeFileSync(join(WT2, "docs", "missions", "wtm.md"), "# m: wtm\n\ntheirs\n");
       const c = await run(env, ["claim", K2, `${WT2}/docs/missions`]);
       expect(c.code).toBe(0);
-      expect(c.stdout).toContain('docs/missions: gamma/wtm changes docs/missions/wtm.md in its worktree (not on origin/main yet). Agree on the approach: mission send gamma/wtm "..."');
+      expect(c.stdout).toContain("docs/missions: gamma/wtm changes docs/missions/wtm.md in its worktree (not on origin/main yet).\n");
+      expect(c.stdout).not.toContain("Agree on the approach");
       const w = await run(env, ["who", "docs/missions/wtm.md", "new.txt"], WT2);
       expect(w.stdout).toContain("docs/missions/wtm.md: gamma/wtm changes docs/missions/wtm.md in its worktree (not on origin/main yet).");
       expect(w.stdout).toContain("docs/missions/wtm.md: gamma/two changes docs/missions/wtm.md in its worktree");
@@ -376,7 +378,8 @@ describe("worktrees: a claim is a notice across checkouts, and git shows the ove
       const all = await run(env, ["who"], G);
       expect(all.code).toBe(0);
       const lines = all.stdout.split("\n");
-      expect(lines.filter((l) => l.includes(" touched by "))).toEqual([expect.stringMatching(/^docs\/missions\/wtm\.md +touched by gamma\/two gamma\/wtm \(claims, and worktree changes not on origin\/main\)\. Agree on the approach$/)]);
+      expect(lines.filter((l) => l.includes(" touched by "))).toEqual([expect.stringMatching(/^docs\/missions\/wtm\.md +touched by gamma\/two gamma\/wtm \(claims, and worktree changes not on origin\/main\)\.$/)]);
+      expect(all.stdout).not.toContain("Agree on the approach");
     });
 
     test(`${name}: inside one checkout a claim is still refused, also in a project with worktrees; the main folder against a worktree is a notice`, async () => {
@@ -429,8 +432,8 @@ describe("worktrees: the lead rules name the worktree (MT8)", () => {
       const first = JSON.parse(readFileSync(STATE, "utf8")).calls.filter((x: any) => x.op === "run").at(-1);
       expect(first.prompt).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work`);
       const r = await run(env, ["rules", K]);
-      expect(r.stdout).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n  mission claim gamma/wtm <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, with whom to agree on the approach)\n`);
-      expect(r.stdout).toContain("  A file that another live mission claims or changes: tell it what you change and agree on the approach (mission send), then go on. A clash that is left shows when you rebase onto origin/main: settle it there.\n");
+      expect(r.stdout).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. Claim the files and folders your mission changes, before you change them:\n  mission claim gamma/wtm <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, and it names that mission)\n`);
+      expect(r.stdout).toContain("  A file that another live mission claims or changes: go on, do not ask it first. A real clash shows when you rebase onto origin/main: settle it there, and send that lead a message only if the clash needs its answer.\n");
       expect(r.stdout).not.toContain("Do other work until it answers");
       expect(r.stdout).not.toContain("share one checkout");
     });

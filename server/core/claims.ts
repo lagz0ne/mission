@@ -127,9 +127,9 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
         const k = `${m.p}/${o}`;
         if (!L.has(k)) took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
         else if (where(k) === m.dir) bad.push(`${x}: ${k} claims ${y} (lead ${short(L.get(k)!)}, live). Ask it: mission send ${k} "..."`);
-        else told.push(`${x}: ${k} claims ${y} too (lead ${short(L.get(k)!)}, live), in another checkout. Agree on the approach: mission send ${k} "..."`);
+        else told.push(`${x}: ${k} claims ${y} too (lead ${short(L.get(k)!)}, live), in another checkout.`);
       }
-      for (const [o, ys] of changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${m.p}/${o} "..."`);
+      for (const [o, ys] of changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${some(ys)} in its worktree (not on origin/main yet).`);
     }
     if (bad.length > 0) { for (const b of bad) c.e(b); die("not claimed. Do other work until that lead answers."); }
     append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "claim", files });
@@ -225,7 +225,7 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
     for (const f of files) {
       const who = new Set(ch.filter(([, g]) => g === f).map(([o]) => o));
       for (const [o, y] of claims) if (o !== "" && L.has(`${base.p}/${o}`) && over(f, y)) who.add(o);
-      if (who.size > 1) c.w(`${padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main). Agree on the approach`);
+      if (who.size > 1) c.w(`${padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main).`);
     }
     for (const o of got.failed) c.e(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown`);
     return;
@@ -247,7 +247,7 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
     for (const [o, ys] of changesAt(got.files, x, "")) {
       hit = true;
       const k = `${p}/${o}`;
-      c.w(k === me ? `${x}: yours (your worktree changes ${some(ys)})` : `${x}: ${k} changes ${some(ys)} in its worktree (not on origin/main yet). Agree on the approach: mission send ${k} "..."`);
+      c.w(k === me ? `${x}: yours (your worktree changes ${some(ys)})` : `${x}: ${k} changes ${some(ys)} in its worktree (not on origin/main yet).`);
     }
     if (!hit && got.failed.length > 0) c.w(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
     else if (!hit) c.w(`${x}: free (no mission claims it)`);
