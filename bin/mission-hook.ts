@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // mission-hook: the lead hooks of Claude Code, on the core of the mission tools. Claude gives the event as JSON on stdin.
-//   mission-hook guard          PreToolUse of Bash: no lead is made by hand
+//   mission-hook guard          PreToolUse of Bash and of Paseo's send_terminal_keys: no lead is made by hand, and a lead
+//                               types into a terminal only through mission terms --keys
 //   mission-hook session-start  SessionStart after a compaction: a lead gets its road, its ledger and its rules again
 //   mission-hook stop           Stop: a WAITING report with no road goes back to the lead, once
 // A hook never stops a session by a fault of its own: each error ends with exit 0 and no output.
@@ -13,7 +14,15 @@ try {
   // Bun reads stdin in one call; the stream of node costs it three times the whole guard
   if (event === "guard" || event === "stop") input = typeof Bun !== "undefined" ? await Bun.stdin.text() : (await import("node:fs")).readFileSync(0, "utf8");
   // the guard runs before each shell command of each session: it loads one small file and nothing else
-  if (event === "guard") out = (await import("../server/core/guard.ts")).guardHook(input);
+  if (event === "guard") {
+    const g = await import("../server/core/guard.ts");
+    out = g.guardHook(input);
+    // keys to a terminal: only then is the session asked whether it is a lead (the rest of the guard loads nothing)
+    if (out === "" && g.keysAsked(input)) {
+      const [{ loadConfig }, { isLeadAgent }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts")]);
+      if (isLeadAgent(loadConfig(process.env), process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = g.keysDeny();
+    }
+  }
   else if (event === "stop" || event === "session-start") {
     const env = process.env, id = env.PASEO_AGENT_ID ?? "";
     const [{ loadConfig }, hooks] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts")]);

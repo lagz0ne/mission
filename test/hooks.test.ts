@@ -2,12 +2,12 @@
 // scripts/golden-record-hooks.ts recorded from lead-budget.mjs, lead-ledger.sh and mission-guard.sh.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
-import { guardHook, makesLead } from "../server/core/guard.ts";
-import { leadOf, sessionStartHook, stopHook } from "../server/core/hooks.ts";
+import { guardHook, KEYS_REASON, KEYS_TOOL, keysAsked, makesLead, sendsKeys } from "../server/core/guard.ts";
+import { isLeadAgent, leadOf, sessionStartHook, stopHook } from "../server/core/hooks.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { noAge, questioned, stopDelta } from "./golden-delta.ts";
 import { hookCases } from "./hook-cases.ts";
@@ -109,4 +109,49 @@ describe("who is a lead, and what makes one by hand", () => {
     expect(makesLead("paseo\nrun --label role=lead")).toBe(false);
     expect(makesLead("xpaseo run role=lead")).toBe(true);
   });
+});
+
+describe("a lead types into a terminal only through mission terms (mission/terminal paseo-keys)", () => {
+  const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
+  const env = (agent: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", PASEO_AGENT_ID: agent });
+  const tool = JSON.stringify({ hook_event_name: "PreToolUse", tool_name: KEYS_TOOL, tool_input: { terminalId: "t1", keys: ["hunter2", "Enter"] } });
+  const shell = (command: string) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
+  const FAR = "dddddddd-4444-4444-8444-444444444444", NONE = "eeeeeeee-5555-4555-8555-555555555555";
+  const farFile = join(ROOT, "home", ".local", "state", "mission", "leads", FAR + ".json");
+  test("the paseo CLI's send-keys, with its options before, and Paseo's tool are keys; other terminal words are not", () => {
+    for (const c of ["paseo terminal send-keys t1 ls", "paseo --host h:1 terminal send-keys t1 y", "cd /x && paseo -o json terminal  send-keys t1 'pw'"]) expect(sendsKeys(c)).toBe(true);
+    for (const c of ["paseo terminal ls", "paseo terminal capture t1", "echo paseo terminal send-keysX", "paseox terminal send-keys t1", "paseo\nterminal send-keys t1"]) expect(sendsKeys(c)).toBe(false);
+    expect(keysAsked(tool)).toBe(true);
+    expect(keysAsked(shell("paseo terminal send-keys t1 y"))).toBe(true);
+    expect(keysAsked(shell("ls"))).toBe(false);
+    expect(keysAsked("not json")).toBe(false);
+    // the guard of a lead made by hand does not change
+    expect(guardHook(tool)).toBe("");
+  });
+  test("a lead is one by its token file on another host, or by its record at home", () => {
+    buildWorld();
+    const A = agents(fixtures()), cfg = worldConfig(), home = ROOT + "/home";
+    expect(isLeadAgent(cfg, A.l0.id, home)).toBe(true);
+    expect(isLeadAgent(cfg, NONE, home)).toBe(false);
+    expect(isLeadAgent(cfg, "../x", home)).toBe(false);
+    mkdirSync(join(farFile, ".."), { recursive: true });
+    writeFileSync(farFile, "{}");
+    try { expect(isLeadAgent(cfg, FAR, home)).toBe(true); } finally { rmSync(farFile, { force: true }); }
+  });
+  test("the hook bin refuses a lead's keys, by Paseo's tool and by the paseo CLI, and lets each other session's pass", () => {
+    buildWorld();
+    const A = agents(fixtures());
+    const run = (agent: string, input: string) => spawnSync(BIN, ["guard"], { input, encoding: "utf8", cwd: ROOT, env: env(agent) });
+    for (const input of [tool, shell("paseo terminal send-keys t1 y")]) {
+      const r = run(A.l0.id, input);
+      expect(r.status).toBe(0);
+      expect(JSON.parse(r.stdout).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: KEYS_REASON });
+      expect(run(NONE, input)).toMatchObject({ stdout: "", status: 0 });
+    }
+    mkdirSync(join(farFile, ".."), { recursive: true });
+    writeFileSync(farFile, "{}");
+    try { expect(JSON.parse(run(FAR, tool).stdout).hookSpecificOutput.permissionDecision).toBe("deny"); } finally { rmSync(farFile, { force: true }); }
+    // a lead's other shell commands pass, with nothing loaded for them
+    expect(run(A.l0.id, shell("paseo terminal ls"))).toMatchObject({ stdout: "", status: 0 });
+  }, 30_000);
 });

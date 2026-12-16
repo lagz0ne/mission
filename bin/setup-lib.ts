@@ -43,7 +43,8 @@ const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "ses
  * the same nudge inside the turn; set up by hand, it and the plugin would both speak.)
  */
 export const wantedHooks = (hookBin: string): HookSpec[] => [
-  { event: "PreToolUse", matcher: "Bash", command: `${q(hookBin)} guard`, timeout: 10 },
+  // Bash, and Paseo's tool that types into a terminal (server/core/guard.ts KEYS_TOOL)
+  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
 ];
 /** The hooks of the bash tools that the new ones stand in for. */
