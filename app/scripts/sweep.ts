@@ -221,6 +221,18 @@ const refused = (one: z.infer<typeof Message>) => {
 /** What the relay dropped on the live link; any makes the run fail. */
 const dropped: string[] = [];
 
+/** A terminal's input: keys (type "input") or its size (type "resize"). */
+const TermSent = z.looseObject({ message: z.looseObject({ type: z.string() }) });
+
+/**
+ * A terminal's new size, which the page sends on its own as it opens one (terminals.ts, on "ready"; no key pressed): held
+ * back as a write is, so the human's terminal keeps its size, but counted in the relay's tally, not as a drop. Keys stay
+ * a drop.
+ */
+const sizeOnly = (one: z.infer<typeof Message>) =>
+  one.a === "terminal.input" &&
+  TermSent.safeParse(parsed(one.t ?? "null")).data?.message.type === "resize";
+
 /** A frame from the page, as it may go on: its messages that read only, or null for none. */
 const allowed = (frame: string) => {
   const calls = z.array(Message).safeParse(parsed(frame));
@@ -232,6 +244,11 @@ const allowed = (frame: string) => {
   // each kept message is made again from its known fields only: nothing else rides along to the server
   const kept = calls.data
     .filter((one) => {
+      if (sizeOnly(one)) {
+        count("held: a terminal's size");
+        return false;
+      }
+
       const why = refused(one);
       if (why) dropped.push(why);
       return !why;
@@ -1969,6 +1986,155 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await rows.first().waitFor({ state: "visible", timeout: 10000 });
     const opened = "the first's files: " + entries + " entries";
     return count + " workspaces (scrolled to " + far + "); " + opened + "; back";
+  });
+
+  // The terminals (mission/terminal), read only: the list, one terminal opened whole and a mission's strip. Never typed
+  // in (no key, no Keys bar button), no New terminal, no row's menu, never ended. A terminal opened sends its size to the
+  // daemon on its own (terminals.ts, on "ready"): the relay holds it back (see "Read only").
+
+  /** The missions that own a live terminal, as /terminals tags them: the mission-terms step opens their chats first. */
+  let termOwners: string[] = [];
+  /** How many terminals /terminals listed; -1 until the terminals step reads it. */
+  let termCount = -1;
+
+  /** A terminal opened whole, read only: its screen drawn and its state past "opening"; its state, or the step fails. */
+  const readTerminal = async () => {
+    await page.waitForURL((url) => /^\/terminals\/[^/]+$/.test(url.pathname), { timeout: 10000 });
+    await waitOn(
+      "the terminal's screen",
+      page.locator("[data-terminal-screen] .xterm-screen").first(),
+      "visible",
+    );
+    const state = page.locator("[data-terminal-state]").first();
+    let now = "opening";
+    for (let at = 0; at < 50 && now === "opening"; at++) {
+      now = (await state.getAttribute("data-terminal-state")) ?? "opening";
+      if (now === "opening") await page.waitForTimeout(200);
+    }
+
+    if (now === "opening") throw new Error("the terminal still opening after 10 s");
+    // live or exited; else the page says why it ended, in an alert
+    const alert = page.locator("[role='alert']");
+    if (await alert.count()) throw new Error("the terminal: " + (await alert.first().innerText()));
+    return now;
+  };
+
+  /** A terminal opened from `link`, read only, then back to where `back` shows; a write it sent fails the step. */
+  const openOnly = async (link: Locator, back: Locator) => {
+    const before = dropped.length;
+    await link.click();
+    const state = await readTerminal();
+
+    await page.goBack();
+    await back.waitFor({ state: "visible", timeout: 10000 });
+
+    const drops = dropped.slice(before);
+    if (drops.length) throw new Error("the terminal sent a write: " + drops.join("; "));
+    return state;
+  };
+
+  await step("terminals", async () => {
+    await page.goto(app + "/terminals", { waitUntil: "load", timeout: 30000 });
+    const list = "ul[aria-label='Terminals']";
+    const rows = page.locator(list + " > li[data-terminal]");
+    const empty = page.getByText("No terminals.", { exact: true });
+    await waitOn('a terminal row or "No terminals."', rows.first().or(empty), "visible");
+    const alerts = page.locator("[role='alert']");
+    if (await alerts.count()) throw new Error("the list: " + (await alerts.first().innerText()));
+
+    const count = await rows.count();
+    termCount = count;
+    if (!count) return "no terminals";
+
+    const keys = new Set(missions.map((one) => one.key));
+    const tags = await page.locator(list + " [data-term-owner]").allInnerTexts();
+    termOwners = [...new Set(tags.map((one) => one.trim()))].filter((one) => keys.has(one));
+    const owned = tags.filter((one) => one.trim() !== "unmanaged").length;
+
+    // the first row's name: a tap on it opens the terminal (the row's menu, a sibling, is never opened)
+    const state = await openOnly(rows.first().locator("a").first(), rows.first());
+
+    return (
+      count +
+      " terminals (" +
+      owned +
+      " with an owner, missions " +
+      (termOwners.join(", ") || "none") +
+      "); the first opened (" +
+      state +
+      "), nothing typed; back"
+    );
+  });
+
+  /** A mission's chat opened, as the strip's step reads it: false when its lead runs on a linked host (no chat here). */
+  const chatOf = async (key: string) => {
+    const href = missions.find((one) => one.key === key)?.href ?? "/m/" + key;
+    await page.goto(app + href, { waitUntil: "load", timeout: 30000 });
+    // such a mission shows its page, not a chat (as in chat-scroll; its lead's line has data-far-lead)
+    return page
+      .locator(scroller)
+      .or(page.locator("[data-far-lead]"))
+      .first()
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(
+        () => page.locator(scroller).first().isVisible(),
+        () => false,
+      );
+  };
+
+  const strip = "[data-chat-pane] [data-owned-terms] a[data-owned-term]";
+
+  /** The first chat with a terminals strip in sight, of up to 3 shown (1 when /terminals listed none); what it passed. */
+  const findStrip = async () => {
+    // the owners' chats first, else the leads': a chat with no terminal of its own shows no strip
+    const leads = missions.filter((one) => one.lead).map((one) => one.key);
+    const keys = [...new Set([...termOwners, ...leads])].slice(0, 12);
+    const enough = termCount === 0 ? 1 : 3;
+    const looked: string[] = [];
+    let chats = 0;
+    for (const key of keys) {
+      if (chats >= enough) break;
+      if (!(await chatOf(key))) {
+        looked.push(key + " (no chat here)");
+        continue;
+      }
+
+      chats++;
+      // the strip draws once the live link gives the owners (termOwners) and the daemon's terminals
+      const wait = termOwners.includes(key) ? 10000 : 4000;
+      const seen = await page
+        .locator(strip)
+        .first()
+        .waitFor({ state: "visible", timeout: wait })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (seen) return { found: key, looked };
+      looked.push(key);
+    }
+
+    return { found: "", looked };
+  };
+
+  await step("mission-terms", async () => {
+    const { found, looked } = await findStrip();
+    if (!found) {
+      return (
+        "no terminals strip in this chat" + (looked.length ? " (" + looked.join(", ") + ")" : "")
+      );
+    }
+
+    const count = await page.locator(strip).count();
+    const state = await openOnly(page.locator(strip).first(), page.locator(strip).first());
+    return (
+      found +
+      ": a strip of " +
+      count +
+      "; the first opened (" +
+      state +
+      "), nothing typed; back to the chat"
+    );
   });
 
   // Round 4: eb4db5c hides each provider's env in the daemon's config. Settings and each plugin's settings screen, read
