@@ -305,4 +305,6 @@ test("in the chat's box, Ctrl+B still shows and folds the missions; c and ? are 
   element.remove();
   await tab.close();
   await server.close();
+  // the menu this test folded stays kept shut otherwise: the next file's menu would start folded
+  localStorage.removeItem(menuKey);
 });
