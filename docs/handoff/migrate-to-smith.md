@@ -26,7 +26,7 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
 ## In flight
 In the ledger: `mission ledger mission/migrate-to-smith --verify`.
 - Done 2026-12-16: every Done when holds. Mission leads run on smith (--host smith); create and work leads on the old
-  machine, and work looks after it and vibea2. The old address 301s to the new one; old app, auth and old home daemon
+  machine, and work looks after it and the second old machine. The old address 301s to the new one; old app, auth and old home daemon
   are off (hq-oof, hq-2n4, hq-if5). perf-guard there sends to work/perf with a send-only token (work repo 4cf09e5).
 - Smith: config.json = home-stage.json; the bin built from origin/main (last 8794509); the app runs
   current -> src-<sha>/app (last 3594b76); release -> src-8794509.
