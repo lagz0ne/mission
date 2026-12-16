@@ -70,3 +70,21 @@ test("the foot's action button is compact: its content's width, 32 px tall on a 
   expect(box?.height).toBe(32);
   expect(box?.width ?? 999).toBeLessThan(110);
 });
+
+test("the progress number sits on the bar, on a see-through backing", async () => {
+  const { at } = await open(1440);
+  const track = at("[data-head] [role='progressbar'] [data-track]");
+  const count = at("[data-head] [data-count]");
+  if (!track || !count) throw new Error("no bar or count");
+
+  expect(count.textContent).toBe("25 of 34");
+  const bar = track.getBoundingClientRect();
+  const middle = bar.top + bar.height / 2;
+  const rect = count.getBoundingClientRect();
+  expect(rect.top).toBeLessThan(middle);
+  expect(rect.bottom).toBeGreaterThan(middle);
+
+  const style = getComputedStyle(count);
+  expect(style.backgroundColor).toMatch(/\/ 0\.\d+\)|, 0\.\d+\)/);
+  expect(style.backdropFilter).not.toBe("none");
+});

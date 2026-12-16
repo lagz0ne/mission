@@ -58,40 +58,34 @@ import { swipe } from "./swipe";
 
 type Key = { project: string; slug: string };
 
-/** How far the road is: the legs done of all, the bar under it. Docked over what scrolls (BriefPane). */
+/**
+ * How far the road is, in one line: the bar with the legs done of all on it (the human, 12-16: the number on the bar,
+ * readable all the time). Docked over what scrolls (BriefPane).
+ */
 function Head({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const fold = useRun(setBrief);
   // its rows are there before the mission is read, so nothing under it moves
   if (!mission) return <div data-head className="h-13 shrink-0 border-b bg-card" />;
 
-  const total = mission.legs.filter((leg) => leg.state !== "cut").length;
-  const done = mission.legs.filter((leg) => leg.state === "done").length;
   return (
     <div data-head className="h-13 shrink-0 border-b bg-card">
-      <div className="mx-auto flex h-full w-full max-w-2xl flex-col justify-center gap-2 px-6 max-sm:px-4">
-        <span className="flex items-center justify-between font-mono text-xs text-muted-foreground">
-          <span>Progress</span>
-          <span className="flex items-center gap-1.5">
-            <span className="text-foreground tabular-nums">
-              {done} of {total}
-            </span>
-            {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
-            {lead ? (
-              <Tip label="Fold the brief" keys="brief" side="left">
-                <button
-                  type="button"
-                  aria-label="Fold the brief"
-                  onClick={() => fold.run({ input: false })}
-                  className="-mr-1.5 hidden size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground @min-[58rem]/mission:grid"
-                >
-                  <PanelRightClose className="size-3.5" />
-                </button>
-              </Tip>
-            ) : null}
-          </span>
-        </span>
-        <Bar legs={mission.legs} />
+      <div className="mx-auto flex h-full w-full max-w-2xl items-center gap-3 px-6 max-sm:px-4">
+        <span className="shrink-0 text-xs text-muted-foreground">Progress</span>
+        <Bar legs={mission.legs} count className="min-w-0 flex-1" />
+        {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
+        {lead ? (
+          <Tip label="Fold the brief" keys="brief" side="left">
+            <button
+              type="button"
+              aria-label="Fold the brief"
+              onClick={() => fold.run({ input: false })}
+              className="-mr-1.5 hidden size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground @min-[58rem]/mission:grid"
+            >
+              <PanelRightClose className="size-3.5" />
+            </button>
+          </Tip>
+        ) : null}
       </div>
     </div>
   );
