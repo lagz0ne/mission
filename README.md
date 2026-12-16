@@ -148,7 +148,10 @@ On Mission's daemon a lead started by `mission start` or `new` gets its rules as
 `mission mcp` server in its session (tools road, leg, open, log, close, note, claim, free, who, rules, send). A
 harness Paseo drives with no system prompt (the ACP ones) still gets the rules in its first prompt. `mission adopt`
 gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mission's daemon, as Paseo's hosts
-are (`scripts/hosts-smoke.ts` shows it).
+are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo
+label; the config names only the project's clone there: `"hosts": { "<label>": { "projects": { "<project>": "<its path
+there>" } } }`, and `"port"` when 47100, the leads' port, is taken there. The controller keeps a link to each host
+that has a clone (`mission daemon status` lists them).
 
 ## Speed
 

@@ -10,6 +10,7 @@ import { readLeadState } from "./lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { installShim, removeLeadFiles, SHIM_PATH, type SshRun, sshRun } from "./lead-shim.ts";
 import type { Lead } from "./lead-tokens.ts";
+import { findHost, type HostEntry, hostWordsOf, joinHosts } from "./host-list.ts";
 import { hostsOf } from "./lead-tunnel.ts";
 import type { Member } from "./many-port.ts";
 
@@ -22,28 +23,38 @@ export type HostLead = HostLeadPlan & { mcp: HttpMcp };
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
 export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; ssh?: SshRun }): HostLead {
-  const h = hostsOf(o.configFile).find((x) => x.name === o.host);
-  if (!h) throw new Error(`no host ${o.host} in the config: add hosts.${o.host} with ssh, serverId and projects`);
-  const repo = h.projects?.[o.project];
-  if (!repo) throw new Error(`host ${o.host} has no clone of ${o.project} in the config: clone it there once, then add hosts.${o.host}.projects.${o.project} = "<its path there>"`);
   const st = readLeadState(o.ledgerDir);
-  if (!st) throw new Error("the lead MCP does not run here: start it (mission lead-mcp), then start the lead again");
-  // the lead's url holds the port: a tunnel that came back on another port would leave it without its tools
-  if (!h.port) throw new Error(`host ${o.host} needs a fixed tunnel port for its leads: add hosts.${o.host}.port (a free port there, such as 47100), restart mission lead-mcp, then start the lead again`);
-  if (!/^[a-z0-9][a-z0-9._-]*$/.test(o.host)) throw new Error(`a host name is letters, digits, . _ - (not ${o.host})`);
-  const port = st.hosts[o.host]?.remotePort ?? 0;
-  if (port === 0) throw new Error(`the tunnel to ${o.host} is down (the lead MCP is trying again): check ssh ${h.ssh}, then start the lead again`);
+  if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
+  // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
+  const h = findHost(knownHosts(o.ledgerDir, o.configFile), o.host, st.paseo !== undefined);
+  const repo = h.projects[o.project];
+  if (!repo) throw new Error(`host ${h.name} has no clone of ${o.project} in the config: clone it there once, then add hosts.${h.name}.projects.${o.project} = "<its path there>"`);
+  // the lead's url holds the port: an ssh tunnel that came back on another port would leave it without its tools (a
+  // broker host takes the config's port, else LEAD_PORT)
+  const viaSsh = h.ssh !== "" ? hostsOf(o.configFile).find((x) => x.name === h.name) : undefined;
+  if (h.ssh !== "" && !viaSsh) throw new Error(`host ${h.name} has ssh in the config, but the controller does not tunnel to it: give hosts.${h.name} its serverId (${h.serverId}) and an ssh destination that does not start with -, or drop ssh to reach it through Paseo`);
+  if (viaSsh && !viaSsh.port) throw new Error(`host ${h.name} needs a fixed tunnel port for its leads: add hosts.${h.name}.port (a free port there, such as 47100), restart the controller (mission daemon stop, then start), then start the lead again`);
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(h.name)) throw new Error(`a host name is letters, digits, . _ - (not ${h.name}): name it so in the config (hosts.<name>.serverId = its serverId)`);
+  const port = st.hosts[h.name]?.remotePort ?? 0;
+  if (port === 0) throw new Error(h.ssh !== "" ? `the tunnel to ${h.name} is down (the controller is trying again): check ssh ${h.ssh}, then start the lead again` : `the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
-  const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: o.host }, { taken: o.taken });
+  const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
   const url = `http://127.0.0.1:${port}/mcp`, ssh = o.ssh ?? sshRun;
   let put = false;
+  // the mission command on the host goes by ssh for now; a host with no ssh gets the MCP tools only (b-term)
   return {
-    name: o.host, serverId: h.serverId, repo, agentId,
+    name: h.name, serverId: h.serverId, repo, agentId,
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
-    install: (cwd) => { put = true; installShim(ssh, h.ssh, { agentId, url, token, mission: o.mission, cwd }); return SHIM_PATH; },
+    ...(h.ssh !== "" ? { install: (cwd: string) => { put = true; installShim(ssh, h.ssh, { agentId, url, token, mission: o.mission, cwd }); return SHIM_PATH; } } : {}),
     revoke: () => { store.revoke((l) => l.agentId === agentId && l.mission === o.mission); if (put) removeLeadFiles(ssh, h.ssh, [agentId]); },
   };
+}
+
+/** The hosts Paseo linked at the controller's last look, joined with the config's words; with no controller, the
+ *  config's entries that name a serverId. */
+export function knownHosts(ledgerDir: string, configFile: string): HostEntry[] {
+  return joinHosts(hostWordsOf(configFile), readLeadState(ledgerDir)?.paseo ?? []);
 }
 
 /** The serverIds of hosts with a lead now (a token), or one a retire could not archive (parked), for the many port: a
@@ -146,12 +157,12 @@ const LINK_MS = 8000;
  *  one a start goes to (--host <name>, else the mission's host note). Each a lenient member, by a link of its own; a host
  *  whose link does not open in time is left out and named. A command with none of these opens no route. */
 export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
-  const conf = hostsOf(o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
+  const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
   // a retire asks each host again: it is how the human archives a lead on a host that is back
   let fresh = (_sid: string): boolean => o.argv[0] === "retire";
   if (o.argv[0] === "start" && o.argv[1]) {
     const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
-    const h = conf.find((x) => x.name === named && named !== "here");
+    const h = named === "" || named === "here" ? undefined : conf.find((x) => x.name === named) ?? conf.find((x) => x.serverId === named);
     if (h) { want.add(h.serverId); fresh = (sid) => sid === h.serverId; }
   }
   const members: Member[] = [], offline: string[] = [], closers: (() => Promise<void>)[] = [];
