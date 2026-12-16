@@ -287,10 +287,8 @@ export const paseoLinks = resource({
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
 
       // a query string after its name ("a.ts?x") is no part of the file; a folder with a trailing slash is the same folder
-      const bare = text
-        .decode(raw)
-        .replace(/\?[^#]*/, "")
-        .replace(lineMark, "");
+      // cut before the decode: an encoded "?" (%3F) is part of the name
+      const bare = text.decode(raw.replace(/\?[^#]*/, "")).replace(lineMark, "");
       const cwd = one.cwd.replace(/\/+$/, "");
       const under = bare.startsWith(`${cwd}/`) ? bare.slice(cwd.length + 1) : bare;
       const path = text.inside(under);

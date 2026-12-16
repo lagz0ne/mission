@@ -52,6 +52,12 @@ test("a file path that leaves the workspace is refused; the daemon never sees it
   expect(await read("/srv/site", "/etc/passwd")).toEqual(outside);
   // a folder whose name starts the same is another folder
   expect(await read("/srv/site", "/srv/site-b/a.ts")).toEqual(outside);
+  // the tab names the folder too: the root, no folder, a relative one or one that climbs is no workspace
+  expect(await read("/", "etc/passwd")).toEqual(outside);
+  expect(await read("", "/etc/passwd")).toEqual(outside);
+  expect(await read(".", "/etc/passwd")).toEqual(outside);
+  expect(await read("/x/..", "/etc/passwd")).toEqual(outside);
+  expect(await read("/srv/site/..", "x")).toEqual(outside);
   expect(asked).toEqual([]);
 
   await close();
@@ -81,6 +87,8 @@ test("a folder listed through the daemon call stays inside the workspace too", a
 
   expect(await list("/srv/site", "../..")).toEqual(outside);
   expect(await list("/srv/site", "/etc")).toEqual(outside);
+  expect(await list("/", "etc")).toEqual(outside);
+  expect(await list("//", "etc")).toEqual(outside);
   expect(await list("/srv/site", "src")).toEqual({ kind: "done", value: { entries: [] } });
   expect(await list("/srv/site", ".")).toEqual({ kind: "done", value: { entries: [] } });
   expect(asked).toEqual(["listDirectory /srv/site src", "listDirectory /srv/site ."]);
@@ -126,6 +134,12 @@ test("a file an agent names: its folder with a trailing slash, or a query string
   expect(place("file:///repo/w1/src/a.ts")).toEqual(file);
   expect(place("src/a.ts?x")).toEqual(file);
   expect(place("/repo/w1/src/a.ts?x#L3")).toEqual(file);
+  // an encoded "?" is part of the name, not a query
+  expect(place("docs/faq%3F.md")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md" });
+  expect(place("file:///repo/w1/docs/faq%3F.md?x")).toEqual({
+    kind: "route",
+    to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md",
+  });
 
   await live.close();
 });

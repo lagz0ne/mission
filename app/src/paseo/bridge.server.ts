@@ -1046,11 +1046,17 @@ export const hostAgentsOf = operation({
 /**
  * A path a tab asks for in a workspace, from its folder `dir` (Fable's review, 12-16): "" for the folder itself, the
  * path from the folder after each "." and ".." is walked, or null when it leaves the folder (an absolute path elsewhere,
- * or one that climbs out). The daemon reads, maybe on another host: a symlink inside is the daemon's to follow.
+ * or one that climbs out). The tab names the folder too: one that is not absolute, is "/" or has a "." or ".." part is
+ * no workspace, so nothing in it is read (Fable's second review). The daemon reads, maybe on another host: a symlink
+ * inside is the daemon's to follow.
  */
 export const insideOf = operation({
   label: "paseo.server.file.inside",
   run: (_, { input: { dir, path } }: { input: { dir: string; path: string } }) => {
+    const parts = dir.split("/");
+    if (!dir.startsWith("/") || parts.some((part) => part === "." || part === "..")) return null;
+    if (parts.every((part) => part === "")) return null;
+
     // each part walked: "" and "." stay, ".." goes up one, and one above the top is no path
     const [root, full] = [dir, path.startsWith("/") ? path : `${dir}/${path}`].map((text) => {
       const kept: string[] = [];
