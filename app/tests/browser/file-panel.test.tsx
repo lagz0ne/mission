@@ -45,7 +45,8 @@ const space = JSON.parse(
 /** A file of 200 lines, each its number: line 150 is far below the panel's first screen. */
 const long = Array.from({ length: 200 }, (_, at) => `line ${at + 1}`).join("\n");
 
-const reply = "See [long.ts](src/long.ts:150) and [main](/srv/site/src/main.ts#L2).";
+const reply =
+  "See [long.ts](src/long.ts:150), [main](/srv/site/src/main.ts#L2) and [make](Makefile:12).";
 
 async function setUp(beside = true) {
   const asked: string[] = [];
@@ -273,6 +274,17 @@ test("a file link with no panel beside it opens the file's page, as before", asy
     .poll(() => host.querySelector("[data-screen]")?.textContent)
     .toBe("file src/long.ts in w1");
   expect(live.controller(filePanel).get()).toBeNull();
+
+  await end();
+});
+
+test("b-name-colon: a bare name and its line (Makefile:12) opens beside the chat at that line", async () => {
+  const { live, link, end } = await setUp();
+
+  await userEvent.click(link("make"));
+  await expect
+    .poll(() => live.controller(filePanel).get())
+    .toEqual({ agent: "a1", space: "w1", host: "", path: "Makefile", line: 12, open: true });
 
   await end();
 });

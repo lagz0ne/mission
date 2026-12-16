@@ -358,3 +358,20 @@ test("b-host-file-link: a file link in a host agent's chat opens the host's file
 
   await close();
 });
+
+test("b-name-colon: a bare name and its line is a file, and real schemes stay links", async () => {
+  const { place, close } = await tab();
+
+  expect(place("Makefile:12")).toMatchObject({ kind: "file", path: "Makefile", line: 12 });
+  expect(place("README:3")).toMatchObject({ kind: "file", path: "README", line: 3 });
+  expect(place("Makefile:12:3")).toMatchObject({ kind: "file", path: "Makefile", line: 12 });
+  expect(place("Makefile:12-20")).toMatchObject({ kind: "file", path: "Makefile", line: 12 });
+
+  expect(place("mailto:someone@example.com")).toEqual({ kind: "web" });
+  expect(place("tel:5551234")).toEqual({ kind: "web" });
+  expect(place("https://example.com/x")).toEqual({ kind: "web" });
+  expect(place("paseo://sessions")).toEqual({ kind: "route", to: "/agents" });
+  expect(place("file:///repo/w1/Makefile")).toMatchObject({ kind: "file", path: "Makefile" });
+
+  await close();
+});

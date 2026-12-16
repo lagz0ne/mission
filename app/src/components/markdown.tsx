@@ -29,7 +29,7 @@ import remarkGfm from "remark-gfm";
 
 import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
-import { ChatLink } from "@/paseo/links";
+import { ChatLink, nameLine } from "@/paseo/links";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -82,12 +82,14 @@ const Block = memo(function Block({ text }: { text: string }) {
       rehypePlugins={rehypePlugins}
       // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
       // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
-      // A paseo: or file: link, or a file and its line ("a.ts:12"), stays for the link to place (src/paseo/links.tsx);
-      // react-markdown would drop it.
+      // A paseo: or file: link, or a file and its line ("a.ts:12", "Makefile:12"), stays for the link to place
+      // (src/paseo/links.tsx); react-markdown would drop it.
       // A picture's path that does not decode (a bad %-escape) is no picture: its words stay, the chat still draws.
       urlTransform={(url) => {
         if (!(url.startsWith("file://") && url.includes("/paseo-attachments/"))) {
-          return /^(paseo|file):/i.test(url) || /^[^/:?#]+\.[^/:?#]*:\d/.test(url)
+          return /^(paseo|file):/i.test(url) ||
+            /^[^/:?#]+\.[^/:?#]*:\d/.test(url) ||
+            nameLine.test(url)
             ? url
             : defaultUrlTransform(url);
         }

@@ -54,12 +54,20 @@ const missionRoots = new Set([
   "tinker",
 ]);
 
+/**
+ * A bare name and its line ("Makefile:12", "README:3:1", "Makefile:12-20"): a file, not a scheme. A scheme a link of
+ * digits can have (tel:, sms:, mailto:) or a script's stays a scheme.
+ */
+export const nameLine =
+  /^(?!(?:tel|sms|fax|mailto|javascript|vbscript|data|blob):)[a-z0-9_][\w.-]*:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/i;
+
 /** What a link is, by how it starts; the first that matches. "a.ts:12" has no scheme: a dot is in it. */
 const kinds: readonly (readonly [RegExp, string])[] = [
   [/^(#|\?|\/\/|$)/, "web"],
   [/^paseo:/i, "paseo"],
   [/^file:/i, "file"],
   [/^https?:/i, "http"],
+  [nameLine, "name"],
   [/^[a-z][a-z0-9+-]*:/i, "web"],
   [/^\//, "path"],
 ];
@@ -396,7 +404,7 @@ export const FilePanelHere = createContext(false);
  * page for is no link, and says why beside its words.
  */
 export function ChatLink({ href = "", children }: { href?: string; children?: ReactNode }) {
-  // a link react-markdown dropped (javascript:, "Makefile:12"): its words only, no link to this page
+  // a link react-markdown dropped (javascript:, tel:): its words only, no link to this page
   if (!href) return <>{children}</>;
 
   // Mission's own address, as a path; its server's own files (a picture Paseo kept, through /api/attachment) and the web

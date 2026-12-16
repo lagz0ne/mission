@@ -278,7 +278,7 @@ test("a picture Paseo kept links to Mission's server in a new tab; a dropped lin
     view.render(
       <Markdown>
         {
-          "[shot](file:///tmp/paseo-attachments/a.png), [bad](javascript:alert(1)) and [make](Makefile:12)"
+          "[shot](file:///tmp/paseo-attachments/a.png), [bad](javascript:alert(1)) and [call](tel:5551234)"
         }
       </Markdown>,
     ),
@@ -296,7 +296,7 @@ test("a picture Paseo kept links to Mission's server in a new tab; a dropped lin
 
   expect(shot?.rel).toBe("noreferrer noopener");
 
-  expect(host.textContent).toBe("shot, bad and make");
+  expect(host.textContent).toBe("shot, bad and call");
 
   await act(async () => view.unmount());
   host.remove();
