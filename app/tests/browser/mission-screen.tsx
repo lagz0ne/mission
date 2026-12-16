@@ -77,6 +77,12 @@ const lead = (id: string, slug: string, status: string) => ({
   project: { projectName: "mission" },
 });
 
+/** The daemon's hosts when a test has far leads: one linked host, online. */
+const farHosts = {
+  self: { label: "home" },
+  hosts: [{ serverId: "srv-far", label: "far", targetDescription: "ssh://far", status: "online", enabled: true }],
+};
+
 const daemon: Daemon = {
   catalog: async () => [],
   plugins: async () => [],
@@ -108,6 +114,8 @@ export async function openMission(
     calls?: Record<string, (args: readonly unknown[]) => unknown>;
     /** What another host has, by its server id, as its daemon lists it (spaces and entries): none, the read fails. */
     onHosts?: Record<string, object>;
+    /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
+    farLeads?: Record<string, string>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
@@ -180,6 +188,14 @@ export async function openMission(
       observe: (_method, _args, listener) => {
         setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
         return () => undefined;
+      },
+      hosts: async () => (given.farLeads ? farHosts : { self: { label: "home" }, hosts: [] }),
+      watchHost: (_server, listener) => {
+        const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) =>
+          lead(`far-${slug}`, slug, status),
+        );
+        const told = setTimeout(() => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }), 0);
+        return () => clearTimeout(told);
       },
       host: async (server) => {
         const there = given.onHosts?.[server];

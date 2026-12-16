@@ -41,6 +41,7 @@ export function fakeLink(
       | "input"
       | "host"
       | "watchHost"
+      | "hosts"
       | "file"
     >
   > = {},
@@ -99,6 +100,7 @@ export function fakeLink(
       throw new Error(`no host ${server} in this test`);
     },
     watchHost: () => () => undefined,
+    hosts: async () => ({ self: { label: "home" }, hosts: [] }),
     file: async (_dir, path) => {
       throw new Error(`no file ${path} in this test`);
     },

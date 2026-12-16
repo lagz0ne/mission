@@ -22,6 +22,7 @@ import {
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
+import { farLeads } from "./far";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
 
@@ -98,6 +99,8 @@ export type Link = {
   watchHost(server: string, listener: (told: Told) => void): () => void;
   /** A host added to the daemon: its workspaces and agents, read through the daemon (routed), never a client of its own. */
   host(server: string): Promise<{ spaces: readonly Space[]; entries: readonly Entry[] }>;
+  /** The hosts the daemon links to, as its listHosts gives them (the far leads' watch reads them). */
+  hosts(): Promise<unknown>;
 };
 
 /**
@@ -334,21 +337,32 @@ export const daemonLinks = resource({
             (await self.via(server)).readFile(dir, path, undefined, most),
           watchHost: (server: string, listener: (told: Told) => void) => {
             // the host's route opens first; a stop before then stops the watch as it comes
-            const held: { owned: Owned | null; gone: boolean } = { owned: null, gone: false };
+            const held: { owned: Owned | null; gone: boolean; lost: (() => void) | null } = {
+              owned: null,
+              gone: false,
+              lost: null,
+            };
             void self.via(server).then(
               (on) => {
                 if (held.gone) return;
+
                 const owned = on.observeAgents({
                   sort: [{ key: "updated_at", direction: "desc" }],
                 });
                 held.owned = owned;
                 owned.ready.catch(() => listener({ kind: "reach", reach: "out" }));
                 owned.subscribe(self.told(listener));
+
+                // a route that closed comes back only as a new route: the watch says so, and its owner opens a new one
+                held.lost = on.subscribeConnectionStatus((state) => {
+                  if (state.status === "disconnected") listener({ kind: "reach", reach: "out" });
+                });
               },
               () => listener({ kind: "reach", reach: "out" }),
             );
             return () => {
               held.gone = true;
+              held.lost?.();
               void held.owned?.release().catch(() => undefined);
             };
           },
@@ -419,8 +433,10 @@ export const daemonLinks = resource({
           /** A route to a host, as Paseo's app opens one (`hosts.client`); a failed one is tried again at the next call. */
           route: async (server: string) => {
             const scope = crypto.randomUUID();
+            const held = { id: "" };
             try {
               const id = await client.openHostRoute(server, scope);
+              held.id = id;
 
               const codecs = [...client.getFrameCodecs()];
               const routed = new lib.DaemonClient({
@@ -428,7 +444,7 @@ export const daemonLinks = resource({
                 clientId: scope,
                 ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
                 transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
-                // the first connect has its deadline; once in, the route comes back by itself after a loss
+                // a route that drops does not come back: the status watch below lets it go
                 reconnect: { enabled: false },
               });
 
@@ -437,11 +453,27 @@ export const daemonLinks = resource({
                 throw failed;
               });
 
-              routed.setReconnectEnabled(true);
+              // a route does not come back by itself: once it is lost, the next call opens a new one
+              routed.subscribeConnectionStatus((state) => {
+                if (state.status !== "disconnected") return;
+                routes.delete(server);
+                void routed.close().catch(() => undefined);
+                self.unroute(scope, id);
+              });
               return routed;
             } catch (failed) {
               routes.delete(server);
+              self.unroute(scope, held.id);
               throw failed;
+            }
+          },
+          /** Lets a route go at the daemon: one asked for and not opened is cancelled, an open one closed (else it leaks). */
+          unroute: (scope: string, id: string) => {
+            try {
+              if (id === "") client.cancelHostRoute(scope);
+              else client.closeHostRoute(id);
+            } catch {
+              // the daemon's link is gone, and its routes with it
             }
           },
           send: async (agent: string, text: string, server?: string) =>
@@ -558,6 +590,7 @@ export const daemonLinks = resource({
           },
           input: (terminal: string, message: TermInput) =>
             client.sendTerminalInput(terminal, message),
+          hosts: () => client.listHosts(),
           host: async (server: string) => {
             // one route for one read: it opens, reads the host's first pages, and closes
             const remote = await api.hosts.client(server);
@@ -763,6 +796,7 @@ export const link = resource({
       watchHost: (server: string, listener: (told: Told) => void) =>
         home.watchHost(server, listener),
       host: (server: string) => home.host(server),
+      hosts: () => home.hosts(),
     };
     return self;
   },
@@ -856,6 +890,111 @@ export const mirror = resource({
     };
 
     defer(link.watch(self.told));
+    return self;
+  },
+});
+
+/** How often the server reads the daemon's hosts again: a host that came online is watched from then. */
+const hostsEvery = 30_000;
+
+/** The daemon's hosts as listHosts gives them: the parts the far leads need. */
+const linkedHosts = z.object({
+  hosts: z.array(
+    z.object({
+      serverId: z.optional(z.nullable(z.string())),
+      label: z.optional(z.nullable(z.string())),
+      targetDescription: z.string(),
+      status: z.string(),
+      enabled: z.boolean(),
+    }),
+  ),
+});
+
+/** A host the daemon lists: its server id, its name, and whether it is enabled and online. */
+type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
+
+/**
+ * Keeps `farLeads`: the leads of each online host the daemon links to, watched through its route. The hosts are read
+ * again every 30 s; a host out of reach keeps its leads, stale, until it is back or the daemon lists it no more.
+ */
+export const farMirror = resource({
+  label: "paseo.server.far",
+  depends: { link, agentOf, leads: farLeads.controller },
+  factory: async ({ link, agentOf, leads }, { defer, closing, clock }) => {
+    const watched = new Map<string, () => void>();
+    const self = {
+      /** One host's word: its leads as rows; its other agents are not kept. */
+      told: (server: string, host: string) => (told: Told) => {
+        // the scope closes: its cells refuse a write before the watches are stopped
+        if (closing.aborted) return;
+        switch (told.kind) {
+          case "all":
+            return self.all(server, host, told.entries);
+          case "upsert":
+            return self.one(server, host, agentOf.run({ input: told.entry }));
+          case "remove":
+            return leads.delete({ id: told.id });
+          case "reach":
+            return told.reach === "out" ? self.out(server) : undefined;
+        }
+      },
+      /** A host's whole list: its leads, and one it no longer lists leaves. */
+      all: (server: string, host: string, entries: readonly Entry[]) => {
+        const listed = new Set(entries.map((entry) => entry.agent.id));
+        for (const one of leads.get()) {
+          if (one.server === server && !listed.has(one.agent.id)) leads.delete({ id: one.agent.id });
+        }
+
+        for (const entry of entries) self.one(server, host, agentOf.run({ input: entry }));
+      },
+      /** One agent that changed: kept while it is a mission's lead, as `mission start --host` labels it there. */
+      one: (server: string, host: string, agent: Agent) => {
+        const { role, project, mission } = agent.labels;
+        if (role === "lead" && project && mission) leads.set({ agent, server, host, stale: false });
+        else leads.delete({ id: agent.id });
+      },
+      /** A host out of reach: its watch stops (the next read opens a new one); its leads stay, stale. */
+      out: (server: string) => {
+        watched.get(server)?.();
+        watched.delete(server);
+        for (const one of leads.get()) {
+          if (one.server === server && !one.stale) leads.set({ ...one, stale: true });
+        }
+      },
+      /** The hosts now: each online one is watched, one offline goes stale, one not listed loses its leads. */
+      read: async () => {
+        const listed = linkedHosts.safeParse(await link.hosts().catch(() => null));
+        if (!listed.success || closing.aborted) return;
+
+        const known = new Set(listed.data.hosts.map((one) => one.serverId ?? ""));
+        for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
+
+        for (const one of listed.data.hosts) self.host(one);
+      },
+      /** One listed host: watched when it is on and online, else out of reach. */
+      host: (one: LinkedHost) => {
+        const server = one.serverId ?? "";
+        if (server === "") return;
+        if (!one.enabled || one.status !== "online") return self.out(server);
+        if (watched.has(server)) return;
+
+        watched.set(server, link.watchHost(server, self.told(server, one.label ?? one.targetDescription)));
+      },
+    };
+
+    defer(() => {
+      for (const stop of watched.values()) stop();
+    });
+
+    // the reads run after the start, until the scope closes
+    void Promise.resolve()
+      .then(async () => {
+        while (!closing.aborted) {
+          await self.read().catch(() => undefined);
+          await clock.sleep(hostsEvery, closing).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
     return self;
   },
 });
@@ -1470,6 +1609,7 @@ export const paseoServer = capsule({
     fileRead: fileReadOf,
     mirror,
     spaceMirror,
+    farMirror,
     link,
   },
   hooks: {
@@ -1480,6 +1620,7 @@ export const paseoServer = capsule({
         role: "worker",
         explain: "Mirrors the daemon's workspaces and their labels for the tabs",
       });
+      await load(farMirror, { role: "worker", explain: "Mirrors the linked hosts' leads for the tabs" });
       return done;
     },
   },

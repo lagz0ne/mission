@@ -1,0 +1,88 @@
+import { exits } from "@tinkered/cli/test";
+import { expect, test } from "vite-plus/test";
+
+import { bridge } from "@/paseo/bridge";
+import type { Told } from "@/paseo/bridge.server";
+
+import { fakeLink, joined } from "./browser/paseo-side";
+
+// A lead on a host the daemon links to (`mission start --host`): the home daemon does not list it, so the server
+// watches each online host's agents through its route and keeps their leads for the board (far.ts).
+
+/** An agent as a host's daemon lists it, with these labels. */
+const entry = (id: string, labels: Record<string, string>) =>
+  JSON.parse(
+    JSON.stringify({
+      agent: {
+        id,
+        title: `agent ${id}`,
+        status: "running",
+        provider: "claude",
+        workspaceId: "rw1",
+        cwd: "/srv/repo",
+        createdAt: "2026-12-16T08:00:00Z",
+        updatedAt: "2026-12-16T08:00:00Z",
+        requiresAttention: false,
+        labels,
+        pendingPermissions: [],
+      },
+      project: { projectName: "repo" },
+    }),
+  );
+
+const lead = { role: "lead", project: "create", mission: "zero-issues" };
+
+/** The hosts as the daemon lists them: one online, one offline, one with no server id yet. */
+const hosts = {
+  self: { label: "home" },
+  hosts: [
+    { serverId: "srv-far", label: "far", targetDescription: "ssh://far", status: "online", enabled: true },
+    { serverId: "srv-off", label: null, targetDescription: "ssh://off", status: "offline", enabled: true },
+    { serverId: null, label: null, targetDescription: "ssh://new", status: "connecting", enabled: true },
+  ],
+};
+
+test("each online host's leads come to the board's far leads; its other agents do not; out of reach they go stale", async () => {
+  const watching: string[] = [];
+  const tell: { far: (told: Told) => void } = { far: () => undefined };
+  const fake = fakeLink([], false, {
+    hosts: async () => hosts,
+    watchHost: (server, listener) => {
+      watching.push(server);
+      tell.far = listener;
+      return () => undefined;
+    },
+  });
+  const live = await joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+  });
+  // reading a live cell holds its stream open, as a screen does
+  const far = live.resolve(bridge.live.farLeads.where({}));
+  const held = far.watch(() => undefined);
+  const rows = () => [...far.get()];
+  await expect.poll(() => watching.length).toBe(1);
+
+  // only the online host is watched: the offline one and the one with no server id are not
+  expect(watching).toEqual(["srv-far"]);
+
+  tell.far({ kind: "all", entries: [entry("fa1", lead), entry("fa2", {})] });
+  await expect.poll(() => rows().map((one) => [one.agent.id, one.server, one.host, one.stale])).toEqual([
+    ["fa1", "srv-far", "far", false],
+  ]);
+
+  // a lead that starts there comes; an agent that loses its lead label goes
+  tell.far({ kind: "upsert", entry: entry("fa3", { ...lead, mission: "throughput" }) });
+  tell.far({ kind: "upsert", entry: entry("fa1", {}) });
+  await expect.poll(() => rows().map((one) => one.agent.id)).toEqual(["fa3"]);
+
+  // the host out of reach: its lead stays, stale
+  tell.far({ kind: "reach", reach: "out" });
+  await expect.poll(() => rows().map((one) => [one.agent.id, one.stale])).toEqual([["fa3", true]]);
+
+  // one gone from the host leaves
+  tell.far({ kind: "remove", id: "fa3" });
+  await expect.poll(() => rows()).toEqual([]);
+  held();
+  await live.close();
+});

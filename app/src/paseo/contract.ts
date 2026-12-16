@@ -3,6 +3,7 @@ import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { TimelineMessage, TimelinePage } from "./daemon";
+import { farLeads } from "./far";
 
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
@@ -117,8 +118,11 @@ export const daemonReach = data<"unknown" | "on" | "out">({
 /** A chat reads this many of its newest items when it opens; a page brings as many (src/first.server.ts). */
 export const firstItems = 80;
 
-/** Paseo, live: its agents, its workspaces and their labels, and whether it is in reach, served to each tab that reads them. */
-export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels });
+/**
+ * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads, served to
+ * each tab that reads them.
+ */
+export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads });
 
 /** A message to an agent: sent, or why not. */
 export const sent = z.union([

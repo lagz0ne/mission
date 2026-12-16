@@ -295,6 +295,7 @@ function Key({
   state: Mission["state"];
   grouped: boolean;
 }) {
+  const far = useData(bridge.live.farLeads.where({}));
   const lead = useData(agents, (list) => {
     const one = list.find(
       (agent) =>
@@ -302,7 +303,19 @@ function Key({
         agent.labels.project === project &&
         agent.labels.mission === slug,
     );
-    return one ? `${one.status} ${one.terminal ? "terminal" : ""}` : "";
+    if (one) return `${one.status} ${one.terminal ? "terminal" : ""}`;
+
+    // none here: a lead on a linked host (far.ts); its host out of reach, how it is now is not known
+    const there = [...far].find(
+      (lead) =>
+        lead.agent.labels.role === "lead" &&
+        lead.agent.labels.project === project &&
+        lead.agent.labels.mission === slug,
+    );
+    if (there === undefined) return "";
+
+    const status = there.stale ? "unknown" : there.agent.status;
+    return `${status} ${there.agent.terminal ? "terminal" : ""}`;
   });
   const [listed = "", waits = ""] = lead.split(" ");
   const known = useData(bridge.live.reach, (reach) => reach === "on");
