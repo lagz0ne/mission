@@ -8,7 +8,8 @@ background job of some lead that the remote work depends on.
 Asked by the human, 2026-12-16: "now we are able to control paseo and connect to multiple daemon, we'll need to make
 the work happened via single mission controller."
 Agreed by the human, 2026-12-16: "Yes to the mission page as written."
-State: research next.
+The human, 2026-12-16 (ask-picks): "Yes to the picks, and put MCP across hosts in this mission too."
+State: build.
 
 ## What is there today (checked 2026-12-16)
 - Mission's daemon is connected to four Paseo hosts, all online (`hosts.json` in its home): one by ssh, three by the
@@ -49,12 +50,17 @@ State: research next.
    - Putting the shim and the token on a host without ssh.
    - A survey of each command and app screen against a far lead (start, send, status, board, reporter, news, retire,
      the app's chats), with what is missing.
-2. The human picks from 1. Then a plan of build legs on this road.
+2. The human picks from 1. Then a plan of build legs on this road. (Done 12-16: all four picks, and MCP across hosts.)
 3. The build, each leg with tests and a cross-review.
+3b. MCP across hosts (the human, 12-16): an MCP server that runs on one host serves a lead on another host, routed
+   through the controller. Mission keeps the list of MCP servers (host, how to reach it, which missions may use it),
+   checks each call against the lead's mission, and wraps a stdio server as HTTP on its own host. The server's own
+   logins stay on its host.
 4. A proof that runs, on a relay host and on the ssh host: a lead started from home on each one opens and closes a
    stream whose check runs there, claims a file, gets a `mission send` and answers. `mission status` and the app
    show it, and it keeps working after the controller restarts. One run is from a home on smith to a lead on this
-   machine, if smith is the home by then (mission/migrate-to-smith waits on that run).
+   machine, if smith is the home by then (mission/migrate-to-smith waits on that run). In the proof, a lead on one
+   host calls a tool of an MCP server that runs on another host, and a mission without the grant is refused.
 
 ## Out
 - Moving the home (mission/migrate-to-smith does that). The controller works wherever the home is.

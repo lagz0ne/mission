@@ -135,6 +135,25 @@ checks stay as they are.
 | the app: host page, chats | read only; host chats are mission/app's | mission/app's |
 | home's place | ledgerDir and hosts from the config file | works wherever the home is |
 
+## 6. MCP across hosts (added by the human, 12-16)
+An MCP server that runs on host X serves a lead on host Y. Paseo links reach one hop only, so every call goes
+through home: Y's broker, the pool, home, then a routed tunnel to X's loopback. Prior art: MCP gateways (Docker MCP
+Gateway; supergateway and mcp-proxy for stdio to HTTP). They put one front door before many servers, with auth at
+the door. Mission's door is the controller, and its grants are per mission.
+
+**Pick:**
+- **The list** is in Mission's config: `mcp.<name> = {host: <label or "home">, url: "http://127.0.0.1:<port>/mcp"}` for
+  an HTTP server, or `{host, command, args, envFile?}` for a stdio one, plus `missions: ["<project>/*", ...]`. The
+  config holds no secret. A server's logins stay on its host (its own env, or an env file there).
+- **Grants** are checked at home on every call. The lead's token gives its mission, the mission must match the
+  server's `missions`, and anything else is refused with that reason.
+- **Delivery.** At start, each granted server goes into the lead's `mcpServers` as an HTTP entry to the lead's local
+  broker (`/s/<name>`, the lead's Bearer). A lead at home gets the controller's URL. Providers without HTTP MCP are
+  told so at start.
+- **Stdio servers** run on their own host under a small stdio-to-HTTP bridge in the shim (no npm download on the
+  host), started by the controller in a Paseo terminal, on a loopback port that home reaches by the routed tunnel.
+- **Cost:** two hops for a call from Y to X (about 2 x 210 ms in the probe, rough).
+
 ## For the human to pick
 1. The way back: the reverse broker over Paseo's routed tunnel (pick), a Mission plugin on each host, or a private
    network.
@@ -142,6 +161,7 @@ checks stay as they are.
 3. The controller started and stopped by `mission daemon` (pick).
 4. Start and retire over a Paseo terminal instead of ssh, and drop the ssh path after the proof (pick).
 
-With these picks, the build legs are: b-tunnel-client (the tunnel client from the codec, with a test on two scratch
-daemons), b-broker (the shim's broker mode, the pool at home), b-controller (inside `mission daemon`), b-hosts (labels,
-config), b-term (start and retire without ssh), b-drop-ssh. Then the proof on a relay host and on the ssh host.
+The human, 12-16: yes to all four, and MCP across hosts in this mission too (part 6). The build legs are:
+b-tunnel-client, b-broker (named services, mission first), b-controller, b-hosts, b-term, b-mcp-reg (the list and
+grants), b-mcp-route, b-mcp-stdio, b-drop-ssh. Then the proof on a relay host and on the ssh host, with a cross-host
+MCP call and a refused grant.

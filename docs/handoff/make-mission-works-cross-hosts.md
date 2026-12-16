@@ -13,15 +13,17 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   the relay host and the ssh host (Paseo routed network tunnel to the host's loopback).
 
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. ask-picks waits on the human.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-tunnel-client first: every
+later leg rides on it.
 
 ## Next steps
-1. ask-picks: the four picks at the end of the research doc. Then build legs on the road: b-tunnel-client,
-   b-broker, b-controller, b-hosts, b-term, b-drop-ssh (as the doc lists them).
+1. b-tunnel-client: a tunnel client from Paseo's codec (start from scripts/tunnel-probe.ts), tests on two scratch
+   daemons: >45 s with pings, many streams, window updates, reconnect, a spent ticket refused.
+2. Then b-broker, b-controller, b-hosts, b-term, b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc).
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
-- ask-picks: the four picks in `docs/research/controller.md` (my pick: all four as written).
+- none. The human 12-16: yes to all four picks, and MCP across hosts in this mission (part 6 of the research).
 
 ## Others
 - mission/migrate-to-smith: its move leg waits on our relay proof. It wants the home's place from config, and checks
