@@ -1,7 +1,7 @@
 # Handoff: mission/migrate-to-smith
 
-Written 2026-12-16 by the generation 1 lead. Repo: this repo. Mission page: `docs/missions/migrate-to-smith.md`.
-Leads so far: generation 1 (on the old machine, the old home). Generation 2 starts on smith, in smith's home.
+Written 2026-12-16 by the generation 1 lead; updated 08:28 by generation 2. Mission page: `docs/missions/migrate-to-smith.md`.
+Leads so far: generation 1 (old home, retired there 08:27), generation 2 (on smith, smith's home).
 
 ## Goal
 Mission's whole home (ledgers, handoffs, Mission's daemon, the CLI and hooks, the app, the leads) moves to the
@@ -17,17 +17,20 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
   mission-move folder: new files copied, equal skipped, a file on both keeps smith's and the other is archived), each
   started from smith's home with --host on the old machine. tinkered/issues-zero retired (closed lead). easel moved
   (no live lead; smith has a clone).
+- Wave 2 07:35-08:04: create's 7 missions parked, retired on the old home, ledgers copied, started from smith with
+  --host on the old machine (smith's GitHub account invited to create from the old machine's account).
+- 08:14 (gen 2): this ledger's 40 lines written on the old home after the 07:02 copy merged into smith's copy.
+- 08:16-08:27 (gen 2): mission/terminal (missed by wave 1) parked (handoff eb233ae), retired on the old home, its
+  ledger copied (sha equal). Not started yet: it waits on ask-dup-leads. The gen-1 lead retired on the old home.
 
 ## In flight
-In the ledger: `mission ledger mission/migrate-to-smith --verify`. Two waves wait on the human:
-- ask-create-access: smith's GitHub account cannot read the create repo; a home checkout of create is needed.
-- ask-work-remote: the hub repo has no remote; auto mode blocked my hub request for a private one.
-Their leads (create 7, work 2) run on the old home until then; their ledgers are written there.
+In the ledger: `mission ledger mission/migrate-to-smith --verify`. Three asks wait on the human:
+- ask-work-remote: work's 2 missions still run on the old home (the hub refused a GitHub remote for its repo).
+- ask-dup-leads: bugee and cross-hosts each have a lead on smith (started 08:08) and one on the old machine.
+- ask-switch: smith's plain `mission` is a 12-12 build that reads config.json (no create, easel); batch 4 fixes it.
 
 ## Next steps
-1. Wave 2 (create), on access: clone create on smith, add projects.create to smith's staging config, park the 7 create
-   leads, retire them on the old home, copy create/ and _reporter/create (under ionice) with tunnel-send, merge, start
-   each from smith with --host on the old machine.
+1. On ask-dup-leads: start mission/terminal where the human picks; the other lead of bugee and cross-hosts stops.
 2. Wave 3 (work), on a remote: the same; the old machine's work clone needs origin/main; work runs in its main folder.
    Its leads hold heartbeats (perf hourly, creative-prod daily): the new leads remake them from their handoffs.
 3. switch: smith's staging config becomes its main config and smith's bin gets the build (a yes first); the old address
@@ -37,6 +40,8 @@ Their leads (create 7, work 2) run on the old home until then; their ledgers are
 - ask-create-access, ask-work-remote (on the road). Each batch of changes on smith needs a yes (page, Rules).
 
 ## Traps
+- Run a command on the old home: `MISSION_CONFIG=<smith home-stage.json> bun scripts/far-lead-proof.ts <its serverId>
+  --cwd <folder there> --config x --cli /bin/bash -- -c '<cmd>'` (no apostrophes in cmd; long output: gzip | base64 -w 76).
 - Changes on smith go through a helper agent there (`send_agent_prompt` with smith's serverId); d25502a2 did them all.
 - Smith's home: MISSION_CONFIG=<smith>/.config/mission/home-stage.json and the clone's dist/mission; daemon status shows
   the controller and its hosts.
