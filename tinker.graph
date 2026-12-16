@@ -132,10 +132,10 @@ copy ??(claims.active ledger.read) claims.read cmd.retire
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree
 outside . files{3} lines{24}
-outside app files{360} lines{51396}
+outside app files{363} lines{51638}
 outside bin files{5} lines{301}
 outside client files{2} lines{105}
-outside scripts files{18} lines{1465}
+outside scripts files{20} lines{1838}
 outside server files{38} lines{3610}
 outside shared files{1} lines{21}
-outside test files{57} lines{6488}
+outside test files{60} lines{6739}
