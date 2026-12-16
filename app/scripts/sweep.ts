@@ -19,7 +19,14 @@
 import { mkdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
-import { chromium, devices, type BrowserContext, type CDPSession, type Page } from "playwright";
+import {
+  chromium,
+  devices,
+  type BrowserContext,
+  type CDPSession,
+  type Locator,
+  type Page,
+} from "playwright";
 import { z } from "zod";
 
 const flag = (name: string, fallback: string) => {
@@ -1761,6 +1768,20 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return count + " agents (scrolled to " + far + "); a chat opened, " + folded + "; back";
   });
 
+  /** A waitFor that names what it waited for: a timeout says which element never came, and after how long. */
+  const waitOn = async (
+    what: string,
+    where: Locator,
+    state: "visible" | "attached",
+    timeout = 15000,
+  ) => {
+    const began = Date.now();
+    await where.waitFor({ state, timeout }).catch((error: unknown) => {
+      const why = String(error).split("\n")[0] ?? "";
+      throw new Error(what + " not " + state + " after " + (Date.now() - began) + " ms: " + why);
+    });
+  };
+
   /** To /chats as the human goes: a phone from the missions menu's foot, wide from the Rail. */
   const toChats = async () => {
     // a phone reaches the chats from the missions menu's foot, so from a mission's chat ("/" may open the last chat
@@ -1794,27 +1815,32 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForURL((url) => url.pathname === "/chats", { timeout: 10000 });
 
     const menu = "nav[aria-label='Chats menu']";
-    const rows = page.locator(menu + " a[data-chat]");
-    await page
-      .locator(menu + " a[data-chat], " + menu + " p")
-      .first()
-      .waitFor({ state: "visible", timeout: 15000 });
+    // the Scratch group comes first, and its + holds a closed form with a <p> that never shows: wait for a row or the
+    // projects' empty word, in sight; open a project's chat, not a scratch one
+    const empty = "No chats in a project yet.";
+    const rows = page.locator(menu + " section:not([data-scratch]) a[data-chat]");
+    const shown = page
+      .locator(menu + " a[data-chat]")
+      .or(page.locator(menu).getByText(empty, { exact: true }))
+      .filter({ visible: true });
+    await waitOn('a chat row or "' + empty + '" in the Chats menu', shown.first(), "visible");
     const count = await rows.count();
     if (!count) {
-      const none = await page.getByText("No chats outside the missions.", { exact: true }).count();
-      if (!none) throw new Error('no chat rows, and no "No chats outside the missions."');
-      return "no chats outside the missions";
+      const none = await page.locator(menu).getByText(empty, { exact: true }).count();
+      if (!none) throw new Error('no chat rows in a project, and no "' + empty + '"');
+      return "no chats in a project";
     }
 
     const far = await scrollDownUp(menu + " a[data-chat]");
     await rows.first().click();
     await page.waitForURL((url) => /^\/chats\/[^/]+$/.test(url.pathname), { timeout: 10000 });
     const chat = "[data-scroller]";
-    await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
-    await page
-      .locator(chat + " [data-at], " + chat + " [data-steps]")
-      .first()
-      .waitFor({ state: "attached", timeout: 15000 });
+    await waitOn("the chat's scroller " + chat, page.locator(chat).first(), "visible");
+    await waitOn(
+      "a line or a run of steps in the chat",
+      page.locator(chat + " [data-at], " + chat + " [data-steps]").first(),
+      "attached",
+    );
     // wide, the menu stays beside the chat; a phone shows the chat alone
     const beside = await page.locator(menu).isVisible();
 
