@@ -255,6 +255,23 @@ shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?
 shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{? .then .then .then .then if slot:shell.wake.drop} own{1} depth{1} reach{1} weight{1}
 shell.wake.pong exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+terms.end.do exits{written} faults{} reads{} writes{} calls{terms.write} uses{} tree{terms.write} own{0} depth{3} reach{8} weight{32}
+terms.endOne exits{ended,failed} faults{?,decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{?,paseo.bridge.api/daemon.call,terms.load} uses{} tree{paseo.bridge.api/daemon.call if ? terms.load} own{1} depth{2} reach{2} weight{5}
+terms.file exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+terms.hand.do exits{refused,written} faults{} reads{} writes{} calls{terms.handable,terms.read,terms.write} uses{} tree{??(terms.read .find) terms.handable if(?:) terms.write} own{3} depth{3} reach{9} weight{38}
+terms.handable exits{value} faults{} reads{} writes{} calls{} uses{} tree{if && ||} own{3} depth{1} reach{0} weight{3}
+terms.handedOn exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? && ?:} own{2} depth{1} reach{0} weight{2}
+terms.line exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?: catch} own{3} depth{1} reach{0} weight{3}
+terms.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{terms.list.get} writes{terms.list.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if(?:)} own{4} depth{2} reach{1} weight{4}
+terms.makeAt exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{?: paseo.bridge.api/daemon.call ?: ?:} own{3} depth{1} reach{1} weight{3}
+terms.new exits{failed,made} faults{?} reads{} writes{} calls{?,terms.load,terms.makeAt,terms.place} uses{} tree{terms.place if terms.makeAt if ? terms.load} own{2} depth{2} reach{6} weight{13}
+terms.next exits{value} faults{} reads{} writes{} calls{terms.handedOn} uses{} tree{if && if ?:(terms.handedOn)} own{4} depth{2} reach{1} weight{8}
+terms.own.do exits{refused,written} faults{} reads{} writes{} calls{terms.write} uses{} tree{if terms.write} own{1} depth{3} reach{8} weight{33}
+terms.place exits{value} faults{} reads{paseo.live.workspaces.where} writes{} calls{terms.projectDir} uses{} tree{terms.projectDir .find(?:) || ?? ??} own{3} depth{2} reach{2} weight{4}
+terms.projectDir exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/projects.read} uses{} tree{if board.api/projects.read ??(.find)} own{1} depth{1} reach{1} weight{1}
+terms.read exits{value} faults{} reads{?} writes{} calls{terms.file,terms.line,terms.next} uses{?} tree{??(terms.file) for(terms.line || if terms.next if else)} own{7} depth{3} reach{4} weight{28}
+terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
+terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
@@ -393,7 +410,8 @@ view src/paseo/spaces-screen.tsx#WorkspacesScreen reads{?,paseo.live.reach.get} 
 view src/paseo/subagent-list.tsx#SubagentList reads{?} runs{paseo.subagents.open}
 view src/paseo/subagent-panel.tsx#Head reads{paseo.subagents.of} runs{}
 view src/paseo/subagent-panel.tsx#SubagentPanel reads{paseo.subagents.panel.get} runs{paseo.subagents.close}
-view src/paseo/terminal-screen.tsx#TerminalScreen reads{paseo.live.workspaces.where,paseo.terminals.get,paseo.terminals.state.get} runs{paseo.terminals.kill,paseo.terminals.type}
+view src/paseo/terminal-screen.tsx#TermTitle reads{paseo.terminals.get,terms.list.get} runs{}
+view src/paseo/terminal-screen.tsx#TerminalScreen reads{paseo.live.workspaces.where,paseo.terminals.state.get} runs{paseo.terminals.kill,paseo.terminals.type}
 view src/paseo/terminal-screen.tsx#TerminalsScreen reads{paseo.live.workspaces.where,paseo.terminals.get} runs{paseo.terminals.new}
 view src/paseo/timeline.tsx#Launched reads{?,paseo.subagents.of} runs{}
 view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
@@ -415,6 +433,17 @@ view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#RailMission reads{board.missions.where,shell.recents.get} runs{shell.setMenu}
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{shell.build.get} runs{shell.update}
+view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
+view src/terms/terms-screen.tsx#EndOne reads{} runs{terms.endOne}
+view src/terms/terms-screen.tsx#HandPick reads{board.missions.where} runs{terms.api/terms.hand}
+view src/terms/terms-screen.tsx#HandToOwner reads{} runs{terms.api/terms.hand}
+view src/terms/terms-screen.tsx#NewTerm reads{terms.list.get} runs{board.projects.read,terms.new}
+view src/terms/terms-screen.tsx#OwnerForm reads{} runs{terms.api/terms.own}
+view src/terms/terms-screen.tsx#OwnerOptions reads{board.missions.where,board.projects.get} runs{}
+view src/terms/terms-screen.tsx#RowMenu reads{} runs{board.projects.read}
+view src/terms/terms-screen.tsx#TakeBack reads{} runs{terms.api/terms.hand}
+view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get} runs{}
+view src/terms/terms-screen.tsx#TermsScreen reads{terms.list.get,terms.owners.where} runs{}
 capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -454,6 +483,11 @@ capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subsc
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,foldGroup=shell.foldGroup,folded=shell.folded,keepChat=shell.keepChat,keepRecent=shell.keepRecent,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptFolded=shell.keptFolded,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptRecents=shell.keptRecents,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panes=shell.panes,pick=shell.pick,project=shell.project,recents=shell.recents,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setTextFace=shell.setTextFace,setTip=shell.setTip,showMission=shell.showMission,switchTypes=shell.switchTypes,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 capsule stale exports{check=shell.stale.check,refresh=shell.stale.refresh,reloading=shell.stale.reloading} governs{} config{online,page,store,tab,workers} hooks{start}
+capsule terms exports{api=terms.api,live=terms.live} governs{} config{} hooks{}
+capsule terms.api exports{answer=rpc.answer,stream=rpc.stream,terms.end=terms.api/terms.end,terms.hand=terms.api/terms.hand,terms.own=terms.api/terms.own} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule terms.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,termOwners=terms.owners} governs{termOwners} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule terms.live.wire exports{answer=remoteData.answer,stream=remoteData.stream,termOwners.ask=terms.live.wire/termOwners.ask,termOwners=terms.live.wire/termOwners} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule terms.server exports{end=terms.end.do,follow=terms.follow,hand=terms.hand.do,own=terms.own.do,read=terms.read,sync=terms.sync} governs{} config{dir,host} hooks{start}
 capsule wake exports{check=shell.wake.check} governs{} config{drop} hooks{start}
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
@@ -469,7 +503,8 @@ hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.mirror
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptFolded,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
+hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2849}
-outside tests files{141} lines{25190}
+outside tests files{143} lines{25818}
