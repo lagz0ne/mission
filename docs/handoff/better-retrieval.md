@@ -21,6 +21,10 @@ touch, and file locks are no longer needed. Look back into the other mission's r
 - **The human, 2026-12-16 03:15 UTC: send new instructions directly to the current leads, do not wait for a
   compaction.** The no-ask rule went to all 14 live leads at 03:19 UTC (mission send).
 
+- **The human, 2026-12-16 05:03 UTC (ask-lines): yes to the new output in docs/research/conflicts.md, section "New
+  output", as rewritten by Fable (commits only, ranges from diff-tree, generated files silent), and the lead-rule line
+  "Before you ship, run mission who and settle what it says conflicts."** This is the yes CLAUDE.md asks for.
+
 ## In flight
 `mission ledger mission/better-retrieval --verify`. Take the conflicts leg next.
 

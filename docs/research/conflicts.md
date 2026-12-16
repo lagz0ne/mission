@@ -1,56 +1,97 @@
-# Conflicts: merge-tree in who (design, 2026-12-16)
+# Conflicts: git merge-tree in who and claim (design, 2026-12-16)
 
-For mission better-retrieval, leg conflicts (Done when 1). Drafted by a design agent, checked by the lead. Not built yet.
+For mission better-retrieval, leg conflicts (Done when 1). Not built yet. Measured with git 2.52 on a shared box with
+8 cores, so the numbers are rough, in throwaway repos and in a copy of this repo. Prior art: Crystal (Brun et al.,
+2011) and Palantír merge each pair of developer branches ahead of time and warn early. `git merge-tree --write-tree`
+(git 2.38+) is that merge in memory: no worktree and no index is touched.
 
-Prior art: Crystal (Brun et al., ESEC/FSE 2011) merges each pair of developer branches ahead of time and warns before a
-conflict; Palantir (Sarma et al.) shows workspace awareness. New here: `git merge-tree --write-tree` (git 2.38+) merges
-in memory, and the dirty work of a worktree is included.
+## What it does
+In a worktree of a live mission, `who` and `claim` merge that checkout's HEAD in memory and print where it conflicts:
+1. with origin/main, always: `git merge-tree --write-tree -z --name-only HEAD origin/main`;
+2. with each other live worktree whose changed files (changedIn) share a file with this one's, generated files not
+   counted: `git -C <its worktree> merge-tree --write-tree -z --name-only <my HEAD oid> HEAD`.
+Only commits are merged. Uncommitted and new files stay covered by name, by today's "changes ... in its worktree" and
+"touched by" lines. Outside a worktree of a live mission nothing new runs and nothing new prints. Every call gets
+`-c merge.conflictStyle=merge -c merge.renames=true`: merge-tree honours both, so a user's config could change it.
 
-Measured (12-16 04:48, shared box, rough): origin/main against 7 branches in parallel 671 ms, max 603 ms each; branch x
-branch 72 ms. The only conflict seen: m-terminal on tinker.graph (its files/lines count line).
-
-## Where it runs
-- Pairs: the caller's branch against each other live branch, and each live branch against origin/main.
-- Overlap first: a pair is merged only when the file sets overlap (changedIn has each branch's files; origin/main's from
-  `git diff --name-only -z <merge-base> origin/main`). Most pairs never run.
-- `who` (no args), `who <path>` (filtered with changes.over), `claim` (after changedIn, before the lock).
-- All under Promise.all, capped at the core count, 900 ms deadline each; a late one is "unknown", as git.failed is today.
-
-## Uncommitted edits, without the lead's index
-- Clean worktree: its HEAD. Dirty: a temp index (GIT_INDEX_FILE in a mkdtemp dir): read-tree HEAD, update-index with
-  the dirty and untracked paths, write-tree -> T; then `merge-tree --write-tree -z --merge-base=<base> T <other>`.
-- Not `git stash create`: it refreshes the real index (index.lock) and leaves out untracked files.
-- Skip nested repos and untracked files over 1 MB. Host.gitAsync (src/mission/types.ts) gains env and stdin.
-
-## Generated files
-Base name tinker.graph, tinker.effects or bun.lock (any folder): one "regenerate after rebase" line, no ranges.
+## Reading the result
+- Exit 0: clean. Exit 1 and stdout starts with a tree oid: conflicts. Anything else failed (a bad ref also exits 1,
+  with empty stdout; unrelated histories exit 128).
+- stdout, NUL-split: `<tree>`, the conflicted paths, an empty field, then each message as `<n> <path>*n <type> <text>`.
+  The type is a stable short string: `Auto-merging`, `CONFLICT (contents)`, `CONFLICT (binary)`,
+  `CONFLICT (modify/delete)`, `CONFLICT (rename/rename)`, `CONFLICT (file/directory)` and more.
+- A conflict's file is the first path of its message that changedIn lists for the caller, else the first path (git
+  names a moved side `d~HEAD`). Its kind is the text in the brackets. Only `contents` gets line ranges.
+- Dropped, with no line: base name tinker.graph, tinker.effects or bun.lock, in any folder.
+- Dropped from a pair: a file the caller already conflicts on with origin/main (that line says it), and a file the
+  other branch conflicts on with origin/main (`merge-tree ... origin/main HEAD` in its worktree, run only when the
+  pair conflicts). Branches start from different points of main; without this a stale branch is blamed wrongly.
 
 ## Line ranges
-Parse the -z output (tree, conflicted entries, messages). Content conflicts: read the result blobs with one
-`git cat-file --batch`, count the caller's lines through the markers (diff3 and zdiff3 too); at most 3 ranges, then
-"and N more". Other kinds (modify/delete, rename, binary): the kind in brackets, no lines.
+Counting lines down the merged file is wrong: lines the other side added cleanly above shift it (seen: marker at
+line 25, the caller's line 20). So one call for all conflicted files of a merge:
+`git diff-tree -p -U0 --no-renames <my HEAD oid> <result tree> -- <files>`. The marker lines are added lines; the
+caller's lines between `+<<<<<<< ` and `+=======` keep their old numbers, read from the hunk headers. A prototype
+got it right for: the first and the last line, CRLF, no newline at the end, an empty side (the caller deleted the
+lines: one number, where they were), three conflicts in one file. Binary or no hunk: the kind, no lines. At most 3
+ranges for a file, then "and N more".
+
+## Code
+- Host gains `gitRun(dir, args): Promise<{ code: number | null; out: string }>`, with the env and the 10 s limit of
+  gitAsync (which gives null on exit 1). The plugin core gets the same helper beside its spawn in changedIn.
+- A new operation `conflictsOf` in src/mission/claims.ts and its twin in server/core/claims.ts: from the caller's
+  worktree and the result of changedIn to `{ file, with, kind, ranges }[]` and the slugs that failed. cmdWho and
+  cmdClaim only print it. In claim it runs before the lock.
+- Round 1: changedIn, `rev-parse HEAD` and the origin/main merge, side by side. Round 2: the pair merges. Round 3,
+  only on a conflict: the diff-tree calls and the other branch against origin/main. Each round is one Promise.all.
 
 ## New output (needs the human's yes: CLAUDE.md, a change of output)
-Nothing new prints when nothing conflicts, so the golden files stay byte for byte.
-- who:        `src/x.ts   conflicts: gamma/two lines 12-30 88 (git merge-tree, yours and its worktree).`
-- who:        `src/x.ts   conflicts: gamma/two with origin/main lines 4-9: rebase it.`
-- who:        `tinker.graph   gamma/two: regenerate after rebase (generated).`
-- who <path>: `src/x.ts: conflicts with gamma/two at lines 12-30 (git merge-tree).`
-- claim:      `src/x.ts: gamma/two would conflict at lines 12-30 (git merge-tree).`
-- stderr:     `git merge-tree did not finish for gamma/two: its conflicts are unknown`
+Nothing new prints when nothing conflicts, so the golden files stay byte for byte. No line tells a lead to ask.
+- who, after the "touched by" lines, the file padded to 48 as there:
+  `src/x.ts   conflicts with gamma/two at your lines 12-30 88 (git merge-tree, commits only).`
+  `src/y.ts   conflicts with gamma/two: modify/delete (git merge-tree, commits only).`
+  `src/x.ts   conflicts with origin/main at your lines 4-9 (git merge-tree, commits only). Rebase.`
+- who <path> and claim <path>, for each conflicted file under or over the path, after the "changes ..." lines:
+  `src: src/x.ts conflicts with gamma/two at your lines 12-30 88 (git merge-tree, commits only).`
+  `src: src/x.ts conflicts with origin/main at your lines 4-9 (git merge-tree, commits only). Rebase.`
+- stderr, as the "git could not read the worktree" line today:
+  `git merge-tree failed for gamma/two: its conflicts with you are unknown`
+- Lead rules, one line: `Before you ship, run mission who and settle what it says conflicts.`
 
-## Tests (test/worktree.test.ts, both cores)
-Same file other hunks: no conflict line. Same lines, one side uncommitted: the range. The lead's index untouched (bytes,
-mtime, no index.lock, same git status). A conflict with origin/main. tinker.graph at the root and under app/: only the
-regenerate line. Modify/delete: the kind. A broken worktree or a timeout: unknown on stderr. Both cores print the same.
-One new scrubbed golden case recorded from the binary.
+## Measured
+- A copy of this repo (691 files), origin/main against 44 branches: a first, cold run took 6 to 803 ms a merge, a
+  repeat 4 to 31 ms; all 44 side by side 83 ms, one after another 401 ms. So the 603 ms seen before was a cold read
+  from disk, not rename detection. 18 of the 44 conflict with main: 9 only in generated files, 9 in real files.
+- Renames cost CPU only at scale: 4000 files, main renames 1500 of them: 150 ms a merge, 10 side by side 600 ms.
+  `-X no-renames` takes 22 ms but turns a clean rename plus edit into a false modify/delete, so it is not used.
+  Criss-cross (2 merge bases): merge-tree on commits handles it. A branch 560 commits behind main: 31 ms warm.
+- Object store: merge-tree writes result trees and conflict blobs as loose objects. 132 merges wrote 123 objects
+  (908 KiB); the same merge again has the same oids. They are unreferenced, so gc prunes them. Left as it is.
+
+## Tests (test/worktree.test.ts, each for both cores, which must print the same bytes)
+Same file, other hunks: no new line. Same lines: the range in the caller's numbers, with lines added above by the
+other side. A conflict with origin/main: the Rebase line, and not again for the pair. A stale other branch: not blamed
+on the pair. tinker.graph at the root and under app/: no line. Modify/delete and binary: the kind. A rename there and
+an edit here: no line. A merge that fails: the stderr line, the exit code as before. The main checkout: no merge
+runs. One new scrubbed golden case, recorded from the binary. The range reader gets unit cases of its own.
 
 ## Bench
-scripts/bench.ts, median of 10, `who` and `who <path>`; a synthetic world of 10 worktrees (some dirty, origin/main 50
-ahead): median, slowest, merges run and skipped. Look at why one merge takes 600 ms (renames: try no-renames). If it
-still misses 1 s: a cache by (oid, oid) in the plugin process.
+`scripts/bench.ts --extra "who" --extra "who src"` against the build before: median of 10 and the slowest run, in a
+throwaway world of 10 worktrees, origin/main 50 commits ahead, 3 pairs that share a file, 1 real conflict. Report the
+merges run and skipped. Goal: a median of 1 s or less.
+
+## Left out at first: uncommitted edits in the merge
+Leads commit small and often, and dirty files are still named. Build it only if the proof day (Done when 4) shows
+missed conflicts. The recipe works (50 ms for a worktree of 3000 files): copy the index to a temp file,
+`GIT_INDEX_FILE=<copy> git add -A`, `git write-tree`, then `merge-tree --merge-base=<base> <tree> <tree>` (trees are
+taken only with --merge-base). The real index, its mtime and `git status` stay as they were; `git stash create`
+rewrote the index. Its costs: `add -A` dies on a nested repo with no commit, and it wrote a new 20 MB file into the
+shared store. `GIT_OBJECT_DIRECTORY=<temp>` with `GIT_ALTERNATE_OBJECT_DIRECTORIES=<the store>` keeps the writes out.
 
 ## Risks
-- Each run writes unreferenced objects into the shared store (gc prunes them). A race with a lead's save: unknown.
-- Several merge bases: --merge-base takes one; pass it only in the dirty case. Ranges are a snapshot.
-- The two cores can drift: the both-cores test guards it.
+- A first run on a cold disk can pass 1 s; the bench shows it. No deadline under 10 s: it would print false unknowns.
+  If the median misses: `merge-tree --stdin` (44 merges in one process: 106 ms) or a cache by (oid, oid).
+- The file-overlap test misses a folder renamed on one side with a new file under the old name on the other
+  (`CONFLICT (directory rename suggested)`). A plain rename still overlaps by its old name (the lists use --no-renames).
+- A file the other branch conflicts on with origin/main is never blamed on the pair, also when the pair clashes there.
+- Ranges are a snapshot of two HEADs. Git older than 2.38 prints the stderr line on every run.
