@@ -28,7 +28,8 @@ export const answer = operation({
     text: z.string(),
     agent: z.string(),
   }),
-  depends: { note: board.api["ask.answer"], say, answered: answered.controller },
+  // the tab's own cell: Answer runs this inside a session of its own, and a session's write stays in that session
+  depends: { note: board.api["ask.answer"], say, answered: answered.atScope.controller },
   run: async ({ note, say, answered }, { input }) => {
     const { agent, since, ...ask } = input;
     const kept = await note.run({ input: ask });
