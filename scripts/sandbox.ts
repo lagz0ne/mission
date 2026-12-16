@@ -4,7 +4,7 @@
 //                                            (test/sandbox/steps.sh), write test/sandbox/out/<target>.log and .tsv
 //   bun scripts/sandbox.ts --check <target>  exit 0 when the last run of <target> is whole (bare) or passed (full);
 //                                            a step named *-gap-* shows a message a reader may meet: any exit is fine
-// CONTAINER=docker uses docker in place of podman. Heavy: run it with offload --host vibea2 --pull test/sandbox/out.
+// CONTAINER=docker uses docker in place of podman. It needs the network and a few minutes.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -26,7 +26,8 @@ export function stepsOf(log: string): { name: string; exit: string }[] {
 function check(target: string): number {
   const log = join(OUT, `${target}.log`);
   if (!existsSync(log)) { console.log(`no run of ${target} yet: ${log}`); return 1; }
-  const text = readFileSync(log, "utf8"), rows = stepsOf(text), whole = text.includes("\n== end");
+  // whole: the last marker of the log is the end steps.sh prints last (a step's own output may hold "== end" too)
+  const text = readFileSync(log, "utf8"), rows = stepsOf(text), whole = text.split("\n").filter((l) => /^== \S+$/.test(l)).at(-1) === "== end";
   for (const r of rows) console.log(`${r.exit === "0" ? "ok  " : "FAIL"} ${r.name} ${r.exit === "" ? "(no end)" : `exit ${r.exit}`}`);
   console.log(`evidence: test/sandbox/out/${target}.log`);
   if (!whole) { console.log("the run did not reach its end"); return 1; }

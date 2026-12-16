@@ -25,7 +25,7 @@ doctor, dependencies." Not agreed yet.
 ## Done when
 1. A Containerfile (builds with `docker build` and `podman build`) and `scripts/sandbox.ts` run the README steps in a
    fresh Debian image, as a non-root user with an empty home, and save a log as evidence. They run rootless podman on
-   the offload host (`offload --host vibea2`), since the docker socket is closed to this user.
+   the offload host (`offload --host <host>`), since the docker socket is closed to this user.
 2. A bare run (no bun, no node, no config): each README step that fails is written down with its message.
 3. `mission doctor` checks the dependencies first (git, bash, timeout, the config file and its project folders; with
    `"daemon": "own"`: node >= 22.16, the server install at the pinned version, the daemon status). On a good machine
@@ -44,5 +44,5 @@ doctor, dependencies." Not agreed yet.
 
 ## Rules
 - No secrets, host names, home paths or user names in the Containerfile, script or logs kept in the repo.
-- Container builds and runs go through offload (vibea2), not on this machine; one offload run per round.
+- Container builds and runs go through offload, not on this machine; one offload run per round.
 - One small commit per change; a cross-review before a leg is done.

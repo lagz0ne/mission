@@ -18,7 +18,7 @@ In the ledger: `mission ledger mission/test-standing-alone --verify`. Take the l
 
 ## Next steps
 1. sandbox: `test/sandbox/Containerfile` (bare and full targets) and `scripts/sandbox.ts`, run rootless podman on
-   vibea2 through `offload --host vibea2`, log pulled back with `--pull`.
+   the offload host (`offload --host <host>`, the pinned host of this repo), log pulled back with `--pull`.
 2. bare: write down each README step that fails, with its message.
 3. deps-doctor, full-install, readme, ship (see the road).
 
@@ -26,7 +26,7 @@ In the ledger: `mission ledger mission/test-standing-alone --verify`. Take the l
 - none
 
 ## Traps
-- The docker socket is closed to this user (not in the docker group, no sudo), here and on vibea2. Use podman.
+- The docker socket is closed to this user (not in the docker group, no sudo), here and on the offload host. Use podman.
 - offload sends no .git: make a checkout inside the container (git init + commit) before the README steps.
 
 ## How
