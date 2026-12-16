@@ -419,7 +419,12 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. Open legs: aot-stable (waits on a stable Bun with --aot). test-load cut (the human 12-16: "no need, I'll report if there's"). (scratch-build done: 5911ede Scratch group first in Chats, purpose scratch, a new
+In the ledger: `mission ledger mission/app --verify`. Open legs: aot-stable: the live server is a Bun AOT binary since 12-16 06:27 (633f81c, build 0626; the human: "yes
+please" to canary). The work folder's deploy.sh builds AOT by default (aot-build.sh: canary `--compile --aot` of dist/host.js
+and telemetry-worker.js, client as asset, a probe with no telemetry env); AOT=0 builds the old bundle; aot-revert.sh puts
+the previous dist back in one command. Bench 12-16 05:37 vibea2 (median of 7, rough): start 948 vs 1555 ms, 100 vs 144 MB,
+CPU for 2000 GETs 90 vs 250 ms; 140 MB per deploy vs 36. Left: watch memory and errors for a day, then done. 8fba572: the
+server starts with telemetry off when OTEL_SERVICE_NAME or a VICTORIA_* URL is unset (the human 12-16). test-load cut (the human 12-16: "no need, I'll report if there's"). (scratch-build done: 5911ede Scratch group first in Chats, purpose scratch, a new
 folder per chat from bridge.api scratch.make, root APP_SCRATCH_DIR else data/mission/scratch; fded458+a566f91 the chat's
 menu moves it: Move = fork of the whole chat into a folder, Move to a mission = New mission prefilled, the lead gets the
 chat in board/hand-over.ts; both archive the scratch chat.) (list-shifts done: 066da33
