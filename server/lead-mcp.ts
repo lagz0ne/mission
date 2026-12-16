@@ -15,7 +15,8 @@ import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
-import { controllerDial, mcpRoute } from "./mcp-route.ts";
+import { type Bridge, bridgePort, bridgeSpec, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
+import { controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
 import { openTunnel } from "./tunnel-client.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -49,13 +50,18 @@ const MAX_READS = 4;
 export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-mcp.json`;
 /** hosts: each linked host's tunnel; paseo: the hosts Paseo linked at the last look (server/host-list.ts), for the
  *  commands that cannot ask the daemon themselves (none: no daemon, or not looked yet) */
-export interface LeadState { pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[] }
+/** bridges: the bridge of each stdio MCP server (server/mcp-bridge.ts), its host and loopback port there, and whether
+ *  it is up */
+export interface LeadState { pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
+export interface BridgeRow { host: string; port: number; up: boolean }
+/** Where a stdio server's bridge runs: null for home, else a host's serverId and the folder of its terminal. */
+export type BridgeAt = { serverId: string; cwd: string } | null;
 
 /** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void> }> {
+export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => () => Promise<Bridge> }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -84,27 +90,86 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
       catch (e) { await d.close(); throw e; }
     },
   });
+  // the MCP list is read at each call, so a change of the config counts at once; what it leaves out is said once
+  let told = "";
+  const mcp = (): McpList => {
+    const l = mcpServersOf(o.configFile), now = l.errors.join("; ");
+    if (now !== told) { told = now; if (now !== "") o.say?.(`mcp: left out: ${now}`); }
+    return l;
+  };
+  // the bridge of each stdio server, by its name (server/mcp-bridge.ts): one keeper each, kept while the server's words
+  // and the place it runs stay; key: the words, then a line for the place
+  const bridges = new Map<string, { key: string; host: string; port: number; up: boolean; error: string; close: () => Promise<void> }>();
+  const wordsOf = (sv: McpServer): string => JSON.stringify([sv.host, bridgeSpec(sv)]);
+  const bridgeOf: McpBridgeOf = (sv) => {
+    const b = bridges.get(sv.name);
+    if (!b || b.key.split("\n")[0] !== wordsOf(sv)) return { why: "the controller has not started it yet (it looks again within a minute)" };
+    return b.up ? { port: b.port } : { why: b.error || "it is starting" };
+  };
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    // the MCP list is read at each call, so a change of the config counts at once; what it leaves out is said once
-    let told = "";
-    const mcp = (): McpList => {
-      const l = mcpServersOf(o.configFile), now = l.errors.join("; ");
-      if (now !== told) { told = now; if (now !== "") o.say?.(`mcp: left out: ${now}`); }
-      return l;
-    };
-    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}) });
+    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let paseo: PaseoHost[] | undefined;
   let closed = false;
+  const rows = (): Record<string, BridgeRow> => Object.fromEntries([...bridges].map(([n, b]) => [n, { host: b.host, port: b.port, up: b.up }]));
   const save = (): void => {
     if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(paseo ? { paseo } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
+  // where a stdio server's bridge runs: home here; another host by Paseo's rows of the last look and the config (its
+  // terminal lives in a project's folder there); a string says why it cannot run now
+  const placeOf = (sv: McpServer): BridgeAt | string => {
+    if (sv.host === "home") return null;
+    if (!o.daemon) return `no Paseo daemon here to reach host ${sv.host}`;
+    if (paseo === undefined) return "the controller has not listed Paseo's hosts yet";
+    let h;
+    try { h = findHost(joinHosts(hostWordsOf(o.configFile), paseo), sv.host); } catch (e) { return e instanceof Error ? e.message : String(e); }
+    if (!h.listed || !h.online) return `host ${h.name} is not linked now`;
+    const cwd = Object.values(h.projects)[0];
+    if (cwd === undefined) return `host ${h.name} has no project in Mission's config (the bridge's terminal needs a folder there)`;
+    return { serverId: h.serverId, cwd };
+  };
+  const startOf = (sv: McpServer, at: BridgeAt): (() => Promise<Bridge>) => {
+    if (o.bridge) return o.bridge(sv, at);
+    const spec = bridgeSpec(sv);
+    if (at === null) return () => startHomeBridge(spec, o.say ? { say: o.say } : {});
+    const origin = o.daemon;
+    if (!origin) throw new Error("no Paseo daemon here");
+    return hostBridgeStart({ origin, serverId: at.serverId, cwd: at.cwd, spec });
+  };
+  // the bridges as the config and the hosts say now: a keeper for each new one, the old one closed when its server goes
+  // or its words or place change
+  const syncOnce = async (): Promise<void> => {
+    if (closed) return;
+    const next = new Map<string, { sv: McpServer; at: BridgeAt | string; key: string }>();
+    for (const sv of mcp().servers) {
+      if (sv.reach.kind !== "stdio") continue;
+      const at = placeOf(sv);
+      next.set(sv.name, { sv, at, key: wordsOf(sv) + "\n" + (at === null ? "home" : typeof at === "string" ? "none " + at : at.serverId + " " + at.cwd) });
+    }
+    const gone: Promise<void>[] = [];
+    for (const [name, b] of bridges) { if (next.get(name)?.key === b.key) continue; bridges.delete(name); gone.push(b.close()); }
+    await Promise.all(gone);
+    for (const [name, n] of next) {
+      if (bridges.has(name) || closed) continue;
+      const port = bridgePort(n.sv);
+      const live = { key: n.key, host: n.sv.host, port, up: false, error: typeof n.at === "string" ? n.at : "it is starting", close: async (): Promise<void> => {} };
+      bridges.set(name, live);
+      if (typeof n.at === "string") continue;
+      try {
+        live.close = keepBridge({ start: startOf(n.sv, n.at), port, say: (l) => o.say?.(`mcp ${name}: ${l}`), onState: (st) => { if (bridges.get(name) !== live) return; live.up = st.up; live.port = st.port; live.error = st.error; save(); } }).close;
+      } catch (e) { live.error = e instanceof Error ? e.message : String(e); }
+    }
+    save();
+  };
+  let syncing: Promise<void> = Promise.resolve();
+  const syncBridges = (): Promise<void> => (syncing = syncing.then(syncOnce).catch((e) => { o.say?.(`mcp bridges: ${e instanceof Error ? e.message : String(e)}`); }));
+  let bridgeTimer: ReturnType<typeof setInterval> | undefined;
   // the file goes first, so nothing reads ports that are about to close; only our own file
   const drop = (): void => { if (readLeadState(o.ledgerDir)?.pid === process.pid) rmSync(file, { force: true }); };
   // the ssh hosts by ssh -R; the others through Paseo's link and a broker there, each kept by keepHost
@@ -148,6 +213,8 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
       } catch (e) { keepers.delete(h.name); delete viaBroker[h.name]; o.say?.(`host ${h.name}: no keeper: ${e instanceof Error ? e.message : String(e)}`); }
     }
     merge();
+    // a host listed or gone moves the bridges on it
+    void syncBridges();
   };
   // one look at a time, each under a deadline: a call over a dead link may never settle, and the next look goes on
   const look = (): Promise<void> => (looking ??= (async () => {
@@ -167,6 +234,11 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   try {
     viaSsh = tunnels.state();
     merge();
+    // the bridges of the stdio servers: home's now, the other hosts' at each look; the config again every round
+    void syncBridges();
+    const bt: any = setInterval(() => { void syncBridges(); }, o.hostsMs ?? HOSTS_MS);
+    bt.unref?.();
+    bridgeTimer = bt;
     // the broker hosts only once the rest is up: a failed start leaves no keeper running
     keep();
   } catch (e) {
@@ -176,9 +248,10 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   } finally { free(); }
   return {
     port: s.port,
-    state: () => ({ pid: process.pid, port: s.port, hosts }),
+    state: () => ({ pid: process.pid, port: s.port, hosts, ...(bridges.size > 0 ? { bridges: rows() } : {}) }),
     look,
-    close: async () => { closed = true; clearInterval(timer); drop(); tunnels.close(); routes.close(); await Promise.all([...keepers.values()].map((k) => k.close())); keepers.clear(); await s.close(); },
+    bridges: syncBridges,
+    close: async () => { closed = true; clearInterval(timer); clearInterval(bridgeTimer); drop(); tunnels.close(); routes.close(); await Promise.all([...keepers.values(), ...bridges.values()].map((k) => k.close())); keepers.clear(); bridges.clear(); await s.close(); },
   };
 }
 
@@ -201,7 +274,9 @@ export function readLeadState(ledgerDir: string): LeadState | null {
     if (v !== null && typeof v === "object" && "serverId" in v && "remotePort" in v && typeof v.serverId === "string" && typeof v.remotePort === "number") out[name] = { serverId: v.serverId, remotePort: v.remotePort };
   }
   const paseo = rows?.filter((r: any): r is PaseoHost => r !== null && typeof r === "object" && typeof r.serverId === "string" && typeof r.label === "string" && typeof r.online === "boolean");
-  return { pid, port, hosts: out, ...(paseo ? { paseo } : {}) };
+  const b = "bridges" in raw && raw.bridges !== null && typeof raw.bridges === "object" ? raw.bridges as Record<string, any> : undefined;
+  const bridges = b ? Object.fromEntries(Object.entries(b).filter(([, v]) => v !== null && typeof v === "object" && typeof v.host === "string" && typeof v.port === "number" && typeof v.up === "boolean").map(([n, v]) => [n, { host: v.host as string, port: v.port as number, up: v.up as boolean }])) : undefined;
+  return { pid, port, hosts: out, ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
 }
 
 /** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */

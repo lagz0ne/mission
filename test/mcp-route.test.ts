@@ -1,6 +1,7 @@
 // The route of a granted MCP call (server/mcp-route.ts) behind lead-mcp's door: the call and its answer go through as
 // they are (an SSE stream too), with no lead token or cookie; the path and host are the server's; a stream ends once
-// its token or grant is gone; a server not reached is a 502; a stdio server waits for its bridge (501). The controller's
+// its token or grant is gone; a server not reached is a 502; a stdio server with no bridges here is a 501 (its bridge:
+// test/mcp-stdio.test.ts). The controller's
 // dial keeps one tunnel per host. hostLead gives a far lead the servers granted to its mission, at the door.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -104,7 +105,7 @@ describe("a granted call goes through", () => {
     for (let i = 0; i < 50 && streamClosed === before; i++) await Bun.sleep(20);
     expect(streamClosed).toBe(before + 1);
   });
-  test("a server not reached: 502 with why; a stdio server: 501 until its bridge", async () => {
+  test("a server not reached: 502 with why; a stdio server with no bridges here: 501", async () => {
     const r = await at("/s/gone", { method: "POST", body: "{}" });
     expect(r.status).toBe(502);
     expect(JSON.stringify(await r.json())).toContain("not reached: ConnectRefused");

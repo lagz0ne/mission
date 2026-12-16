@@ -50,14 +50,28 @@ function onward(h: IncomingMessage["headers"], also: (k: string) => boolean = ()
 }
 
 /** The route of lead-mcp (LeadMcpOptions.route) over dial. */
-export function mcpRoute(o: { dial: McpDial; stillMs?: number; say?: (line: string) => void }): McpRouteFn {
+/** The bridge of a stdio server (server/mcp-bridge.ts) on its host: its port while it is up, else why not. */
+export type McpBridgeOf = (server: McpServer) => { port: number } | { why: string };
+
+/** The route of lead-mcp (LeadMcpOptions.route) over dial. bridge: where the stdio servers' bridges are (none: a stdio
+ *  server is answered 501). */
+export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: number; say?: (line: string) => void }): McpRouteFn {
   return async (server, lead, req, res, still) => {
-    if (server.reach.kind !== "http") { send(res, 501, `MCP server ${server.name} is a stdio server: its bridge on host ${server.host} is not there yet`); return; }
-    const u = new URL(server.reach.url), port = Number(u.port);
-    // mcp-list takes only http://127.0.0.1:<port>/...; anything else here is refused, never dialed
-    if (u.protocol !== "http:" || !(port >= 1 && port <= 65535)) { send(res, 502, `MCP server ${server.name}: its url is not http on a loopback port`); return; }
+    let port: number, path: string, host: string;
+    if (server.reach.kind === "stdio") {
+      if (!o.bridge) { send(res, 501, `MCP server ${server.name} is a stdio server: this controller runs no bridges`); return; }
+      const b = o.bridge(server);
+      if ("why" in b) { send(res, 503, `MCP server ${server.name} is a stdio server: its bridge on host ${server.host} is not up: ${b.why}`); return; }
+      // the bridge serves POST /mcp on the host's loopback
+      port = b.port; path = "/mcp"; host = `127.0.0.1:${port}`;
+    } else {
+      const u = new URL(server.reach.url);
+      port = Number(u.port); path = u.pathname; host = u.host;
+      // mcp-list takes only http://127.0.0.1:<port>/...; anything else here is refused, never dialed
+      if (u.protocol !== "http:" || !(port >= 1 && port <= 65535)) { send(res, 502, `MCP server ${server.name}: its url is not http on a loopback port`); return; }
+    }
     const headers = onward(req.headers);
-    headers.host = u.host;
+    headers.host = host;
     // a body of its own length or chunked, as the lead sent it; none when it sent none
     if (req.headers["content-length"] !== undefined) headers["content-length"] = req.headers["content-length"];
     else if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
@@ -74,7 +88,7 @@ export function mcpRoute(o: { dial: McpDial; stillMs?: number; say?: (line: stri
     try { sock = await socketTo(wire); }
     catch (e) { clearInterval(timer); wire.destroy(); if (!done) send(res, 502, `MCP server ${server.name}: ${e instanceof Error ? e.message : String(e)}`); done = true; return; }
     if (lost()) { if (!gone && !done) send(res, 403, `MCP server ${server.name}: the token or grant of ${lead.mission} is gone`); end(); return; }
-    const call = request({ socketPath: sock.path, method: req.method, path: u.pathname, headers, agent: false });
+    const call = request({ socketPath: sock.path, method: req.method, path, headers, agent: false });
     up = call;
     await new Promise<void>((settle) => {
       // a clean end: the answer read to its end and the lead's body sent; the checks go on until both
