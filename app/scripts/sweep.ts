@@ -1808,7 +1808,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     // one agent's chat: its lines, a run of steps opened and shut, then back; --agent <id>: that agent's, not the first
     const chosenAgent = flag("agent", "");
-    await (chosenAgent ? page.locator("li > a[href='/agents/" + chosenAgent + "']") : rows).first().click();
+    const chosen = page.locator("li > a[href=" + JSON.stringify("/agents/" + chosenAgent) + "]");
+    await (chosenAgent ? chosen : rows).first().click();
     await page.waitForURL((url) => /^\/agents\/[^/]+$/.test(url.pathname), { timeout: 10000 });
     const chat = "[data-scroller]";
     await page.locator(chat).first().waitFor({ state: "visible", timeout: 15000 });
