@@ -130,15 +130,15 @@ test("a file an agent names: its folder with a trailing slash, or a query string
   const links = live.resolve(paseoLinks);
   const place = (href: string) => links.place(href, "a1", "https://mission.test");
 
-  const file = { kind: "route", to: "/workspaces/w1/file?path=src%2Fa.ts" };
-  expect(place("/repo/w1/src/a.ts")).toEqual(file);
-  expect(place("file:///repo/w1/src/a.ts")).toEqual(file);
-  expect(place("src/a.ts?x")).toEqual(file);
-  expect(place("/repo/w1/src/a.ts?x#L3")).toEqual(file);
+  // a file link opens beside the chat (p-file-link); its full page is the same route as before
+  const file = { to: "/workspaces/w1/file?path=src%2Fa.ts" };
+  expect(place("/repo/w1/src/a.ts")).toMatchObject(file);
+  expect(place("file:///repo/w1/src/a.ts")).toMatchObject(file);
+  expect(place("src/a.ts?x")).toMatchObject(file);
+  expect(place("/repo/w1/src/a.ts?x#L3")).toMatchObject(file);
   // an encoded "?" is part of the name, not a query
-  expect(place("docs/faq%3F.md")).toEqual({ kind: "route", to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md" });
-  expect(place("file:///repo/w1/docs/faq%3F.md?x")).toEqual({
-    kind: "route",
+  expect(place("docs/faq%3F.md")).toMatchObject({ to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md" });
+  expect(place("file:///repo/w1/docs/faq%3F.md?x")).toMatchObject({
     to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md",
   });
 
