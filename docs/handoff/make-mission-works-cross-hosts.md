@@ -9,23 +9,27 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 
 ## Done
 - Mission page agreed by the human 12-16 (leg ask-page).
+- Research: `docs/research/controller.md`, cross-reviewed, fixes in. Probe `scripts/tunnel-probe.ts` PASS 12-16 on
+  the relay host and the ssh host (Paseo routed network tunnel to the host's loopback).
 
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take the research leg first.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. ask-picks waits on the human.
 
 ## Next steps
-1. research: `docs/research/controller.md`. The way back from a lead to home without ssh (a probe on a relay host),
-   one host list (Paseo's hosts.json on Mission's daemon), the controller process, the shim without ssh, a survey of
-   commands and app screens against a far lead.
-2. ask-picks: the human picks; then build legs on the road.
+1. ask-picks: the four picks at the end of the research doc. Then build legs on the road: b-tunnel-client,
+   b-broker, b-controller, b-hosts, b-term, b-drop-ssh (as the doc lists them).
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
-- none now.
+- ask-picks: the four picks in `docs/research/controller.md` (my pick: all four as written).
 
 ## Others
 - mission/migrate-to-smith: its move leg waits on our relay proof. It wants the home's place from config, and checks
   and evidence over the link. Send it the proof's sha when it passes.
+
+## How
+- Probe: `bun scripts/tunnel-probe.ts <host label> --ports 1,<port> --http` (no bun install; imports Paseo by path
+  from Mission's daemon's server folder).
 
 ## Traps
 - `mission lead-mcp` is a background job of whoever starts it; it was not running 12-16 03:12.
