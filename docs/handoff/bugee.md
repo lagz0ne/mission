@@ -2,12 +2,12 @@
 
 Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missions/bugee.md`.
 Leads so far: paseo-6f70285 (generation 1), the daemon lead of 12-15 18:22 (generation 2), parked 12-16 ~07:00 for the
-move of Mission's home to smith; generation 3 (12-16 07:03-08:53, on vibea) parked at the human's word (via
-migrate-to-smith 08:5x: leads run on smith). Do not resume any. Generation 4 started on smith 12-16 09:05.
+move of Mission's home to the home host; generation 3 (12-16 07:03-08:53, on the old host) parked at the human's word (via
+migrate-to-smith 08:5x: leads run on the home host). Do not resume any. Generation 4 started on the home host 12-16 09:05.
 
 ## Goal
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
-heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC, id d589a146 on vibea's daemon) wakes the lead to hunt when nothing
+heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC, id d589a146 on the old host's daemon) wakes the lead to hunt when nothing
 is in flight. It belonged to generation 2: remake it for the new lead (paseo skill, create_heartbeat) and delete the old one
 if it still fires. Its prompt: "bugee heartbeat (long run). If work is in flight (a fix agent, a job, a ship), check on it
 and end. If nothing is in flight: start the next hunt from docs/missions/bugee.md "Each round" (health run, then a soak or
@@ -40,7 +40,7 @@ In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shippe
 Held: the CLI first-line commit 7d1da98 on branch worktree-agent-a0fe6acc980d04cf8 (the human chose app-only).
 Worktree subagents running (each returns branch commits, unpushed):
 Round 1 is done (leg r1). Round 2 (leg r2): green baseline at 15:29, then the human asked for a sweep (16:43).
-app/scripts/sweep.ts is a read-only Playwright pass over the live app (offload --host vibea, the only host that
+app/scripts/sweep.ts is a read-only Playwright pass over the live app (offload --host <old host>, the only host that
 reaches it; a localhost relay with a per-run key, an allowlist of read calls, 405 for writes). It found, all now live:
 - d9fa2b5 b-offline-start, b-bar-shift (brief reads in place and reread on link return; the bar is a one-line pill), 1819.
 - 0e53ce5 b-older-shift (the chat hold is the only scroll anchor; Chrome's own anchoring doubled the correction), 1753.
@@ -79,7 +79,7 @@ Round 4 shipped 08aa471..c0da92f (live 2026.12.15-1040), all with a test red bef
 - b-tinker-048 6f3581d, 60ae34a (Tinker 0.48, feed writes in batch()); b-mem-leak 855528b, a44e1d6 (a chat no view
   reads is forgotten after 5 min; still to measure on the human's tab with the inspect memory ask).
 - b-flaky-create 8307c41, bebc051, 410fcfe, 8a4ac73 (explicit timeouts; browser testTimeout 45 s; maxWorkers from
-  OFFLOAD_CPUS). b-term-oom: not the terminal test; the full check peaks 4.9 GB on vibea2 with sized workers.
+  OFFLOAD_CPUS). b-term-oom: not the terminal test; the full check peaks 4.9 GB on the old check host with sized workers.
 - Sweep: soak mode, Profiles/Chats steps, write guards for profiles.add/signin, updateAgent, createAgent; inspect memory ask.
 Then, each with a test red before the fix:
 - b-chat-cls f4e6063..c011811 (live 1109): a chat picture's box takes its natural size from a probe on mount; phone
@@ -126,7 +126,7 @@ Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
 ## Next steps
-0. Round 6 (r6, the human's UX list 12-16 04:27 + 04:28 switch flash) is LIVE: generation 3 (12-16 07:03, on vibea)
+0. Round 6 (r6, the human's UX list 12-16 04:27 + 04:28 switch flash) is LIVE: generation 3 (12-16 07:03, on the old host)
    ran full check 5 (OK), rebased onto 3b07f8d, full check 6 (OK), pushed 3b07f8d..9772cf9, deploy.sh bugee-r6:
    live 9772cf9 build 2026.12.16-0732, "signal-text" in the live binary. Sweep run-r6b on 0732: all steps pass, 0 dropped
    (after 9ef9172: the sweep reads a lead as [data-lead], the dot is gone). Small picks reported to the human (they may
@@ -135,17 +135,17 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    show the sweep's own shots of the live build instead.
    u-review (now): a Fable cross-review of the batch (6 findings, note on the leg); a fix agent in its own worktree
    takes 1 (answer keyed by leg only), 2, 3 (menu move past folded rows), 4 (pick: in words), 5 (copy fallback);
-   held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt 1f90e751 was deleted at park; generation 4 made fee78cea on smith (same prompt, 17 * * * * UTC).
+   held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt 1f90e751 was deleted at park; generation 4 made fee78cea on the home host (same prompt, 17 * * * * UTC).
    Also: b-observer-microtask (tinkered 0.48.2: drop the microtask in telemetry/queue.ts except a span ending inside
    another reader's build), b-new-flow (lead rules: start another mission with mission new, then mission send).
    08:44 (gen 3): u-review shipped 2b31b5b..eb6f542, live build 2026.12.16-0843 (two Fable reviews; the per-Answer
    session for the kept answer was reverted: it hid "answered" from the ask bar and threw Disposed on a late answer;
    the edge is leg b-answer-kept). Sweep fixes 9ef9172 ([data-lead]) and 2c7fc4f (termOwners cell). Sweep on 0843:
-   5 failures from the move to smith (vibea's app lists only work/*), not the build. Asked mission/migrate-to-smith
-   08:48 which app is live now and how to deploy and sweep it; until it answers, deploy and sweep vibea's app.
+   5 failures from the move to the home host (the old host's app lists only work/*), not the build. Asked mission/migrate-to-smith
+   08:48 which app is live now and how to deploy and sweep it; until it answers, deploy and sweep the old host's app.
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
-   of `tinker check --write` plus the build (pull graph, effects and app/dist-new; always --host vibea2: work/perf
-   12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
+   of `tinker check --write` plus the build (pull graph, effects and app/dist-new; always --host <old check host>: work/perf
+   12-15, a full check on the old host loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
    rename dist-new to dist, restart, read the build stamp.
 2. Next round: run the baseline again and read the hosted app's log.
 3. Round 5 (r5, the human 12-16 02:15): Paseo and Mission health: memory, leaks, disk. See its legs and notes.
@@ -174,7 +174,7 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - A stream's check is set at open; `mission log --check` refused a check that passes now. Write checks that run fast at
   close (offload browser checks time out in its line).
 - A dist built before another lead's push rolls back their change: rebuild after every rebase before you deploy.
-- offload has 1 slot on each host; four runs at once wait in line. work/perf (12-14 13:13): pin --host vibea2 only
+- offload has 1 slot on each host; four runs at once wait in line. work/perf (12-14 13:13): pin --host <old check host> only
   for browser test files and the full check; plain tests, typecheck, lint and check-sw go unpinned. Tell subagents.
 - A test that races a timer (setTimeout 400 ms vs the next key) can miss an exit under offload load and fail the
   exits stage: answer on a gate the test opens instead (slash.test.tsx, cb61d41).
@@ -188,16 +188,16 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - The hosted app's log had one `core.span` line per span until 8ae512c (live 12-16 0326); logs from before that
   need them filtered out. Spans still go to the trace store.
 - Offload: one run per round of checks (chain them in one bash -c), at most 2 runs at once across the lead and its
-  subagents (work/perf 12-16). No full reads of big files on vibea (a dbstat read tripped its IO guard).
+  subagents (work/perf 12-16). No full reads of big files on the old host (a dbstat read tripped its IO guard).
 - In this worktree: claim and go on, no message to other missions first; settle clashes at rebase (the human,
   12-16 03:07).
 - deploy.sh (mission/app's, 12-16) refuses only when a commit the build lacks touches app/, a root input in the
   build's metafiles or root package.json/bun.lock; other commits landing during a build no longer void it.
 - A chained `cd && git rebase ... | tail && git push` hides a failed rebase (tail exits 0): check the status before a push or a deploy.
-- vibea2 runs at load ~33 on 8 cores; a full check gets ~2 CPUs (OFFLOAD_CPUS). With Vitest's default workers each
+- The old check host runs at load ~33 on 8 cores; a full check gets ~2 CPUs (OFFLOAD_CPUS). With Vitest's default workers each
   full check failed on a different starved test (6 of 7, 12-15); vite.config.ts now sizes maxWorkers to OFFLOAD_CPUS.
   A test that fails only in the full check: time it alone on main and on the branch (3 runs) before you call it a bug.
-- Never scan /home or ~/.paseo/worktrees with find (it stalled the live apps, 12-15); use known paths.
+- Never scan the home folder or Paseo's worktrees folder with find (it stalled the live apps, 12-15); use known paths.
 - Awaiting a promise made by an earlier REPL script counts as script time; await the offload call in the same script.
 - After a rebase onto another lead's app ship, re-run the full check and rebuild: a dist built before it removes their feature.
 - String.replace with a string replacement expands $' $` $& $$: pass a function whenever the replacement holds data.
@@ -218,23 +218,22 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   an offload slot (work/perf 12-15 19:12). Sweeps and test files stay in offload.
 - Chrome's CLS in the chat (column-reverse) is not proof of a move: a row growing above the view reads as 0.2-0.4.
   Check row rects per frame before calling a chat shift a bug.
-- Since 12-16 08:50 the human's app is served from smith. Since 11:11 mission/app owns deploys (migrate-to-smith is
+- Since 12-16 08:50 the human's app is served from the home host. Since 11:11 mission/app owns deploys (migrate-to-smith is
   done); bugee may run them too: docs/handoff/migrate-to-smith.md "How: deploy a sha" (a src-<sha> worktree, build,
   move the current link, restart; the old src-<sha> is the way back). After bun run build (from app/): bash
-  scripts/build-aot.sh (about 4 min on smith; builds dist/server.aot, probes it on port 38997, swaps it in and keeps
+  scripts/build-aot.sh (about 4 min on the home host; builds dist/server.aot, probes it on a spare port, swaps it in and keeps
   dist/server.bundle; non-zero exit: ship the bundle and tell mission/app). Without it the server is the bundle
-  launcher (~261 MB vs ~155 MB). Tell mission/app each sha you deploy. Never run
-  deploy.sh on vibea (it restarted the old app there; the hub turned it off, hq-2n4).
-- The sweep runs on smith against smith's own app (since 12-16 09:07): SWEEP_URL = the mission-app unit's HOST:PORT,
-  SWEEP_ORIGIN = its PUBLIC_ORIGIN (the public-origin config file on smith still names the old origin). The live build
-  is the src-<sha> folder that ~/.local/share/mission-app/current points into.
-- offload on smith (no --host) runs IN the worktree, not a copy: never change files inside an offload command, and a
+  launcher (~261 MB vs ~155 MB). Tell mission/app each sha you deploy. The old deploy.sh is retired: never run it.
+- The sweep runs on the home host against the home host's own app (since 12-16 09:07): SWEEP_URL = the mission-app unit's HOST:PORT,
+  SWEEP_ORIGIN = its PUBLIC_ORIGIN (the public-origin config file on the home host still names the old origin). The live build
+  is the src-<sha> folder that the mission-app folder's current link points into (its place is in the machine config).
+- offload on the home host (no --host) runs IN the worktree, not a copy: never change files inside an offload command, and a
   full check started before an edit checks a mix. Run root `bun install --frozen-lockfile` before the app full check in
   the same offload command (binary.test.ts needs the root packages). One graph conflict per rebase: take main's
   app/tinker.graph, then `cd app && bunx tinker graph --write`.
-- `mission who` with no argument fails in a smith worktree (leg b-who-host); give a full home path instead.
-- Ship from the worktree: git push origin HEAD:main, deploy the sha as above, then grep smith's live dist
-  (~/.local/share/mission-app/current/dist/host.js for server code) for a string the change added.
+- `mission who` with no argument fails in a worktree on the home host (leg b-who-host); give the full path of the project checkout instead.
+- Ship from the worktree: git push origin HEAD:main, deploy the sha as above, then grep the home host's live dist
+  (current/dist/host.js in the mission-app folder, for server code) for a string the change added.
 - Run `cd app && bunx tinker check --no-tests --json` locally (about 15 s) before any full check: the r6 branch agents
   ran none and the batch then hit 12 type errors and 19 rules findings over three full checks. Tell every app subagent
   to run it before it reports.
@@ -248,7 +247,7 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   `offload -- bash -c "cd app && bun run check:plain"` (run with run_in_background).
 - Hosted app log: `journalctl --user -u mission-app --since -48h`.
 - Health: `bun scripts/health.ts` (limits in the user config dir, mission/health.json); exit 1 = a trip.
-- App full check in one offload run: `offload --host vibea2 --pull app/tinker.graph --pull app/tinker.effects -- bash -c 'cd app && bun install --frozen-lockfile >/dev/null 2>&1; bun scripts/embed-client.ts >/dev/null && bunx tinker check --write'`
+- App full check in one offload run: `offload --host <old check host> --pull app/tinker.graph --pull app/tinker.effects -- bash -c 'cd app && bun install --frozen-lockfile >/dev/null 2>&1; bun scripts/embed-client.ts >/dev/null && bunx tinker check --write'`
   (check:style on main reports ~85 files unformatted, not ours: run `bun --bun vp check <files>` on the changed files).
 
 ## Start here
