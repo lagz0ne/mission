@@ -64,6 +64,8 @@ const reads = resource({
         if (jobs === 0) newest.delete(agent);
       },
       failed: (agent: string) => failing.has(agent),
+      // the agent left Paseo: its failed read is forgotten, so a read that can never succeed is not tried again
+      forget: (agent: string) => void failing.delete(agent),
     };
   },
 });
@@ -163,17 +165,23 @@ export const stopJob = operation({
 
 /**
  * Whether the list reads again now: the agent works, Paseo or the list says it has jobs, or its last read failed (the
- * rows went with it; an idle agent Paseo gives no count for would not be read again).
+ * rows went with it; an idle agent Paseo gives no count for would not be read again). An agent gone from Paseo's list
+ * is never due: each read of it would fail, so its failed mark goes.
  */
 const jobsDue = operation({
   label: "paseo.jobs.due",
   depends: { all: agents, mine: jobs.controller, numbers: reads },
   run: ({ all, mine, numbers }, { input: { agent } }: Operation.Ctx<{ agent: string }>) => {
     const one = all.find((each) => each.id === agent);
+    if (!one) {
+      numbers.forget(agent);
+      return false;
+    }
+
     return (
-      one?.status === "running" ||
+      one.status === "running" ||
       numbers.failed(agent) ||
-      (one?.background ?? 0) > 0 ||
+      (one.background ?? 0) > 0 ||
       mine.where({ agent }).get().length > 0
     );
   },

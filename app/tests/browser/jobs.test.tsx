@@ -223,9 +223,11 @@ test("an agent's jobs show beside its sub-agents: kind, words, time, and Stop th
 });
 
 test("the jobs read again every 5 s while the list shows; a stop that fails says so", async () => {
-  const { fake, live, clock, host, end } = await mount([
-    item("j1", { canStop: true, stopToken: "bad" }),
-  ]);
+  const { fake, live, clock, host, end } = await mount(
+    [item("j1", { canStop: true, stopToken: "bad" })],
+    [],
+    [listedAs("idle")],
+  );
 
   // jobs alone: the list is there, with their count
   const summary = await line(host);
@@ -427,6 +429,43 @@ test("a read given up at the deadline does not leave the next wait long once the
   fake.tell({ kind: "all", entries: [working] });
   await pass(14);
   expect(times.map((one) => one - (times[0] ?? 0)).slice(0, 2)).toEqual([0, 30]);
+
+  await end();
+});
+
+/** The reads of a1's jobs so far, and a pass of the clock a second at a time. */
+const counted = (fake: { asked: string[] }, clock: { advance: (ms: number) => void }) => {
+  const reads = () => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length;
+  const pass = async (seconds: number) => {
+    for (let at = 0; at < seconds; at++) {
+      await act(async () => clock.advance(1_000));
+      await new Promise((done) => setTimeout(done, 30));
+    }
+  };
+  return { reads, pass };
+};
+
+test("an agent gone from Paseo is not read again, and its failed read is forgotten", async () => {
+  const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+  const { reads, pass } = counted(fake, clock);
+
+  // a read fails, so the list would read again with a longer wait
+  fake.now.down = true;
+  await pass(5);
+  await expect.poll(() => rows(host).length).toBe(0);
+
+  // the agent leaves Paseo's list: a read that can never succeed is not tried again
+  fake.tell({ kind: "all", entries: [] });
+  const was = reads();
+  await pass(130);
+  expect(reads()).toBe(was);
+
+  // it comes back, idle, with no jobs: its old failed read is forgotten, so it is not read
+  fake.tell({ kind: "all", entries: [listedAs("idle")] });
+  await pass(70);
+  expect(reads()).toBe(was);
 
   await end();
 });
