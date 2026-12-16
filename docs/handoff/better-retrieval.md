@@ -25,6 +25,11 @@ touch, and file locks are no longer needed. Look back into the other mission's r
   output", as rewritten by Fable (commits only, ranges from diff-tree, generated files silent), and the lead-rule line
   "Before you ship, run mission who and settle what it says conflicts."** This is the yes CLAUDE.md asks for.
 
+- conflicts built (both cores, 0ff4b5c gitRun, 1050dac conflicts, c5588da rule line, then the review fixes).
+  Bench: who 134-155 ms median (old 127-129), slowest 324 ms, live ledgers, rough. Not tested: a merge-tree failure
+  alone (anything that breaks it breaks changedIn first). Left: merges start after changedIn (speed only), a custom
+  conflict-marker-size attribute is not read. Codex cross-review kept reconnecting; a fresh subagent reviewed.
+
 ## In flight
 `mission ledger mission/better-retrieval --verify`. Take the conflicts leg next.
 
@@ -43,6 +48,8 @@ touch, and file locks are no longer needed. Look back into the other mission's r
 - The root tinker.graph has a files/lines count line that every root commit on main changes, and other leads do not
   refresh it: before each ship, rebase, run `offload --host vibea2 --pull tinker.graph -- bunx tinker graph --write`,
   commit it, push. Main moves fast (two retries on 12-16).
+- work/perf 12-16: one offload run per round (tsc, lint, tests in one bash -c), at most 2 runs at a time.
+- A server/core change needs `bun scripts/stamp.ts` (test/stamp.test.ts; tinker check does not run it).
 - codex exec kept reconnecting on 12-16 (twice, 15+ min, no verdict). Fallback: a fresh subagent review.
 
 ## Start here
