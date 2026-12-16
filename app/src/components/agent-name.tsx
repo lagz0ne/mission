@@ -14,10 +14,6 @@ const states: Record<string, { tone: string; said: string } | undefined> = {
   error: { tone: "text-signal-text", said: "failed" },
 };
 
-/** The state an agent is in, for its tone: waiting on you comes first. */
-const stateOf = (agent: { status: string; attention: boolean }) =>
-  agent.attention ? "attention" : agent.status === "" ? "idle" : agent.status;
-
 /** An agent's name in a list (the chats menu, the agents screen), in its state's tone. */
 export function AgentName({
   agent,
@@ -26,7 +22,9 @@ export function AgentName({
   agent: { title: string; status: string; attention: boolean };
   className?: string;
 }) {
-  const state = stateOf(agent);
+  /** The state it is in, for its tone: waiting on you comes first. */
+  const stateOf = () => (agent.attention ? "attention" : agent.status === "" ? "idle" : agent.status);
+  const state = stateOf();
   const known = states[state];
   return (
     <span

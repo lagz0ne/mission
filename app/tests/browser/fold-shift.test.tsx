@@ -14,6 +14,7 @@ import { openDetail } from "./detail-screen";
 /** A subject of about a hundred characters, and a diff line far wider than a phone. */
 const long =
   "a commit whose subject runs on and on, well past the width of any phone held upright, to one hundred";
+
 const wide = `const line = "${"x".repeat(240)}";`;
 
 const commit = (at: number) => ({
@@ -86,14 +87,18 @@ test.each([
   expect(places(screen.element)).toEqual(before);
 });
 
+/** A box's drawn width, its inner width and its scroll width; none there: a value that fails the check. */
+const widthOf = (one: Element | null | undefined) => one?.getBoundingClientRect().width ?? 999;
+const innerOf = (one: Element | null | undefined) => one?.clientWidth ?? 0;
+const scrollOf = (one: Element | null | undefined) => one?.scrollWidth ?? 999;
+
 /** A fold's open list keeps to the brief's width: the open details within its parent, nothing scrolls sideways. */
 const fits = (root: HTMLElement) => {
-  const open = root.querySelector<HTMLElement>("[data-facts] details[open]");
-  const parent = open?.parentElement;
-  const brief = root.querySelector<HTMLElement>("[data-brief]");
+  const open = root.querySelector("[data-facts] details[open]");
+  const brief = root.querySelector("[data-brief]");
   return {
-    details: (open?.getBoundingClientRect().width ?? 999) <= (parent?.clientWidth ?? 0),
-    brief: (brief?.scrollWidth ?? 999) <= (brief?.clientWidth ?? 0),
+    details: widthOf(open) <= innerOf(open?.parentElement),
+    brief: scrollOf(brief) <= innerOf(brief),
     page: document.documentElement.scrollWidth <= innerWidth,
   };
 };

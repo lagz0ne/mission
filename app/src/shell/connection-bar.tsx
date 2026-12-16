@@ -63,7 +63,7 @@ function Toast({ now }: { now: Status }) {
           kind="offline"
           icon={WifiOff}
           title="Offline"
-          detail={`Offline. Mission reconnects when the network is back.${now.since === null ? "" : asOf(now.since)}`}
+          detail={`Offline. Mission reconnects when the network is back.${now.since === null ? "" : ` The data on screen is as of ${new Date(now.since).toLocaleTimeString([], hourMinute)}.`}`}
         />
       );
     case "reconnecting":
@@ -83,9 +83,14 @@ function Toast({ now }: { now: Status }) {
 /** Reconnecting: a quiet spinner, its words, and Retry now. */
 function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> }) {
   const retry = useRun(connection.retry);
+  const since = new Date(now.since).toLocaleTimeString([], hourMinute);
+  // when the worker checks the server next; none before its first check (it runs at once)
+  const next = Number.isFinite(now.next)
+    ? ` Next server check at ${new Date(now.next).toLocaleTimeString([], { ...hourMinute, second: "2-digit" })}.`
+    : "";
   const detail =
-    `Reconnecting to Mission since ${clock(now.since)}. ${server[now.server]}It tries again at least every 5 s.` +
-    `${nextCheck(now.next)}${asOf(now.since)}`;
+    `Reconnecting to Mission since ${since}. ${server[now.server]}It tries again at least every 5 s.` +
+    `${next} The data on screen is as of ${since}.`;
   return (
     <Line kind="reconnecting" icon={Loader2} title="Reconnecting…" detail={detail}>
       {/* aria-disabled while it asks, not disabled: the focus stays on it */}
@@ -178,17 +183,5 @@ function Line({
   );
 }
 
-/** A time of day, as the tab's locale writes it: 10:42, or 10:42:30 with its seconds. */
-const clock = (at: number, seconds = false) =>
-  new Date(at).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-  });
-
-/** When the worker checks the server next; none before its first check (it runs at once). */
-const nextCheck = (at: number) =>
-  Number.isFinite(at) ? ` Next server check at ${clock(at, true)}.` : "";
-
-/** How old the data on screen is: the time the link last held. */
-const asOf = (at: number) => ` The data on screen is as of ${clock(at)}.`;
+/** A time of day, as the tab's locale writes it: 10:42 (the data on screen is as of the time the link last held). */
+const hourMinute = { hour: "numeric", minute: "2-digit" } as const;

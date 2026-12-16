@@ -388,18 +388,14 @@ const inline =
  */
 const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?![/\\]))/i;
 
-/** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
-export type Piece = { text: string; href: string };
-
-/** A person's text cut into its words and its links (inline, safe); a resource, so it reads without a page. */
-export const typedLinks = resource({
-  label: "paseo.links.typed",
-  factory: () => {
-    /**
-     * A bare address, its end given back to the sentence: the stops at its end, then a ) that pairs no ( (more close
-     * than open), again until neither is there. Counted once, walked back once, cut once: linear in its length.
-     */
-    const trimmed = (url: string) => {
+/**
+ * A bare address, its end given back to the sentence: the stops at its end, then a ) that pairs no ( (more close than
+ * open), again until neither is there. Counted once, walked back once, cut once: linear in its length.
+ */
+export const bareEnds = resource({
+  label: "paseo.links.bareEnds",
+  factory: () => ({
+    trim: (url: string) => {
       const opens = url.split("(").length - 1;
       let closes = url.split(")").length - 1;
       let end = url.length;
@@ -412,15 +408,25 @@ export const typedLinks = resource({
       }
 
       return url.slice(0, end);
-    };
+    },
+  }),
+});
 
+/** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
+export type Piece = { text: string; href: string };
+
+/** A person's text cut into its words and its links (inline, safe); a resource, so it reads without a page. */
+export const typedLinks = resource({
+  label: "paseo.links.typed",
+  depends: { ends: bareEnds },
+  factory: ({ ends }) => {
     return {
       pieces: (text: string): Piece[] => {
         const pieces: Piece[] = [];
         let from = 0;
         for (const match of text.matchAll(inline)) {
           const [found, words, written, bare = ""] = match;
-          const href = written ?? trimmed(bare);
+          const href = written ?? ends.trim(bare);
           const whole = written ? found : href;
 
           pieces.push({ text: text.slice(from, match.index), href: "" });

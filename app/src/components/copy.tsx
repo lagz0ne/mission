@@ -29,55 +29,6 @@ export function CopyButton({
   label: string;
   className?: string;
 }) {
-  /** The copy command, through a hidden field it focuses and selects; then focus goes back to the button. */
-  const byCommand = (button: HTMLButtonElement, value: string) => {
-    const field = document.createElement("textarea");
-    field.value = value;
-    field.setAttribute("readonly", "");
-    field.className = "fixed top-0 left-0 opacity-0";
-
-    document.body.append(field);
-    field.focus();
-    field.select();
-    const ok = document.execCommand("copy");
-
-    field.remove();
-    button.focus();
-    return ok;
-  };
-
-  /** Says how it went for a moment, on the button and in its status. */
-  const say = (button: HTMLButtonElement, ok: boolean) => {
-    const shown = button.querySelector("[data-copy-said]");
-    const status = button.nextElementSibling;
-    const word = ok ? "Copied" : "Not copied";
-    clearTimeout(timers.get(button));
-    cancelAnimationFrame(frames.get(button) ?? 0);
-    delete button.dataset.copied;
-    delete button.dataset.failed;
-
-    // the word on the button at once; the status cleared, then said on the next frame, so a screen reader announces
-    // a second press again
-    button.dataset[ok ? "copied" : "failed"] = "";
-    if (shown) shown.textContent = word;
-    if (status) status.textContent = "";
-    frames.set(
-      button,
-      requestAnimationFrame(() => {
-        if (status) status.textContent = word;
-      }),
-    );
-    timers.set(
-      button,
-      setTimeout(() => {
-        cancelAnimationFrame(frames.get(button) ?? 0);
-        delete button.dataset.copied;
-        delete button.dataset.failed;
-        for (const one of [shown, status]) if (one) one.textContent = "";
-      }, said),
-    );
-  };
-
   return (
     <>
       <button
@@ -96,7 +47,54 @@ export function CopyButton({
             () => true,
             () => false,
           );
-          say(button, copied === true || byCommand(button, value));
+
+          /** The copy command, through a hidden field it focuses and selects; then focus goes back to the button. */
+          const byCommand = () => {
+            const field = document.createElement("textarea");
+            field.value = value;
+            field.setAttribute("readonly", "");
+            field.className = "fixed top-0 left-0 opacity-0";
+
+            document.body.append(field);
+            field.focus();
+            field.select();
+            const done = document.execCommand("copy");
+
+            field.remove();
+            button.focus();
+            return done;
+          };
+          const ok = copied === true || byCommand();
+
+          // say how it went for a moment, on the button and in its status
+          const shown = button.querySelector("[data-copy-said]");
+          const status = button.nextElementSibling;
+          const word = ok ? "Copied" : "Not copied";
+          clearTimeout(timers.get(button));
+          cancelAnimationFrame(frames.get(button) ?? 0);
+          delete button.dataset.copied;
+          delete button.dataset.failed;
+
+          // the word on the button at once; the status cleared, then said on the next frame, so a screen reader
+          // announces a second press again
+          button.dataset[ok ? "copied" : "failed"] = "";
+          if (shown) shown.textContent = word;
+          if (status) status.textContent = "";
+          frames.set(
+            button,
+            requestAnimationFrame(() => {
+              if (status) status.textContent = word;
+            }),
+          );
+          timers.set(
+            button,
+            setTimeout(() => {
+              cancelAnimationFrame(frames.get(button) ?? 0);
+              delete button.dataset.copied;
+              delete button.dataset.failed;
+              for (const one of [shown, status]) if (one) one.textContent = "";
+            }, said),
+          );
         }}
       >
         <Copy aria-hidden="true" className="size-3.5 group-data-copied/copy:hidden" />

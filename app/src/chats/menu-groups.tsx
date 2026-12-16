@@ -186,10 +186,6 @@ function NewIn({ project }: { project: string }) {
   );
 }
 
-/** A folded head's name for a reader: the project, how many missions, how many wait on you. */
-const foldedName = (project: string, count: number, asks: number) =>
-  `${project}, ${count} ${count === 1 ? "mission" : "missions"}${asks > 0 ? `, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : ""}`;
-
 /**
  * A head's fold: its chevron, its name and, folded, its count of lines, in one button (WAI-ARIA's disclosure). The keys
  * of the head (Alt+Shift+↑/↓) reach it from here; a drag of the head starts on it too.
@@ -211,6 +207,9 @@ function FoldToggle({
 }) {
   const fold = useRun(foldGroup);
   const flip = () => fold.run({ input: { project, folded: !shut, projects: [...projects] } });
+  /** A folded head's name for a reader: the project, how many missions, how many wait on you. */
+  const foldedName = () =>
+    `${project}, ${count} ${count === 1 ? "mission" : "missions"}${asks > 0 ? `, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : ""}`;
   return (
     // a span with the button's role, not a <button>: Firefox starts no drag on a button inside the draggable head
     <span
@@ -219,7 +218,7 @@ function FoldToggle({
       data-group-toggle
       aria-expanded={!shut}
       aria-controls={lines}
-      aria-label={shut ? foldedName(project, count, asks) : undefined}
+      aria-label={shut ? foldedName() : undefined}
       className="flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-primary active:cursor-grabbing"
       onClick={flip}
       onKeyDown={(event) => {

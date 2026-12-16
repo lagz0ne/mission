@@ -132,6 +132,12 @@ const leadSaid = new Map([
   ["error", "lead error"],
 ]);
 
+/** A lead at work or starting: its slug in semibold. */
+const busy = new Set(["running", "initializing"]);
+
+/** A lead with no state to mark (none at all, or not known yet): no data-lead. */
+const unmarked = new Set(["", "unknown"]);
+
 /** The mission's slug in its state's tone (its ink, and no lead at all in italics), and what a reader hears of it. */
 export function LeadName({
   slug,
@@ -176,14 +182,14 @@ function Toned({
       ? "text-signal-text"
       : state === "ask"
         ? "font-medium text-signal-text"
-        : status === "running" || status === "initializing"
+        : busy.has(status)
           ? "font-semibold text-foreground"
           : state === "now"
             ? "text-foreground"
             : "text-muted-foreground";
   return (
     <span
-      data-lead={status === "" || status === "unknown" ? undefined : status}
+      data-lead={unmarked.has(status) ? undefined : status}
       data-lead-of={slug}
       className={cn(
         "inline-flex max-w-full min-w-0 items-center gap-1",
