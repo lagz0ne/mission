@@ -1,7 +1,7 @@
 import { disk } from "@repo/cmds/host.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { serve, ws } from "@tinkered/bun";
-import { createScope } from "@tinkered/core";
+import { createScope, operation } from "@tinkered/core";
 
 import { defineMain } from "~/base/main";
 import { observeServerPanics } from "~/base/panics.server";
@@ -46,6 +46,10 @@ const defaults = {
   HOST: "0.0.0.0",
 };
 
+/** A tab's telemetry batch while telemetry is off: taken and dropped, so the tab does not keep it to send again. */
+export const telemetryOff = operation({ label: "telemetry.off", run: () => ({ ok: true, telemetry: "off" }) });
+
+
 /** Each screen with its first data in the page (src/first.server.ts); dev has no built page (Vite serves it). */
 const firstScreens = shellPage
   ? {
@@ -81,10 +85,20 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     history: env.SPAN_HISTORY === undefined ? undefined : Number(env.SPAN_HISTORY),
     origin,
   };
-  const sink =
-    env.NODE_ENV === "production"
-      ? telemetry.thread({ ...sends, worker: new URL("./telemetry-worker.js", import.meta.url) })
-      : telemetry.server(sends);
+  // Telemetry is off when the env names no collector (the human, 12-16: "it should be off without the capsule to start
+  // the service"): the server starts all the same, and a tab's batch is dropped (telemetryOff).
+  const telemetryOf = () => {
+    if (!env.OTEL_SERVICE_NAME || !env.VICTORIA_TRACES_URL || !env.VICTORIA_LOGS_URL) {
+      return { capsules: [], route: telemetryOff };
+    }
+
+    const on =
+      env.NODE_ENV === "production"
+        ? telemetry.thread({ ...sends, worker: new URL("./telemetry-worker.js", import.meta.url) })
+        : telemetry.server(sends);
+    return { capsules: [on], route: on.route };
+  };
+  const sink = telemetryOf();
 
   const socket = ws.server({
     path: "/rpc",
@@ -150,7 +164,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         development: env.NODE_ENV !== "production",
         stdout,
       }),
-      sink,
+      ...sink.capsules,
       // The board: one call, read from the ledgers on each ask.
       store,
       life,

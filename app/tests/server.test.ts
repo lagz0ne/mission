@@ -136,3 +136,35 @@ test("a telemetry origin that is not an http(s) URL fails its root's start, nami
     origins.map((origin) => ({ origin, kind: "DataValidationFailed", label: "telemetry.origin" })),
   );
 });
+
+test("with no collector named the server starts, telemetry off: health answers, a tab's batch is taken and dropped", async () => {
+  const quiet = new AbortController();
+  const bare = (await server.default({
+    env: { PORT: "0" },
+    args: [],
+    cwd: process.cwd(),
+    signal: quiet.signal,
+    stdout: { write: () => true },
+    stderr: { write: () => true },
+    exit: (code, reason) => quiet.abort(reason ?? code),
+  })) as Root;
+  const at = urlOf(bare);
+
+  const health = await fetch(new URL("/api/health", at));
+  expect(health.status).toBe(200);
+  const batch = await fetch(new URL("/api/telemetry", at), {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: at.origin },
+    body: JSON.stringify({ spans: [], logs: [] }),
+  });
+  expect(await batch.json()).toEqual({ ok: true, telemetry: "off" });
+
+  quiet.abort();
+  await bare.closed;
+});
+
+test("telemetry off takes a batch and says so", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  expect(await scope.run(server.telemetryOff, {})).toEqual({ ok: true, telemetry: "off" });
+  await scope.close();
+});

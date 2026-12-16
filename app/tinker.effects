@@ -226,3 +226,4 @@ shell.setTextFace value writes{shell.textFace}
 shell.setTip value writes{shell.tip}
 shell.showMission value writes{shell.chat,shell.menu,shell.recents}
 shell.toggleTheme value writes{shell.dark}
+telemetry.off value writes{}

@@ -251,6 +251,7 @@ shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{? .then .then .then .then if slot:shell.wake.drop} own{1} depth{1} reach{1} weight{1}
 shell.wake.pong exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
@@ -463,4 +464,4 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2849}
-outside tests files{136} lines{23718}
+outside tests files{136} lines{23746}
