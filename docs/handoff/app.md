@@ -419,7 +419,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## In flight
-In the ledger: `mission ledger mission/app --verify`. Open legs: test-load, aot-stable. (scratch-build done: 5911ede Scratch group first in Chats, purpose scratch, a new
+In the ledger: `mission ledger mission/app --verify`. Open legs: aot-stable (waits on a stable Bun with --aot). test-load cut (the human 12-16: "no need, I'll report if there's"). (scratch-build done: 5911ede Scratch group first in Chats, purpose scratch, a new
 folder per chat from bridge.api scratch.make, root APP_SCRATCH_DIR else data/mission/scratch; fded458+a566f91 the chat's
 menu moves it: Move = fork of the whole chat into a folder, Move to a mission = New mission prefilled, the lead gets the
 chat in board/hand-over.ts; both archive the scratch chat.) (list-shifts done: 066da33
