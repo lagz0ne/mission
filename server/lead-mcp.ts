@@ -318,10 +318,26 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   }
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
-  const [{ keepAccounts }, { loadConfig }, { portOn }] = await Promise.all([import("./rotation.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
+  const [{ keepAccounts }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
   const accounts = keepAccounts({
     cfg: { ...loadConfig(process.env, configFile), cacheDir: "" },
-    port: async () => { const d = await daemon(); return { port: portOn(d.c), close: d.close }; },
+    ports: async () => {
+      const d = await daemon();
+      const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
+      // a route that does not open is said by the keeper, by host
+      const far = await Promise.all(rows.filter((h) => h.online).map((h) => hostPort(d.c, h.serverId).then(
+        (l) => ({ name: h.label || h.serverId, ...l }),
+        (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
+      )));
+      const linked = far.flatMap((l) => ("port" in l ? [l] : []));
+      return {
+        ports: [{ name: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, port: l.port } : l))],
+        close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
+      };
+    },
+    // a lead of a mission with no ledger here is another controller's
+    ours: (a) => statSync(`${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`, { throwIfNoEntry: false })?.isFile() === true,
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;

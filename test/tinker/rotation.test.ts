@@ -115,19 +115,19 @@ test("the keeper moves a running lead once, after its turn, and says so; a secon
     switchProvider: async (id: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string) => { switched.push(`${id} ${to.provider} ${to.model} ${to.mode} ${to.thinking} ${text.slice(0, 40)}`); },
   } as unknown as PaseoPort;
   let closes = 0;
-  const k = keepAccounts({ cfg: { ...base, rotation: rot }, port: async () => ({ port, close: async () => { closes++; } }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => { closes++; } }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
   expect((await k.look()).map((m) => m.id)).toEqual(["aaaaaaa-1"]);
   expect(await k.look()).toEqual([]);
   k.close();
   // the move keeps the lead's model, permission mode and thinking
   expect(switched).toEqual(["aaaaaaa-1 claude-b claude-opus-5-5 bypassPermissions high Mission moved you from account claude (o"]);
-  expect(said).toEqual(["accounts: lead aaaaaaa (p/m) moves from claude to claude-b"]);
+  expect(said).toEqual(["accounts: lead aaaaaaa (p/m) on home moves from claude to claude-b"]);
   expect(closes).toBe(2);
 });
 
 test("the keeper with no rotation does nothing; a switch that fails is said, and asked again at the next look", async () => {
   let opened = 0;
-  const none = keepAccounts({ cfg: base, port: async () => { opened++; throw new Error("no"); }, everyMs: 0 });
+  const none = keepAccounts({ cfg: base, ports: async () => { opened++; throw new Error("no"); }, everyMs: 0 });
   expect(await none.look()).toEqual([]);
   expect(opened).toBe(0);
   const said: string[] = [];
@@ -136,9 +136,9 @@ test("the keeper with no rotation does nothing; a switch that fails is said, and
     agents: async () => [lead("aaaaaaa-1", "claude", "error")],
     switchProvider: async () => { throw new Error("Failed to switch provider: busy"); },
   } as unknown as PaseoPort;
-  const k = keepAccounts({ cfg: { ...base, rotation: rot }, port: async () => ({ port, close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
   await k.look(); await k.look();
-  expect(said).toEqual(["accounts: lead aaaaaaa (p/m) did not move to claude-b: Failed to switch provider: busy", "accounts: lead aaaaaaa (p/m) did not move to claude-b: Failed to switch provider: busy"]);
+  expect(said).toEqual(["accounts: lead aaaaaaa (p/m) on home did not move to claude-b: Failed to switch provider: busy", "accounts: lead aaaaaaa (p/m) on home did not move to claude-b: Failed to switch provider: busy"]);
 });
 
 test("out accounts rank by when they are back, not by room", async () => {
@@ -162,11 +162,48 @@ test("the keeper asks once while the lead is still on the out account, even when
     agents: async () => [lead("aaaaaaa-1", "claude", "running")],
     switchProvider: async (_id: string, to: { provider: string }) => { switched.push(to.provider); },
   } as unknown as PaseoPort;
-  const k = keepAccounts({ cfg: { ...base, rotation: rot }, port: async () => ({ port, close: async () => {} }), now: () => clock, everyMs: 0 });
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), now: () => clock, everyMs: 0 });
   await k.look();
   target = "claude-c"; clock += 3600_000;
   await k.look();
   clock += 6 * 3600_000;
   await k.look();
   expect(switched).toEqual(["claude-b", "claude-c"]);
+});
+
+test("the keeper looks at each host with its own accounts; a host that fails is said, and the next goes on", async () => {
+  const said: string[] = [], switched: string[] = [];
+  const home = {
+    usage: async () => [] as PortUsage[],
+    agents: async () => [],
+    switchProvider: async () => { throw new Error("no lead here"); },
+  } as unknown as PaseoPort;
+  const down = { usage: async () => { throw new Error("route down"); }, agents: async () => [], switchProvider: async () => {} } as unknown as PaseoPort;
+  const box = {
+    usage: async () => [used("claude", [100, at(1)]), used("claude-b", [5, at(2)])],
+    agents: async () => [lead("ccccccc-1", "claude", "running")],
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", port: home }, { name: "far", port: down }, { name: "box", port: box }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  expect((await k.look()).map((m) => m.id)).toEqual(["ccccccc-1"]);
+  expect(switched).toEqual(["ccccccc-1 claude-b"]);
+  expect(said).toEqual(["accounts: far: route down", "accounts: lead ccccccc (p/m) on box moves from claude to claude-b"]);
+});
+
+test("a host whose route did not open is said; a lead of another controller is not moved", async () => {
+  const said: string[] = [], switched: string[] = [];
+  const box = {
+    usage: async () => [used("claude", [100, at(1)]), used("claude-b", [5, at(2)])],
+    agents: async () => [lead("ddddddd-1", "claude", "running"), { ...lead("eeeeeee-1", "claude", "running"), labels: { role: "lead", project: "x", mission: "y" } }],
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({
+    cfg: { ...base, rotation: rot },
+    ports: async () => ({ ports: [{ name: "gone", error: "its route did not open: refused" }, { name: "box", port: box }], close: async () => {} }),
+    ours: (a) => a.labels.project !== "x",
+    say: (l) => said.push(l), now: () => NOW, everyMs: 0,
+  });
+  expect((await k.look()).map((m) => m.id)).toEqual(["ddddddd-1"]);
+  expect(switched).toEqual(["ddddddd-1 claude-b"]);
+  expect(said).toEqual(["accounts: gone: its route did not open: refused", "accounts: lead ddddddd (p/m) on box moves from claude to claude-b"]);
 });
