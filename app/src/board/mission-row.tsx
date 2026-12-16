@@ -156,12 +156,15 @@ export function LeadName({
   state: Mission["state"];
 }) {
   return (
-    <span data-lead={status || undefined} data-lead-of={slug} className={toneOf(status, state)}>
-      {slug}
+    <span
+      data-lead={status || undefined}
+      data-lead-of={slug}
+      className={cn("inline-flex max-w-full min-w-0 items-center gap-1", toneOf(status, state))}
+    >
+      {/* the slug alone is cut short: the mark beside it stays whole */}
+      <span className="truncate">{slug}</span>
       {/* failed has a mark that is not colour: in dark it is the same red as an ask */}
-      {status === "error" ? (
-        <CircleAlert aria-hidden className="ml-1 inline size-3 align-[-0.1em]" />
-      ) : null}
+      {status === "error" ? <CircleAlert aria-hidden className="size-3 shrink-0" /> : null}
       <span className="sr-only">{saidOf(status, state)}</span>
     </span>
   );
@@ -254,9 +257,15 @@ function Key({
 
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
+      <Link
+        to="/m/$project/$slug"
+        params={{ project, slug }}
+        className={cn(whole, "flex min-w-0 items-center")}
+      >
         {/* under its project's name in the menu's groups, the project is said, not shown */}
-        <span className={cn("text-muted-foreground", grouped && "sr-only")}>{project}/</span>
+        <span className={cn("shrink-0 text-muted-foreground", grouped && "sr-only")}>
+          {project}/
+        </span>
         <LeadName slug={slug} status={lead} state={state} />
       </Link>
       <Marks project={project} slug={slug} quiet />

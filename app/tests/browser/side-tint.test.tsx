@@ -195,3 +195,23 @@ test("an agent's name in the chats and agents lists says its state by colour and
   document.documentElement.classList.remove("dark");
   await close();
 });
+
+test("a failed lead's mark stays whole beside a long slug that is cut short", async () => {
+  // the key's link as the menu draws it (mission-row.tsx Key: `whole`, truncate), in a narrow row
+  const { host, close } = await render(
+    <a href="/m/mission/x" className="block w-32 truncate text-sm">
+      <LeadName slug="a-mission-slug-far-too-long-for-the-room-it-has" status="error" state="now" />
+    </a>,
+  );
+  const link = (host.querySelector("a") ?? document.body).getBoundingClientRect();
+  const mark = host.querySelector("svg");
+  const box = (mark ?? document.body).getBoundingClientRect();
+
+  expect(mark?.checkVisibility()).toBe(true);
+  expect([box.width > 0, box.left >= link.left, box.right <= link.right]).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  await close();
+});
