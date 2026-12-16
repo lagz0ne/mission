@@ -143,13 +143,14 @@ export const actor = operation({
 
 /** The agent files of the glob $HOME/.paseo/agents/<folder>/<name>, in glob order (the whole path, in the locale order;
  *  no hidden folder). input: the start of the file name ("" for all) and its end. While two daemons run (cmds/mission.ts
- *  gives the config the other's home as otherHome), the other's agents folder too. */
+ *  gives the config the other's home as otherHome), the other's agents folder too; and after it stopped, while its
+ *  folder is there (pastHome), as the leads before the move wrote the ledgers. */
 export const agentFiles = operation({
   label: "ctx.agentFiles",
   depends: { cfg, host: host.required, text },
   run: ({ cfg, host, text: t }, { input }: { input: { start: string; end: string } }): string[] => {
     const h = host.get(), out: string[] = [];
-    const other = cfg.otherHome ?? "";
+    const other = cfg.otherHome || cfg.pastHome || "";
     for (const root of [cfg.paseoHome, ...(other === "" ? [] : [other])].map((x) => `${x}/agents`)) {
       for (const d of (h.list(root) ?? []).filter((x) => !x.startsWith("."))) {
         for (const n of h.list(`${root}/${d}`) ?? []) if (!n.startsWith(".") && n.startsWith(input.start) && n.endsWith(input.end)) out.push(`${root}/${d}/${n}`);
@@ -199,6 +200,9 @@ export const agentIndex = operation({
       }
     } catch { /* no cache yet */ }
     const keep: Record<string, [string, AgentFacts]> = {}, out: AgentFacts[] = [];
+    // a record in the home of a daemon that has stopped (pastHome) is no live lead: it counts for gens and authors only
+    // (Fable 12-16: an unarchived lead there would hold its claims for good); not in the cache, which outlives the word
+    const past = cfg.pastHome ? `${cfg.pastHome}/agents/` : "", seen = (f: string, x: AgentFacts): AgentFacts => (past !== "" && f.startsWith(past) ? { ...x, live: false } : x);
     let changed = false;
     for (const f of agentFiles.run({ input: { start: "", end: ".json" } })) {
       let facts: AgentFacts = { bad: true, live: false, role: "", project: "", mission: "", id7: "", gen: "", created: "" };
@@ -206,13 +210,13 @@ export const agentIndex = operation({
       // a file gone since the list: bash (jq -s) fails on it, and no lead is live
       if (st === null) { out.push(facts); changed = true; continue; }
       const key = `${st.mtime} ${st.ctime} ${st.size} ${st.ino}`, hit = old[f];
-      if (hit && hit[0] === key && st.ctime < written - 2000) { keep[f] = hit; out.push(hit[1]); continue; }
+      if (hit && hit[0] === key && st.ctime < written - 2000) { keep[f] = hit; out.push(seen(f, hit[1])); continue; }
       try {
         const r: unknown = JSON.parse(h.read(f) ?? ""), l = t.get(r, "labels"), role = t.get(l, "role"), p = t.get(l, "project");
         facts = { bad: false, live: t.get(r, "archivedAt") == null, role: typeof role === "string" ? role : "", project: p == null ? "" : t.S(p),
           mission: t.S(t.get(l, "mission")), id7: t.sl(t.str(t.get(r, "id")), 0, 7) ?? "", gen: typeof t.get(l, "gen") === "number" ? String(t.get(l, "gen")) : t.str(t.get(l, "gen")), created: t.str(t.get(r, "createdAt")) };
       } catch { /* bad stays true */ }
-      out.push(facts);
+      out.push(seen(f, facts));
       changed = true;
       keep[f] = [key, facts];
     }

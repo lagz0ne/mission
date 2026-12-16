@@ -9,7 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { halfWrite } from "../server/both-port.ts";
-import { bothDaemons, hostLink, otherHomeOf, running } from "../server/daemon-port.ts";
+import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, hostMembers, linkWithin } from "../server/host-start.ts";
 import { manyPort } from "../server/many-port.ts";
@@ -96,10 +96,12 @@ const base: Config = {
 };
 // Both daemons, while the missions move over (server/both-port.ts): the other one is Mission's daemon, or the live one
 // when the home is Mission's. Only when it runs (its paseo.pid names a live process); PASEO_HOST names one daemon. The
-// agent files read its agents folder too (src/mission/ctx.ts agentFiles reads cfg.otherHome).
+// agent files read its agents folder too (src/mission/ctx.ts agentFiles reads cfg.otherHome); once it stops, while its
+// agents folder is there, as pastHome: the leads before the move wrote the ledgers, and retire reads their records.
 const besideHome = otherHomeOf(base.paseoHome, liveHome, daemonHome);
 const otherHome = env.PASEO_HOST || !running(besideHome) ? "" : besideHome;
-const cfg: Config = { ...base, otherHome };
+const pastHome = pastHomeOf(besideHome, otherHome, env.PASEO_HOST);
+const cfg: Config = { ...base, otherHome, pastHome };
 
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.
 const tr: Record<string, unknown> = {};
@@ -216,8 +218,8 @@ else {
     let reader = key === undefined ? "" : id === "" || !/^[\w-]+$/.test(id) ? "none" : "agent";
     if (reader === "agent") {
       try {
-        // the agents folder of the home, and of the other daemon while both run
-        const roots = otherHome === "" ? [join(cfg.paseoHome, "agents")] : [join(cfg.paseoHome, "agents"), join(otherHome, "agents")], files: string[] = [];
+        // the agents folder of the home, and of the other daemon while both run, or after it stopped (pastHome)
+        const beside = otherHome || pastHome, roots = beside === "" ? [join(cfg.paseoHome, "agents")] : [join(cfg.paseoHome, "agents"), join(beside, "agents")], files: string[] = [];
         for (const r of roots) if (existsSync(r)) for (const d of readdirSync(r)) files.push(join(r, d, `${id}.json`));
         for (const f of files) {
           if (!existsSync(f)) continue;

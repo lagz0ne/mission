@@ -4,7 +4,7 @@
 // (the human's yes 12-11, docs/handoff/road-loop.md "Claims in worktrees").
 import { type Operation, operation, resource } from "@tinkered/core";
 
-import { actor, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split, worktreeOf } from "./ctx.ts";
+import { actor, agentFiles, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split, worktreeOf } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLedger } from "./ledger.ts";
@@ -248,7 +248,7 @@ export const worktreeRoot = operation({
  *  is live. No argument: all claims here, then each file a worktree changes that another live mission changes or claims. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, callerMission, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, cpath, worktreeRoot },
+  depends: { cfg, caller, host: host.required, text, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, cpath, worktreeRoot },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
@@ -265,7 +265,10 @@ export const cmdWho = operation({
       // bash: cat of a glob that matches nothing fails, and set -e ends it before its "no such agent" line
       if (!r) throw new Die("", 1, true);
       const ti = t.get(r, "title"), mi = t.get(t.get(r, "labels"), "mission");
-      if (t.get(r, "archivedAt") == null) h.say(`${first}: live (${t.S(ti != null && ti !== false ? ti : mi != null && mi !== false ? mi : "agent")}). Ask it before you take its work.`);
+      // its record in the home of a daemon that has stopped (pastHome): no live lead, as agentIndex says (Fable 12-16)
+      const past = d.cfg.pastHome ? `${d.cfg.pastHome}/agents/` : "", at = d.agentFiles.run({ input: { start: id, end: ".json" } })[0] ?? "";
+      if (t.get(r, "archivedAt") == null && past !== "" && at.startsWith(past)) h.say(`${first}: not archived, on the Paseo daemon in ${d.cfg.pastHome ?? ""}, which has stopped. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
+      else if (t.get(r, "archivedAt") == null) h.say(`${first}: live (${t.S(ti != null && ti !== false ? ti : mi != null && mi !== false ? mi : "agent")}). Ask it before you take its work.`);
       else h.say(`${first}: archived ${t.S(t.sl(t.str(t.get(r, "archivedAt")), 0, 16))}. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
       return;
     }

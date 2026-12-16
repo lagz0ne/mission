@@ -171,6 +171,12 @@ type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean 
  *  never merges with the real daemons. live and own are those two homes. */
 export const otherHomeOf = (home: string, live: string, own: string): string => (resolve(live) === resolve(own) ? "" : resolve(home) === resolve(own) ? live : resolve(home) === resolve(live) ? own : "");
 
+/** That other home once its daemon has stopped, while its agents folder is there (after the move): the agent files read
+ *  it as the config's pastHome (src/mission/ctx.ts agentFiles), never as live leads. "" while it runs (otherHome reads
+ *  it then), for none, or when PASEO_HOST names one daemon. */
+export const pastHomeOf = (beside: string, otherHome: string, host: string | undefined, exists: (path: string) => boolean = existsSync): string =>
+  host || otherHome !== "" || beside === "" || !exists(join(beside, "agents")) ? "" : beside;
+
 /** The live home and Mission's daemon's home, read from the config file as cmds/mission.ts reads them (for the plugin,
  *  whose config has no daemon words). */
 export function daemonHomes(env: Record<string, string | undefined>): { live: string; own: string } {

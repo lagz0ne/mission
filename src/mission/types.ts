@@ -31,6 +31,10 @@ export interface Config {
   /** the home of the other daemon beside this one (the live one or Mission's) when it runs: its agents and workspaces
    *  are read too (server/both-port.ts); "" or left out: one daemon */
   otherHome?: string;
+  /** the home of that other daemon when it does not run but its agents folder is there (after the move, the live one
+   *  stopped): its agent records still count, as the authors of old ledger lines, gens and retired leads
+   *  (src/mission/ctx.ts agentFiles); "" or left out: none */
+  pastHome?: string;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
