@@ -44,9 +44,11 @@ export const askText = resource({
       // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
       // when none does, all of it is the question
       const asked = marked.find((one) => one.label === "ASK")?.text;
+      // a line break in the head is a wrap, not a sentence's end: only labels start at a line
       const sentences = head
+        .replace(/\n/g, " ")
         .trim()
-        .split(/\n|(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
+        .split(/(?<=[.?!])\s+(?=[A-Z0-9"'(`])/)
         .filter((one) => one !== "");
       const any = asked !== undefined || sentences.some((one) => one.includes("?"));
       const named = (picked.exec(flat) ?? [""])[0];

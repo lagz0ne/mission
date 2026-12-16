@@ -69,3 +69,16 @@ test("a pick after the question, in small letters or on a line of its own, is a 
     { label: "Reason", text: "it reads at 16 px", pick: false },
   ]);
 });
+
+test("a question wrapped over lines stays one question, in full weight", async () => {
+  const read = await parts(
+    "Should we keep the old broker for hosts that\ncannot reach home, or cut it now?\nPick: cut it",
+  );
+  expect(read.said).toEqual([
+    {
+      text: "Should we keep the old broker for hosts that cannot reach home, or cut it now?",
+      asked: true,
+    },
+  ]);
+  expect(read.parts).toEqual([{ label: "Pick", text: "cut it", pick: true }]);
+});
