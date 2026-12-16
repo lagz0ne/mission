@@ -242,13 +242,18 @@ export const folded = data<string[]>({ label: "shell.folded", initial: [] });
 /** Where the tab keeps the folded groups: a JSON list of projects. */
 export const foldedKey = "mission.folded";
 
-/** Folds a project's group of the missions menu, or opens it; the tab keeps it. */
+/**
+ * Folds a project's group of the missions menu, or opens it; the tab keeps it. `projects` are the menu's projects now:
+ * a fold kept for one that has gone is dropped, so the list does not grow for good.
+ */
 export const foldGroup = operation({
   label: "shell.foldGroup",
-  input: z.object({ project: z.string(), folded: z.boolean() }),
+  input: z.object({ project: z.string(), folded: z.boolean(), projects: z.array(z.string()) }),
   depends: { folded: folded.controller, store: store.optional },
   run: ({ folded, store }, { input }) => {
-    const others = folded.get().filter((one) => one !== input.project);
+    const others = folded
+      .get()
+      .filter((one) => one !== input.project && input.projects.includes(one));
     const next = input.folded ? [...others, input.project] : others;
     folded.set(next);
     if (store.present) store.value.setItem(foldedKey, JSON.stringify(next));

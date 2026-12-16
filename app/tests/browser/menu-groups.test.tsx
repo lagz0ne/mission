@@ -311,7 +311,8 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
 });
 
 test("a folded group still shows the missions that wait on you, and its head counts them in the red", async () => {
-  localStorage.removeItem("mission.folded");
+  // a project folded once that has no missions now: dropped at the next write
+  localStorage.setItem("mission.folded", JSON.stringify(["gone"]));
   const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
   const head = (project: string) =>
     element.querySelector(`[data-group-of='${project}'] [data-group-toggle]`);
@@ -342,5 +343,6 @@ test("a folded group still shows the missions that wait on you, and its head cou
   );
   await expect.poll(() => head("gamma")?.getAttribute("aria-label")).toBe("gamma, 1 mission");
   expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
+  expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha", "gamma"]));
   await close();
 });

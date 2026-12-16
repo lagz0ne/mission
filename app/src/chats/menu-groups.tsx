@@ -196,19 +196,21 @@ const foldedName = (project: string, count: number, asks: number) =>
  */
 function FoldToggle({
   project,
+  projects,
   lines,
   shut,
   count,
   asks,
 }: {
   project: string;
+  projects: readonly string[];
   lines: string;
   shut: boolean;
   count: number;
   asks: number;
 }) {
   const fold = useRun(foldGroup);
-  const flip = () => fold.run({ input: { project, folded: !shut } });
+  const flip = () => fold.run({ input: { project, folded: !shut, projects } });
   return (
     // a span with the button's role, not a <button>: Firefox starts no drag on a button inside the draggable head
     <span
@@ -326,6 +328,7 @@ function ProjectGroup({
         }}
       >
         <FoldToggle
+          projects={allProjects}
           project={group.project}
           lines={id}
           shut={shut}
