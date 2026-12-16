@@ -5,6 +5,8 @@
 // removes the file, best effort (a file left behind gets home's 401, and the command removes it).
 import { spawnSync } from "node:child_process";
 
+import type { TermRun } from "./term-run.ts";
+
 /** Where the command lives on the host (the checks of server/remote-check.ts put it first on their PATH). */
 export const SHIM_BIN = "$HOME/.local/share/mission/bin";
 /** The same, as a lead reads it. */
@@ -54,6 +56,21 @@ export function installShim(ssh: SshRun, dest: string, lead: { agentId: string; 
   const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
   const r = ssh(dest, viaSh(installScript(lead.agentId)), `${file}\n${SHIM}`);
   if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`ssh ${dest}: ${r.out || `exit ${r.code}`}`);
+}
+
+/** The same, through a terminal on the host (server/term-run.ts): for a host with no ssh. */
+export async function installShimVia(term: TermRun, lead: { agentId: string; url: string; token: string; mission: string; cwd: string }): Promise<void> {
+  const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
+  const r = await term(installScript(lead.agentId), [], `${file}\n${SHIM}`);
+  if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
+}
+
+/** removeLeadFiles through a terminal on the host. */
+export async function removeLeadFilesVia(term: TermRun, agentIds: string[]): Promise<boolean> {
+  const ids = agentIds.filter((x) => ID.test(x));
+  if (ids.length === 0) return true;
+  const r = await term(`d="${LEADS_DIR}"; rm -f ${ids.map((x) => `"$d/${x}.json"`).join(" ")} && echo mission-shim-ok`, [], "");
+  return r.code === 0 && r.out.includes("mission-shim-ok");
 }
 
 /** Removes the token files of these leads from the host; false when the host did not answer (the command there removes

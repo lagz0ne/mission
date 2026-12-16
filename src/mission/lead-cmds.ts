@@ -435,7 +435,7 @@ export const hostStart = operation({
     try { plan = h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
     catch (err) { throw new Die(err instanceof Error ? err.message : String(err)); }
     let made = "";
-    const P = await d.paseo.get().open().catch((err: unknown) => { plan.revoke(); throw err; });
+    const P = await d.paseo.get().open().catch(async (err: unknown) => { await plan.revoke(); throw err; });
     try {
       const branch = `m-${m.s}`;
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
@@ -452,7 +452,7 @@ export const hostStart = operation({
       // the mission command there, for checks, scripts and the shell; the token goes with it (server/lead-shim.ts)
       let shim = "";
       if (plan.install) {
-        try { shim = plan.install(dir); }
+        try { shim = await plan.install(dir, w); }
         catch (err) { throw new Die(`could not put the mission command on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
       }
       // the gen goes on from the leads before, here and on that host (its archived leads are not in this machine's records)
@@ -479,7 +479,7 @@ export const hostStart = operation({
       h.say(id);
       return 0;
     } catch (err) {
-      plan.revoke();
+      await plan.revoke();
       // a lead the daemon there made (or may have made, when the run's answer was lost) goes too, as it has no tools
       if (made !== "") {
         const gone = await P.archiveAgent(made).then(() => true, () => false);

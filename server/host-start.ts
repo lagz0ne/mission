@@ -5,10 +5,26 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/types.ts";
-import { hostLink } from "./daemon-port.ts";
+import { daemonClient, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
-import { installShim, removeLeadFiles, SHIM_PATH, type SshRun, sshRun } from "./lead-shim.ts";
+import { installShim, installShimVia, removeLeadFiles, removeLeadFilesVia, SHIM_PATH, type SshRun, sshRun } from "./lead-shim.ts";
+import { type TermRun, termRunOn } from "./term-run.ts";
+import { routedClient } from "./tunnel-client.ts";
+
+/** A terminal run on a host (by serverId) in a workspace there, through Mission's daemon; close ends the link. */
+export type TermOpen = (serverId: string, cwd: string, workspaceId: string) => Promise<{ run: TermRun; close: () => Promise<void> }>;
+/** TermOpen through the daemon cfg names: a client of it, a route to the host, a terminal there. */
+export function termOpener(cfg: Config, env: Record<string, string | undefined> = process.env): TermOpen {
+  return async (serverId, cwd, workspaceId) => {
+    const origin: any = await daemonClient({ ...cfg, socket: "" }, env, 10_000);
+    const shut = async (): Promise<void> => { await Promise.resolve().then(() => origin.close()).catch(() => {}); };
+    try {
+      const r = await routedClient(origin, serverId);
+      return { run: termRunOn(r.c, { cwd, workspaceId }), close: async () => { await r.close().catch(() => {}); await shut(); } };
+    } catch (e) { await shut(); throw e; }
+  };
+}
 import type { Lead } from "./lead-tokens.ts";
 import { findHost, type HostEntry, hostWordsOf, joinHosts } from "./host-list.ts";
 import { hostsOf } from "./lead-tunnel.ts";
@@ -22,7 +38,7 @@ export type HostLead = HostLeadPlan & { mcp: HttpMcp };
 /** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
-export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; ssh?: SshRun }): HostLead {
+export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; ssh?: SshRun; term?: TermOpen }): HostLead {
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
   // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
@@ -42,12 +58,38 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
   const url = `http://127.0.0.1:${port}/mcp`, ssh = o.ssh ?? sshRun;
   let put = false;
-  // the mission command on the host goes by ssh for now; a host with no ssh gets the MCP tools only (b-term)
+  // the mission command and the token: by ssh to an ssh host, else through a terminal there (no ssh); none when this
+  // command line has no way to the host's terminals (the lead has the MCP tools only)
+  const term = o.term;
+  let termAt: { cwd: string; workspaceId: string } | null = null;
+  const lead = (cwd: string) => ({ agentId, url, token, mission: o.mission, cwd });
+  const install = h.ssh !== ""
+    ? { install: (cwd: string) => { put = true; installShim(ssh, h.ssh, lead(cwd)); return SHIM_PATH; } }
+    : term ? { install: async (cwd: string, workspaceId?: string) => {
+      if (!workspaceId) throw new Error("no workspace on the host for its terminal");
+      const t = await term(h.serverId, cwd, workspaceId);
+      // where, before it runs: a run that fails half-way may have left the token file, and revoke removes it
+      termAt = { cwd, workspaceId };
+      try { put = true; await installShimVia(t.run, lead(cwd)); } finally { await t.close(); }
+      return SHIM_PATH;
+    } } : {};
   return {
     name: h.name, serverId: h.serverId, repo, agentId,
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
-    ...(h.ssh !== "" ? { install: (cwd: string) => { put = true; installShim(ssh, h.ssh, { agentId, url, token, mission: o.mission, cwd }); return SHIM_PATH; } } : {}),
-    revoke: () => { store.revoke((l) => l.agentId === agentId && l.mission === o.mission); if (put) removeLeadFiles(ssh, h.ssh, [agentId]); },
+    ...install,
+    revoke: () => {
+      store.revoke((l) => l.agentId === agentId && l.mission === o.mission);
+      if (!put) return;
+      if (h.ssh !== "") { removeLeadFiles(ssh, h.ssh, [agentId]); return; }
+      // best effort, 15 s at most: a file left behind gets home's 401, and the command there removes it
+      const at = termAt;
+      if (!term || !at) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        term(h.serverId, at.cwd, at.workspaceId).then(async (t) => { try { await removeLeadFilesVia(t.run, [agentId]); } finally { await t.close(); } }),
+        new Promise<void>((done) => { timer = setTimeout(done, 15_000); }),
+      ]).catch(() => {}).finally(() => clearTimeout(timer));
+    },
   };
 }
 
@@ -103,7 +145,7 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun, term?: TermOpen): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
@@ -130,7 +172,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       }
       return n;
     },
-    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ssh }),
+    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ssh, ...(term ? { term } : {}) }),
     ...(reach ? { reachable: reach } : {}),
   };
 }

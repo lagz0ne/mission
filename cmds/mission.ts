@@ -12,7 +12,7 @@ import { halfWrite } from "../server/both-port.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, hostMembers, linkWithin } from "../server/host-start.ts";
+import { hostLeads, hostMembers, linkWithin, termOpener } from "../server/host-start.ts";
 import { manyPort } from "../server/many-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
@@ -215,7 +215,7 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false)),
+    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), undefined, termOpener(cfg, env)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
