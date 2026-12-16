@@ -1,0 +1,232 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { expect, test } from "vite-plus/test";
+
+import { agents } from "@/paseo/chat";
+import { homes } from "@/paseo/homes";
+import { hostList } from "@/paseo/hosts";
+import { paseoLinks } from "@/paseo/links";
+import { subagents } from "@/paseo/subagents";
+
+// The human, 12-16: "the current mission doesn't handle all of the link meant to be opened by paseo, for example, link
+// to open subagent view, or terminal view etc". Each link Paseo makes or opens (its paseo:// deep links, its web app's
+// routes, and what an agent prints: a file path, a file: URL) has the Mission page that shows the same thing.
+
+const origin = "https://mission.test";
+
+/** Paseo's base64url, as its app writes a workspace id or a file path into a route. */
+const b64 = (text: string) =>
+  btoa(String.fromCodePoint(...new TextEncoder().encode(text)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+
+const agent = (id: string, cwd: string, workspaceId: string) =>
+  JSON.parse(
+    JSON.stringify({
+      id,
+      title: id,
+      status: "idle",
+      provider: "claude",
+      project: "mission",
+      workspaceId,
+      cwd,
+      model: null,
+      createdAt: "",
+      updatedAt: "",
+      attention: false,
+      labels: {},
+      asks: [],
+    }),
+  );
+
+/** A tab that knows agents a1 and a2 here, a3 on the host "far", and a1's sub-agent s1. */
+async function tab() {
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  live
+    .controller(agents)
+    .set([
+      agent("a1", "/repo/w1", "w1"),
+      agent("a2", "/repo/w2", "w2"),
+      agent("a3", "/far/w3", "w3"),
+    ]);
+  live.controller(homes).set({ a3: "far" });
+  live.controller(hostList).set(
+    JSON.parse(
+      JSON.stringify({
+        state: "done",
+        self: "here",
+        hosts: [{ serverId: "far", registrationId: "r1", label: "far", status: "online" }],
+        error: "",
+      }),
+    ),
+  );
+  live.controller(subagents).set({
+    agent: "a1",
+    id: "s1",
+    callId: "toolu_s1",
+    parent: "",
+    provider: "claude",
+    title: "Config hunt",
+    description: "",
+    subtitle: "",
+    status: "running",
+    cwd: "",
+    createdAt: "",
+    updatedAt: "",
+  });
+
+  const links = live.resolve(paseoLinks);
+  return {
+    place: (href: string, from = "a1") => links.place(href, from, origin),
+    close: () => live.close(),
+  };
+}
+
+test("an agent link opens its chat: here, on its host, or a sub-agent's panel over its lead's chat", async () => {
+  const { place, close } = await tab();
+
+  expect(place("paseo://h/srv1/agent/a2")).toEqual({ kind: "route", to: "/agents/a2" });
+  expect(place("paseo://h/far/agent/x9")).toEqual({ kind: "route", to: "/hosts/far/a/x9" });
+
+  // the web app's route, on Paseo's site or on Mission's own address
+  expect(place("https://app.paseo.sh/h/srv1/agent/a2")).toEqual({
+    kind: "route",
+    to: "/agents/a2",
+  });
+
+  expect(place("/h/srv1/agent/a2")).toEqual({ kind: "route", to: "/agents/a2" });
+  // an id the chat knows as its sub-agent: the panel over this chat; from another chat, over its lead's
+  expect(place("paseo://h/srv1/agent/s1")).toEqual({
+    kind: "subagent",
+    agent: "a1",
+    id: "s1",
+    to: "/agents/a1",
+  });
+
+  expect(place("paseo://h/srv1/agent/s1", "a2")).toEqual({
+    kind: "subagent",
+    agent: "a1",
+    id: "s1",
+    to: "/agents/a1",
+  });
+
+  // an agent Mission does not list yet: its chat, which reads it from the daemon
+  expect(place("paseo://h/srv1/agent/a9")).toEqual({ kind: "route", to: "/agents/a9" });
+
+  await close();
+});
+
+test("a workspace link opens its files, or what its open= names: a terminal, an agent, a file", async () => {
+  const { place, close } = await tab();
+
+  expect(place("paseo://h/srv1/workspace/w1")).toEqual({
+    kind: "route",
+    to: "/workspaces/w1/files",
+  });
+  expect(place("paseo://h/far/workspace/w3")).toEqual({
+    kind: "route",
+    to: "/workspaces/w3/files?host=far",
+  });
+
+  expect(place("https://app.paseo.sh/h/srv1/workspace/w1?open=terminal%3At1")).toEqual({
+    kind: "route",
+    to: "/terminals/t1?space=w1",
+  });
+
+  expect(place("/h/srv1/workspace/w1?open=agent:a2")).toEqual({ kind: "route", to: "/agents/a2" });
+  expect(place("/h/srv1/workspace/w1?open=agent:s1")).toEqual({
+    kind: "subagent",
+    agent: "a1",
+    id: "s1",
+    to: "/agents/a1",
+  });
+
+  expect(place(`/h/srv1/workspace/b64_${b64("/repo/w 2")}?open=file:${b64("src/a.ts")}`)).toEqual({
+    kind: "route",
+    to: "/workspaces/%2Frepo%2Fw%202/file?path=src%2Fa.ts",
+  });
+
+  // a draft or a setup tab: Mission has neither; the workspace's files
+  expect(place("/h/srv1/workspace/w1?open=draft:d1")).toEqual({
+    kind: "route",
+    to: "/workspaces/w1/files",
+  });
+
+  // a terminal on another host: Mission opens this daemon's terminals only; the host's page
+  expect(place("/h/far/workspace/w3?open=terminal:t1")).toEqual({
+    kind: "route",
+    to: "/hosts/far",
+  });
+
+  await close();
+});
+
+test("Paseo's other places open Mission's own, and one Mission lacks says so", async () => {
+  const { place, close } = await tab();
+
+  expect(place("paseo://h/srv1")).toEqual({ kind: "route", to: "/agents" });
+  expect(place("paseo://h/far")).toEqual({ kind: "route", to: "/hosts/far" });
+
+  expect(place("paseo://h/srv1/sessions")).toEqual({ kind: "route", to: "/agents" });
+  expect(place("paseo://settings/appearance")).toEqual({ kind: "route", to: "/settings" });
+
+  expect(place("/settings/hosts/far")).toEqual({ kind: "route", to: "/hosts/far" });
+  expect(place("paseo://sessions")).toEqual({ kind: "route", to: "/agents" });
+
+  expect(place("paseo://new")).toEqual({ kind: "route", to: "/agents" });
+  expect(place("paseo://open-project")).toEqual({ kind: "route", to: "/workspaces" });
+
+  expect(place("paseo://pair#offer=abc")).toEqual({ kind: "route", to: "/settings" });
+  expect(place("https://app.paseo.sh/#offer=abc")).toEqual({ kind: "route", to: "/settings" });
+
+  expect(place("/h/srv1/plugin/p1/s1")).toEqual({ kind: "route", to: "/plugins/p1/s1" });
+  expect(place("paseo://schedules")).toEqual({
+    kind: "none",
+    note: "Mission has no schedules screen",
+  });
+
+  expect(place("paseo://app/index.html")).toEqual({
+    kind: "none",
+    note: "a link inside Paseo's desktop app",
+  });
+
+  await close();
+});
+
+test("a file an agent names opens in its workspace's files; one outside it says so", async () => {
+  const { place, close } = await tab();
+
+  const file = { kind: "route", to: "/workspaces/w1/file?path=src%2Fa.ts" };
+  expect(place("file:///repo/w1/src/a.ts")).toEqual(file);
+
+  expect(place("/repo/w1/src/a.ts:12")).toEqual(file);
+  expect(place("src/a.ts#L12-L20")).toEqual(file);
+
+  expect(place("./src/a.ts")).toEqual(file);
+  expect(place("src/a.ts:3:7")).toEqual(file);
+
+  // an agent on another host: its host goes with the file
+  expect(place("src/a.ts", "a3")).toEqual({
+    kind: "route",
+    to: "/workspaces/w3/file?path=src%2Fa.ts&host=far",
+  });
+
+  expect(place("/etc/hosts")).toEqual({ kind: "none", note: "outside this agent's workspace" });
+  expect(place("src/a.ts", "")).toEqual({ kind: "none", note: "no workspace to open it in" });
+
+  await close();
+});
+
+test("Mission's own pages stay in the tab, and the rest of the web is the browser's", async () => {
+  const { place, close } = await tab();
+
+  expect(place("https://mission.test/agents/a2")).toEqual({ kind: "route", to: "/agents/a2" });
+  expect(place("/terminals/t1?space=w1")).toEqual({ kind: "route", to: "/terminals/t1?space=w1" });
+
+  expect(place("https://example.com/x")).toEqual({ kind: "web" });
+  expect(place("mailto:someone@example.com")).toEqual({ kind: "web" });
+
+  expect(place("#user-content-fn-1")).toEqual({ kind: "web" });
+  await close();
+});

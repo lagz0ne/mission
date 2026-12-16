@@ -29,6 +29,7 @@ import { Composer } from "./composer";
 import type { Agent } from "./contract";
 import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
 import { find, finds, marks, step, toggleFind } from "./find";
+import { LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
 import { approve } from "./plugins";
@@ -590,7 +591,10 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
           data-at={id}
           className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
-          <Plain line={view.line} />
+          {/* a link in it opens in this agent's workspace, a sub-agent's over this chat (links.tsx) */}
+          <LinkFrom value={agent}>
+            <Plain line={view.line} />
+          </LinkFrom>
         </div>
       );
     case "plugin":
@@ -599,9 +603,11 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
           data-at={id}
           className="group flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
         >
-          {view.blocks.map((block) => (
-            <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
-          ))}
+          <LinkFrom value={agent}>
+            {view.blocks.map((block) => (
+              <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
+            ))}
+          </LinkFrom>
           <ForkBar line={view.line} />
         </div>
       );

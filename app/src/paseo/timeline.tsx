@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 
 import { Elapsed } from "./elapsed";
 import type { Line } from "./feed";
+import { LinkFrom } from "./links";
 import { Subject } from "./permits";
 import { openSubagent, subagentOf, subagents, subagentViews, type Subagent } from "./subagents";
 
@@ -228,12 +229,15 @@ export function SubagentTimeline({ agent, id }: { agent: string; id: string }) {
     case "failed":
       return <p className="text-xs text-destructive">{view.error}</p>;
     case "read":
+      // a link in it opens as in its lead's chat (links.tsx)
       return view.lines.length ? (
-        <div className="flex flex-col gap-3">
-          {view.lines.map((one) => (
-            <Said key={one.id} line={one} />
-          ))}
-        </div>
+        <LinkFrom value={agent}>
+          <div className="flex flex-col gap-3">
+            {view.lines.map((one) => (
+              <Said key={one.id} line={one} />
+            ))}
+          </div>
+        </LinkFrom>
       ) : (
         <Small text="Nothing in its timeline yet" />
       );

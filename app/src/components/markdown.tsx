@@ -29,6 +29,7 @@ import remarkGfm from "remark-gfm";
 
 import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
+import { ChatLink } from "@/paseo/links";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -69,8 +70,9 @@ const remarkPlugins = [remarkGfm];
 
 const rehypePlugins: Parse["rehypePlugins"] = [[rehypeHighlight, highlight]];
 
-// a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code
-const components: Components = { img: Picture, pre: Fence };
+// a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code; a link Paseo makes or opens
+// goes to its Mission page (src/paseo/links.tsx)
+const components: Components = { img: Picture, pre: Fence, a: ChatLink };
 
 /** A block of markdown: it parses again only when its own text changes. */
 const Block = memo(function Block({ text }: { text: string }) {
@@ -80,10 +82,14 @@ const Block = memo(function Block({ text }: { text: string }) {
       rehypePlugins={rehypePlugins}
       // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
       // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
+      // A paseo: or file: link, or a file and its line ("a.ts:12"), stays for the link to place (src/paseo/links.tsx);
+      // react-markdown would drop it.
       urlTransform={(url) =>
         url.startsWith("file://") && url.includes("/paseo-attachments/")
           ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
-          : defaultUrlTransform(url)
+          : /^(paseo|file):/i.test(url) || /^[^/:?#]+\.[^/:?#]*:\d/.test(url)
+            ? url
+            : defaultUrlTransform(url)
       }
       components={components}
     >

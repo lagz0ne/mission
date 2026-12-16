@@ -1,0 +1,216 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+
+import { agents } from "@/paseo/chat";
+import { Row } from "@/paseo/chat-screen";
+import { lines } from "@/paseo/feed";
+import { SubagentPanel } from "@/paseo/subagent-panel";
+import { subagentPanel, subagents } from "@/paseo/subagents";
+
+import { fakeLink, joined } from "./paseo-side";
+
+import "@/style.css";
+
+// The human, 12-16: "the current mission doesn't handle all of the link meant to be opened by paseo, for example, link
+// to open subagent view, or terminal view etc". A link in an agent's reply that Paseo would open in its app opens the
+// Mission page that shows the same thing, in the tab: a terminal, a file of its workspace, a sub-agent's panel.
+
+const reply = [
+  "See [the terminal](paseo://h/srv1/workspace/w1?open=terminal:t1),",
+  "[a.ts](src/a.ts:3), [the helper](paseo://h/srv1/agent/s1)",
+  "and [the schedules](paseo://schedules).",
+].join(" ");
+
+async function setUp() {
+  const fake = fakeLink([], false, {
+    call: async () => JSON.parse(JSON.stringify({ subagentId: "s1", rows: [], error: null })),
+  });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+  });
+  live.controller(agents).set(
+    JSON.parse(
+      JSON.stringify([
+        {
+          id: "a1",
+          title: "Lead",
+          status: "idle",
+          provider: "claude",
+          project: "mission",
+          workspaceId: "w1",
+          cwd: "/repo/w1",
+          model: null,
+          createdAt: "",
+          updatedAt: "",
+          attention: false,
+          labels: {},
+          asks: [],
+        },
+      ]),
+    ),
+  );
+  live.controller(lines).set(
+    JSON.parse(
+      JSON.stringify({
+        agent: "a1",
+        id: "1",
+        at: 1,
+        phase: "complete",
+        time: "t1",
+        item: { type: "assistant_message", text: reply },
+      }),
+    ),
+  );
+  live.controller(subagents).set({
+    agent: "a1",
+    id: "s1",
+    callId: "toolu_s1",
+    parent: "",
+    provider: "claude",
+    title: "Config hunt",
+    description: "",
+    subtitle: "",
+    status: "running",
+    cwd: "",
+    createdAt: "",
+    updatedAt: "",
+  });
+
+  const root = createRootRoute();
+
+  const chat = createRoute({
+    getParentRoute: () => root,
+    path: "/agents/$agent",
+    component: () => (
+      <>
+        <Row agent={chat.useParams().agent} id="1" />
+        <SubagentPanel agent={chat.useParams().agent} />
+      </>
+    ),
+  });
+
+  const terminal = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    validateSearch: (search: Record<string, unknown>) => ({
+      space: typeof search.space === "string" ? search.space : "",
+    }),
+    component: () => (
+      <p data-screen>
+        terminal {terminal.useParams().terminal} in {terminal.useSearch().space}
+      </p>
+    ),
+  });
+
+  const file = createRoute({
+    getParentRoute: () => root,
+    path: "/workspaces/$space/file",
+    validateSearch: (search: Record<string, unknown>) => ({
+      path: typeof search.path === "string" ? search.path : "",
+    }),
+    component: () => (
+      <p data-screen>
+        file {file.useSearch().path} in {file.useParams().space}
+      </p>
+    ),
+  });
+
+  const router = createRouter({
+    routeTree: root.addChildren([chat, terminal, file]),
+    history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
+  });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+
+  const view = createRoot(host);
+  await act(async () =>
+    view.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+
+  await expect.poll(() => host.querySelector("[data-at]")?.textContent ?? "").toContain("See");
+
+  const link = (text: string) => {
+    const found = [...host.querySelectorAll("a")].find((one) => one.textContent === text);
+    if (!found) throw new Error(`no link "${text}"`);
+    return found;
+  };
+  const end = async () => {
+    await act(async () => view.unmount());
+    host.remove();
+    await live.close();
+  };
+  return { live, host, router, link, end };
+}
+
+test("a terminal link in a reply opens Mission's terminal screen, in the tab", async () => {
+  const { host, router, link, end } = await setUp();
+
+  const terminal = link("the terminal");
+  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1");
+
+  expect(terminal.target).toBe("");
+  await act(async () => terminal.click());
+
+  await expect
+    .poll(() => host.querySelector("[data-screen]")?.textContent)
+    .toBe("terminal t1 in w1");
+  expect(router.state.location.pathname).toBe("/terminals/t1");
+
+  await end();
+});
+
+test("a file path in a reply opens the file in its agent's workspace", async () => {
+  const { host, link, end } = await setUp();
+
+  const file = link("a.ts");
+  expect(file.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Fa.ts");
+
+  await act(async () => file.click());
+  await expect
+    .poll(() => host.querySelector("[data-screen]")?.textContent)
+    .toBe("file src/a.ts in w1");
+
+  await end();
+});
+
+test("a sub-agent's link opens its panel over the chat; a place Mission lacks says so", async () => {
+  const { live, router, link, host, end } = await setUp();
+
+  const helper = link("the helper");
+  expect(helper.getAttribute("href")).toBe("/agents/a1");
+
+  await act(async () => helper.click());
+  await expect
+    .poll(() => live.controller(subagentPanel).get())
+    .toEqual({ agent: "a1", id: "s1", open: true });
+
+  await expect
+    .poll(() => document.querySelector("[data-subagent-panel]")?.textContent)
+    .toContain("Config hunt");
+  expect(router.state.location.pathname).toBe("/agents/a1");
+
+  // no page for it: no link, and why, beside the words
+  const said = host.querySelector("[data-link-note]");
+
+  expect(said?.textContent).toBe("the schedules (Mission has no schedules screen)");
+  expect(said?.closest("a")).toBeNull();
+
+  await end();
+});
