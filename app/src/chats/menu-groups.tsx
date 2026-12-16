@@ -72,7 +72,7 @@ const moves = resource({
  * in primary on a faint primary band, with a primary edge on the left.
  */
 export const projectHead =
-  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none has-[[data-group-toggle]:focus-visible]:bg-primary/10 active:cursor-grabbing";
+  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none active:cursor-grabbing";
 
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
@@ -220,7 +220,7 @@ function FoldToggle({
       aria-expanded={!shut}
       aria-controls={lines}
       aria-label={shut ? foldedName(project, count, asks) : undefined}
-      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none active:cursor-grabbing"
+      className="flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-primary active:cursor-grabbing"
       onClick={flip}
       onKeyDown={(event) => {
         // Enter or Space, as a button; Alt+Shift+↑/↓ go on to the head

@@ -346,3 +346,75 @@ test("a folded group still shows the missions that wait on you, and its head cou
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha", "gamma"]));
   await close();
 });
+
+/** The colour a stack of fills gives, bottom first, read off a canvas; each fill must parse. */
+const painted = (...fills: string[]) => {
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!paint) throw new Error("no canvas");
+
+  for (const fill of fills) {
+    paint.fillStyle = "#010203";
+    paint.fillStyle = fill;
+    if (paint.fillStyle === "#010203" && fill !== "#010203") {
+      throw new Error(`not a colour: ${fill}`);
+    }
+    paint.fillRect(0, 0, 1, 1);
+  }
+  const [r = 0, g = 0, b = 0] = paint.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+};
+
+/** WCAG 2 contrast of two opaque colours given as [r, g, b]. */
+const contrastOf = (one: number[], two: number[]) => {
+  const lum = ([r = 0, g = 0, b = 0]: number[]) => {
+    const linear = (c: number) =>
+      c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4;
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  };
+  const [hi = 0, lo = 0] = [lum(one), lum(two)].toSorted((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("a folded head's red count reads AA on the head's band, at rest and focused, on the page and the wide menu, light and dark", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
+  const toggle = () =>
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+  await expect.poll(toggle, { timeout: 5000 }).not.toBeNull();
+  await act(async () => toggle()?.click());
+  await expect
+    .poll(() => element.querySelector("[data-group-of='alpha'] [data-group-asks]"))
+    .not.toBeNull();
+  const head =
+    element.querySelector("[data-group-of='alpha'] [data-project-head]") ?? document.body;
+  const count = element.querySelector("[data-group-of='alpha'] [data-group-asks]") ?? document.body;
+
+  /** The lowest contrast of the count on the head's band over each ground, in the current look and focus. */
+  const lowest = () =>
+    Math.min(
+      ...["bg-background", "bg-card"].map((ground) => {
+        const band = painted(
+          computed(ground).backgroundColor,
+          getComputedStyle(head).backgroundColor,
+        );
+        return contrastOf(
+          painted(band.length ? `rgb(${band.join(",")})` : "", getComputedStyle(count).color),
+          band,
+        );
+      }),
+    );
+  for (const dark of [false, true]) {
+    document.documentElement.classList.toggle("dark", dark);
+
+    // at rest
+    (document.activeElement instanceof HTMLElement ? document.activeElement : document.body).blur();
+    expect(lowest()).toBeGreaterThanOrEqual(4.5);
+    // focused by the keyboard (focus-visible)
+    await userEvent.keyboard("{Shift}");
+    toggle()?.focus();
+    expect(toggle()?.matches(":focus-visible")).toBe(true);
+    expect(lowest()).toBeGreaterThanOrEqual(4.5);
+  }
+  document.documentElement.classList.remove("dark");
+  await close();
+});
