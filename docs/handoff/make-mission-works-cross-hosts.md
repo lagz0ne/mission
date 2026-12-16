@@ -19,15 +19,22 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   duplexOf, dialTunnel). Tests test/broker.test.ts; e2e scripts/broker-smoke.ts PASS (two scratch Paseo daemons).
 - 8cf3966: server/daemon-port.ts gives each connection its own client id (a shared one let one mission command take
   over another's Paseo session and close its host routes).
+- b-controller c1 (971a1e3): server/host-broker.ts `startBroker` (the broker in a Paseo terminal on the host, secret
+  at its prompt, old brokers killed) and `keepHost` (origin, route, broker, tunnel, pool; one 90 s setup deadline;
+  backoff). lead-mcp starts a keeper per broker host (`brokerHostsOf`: no ssh, serverId, port, a project clone). The
+  broker leaves after 2 min with no stream from home. Smoke scripts/controller-smoke.ts PASS.
+- b-controller c2: `mission daemon start|stop|status` runs the controller (server/controller.ts): a transient user
+  service in the daemon's slice (systemctl stops it), or a process of its own with no unit. Unit tests
+  test/controller.test.ts; smoke scripts/controller-daemon-smoke.ts PASS (scratch ledger dir, no hosts).
 
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-controller next.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-hosts next.
 
 ## Next steps
-1. b-controller: `mission daemon start|stop|status` also runs the controller: lead-mcp, and per host with a live
-   lead a tunnel (openTunnel), the broker there (started in a Paseo terminal, secret on its input), the pool joined to
-   lead-mcp. Revoke a host's URL and tokens when its broker ends. Named services stay for b-mcp-route.
-2. Then b-controller, b-hosts, b-term, b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc).
+1. b-hosts: hosts by Paseo label; the config keeps only clone paths (and the lead port); tunnel feature check.
+   Today a broker host needs hosts.<name>.serverId, port and one projects clone in the config, and no ssh.
+2. Then b-term, b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc). Tokens stay until retire when a
+   broker goes down for a while (a revoke would kill the lead); the host leaves the state file while it is down.
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
@@ -42,6 +49,8 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
   from Mission's daemon's server folder).
 - Smoke: `bun scripts/tunnel-smoke.ts <host label> --hold 60` (needs `bun install` in the worktree; read only for the host).
 - Unit: `bun test test/tunnel-client.test.ts test/broker.test.ts`.
+- Controller: `bun scripts/controller-smoke.ts` (keepHost on two scratch daemons, broker killed and back on the same
+  port) and `bun scripts/controller-daemon-smoke.ts` (start/status/stop of lead-mcp on a scratch ledger dir).
 - E2E: `bun scripts/broker-smoke.ts` (about 30 s; paseo on PATH; scratch homes under ~/.cache/mission/broker-smoke).
 
 ## Traps
