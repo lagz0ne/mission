@@ -81,7 +81,8 @@ export const keys = resource({
     return {
       /** The names in the table's order. */
       names: Object.keys(keymap).filter((name): name is KeyName => name in keymap),
-      caps: (name: KeyName): string[] => keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
+      caps: (name: KeyName): string[] =>
+        keymap[name].keys.map((one) => caps.get(one) ?? one.toUpperCase()),
       is,
       /**
        * Which of `among` a key press is, if any: none in an IME's composition; in a terminal (xterm keeps the
@@ -193,12 +194,18 @@ function Keys() {
  */
 const tipWatch = resource({
   label: "shell.tipWatch",
-  factory: (): { timer: number; on: Element | null; shown: boolean; gone: number } => ({
-    timer: 0,
-    on: null,
-    shown: false,
-    gone: 0,
-  }),
+  depends: {},
+  factory: (_, { closing }) => {
+    const at: { timer: number; on: Element | null; shown: boolean; gone: number } = {
+      timer: 0,
+      on: null,
+      shown: false,
+      gone: 0,
+    };
+    // a tip still to come when the scope closes comes no more: its setTip would run on a closed scope
+    closing.addEventListener("abort", () => window.clearTimeout(at.timer), { once: true });
+    return at;
+  },
 });
 
 /**
@@ -218,7 +225,8 @@ function TipWatch() {
         document.addEventListener(
           "pointerover",
           (event) => {
-            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            const target =
+              event.target instanceof Element ? event.target.closest("[data-tip]") : null;
             if (event.pointerType !== "mouse" || !target || target === at.on) return;
 
             window.clearTimeout(at.timer);
@@ -242,7 +250,8 @@ function TipWatch() {
         document.addEventListener(
           "focusin",
           (event) => {
-            const target = event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+            const target =
+              event.target instanceof Element ? event.target.closest("[data-tip]") : null;
             if (!target?.matches(":focus-visible")) return;
 
             window.clearTimeout(at.timer);
@@ -323,7 +332,8 @@ function TipLayer() {
 
         layer.style.marginLeft = "";
         const edge = layer.getBoundingClientRect();
-        const shift = edge.left < 8 ? 8 - edge.left : Math.min(0, window.innerWidth - 8 - edge.right);
+        const shift =
+          edge.left < 8 ? 8 - edge.left : Math.min(0, window.innerWidth - 8 - edge.right);
         layer.style.marginLeft = `${shift}px`;
       }}
       style={{ left: x, top: y }}
