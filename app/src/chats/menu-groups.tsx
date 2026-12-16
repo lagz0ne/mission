@@ -208,15 +208,25 @@ function FoldToggle({
   asks: number;
 }) {
   const fold = useRun(foldGroup);
+  const flip = () => fold.run({ input: { project, folded: !shut } });
   return (
-    <button
-      type="button"
+    // a span with the button's role, not a <button>: Firefox starts no drag on a button inside the draggable head
+    <span
+      role="button"
+      tabIndex={0}
       data-group-toggle
       aria-expanded={!shut}
       aria-controls={lines}
       aria-label={shut ? foldedName(project, count, asks) : undefined}
       className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none active:cursor-grabbing"
-      onClick={() => fold.run({ input: { project, folded: !shut } })}
+      onClick={flip}
+      onKeyDown={(event) => {
+        // Enter or Space, as a button; Alt+Shift+↑/↓ go on to the head
+        if (event.key !== "Enter" && event.key !== " ") return;
+
+        event.preventDefault();
+        flip();
+      }}
     >
       <ChevronRight
         aria-hidden
@@ -237,7 +247,7 @@ function FoldToggle({
           {asks}
         </span>
       ) : null}
-    </button>
+    </span>
   );
 }
 

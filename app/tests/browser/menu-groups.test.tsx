@@ -243,7 +243,7 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
   localStorage.removeItem("mission.folded");
   const first = await open();
   const toggle = (element: Element, project: string) =>
-    element.querySelector<HTMLButtonElement>(
+    element.querySelector<HTMLElement>(
       `[data-group-of='${project}'] [data-project-head] [data-group-toggle]`,
     );
   const shown = (element: Element, project: string) =>
@@ -254,6 +254,13 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
     element.querySelector(`[data-group-of='${project}'] [data-group-count]`)?.textContent ?? null;
 
   await expect.poll(() => toggle(first.element, "gamma"), { timeout: 5000 }).not.toBeNull();
+  // a button by its role, not a <button>: Firefox lets no drag start on a button inside the draggable head
+  const shape = (one: HTMLElement | null) => [
+    one?.tagName,
+    one?.getAttribute("role"),
+    one?.tabIndex,
+  ];
+  expect(shape(toggle(first.element, "gamma"))).toEqual(["SPAN", "button", 0]);
   // open: every line, no count, the button says it is open and what it folds
   expect(toggle(first.element, "gamma")?.getAttribute("aria-expanded")).toBe("true");
   expect(toggle(first.element, "gamma")?.getAttribute("aria-controls")).toBe(
