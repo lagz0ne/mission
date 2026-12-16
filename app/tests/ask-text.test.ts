@@ -121,8 +121,11 @@ test("a pick names its option only by the letter alone; PICK in capitals is a la
 });
 
 test("a part's end is trimmed in linear time", async () => {
+  // resolved before the clock starts: the read alone is timed, not the scope
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const read80k = live.resolve(askText).parts;
   const start = performance.now();
-  const read = await parts(`Pick: ${",".repeat(80_000)}x`);
+  const read = read80k(`Pick: ${",".repeat(80_000)}x`);
   expect(performance.now() - start).toBeLessThan(200);
   expect(read.parts[0]?.text.endsWith("x")).toBe(true);
 
