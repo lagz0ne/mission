@@ -444,3 +444,46 @@ test("a held key does not flap a group open and shut: the fold takes the first p
   localStorage.removeItem("mission.folded");
   await close();
 });
+
+test("in a folded group, Alt+Shift+↑/↓ steps over the hidden lines: the line moves past the next one seen, focus stays", async () => {
+  localStorage.removeItem("mission.folded");
+  // alpha: a, b (open), c, d (asks); folded, b and d show, a and c are hidden
+  const { element, close } = await open([
+    mission("alpha", "c"),
+    { ...mission("alpha", "d"), state: "ask" },
+  ]);
+  const items = () =>
+    [...element.querySelectorAll("[data-group-of='alpha'] [data-mission]")].map(
+      (one) => one.getAttribute("data-mission")?.split("/")[1],
+    );
+  const shown = () =>
+    [...element.querySelectorAll<HTMLElement>("[data-group-of='alpha'] [data-mission]")]
+      .filter((one) => one.checkVisibility())
+      .map((one) => one.getAttribute("data-mission")?.split("/")[1]);
+  const toggle = () =>
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+  await expect
+    .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
+      timeout: 5000,
+    })
+    .toBe("ask");
+  expect(items()).toEqual(["a", "b", "c", "d"]);
+  await act(async () => toggle()?.click());
+  await expect.poll(shown).toEqual(["b", "d"]);
+
+  // ↓ on b: it goes under d, the next line seen, not under the hidden c
+  const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
+  link?.focus();
+  await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+  await expect.poll(items).toEqual(["a", "c", "d", "b"]);
+  expect(shown()).toEqual(["d", "b"]);
+  expect(document.activeElement).toBe(link);
+
+  // ↓ again on b: no line seen under it, so nothing moves; ↑ goes over d again, past the hidden c
+  await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+  await userEvent.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
+  await expect.poll(items).toEqual(["a", "c", "b", "d"]);
+  expect(shown()).toEqual(["b", "d"]);
+  expect(document.activeElement).toBe(link);
+  await close();
+});
