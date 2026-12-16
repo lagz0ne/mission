@@ -186,7 +186,7 @@ function SpaceFactList({ space }: { space: Workspace }) {
         </Fact>
       ) : null}
       {changed || space.dirty ? (
-        <Fact label="Changes">
+        <Fact label="Diff">
           <Lines space={space} />
         </Fact>
       ) : null}
