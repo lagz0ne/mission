@@ -123,8 +123,10 @@ export function removeLeadFiles(ssh: SshRun, dest: string, agentIds: string[]): 
 /** The launcher, `mission` on the host. */
 export const LAUNCHER = String.raw`#!/bin/sh
 # The mission command on this host (mission/hosts): node 18 or later, else bun without its .env loading, runs
-# mission.cjs beside this file with the words given.
-d=$(dirname "$0")
+# mission.cjs beside this file with the words given. A link to this file (from ~/.local/bin, say) is followed to it.
+p="$0"
+while [ -h "$p" ]; do l=$(readlink "$p"); case "$l" in /*) p="$l" ;; *) p="$(dirname "$p")/$l" ;; esac; done
+d=$(dirname "$p")
 if command -v node >/dev/null 2>&1 && node -e 'process.exit(typeof fetch === "function" ? 0 : 1)' 2>/dev/null; then exec node "$d/mission.cjs" "$@"; fi
 if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$d/mission.cjs" "$@"; fi
 echo "mission: this host needs node 18 or later, or bun, on PATH for the mission command" >&2
