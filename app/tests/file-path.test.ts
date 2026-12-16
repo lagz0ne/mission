@@ -18,7 +18,7 @@ import { fakeLink, joined } from "./browser/paseo-side";
 
 const outside = { kind: "failed", error: "outside the workspace" };
 
-/** A server whose daemon reads any file as its own path, and lists any folder; `asked` gets each path it was given. */
+/** A server whose daemon has one workspace, /srv/site, reads any file and lists any folder; `asked` gets each path. */
 async function server() {
   const asked: string[] = [];
 
@@ -28,6 +28,7 @@ async function server() {
       return { kind: "text", mime: "text/plain", size: 2, bytes: new TextEncoder().encode("ok") };
     },
     call: async (method, args) => {
+      if (method === "fetchWorkspaces") return { entries: [{ workspaceDirectory: "/srv/site" }] };
       asked.push(`${method} ${args.join(" ")}`);
       return { entries: [] };
     },

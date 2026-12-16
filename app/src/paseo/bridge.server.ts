@@ -1088,6 +1088,101 @@ export const folderRefusal = operation({
       : outsideError,
 });
 
+/** What a tab is told for a folder that is no workspace's of that daemon. */
+const unknownError = "not a folder of a workspace";
+
+/** What the daemon's list of workspaces says of their folders, a page at a time. */
+const spacesSaid = z.object({
+  entries: z.array(
+    z.object({
+      workspaceDirectory: z.optional(z.nullable(z.string())),
+      projectRootPath: z.optional(z.nullable(z.string())),
+    }),
+  ),
+  pageInfo: z.optional(z.object({ nextCursor: z.optional(z.nullable(z.string())) })),
+});
+
+/** The most pages of workspaces read for one folder not known. */
+const mostPages = 20;
+
+/** The workspaces' folders each daemon gave when last asked, by its host ("": this daemon's). */
+export const spaceDirs = resource({
+  label: "paseo.server.dirs",
+  factory: () => new Map<string, readonly string[]>(),
+});
+
+/** This daemon's workspaces' folders, every page of them; a page not read ends the list. */
+export const spacesReadOf = operation({
+  label: "paseo.server.dirs.read",
+  depends: { link },
+  run: async ({ link }) => {
+    const dirs: (string | null | undefined)[] = [];
+    let cursor: string | undefined = undefined;
+    for (let page = 0; page < mostPages; page += 1) {
+      const said = spacesSaid.safeParse(
+        await link
+          .call("fetchWorkspaces", [{ page: { limit: 200, ...(cursor ? { cursor } : {}) } }])
+          .catch(() => null),
+      );
+      if (!said.success) break;
+
+      dirs.push(
+        ...said.data.entries.flatMap((one) => [one.workspaceDirectory, one.projectRootPath]),
+      );
+      cursor = said.data.pageInfo?.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    return dirs;
+  },
+});
+
+/**
+ * Whether a folder a tab names is a workspace's folder of that daemon, or one under it (Fable's review, 12-16): this
+ * daemon's workspaces and its agents' folders, as the mirror keeps them; a host's, as its route reads them. A folder not
+ * known reads the daemon's list again, so a workspace made a moment ago reads at once.
+ */
+export const knownOf = operation({
+  label: "paseo.server.folder.known",
+  depends: {
+    link,
+    insideOf,
+    spacesReadOf,
+    spaceDirs,
+    spaces: workspaces.controller,
+    held: agents.controller,
+  },
+  run: async (
+    { link, insideOf, spacesReadOf, spaceDirs, spaces, held },
+    { input: { dir, server } }: { input: { dir: unknown; server?: string } },
+  ) => {
+    // the folder is a clean absolute one, as insideOf reads a workspace's
+    if (typeof dir !== "string" || insideOf.run({ input: { dir, path: "" } }) === null) return false;
+
+    const under = (roots: readonly string[]) =>
+      roots.some((root) => insideOf.run({ input: { dir: root, path: dir } }) !== null);
+    const key = server ?? "";
+    const mirrored =
+      server === undefined
+        ? [...spaces.get().map((one) => one.dir), ...held.get().map((one) => one.cwd)]
+        : [];
+    if (under([...mirrored, ...(spaceDirs.get(key) ?? [])])) return true;
+
+    const read = await (server === undefined
+      ? spacesReadOf.run({})
+      : link.host(server).then(
+          (host) => [
+            ...host.spaces.flatMap((one) => [one.workspaceDirectory, one.projectRootPath]),
+            ...host.entries.map((one) => one.agent.cwd),
+          ],
+          () => [],
+        ));
+    const dirs = read.filter((one): one is string => typeof one === "string");
+    spaceDirs.set(key, dirs);
+    return under(dirs);
+  },
+});
+
+
 /** The most of a file a tab is shown: a longer one says how long it is. */
 const mostShown = 256 * 1024;
 
@@ -1095,10 +1190,13 @@ const mostShown = 256 * 1024;
 export const fileReadOf = operation({
   label: "paseo.server.file.read",
   input: paseoApi["file.read"].input,
-  depends: { link, insideOf },
-  run: async ({ link, insideOf }, { input }): Promise<FileRead> => {
+  depends: { link, insideOf, knownOf },
+  run: async ({ link, insideOf, knownOf }, { input }): Promise<FileRead> => {
     const path = insideOf.run({ input });
     if (path === null) return { kind: "failed", error: outsideError };
+    if (!(await knownOf.run({ input: { dir: input.dir, server: input.server } }))) {
+      return { kind: "failed", error: unknownError };
+    }
 
     const read = await link
       .file(input.dir, path, mostShown, input.server)
@@ -1204,6 +1302,56 @@ export const patchRefusal = operation({
   },
 });
 
+/** What a file search names as its folder. */
+const searchSaid = z.object({ cwd: z.string() });
+
+/** The calls that read a folder's files or its git, by their first argument. */
+const folderCalls = new Set(["listDirectory", "getCheckoutDiff", "listCheckoutCommits", "getCommitFileDiff"]);
+
+/**
+ * The folder a call reads: the first argument, or a file search's cwd (no cwd: the daemon's home folder, so none).
+ * None for the calls that make or open a folder (the New project form names one anywhere), nor an agent's or a
+ * terminal's (each runs what it likes there).
+ */
+export const folderNamed = operation({
+  label: "paseo.server.folder.named",
+  run: (_, { input: { method, args } }: { input: { method: string; args: readonly unknown[] } }) => {
+    if (method === "getDirectorySuggestions") {
+      const said = searchSaid.safeParse(args[0]);
+      return { kind: "folder", dir: said.success ? said.data.cwd : undefined } as const;
+    }
+    return folderCalls.has(method)
+      ? ({ kind: "folder", dir: args[0] } as const)
+      : ({ kind: "none" } as const);
+  },
+});
+
+/**
+ * Why a call's folder is refused: a listed folder that leaves its workspace, or a folder that is no workspace's of that
+ * daemon; "" when it is not.
+ */
+export const dirRefusal = operation({
+  label: "paseo.server.folder.dir",
+  depends: { folderRefusal, folderNamed, knownOf },
+  run: async (
+    { folderRefusal, folderNamed, knownOf },
+    { input: { method, args, server } }: {
+      input: { method: string; args: readonly unknown[]; server?: string };
+    },
+  ) => {
+    const outside = method === "listDirectory" ? folderRefusal.run({ input: args }) : "";
+    if (outside !== "") return outside;
+
+    const folder = folderNamed.run({ input: { method, args } });
+    switch (folder.kind) {
+      case "none":
+        return "";
+      case "folder":
+        return (await knownOf.run({ input: { dir: folder.dir, server } })) ? "" : unknownError;
+    }
+  },
+});
+
 /** The calls whose answer is the daemon's config. */
 const configCalls = new Set(["getDaemonConfig", "patchDaemonConfig"]);
 
@@ -1211,9 +1359,9 @@ const configCalls = new Set(["getDaemonConfig", "patchDaemonConfig"]);
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown, folderRefusal },
+  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown, folderRefusal },
+    { link, hostRefusal, patchRefusal, configShown, dirRefusal },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
@@ -1221,15 +1369,13 @@ export const callOf = operation({
     }
 
     // a host only by a connection that proves who answers (host-rule.ts); a provider's env only from the server; a
-    // folder only inside its workspace
+    // folder only inside its workspace, and that folder a workspace's of that daemon
     const refused =
       method === "addHost"
         ? hostRefusal.run({ input: args })
         : method === "patchDaemonConfig"
           ? patchRefusal.run({ input: args })
-          : method === "listDirectory"
-            ? folderRefusal.run({ input: args })
-            : "";
+          : await dirRefusal.run({ input: { method, args, server } });
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
     return link.call(method, args, server).then(

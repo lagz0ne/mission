@@ -68,6 +68,8 @@ const setUp = async (answers: Record<string, (args: readonly unknown[]) => unkno
   const asked: string[] = [];
   const fake = fakeLink([], false, {
     call: async (method, args) => {
+      // the workspace whose commits these are, as the daemon lists it
+      if (method === "fetchWorkspaces") return { entries: [{ workspaceDirectory: "/srv/site" }] };
       asked.push(`${method} ${JSON.stringify(args)}`);
       const answer = answers[method];
       if (!answer) throw new Error(`no ${method} in this test`);
