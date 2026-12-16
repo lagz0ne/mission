@@ -35,12 +35,7 @@ test("the facts are one inline group of small muted labels and foreground values
   const facts = at("[data-facts]");
   if (!facts) throw new Error("no facts");
 
-  expect(texts(facts.querySelectorAll("dd"))).toEqual([
-    "Long run",
-    "m-long",
-    "+12 −3",
-    "ui",
-  ]);
+  expect(texts(facts.querySelectorAll("dd"))).toEqual(["Long run", "m-long", "+12 −3", "ui"]);
   // flat: no border, no card
   expect(getComputedStyle(facts).borderTopWidth).toBe("0px");
   expect(facts.querySelector(".rounded-lg")).toBeNull();
