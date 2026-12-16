@@ -74,7 +74,20 @@ const missionBuild: Plugin = {
  * run closes. A run stopped by a signal exits first (Vitest's own SIGTERM handler calls process.exit), so the folder
  * stayed: 4 MB each in a RAM-backed /tmp (h-vitest-ssr, 12-16). This removes each project's folder as the process exits.
  */
-const swept = new WeakSet<object>();
+// Each project loads this file again, so the set of runs already handled lives on globalThis: one exit listener a run.
+const sweptKey = Symbol.for("mission.vitest-tmp");
+const held = Reflect.get(globalThis, sweptKey);
+const swept = held instanceof WeakSet ? held : new WeakSet<object>();
+Reflect.set(globalThis, sweptKey, swept);
+
+/** Removes one folder; a folder that cannot go (busy, no right) must not stop the others or change the exit code. */
+const drop = (dir: string) => {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // left for the next sweep
+  }
+};
 
 const vitestTmp: Plugin = {
   name: "mission:vitest-tmp",
@@ -83,9 +96,7 @@ const vitestTmp: Plugin = {
     swept.add(vitest);
 
     process.once("exit", () => {
-      for (const project of vitest.projects) {
-        rmSync(project.tmpDir, { recursive: true, force: true });
-      }
+      for (const project of vitest.projects) drop(project.tmpDir);
     });
   },
 };
