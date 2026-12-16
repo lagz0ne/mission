@@ -303,3 +303,25 @@ test("two quick presses of copy say it once: the first frame is cancelled; the v
   write.mockRestore();
   await page.close();
 });
+
+test("with no clipboard API, copy runs the copy command inside the click, not after it", async () => {
+  // a browser lets the copy command copy only in the click's own task: after an await it may refuse
+  const page = await drawn("```sh\nls\n```");
+  const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
+  if (!button) throw new Error("no copy button on the code block");
+
+  // a page on plain http has no navigator.clipboard
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  const copy = vi.spyOn(document, "execCommand").mockReturnValue(true);
+  try {
+    button.click();
+    // no await between the click and this line: the command ran in the click
+    expect(copy).toHaveBeenCalledWith("copy");
+    await expect.poll(() => button.nextElementSibling?.textContent).toBe("Copied");
+  } finally {
+    Reflect.deleteProperty(navigator, "clipboard");
+    copy.mockRestore();
+  }
+  expect(navigator.clipboard).toBeDefined();
+  await page.close();
+});
