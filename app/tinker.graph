@@ -273,7 +273,7 @@ terms.read exits{value} faults{} reads{?} writes{} calls{terms.file,terms.line,t
 terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
 terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
-view src/board/asks-screen.tsx#Answer reads{} runs{board.answer}
+view src/board/asks-screen.tsx#AnswerTo reads{} runs{board.answer}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
@@ -506,5 +506,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
-outside scripts files{14} lines{2849}
-outside tests files{143} lines{25818}
+outside scripts files{14} lines{2850}
+outside tests files{143} lines{26041}
