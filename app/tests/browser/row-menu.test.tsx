@@ -279,3 +279,49 @@ test("a lead gone while the held menu's Stop question is open: it says No lead t
 
   await close();
 }, 30_000);
+
+test("held on its padding, off every cell, a row opens its held menu: the box of its cells fills the row", async () => {
+  const { element, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("other", [leg("build", "now")])],
+    leads: { calm: "idle" },
+  });
+  const row = () =>
+    element.querySelector<HTMLElement>(
+      "[aria-label='Missions menu'] li[data-mission='mission/other']",
+    );
+  await expect.poll(row, { timeout: 10_000 }).not.toBeNull();
+
+  // the one box in the row: the cells' grid, with the row's padding inside it (a right click or a long press there
+  // lands on it, not on a cell); before its menu loads and after, it fills the row
+  const box = () => row()?.firstElementChild ?? null;
+  const size = () => {
+    const one = box()?.getBoundingClientRect();
+    return { box: Math.round(one?.height ?? 0), row: row()?.clientHeight ?? -1 };
+  };
+  await expect.poll(() => size().box > 0 && size().box === size().row).toBe(true);
+
+  const found = () => document.querySelector("[role='menu'][aria-label='mission/other']");
+  const open = () => {
+    const one = box();
+    const at = one?.getBoundingClientRect();
+    // the box itself is the target: a point in its padding, at its top left corner
+    if (!found() && at) {
+      one?.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: at.left + 2,
+          clientY: at.top + 2,
+        }),
+      );
+    }
+    return found()?.querySelector("[role='menuitem']") ?? null;
+  };
+  await expect.poll(open, { timeout: 10_000, interval: 250 }).not.toBeNull();
+  expect(size().box).toBe(size().row);
+
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await expect.poll(shut).toBe(true);
+  await close();
+});

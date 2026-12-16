@@ -56,16 +56,19 @@ function MoveItems({ project, slug }: { project: string; slug: string }) {
 }
 
 /**
- * The line's cells, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
- * find-in-chat back somewhere less visible"), the brief, the key copied; then its lead's admin, as the brief's foot.
+ * The box of the line's cells, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human,
+ * 12-13, "Bring find-in-chat back somewhere less visible"), the brief, the key copied; then its lead's admin, as the brief's foot.
  */
 export function RowMenu({
   project,
   slug,
+  className,
   children,
 }: {
   project: string;
   slug: string;
+  /** the box of the line's cells: the same as the one that stands in until this loads (mission-row.tsx) */
+  className: string;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -89,8 +92,9 @@ export function RowMenu({
   return (
     <>
       <ContextMenu.Root>
-        {/* the line's cells as they are laid out in it (display: contents): the line stays the mission row's own */}
-        <ContextMenu.Trigger className="contents">{children}</ContextMenu.Trigger>
+        {/* the box of the line's cells, padding and all, as it stood before this loaded: the line stays the mission
+            row's own, and a hold anywhere on it lands in the trigger */}
+        <ContextMenu.Trigger className={className}>{children}</ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup

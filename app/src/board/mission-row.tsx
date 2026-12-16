@@ -345,6 +345,12 @@ function Key({
   );
 }
 
+/**
+ * The box of a menu line's cells, padding and all: the held menu's trigger (row-menu.tsx), so a right click or a long
+ * press anywhere on the line lands in it. Until the menu loads, the same box stands in, so nothing moves as it comes.
+ */
+const box = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2.5";
+
 type RowProps = { project: string; slug: string; grouped?: boolean };
 
 /**
@@ -377,15 +383,15 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
       className={cn(
         // held, the line's own menu opens (row-menu.tsx): not the phone's menu for a link, nor a selection
         "[-webkit-touch-callout:none] select-none",
-        // drawn only near the view; until then it holds its content's height (two lines of 1.25rem, 0.25rem between),
-        // not the row's: its padding comes on top
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm [contain-intrinsic-size:auto_2.75rem] [content-visibility:auto] hover:bg-muted/60",
+        // drawn only near the view; until then it holds its content's height: the box of its cells, two lines of
+        // 1.25rem, 0.25rem between, and its padding of 0.625rem above and below (4rem); the border comes on top
+        "relative border-b text-sm [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:bg-muted/60",
         // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
         "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
     >
-      <Suspense fallback={cells}>
-        <RowMenu project={project} slug={slug}>
+      <Suspense fallback={<div className={box}>{cells}</div>}>
+        <RowMenu project={project} slug={slug} className={box}>
           {cells}
         </RowMenu>
       </Suspense>
