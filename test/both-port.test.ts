@@ -55,6 +55,17 @@ describe("reads", () => {
     try { expect((await t.P.agents("ls")).map((x) => x.id)).toEqual(["a-new", "b-same", "b-mid", "a-old"]); }
     finally { rmSync(t.dir, { recursive: true }); }
   });
+  test("agents: an agent both daemons list (the home's link to a host, and that host's own daemon) shows once, the home's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "both-port-")), a = join(dir, "a.json"), b = join(dir, "b.json");
+    const st = (agents: FakeAgent[]): FakeState => ({ agents, workspaces: [], seq: 0, calls: [], schedules: [] });
+    writeFileSync(a, JSON.stringify(st([agent("same", "2026-12-14T00:00:00Z", { title: "home" }), agent("a-only", "2026-12-13T00:00:00Z")])));
+    writeFileSync(b, JSON.stringify(st([agent("same", "2026-12-14T00:00:00Z", { title: "other" })])));
+    try {
+      const P = bothPort(fakePort(a, NOW), fakePort(b, NOW));
+      expect((await P.agents("ls")).map((x) => [x.id, x.title])).toEqual([["same", "home"], ["a-only", "a-only"]]);
+      expect((await P.agents("all")).map((x) => x.id)).toEqual(["same", "a-only"]);
+    } finally { rmSync(dir, { recursive: true }); }
+  });
   test("agents all, workspaces, schedules: the home's, then the other's", async () => {
     const t = two();
     try {

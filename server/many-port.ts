@@ -63,7 +63,9 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   const noTerminals = (): Error => new Error("this daemon has no terminals");
   const port: PaseoPort = {
     agents: async (view: View) => {
-      const flat = (await read(agentsAt, (p) => p.agents(view))).flat();
+      // one agent can come from two members: the home lists it through its link to a host, and another member is that
+      // host's own daemon (--host smith from smith's home). Keep it once, as the first member gives it (the home first).
+      const flat = (await read(agentsAt, (p) => p.agents(view))).flat().filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
       if (view !== "ls") return flat;
       // "ls": the newest first across all, as one daemon gives it; the same time keeps the order (the home first)
       return flat.map((x, i) => ({ x, i })).sort((p, q) => Date.parse(q.x.createdAt) - Date.parse(p.x.createdAt) || p.i - q.i).map((e) => e.x);
