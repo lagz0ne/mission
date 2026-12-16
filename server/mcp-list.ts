@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 
 import { MISSION } from "./lead-tokens.ts";
 
-export type McpReach = { kind: "http"; url: string } | { kind: "stdio"; command: string; args: string[]; envFile?: string };
+/** port: the loopback port of a stdio server's bridge on its host (none: server/mcp-bridge.ts bridgePort derives one) */
+export type McpReach = { kind: "http"; url: string } | { kind: "stdio"; command: string; args: string[]; envFile?: string; port?: number };
 /** host: a host's name as the commands know it (server/host-list.ts), or "home" for the controller's own machine */
 export interface McpServer { name: string; host: string; reach: McpReach; missions: string[] }
 export interface McpList { servers: McpServer[]; errors: string[] }
@@ -26,7 +27,7 @@ const LOGIN_WORD = /^(--?)?[a-z0-9_-]*(token|secret|passw(or)?d|api[-_]?key|apik
 const LOGIN_TEXT = /(authorization|bearer\s|cookie|x-api-key)/i;
 const LOGIN_FLAG = /^(-u|--user|-H|--header|--cookie)$/;
 const LOGINS = "no logins in Mission's config; they stay on the server's host (its own env, or envFile there)";
-const KEYS = new Set(["host", "url", "command", "args", "envFile", "missions"]);
+const KEYS = new Set(["host", "url", "command", "args", "envFile", "port", "missions"]);
 
 /** One entry of mcp in the config, or the reason it is left out. */
 function serverOf(name: string, v: unknown): McpServer | string {
@@ -49,7 +50,7 @@ function serverOf(name: string, v: unknown): McpServer | string {
   const http = x.url !== undefined, stdio = x.command !== undefined;
   if (http === stdio) return "one of url (an HTTP server) or command (a stdio one)";
   if (http) {
-    if (x.args !== undefined || x.envFile !== undefined) return "args and envFile are for a stdio server (command)";
+    if (x.args !== undefined || x.envFile !== undefined || x.port !== undefined) return "args, envFile and port are for a stdio server (command); an HTTP server's port is in its url";
     if (typeof x.url === "string" && /[?#]/.test(x.url)) return `url: a query or fragment: ${LOGINS}`;
     const m = typeof x.url === "string" ? LOOPBACK_URL.exec(x.url) : null;
     const port = m ? Number(m[2]) : 0;
@@ -63,7 +64,9 @@ function serverOf(name: string, v: unknown): McpServer | string {
   const args = (x.args as string[] | undefined) ?? [];
   if (args.some((a, i) => LOGIN_WORD.test(a) || LOGIN_TEXT.test(a) || (i > 0 && LOGIN_FLAG.test(args[i - 1] ?? "")))) return `args: a word names or carries a login: ${LOGINS}`;
   if (x.envFile !== undefined && (typeof x.envFile !== "string" || !x.envFile.startsWith("/"))) return "envFile: a full path on the server's host";
-  return { name, host: x.host, reach: { kind: "stdio", command: x.command, args: (x.args as string[] | undefined) ?? [], ...(x.envFile ? { envFile: x.envFile as string } : {}) }, missions };
+  // the bridge's port on the server's host: not a port of the system (below 1024)
+  if (x.port !== undefined && !(typeof x.port === "number" && Number.isInteger(x.port) && x.port >= 1024 && x.port <= 65535)) return "port: the bridge's loopback port on its host, 1024 to 65535";
+  return { name, host: x.host, reach: { kind: "stdio", command: x.command, args: (x.args as string[] | undefined) ?? [], ...(x.envFile ? { envFile: x.envFile as string } : {}), ...(x.port !== undefined ? { port: x.port as number } : {}) }, missions };
 }
 
 /** The mcp part of a config (the parsed JSON). */
