@@ -14,7 +14,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 
 import { brokerWorkspace } from "./host-broker.ts";
-import type { McpServer } from "./mcp-list.ts";
+import { bridgePortOf, type McpServer } from "./mcp-list.ts";
 import { routedClient } from "./tunnel-client.ts";
 
 /** The bridge's output lines that the controller reads. */
@@ -23,16 +23,9 @@ export const BRIDGE_OK = "mission-bridge-ok", BRIDGE_FAILED = "mission-bridge-fa
 /** What a bridge runs: the last word of its command line, as JSON (no secret: the config holds none). */
 export interface BridgeSpec { name: string; port: number; command: string; args: string[]; envFile?: string; timeoutMs?: number; backoff?: number[] }
 
-/** The ports of the bridges whose config names none: 47200 + (FNV-1a 32 of the name mod 200), next to the brokers'
- *  47100. Two names may meet on one port: the second bridge then fails on it and says so; give one a port in the config
- *  (mcp.<name>.port). */
-export const BRIDGE_PORT_BASE = 47200, BRIDGE_PORTS = 200;
-export function bridgePort(s: McpServer): number {
-  if (s.reach.kind === "stdio" && s.reach.port !== undefined) return s.reach.port;
-  let h = 0x811c9dc5;
-  for (const c of Buffer.from(s.name, "utf8")) { h ^= c; h = Math.imul(h, 0x01000193) >>> 0; }
-  return BRIDGE_PORT_BASE + (h % BRIDGE_PORTS);
-}
+export { BRIDGE_PORT_BASE, BRIDGE_PORTS } from "./mcp-list.ts";
+/** The port of a stdio server's bridge (server/mcp-list.ts bridgePortOf: the config's, else one derived from the name). */
+export const bridgePort = (s: McpServer): number => bridgePortOf(s.name, s.reach.kind === "stdio" ? s.reach.port : undefined);
 /** The spec of a stdio server's bridge. */
 export function bridgeSpec(s: McpServer): BridgeSpec {
   if (s.reach.kind !== "stdio") throw new Error("MCP server " + s.name + " is not a stdio server");

@@ -16,7 +16,7 @@ import { preset } from "@tinkered/core/testing";
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { leadStateFile, leadTokensFile, readLeadState, serveLeadMcp, startLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { type Bridge, BRIDGE_PORT_BASE, BRIDGE_PORTS, bridgePort, bridgeSpec, type BridgeSpec, keepBridge, startHomeBridge } from "../server/mcp-bridge.ts";
-import { mcpListOf } from "../server/mcp-list.ts";
+import { bridgePortOf, mcpListOf } from "../server/mcp-list.ts";
 import { mcpRoute } from "../server/mcp-route.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mcp-stdio-"));
@@ -165,6 +165,22 @@ describe("the port and the keeper", () => {
     expect(bridgeSpec(l.servers[1]!).port).toBe(p);
     expect(l.errors.join("\n")).toContain("mcp.c: args, envFile and port are for a stdio server");
     expect(l.errors.join("\n")).toContain("mcp.d: port:");
+  });
+  test("two servers on one port of one host: the second is left out, and says which holds it; another host is free", () => {
+    const derived = bridgePortOf("b");
+    const l = mcpListOf({ mcp: {
+      web: { host: "box", url: "http://127.0.0.1:47300/mcp", missions: ["p/*"] },
+      web2: { host: "box", url: "http://127.0.0.1:47300/other", missions: ["q/*"] },
+      a: { host: "box", command: "x", port: 47300, missions: ["p/*"] },
+      b: { host: "box", command: "x", missions: ["p/*"] },
+      c: { host: "box", command: "x", port: derived, missions: ["p/*"] },
+      d: { host: "far", command: "x", port: 47300, missions: ["p/*"] },
+    } });
+    expect(l.servers.map((s) => s.name)).toEqual(["web", "web2", "b", "d"]);
+    expect(l.errors).toEqual([
+      "mcp.a: port 47300 on host box is taken by mcp.web: give one of them another port (mcp.<name>.port)",
+      `mcp.c: port ${derived} on host box is taken by mcp.b: give one of them another port (mcp.<name>.port)`,
+    ]);
   });
   test("keepBridge starts it again after a failed start and after an end", async () => {
     let n = 0, end: (w: string) => void = () => {};

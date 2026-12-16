@@ -75,11 +75,34 @@ export function mcpListOf(raw: unknown): McpList {
   if (mcp === undefined) return { servers: [], errors: [] };
   if (mcp === null || typeof mcp !== "object" || Array.isArray(mcp)) return { servers: [], errors: ["mcp: an object of <name>: { host, url | command, missions }"] };
   const servers: McpServer[] = [], errors: string[] = [];
+  // the loopback ports each host's servers take: an HTTP server's from its url, a stdio server's bridge port; a bridge
+  // on a port another server of that host takes would fail there, so it is left out with the one that holds the port
+  const taken = new Map<string, string>();
+  const portOf = (s: McpServer): number => s.reach.kind === "stdio" ? bridgePortOf(s.name, s.reach.port) : Number(new URL(s.reach.url).port);
+  const all: McpServer[] = [];
   for (const [name, v] of Object.entries(mcp)) {
     const s = serverOf(name, v);
-    if (typeof s === "string") errors.push(`mcp.${name}: ${s}`); else servers.push(s);
+    if (typeof s === "string") errors.push(`mcp.${name}: ${s}`); else all.push(s);
   }
+  // HTTP servers first: two entries may name one HTTP server (other grants); a bridge may not take its port
+  for (const s of [...all.filter((x) => x.reach.kind === "http"), ...all.filter((x) => x.reach.kind === "stdio")]) {
+    const at = `${s.host} ${portOf(s)}`, holder = taken.get(at);
+    if (s.reach.kind === "stdio" && holder !== undefined) { errors.push(`mcp.${s.name}: port ${portOf(s)} on host ${s.host} is taken by mcp.${holder}: give one of them another port (mcp.<name>.port)`); continue; }
+    if (holder === undefined) taken.set(at, s.name);
+  }
+  // in the config's order
+  for (const s of all) if (!errors.some((e) => e.startsWith(`mcp.${s.name}:`))) servers.push(s);
   return { servers, errors };
+}
+
+/** The loopback port of a stdio server's bridge on its host: the config's, else 47200 + (FNV-1a 32 of the name mod 200),
+ *  next to the brokers' 47100. Two names may meet on one port: mcpListOf then leaves the second out and says so. */
+export const BRIDGE_PORT_BASE = 47200, BRIDGE_PORTS = 200;
+export function bridgePortOf(name: string, port?: number): number {
+  if (port !== undefined) return port;
+  let h = 0x811c9dc5;
+  for (const c of Buffer.from(name, "utf8")) { h ^= c; h = Math.imul(h, 0x01000193) >>> 0; }
+  return BRIDGE_PORT_BASE + (h % BRIDGE_PORTS);
 }
 
 /** The list in the config file, read now (a change counts at the next call); a file that does not read is no servers,
