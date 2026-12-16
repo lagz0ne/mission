@@ -11,6 +11,9 @@ const said = 1500;
 /** Each button's timer: a second press starts the moment again, so the first one's end does not cut it short. */
 const timers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
+/** Each button's frame that says it to a screen reader: the next press and the moment's end cancel it. */
+const frames = new WeakMap<HTMLButtonElement, number>();
+
 /**
  * A button that copies `text` (read when pressed, from the button): navigator.clipboard where the page may use it,
  * else a hidden field and the copy command (a page on plain http, or a browser that refuses). It says "Copied" a
@@ -45,24 +48,32 @@ export function CopyButton({
 
   /** Says how it went for a moment, on the button and in its status. */
   const say = (button: HTMLButtonElement, ok: boolean) => {
-    const words = [button.querySelector("[data-copy-said]"), button.nextElementSibling];
-    const show = (word: string) => {
-      for (const one of words) if (one) one.textContent = word;
-    };
+    const shown = button.querySelector("[data-copy-said]");
+    const status = button.nextElementSibling;
+    const word = ok ? "Copied" : "Not copied";
     clearTimeout(timers.get(button));
+    cancelAnimationFrame(frames.get(button) ?? 0);
     delete button.dataset.copied;
     delete button.dataset.failed;
 
-    // cleared, then said on the next frame: a screen reader announces a second press again
+    // the word on the button at once; the status cleared, then said on the next frame, so a screen reader announces
+    // a second press again
     button.dataset[ok ? "copied" : "failed"] = "";
-    show("");
-    requestAnimationFrame(() => show(ok ? "Copied" : "Not copied"));
+    if (shown) shown.textContent = word;
+    if (status) status.textContent = "";
+    frames.set(
+      button,
+      requestAnimationFrame(() => {
+        if (status) status.textContent = word;
+      }),
+    );
     timers.set(
       button,
       setTimeout(() => {
+        cancelAnimationFrame(frames.get(button) ?? 0);
         delete button.dataset.copied;
         delete button.dataset.failed;
-        show("");
+        for (const one of [shown, status]) if (one) one.textContent = "";
       }, said),
     );
   };

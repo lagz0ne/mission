@@ -267,3 +267,39 @@ test("a second press of copy clears its status, then says it again, so a screen 
   write.mockRestore();
   await page.close();
 });
+
+test("two quick presses of copy say it once: the first frame is cancelled; the visible word is never blanked", async () => {
+  const page = await drawn("```sh\nls\n```");
+  const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
+  const status = button?.nextElementSibling;
+  const shown = button?.querySelector("[data-copy-said]");
+  if (!button || !status || !shown) throw new Error("no copy button, status or word");
+
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const heard: string[] = [];
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => heard.push(status.textContent ?? ""));
+  watch.observe(status, { childList: true, characterData: true, subtree: true });
+  const look = new MutationObserver(() => seen.push(shown.textContent ?? ""));
+  look.observe(shown, { childList: true, characterData: true, subtree: true });
+
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  await expect.poll(() => status.textContent).toBe("Copied");
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  expect(heard.filter((one) => one === "Copied")).toHaveLength(1);
+  // a second press within the moment: the status is said again, the word on the button stays
+  seen.length = 0;
+  heard.length = 0;
+  await act(async () => button.click());
+  await expect.poll(() => heard.at(-1)).toBe("Copied");
+  expect(heard.slice(-2)).toEqual(["", "Copied"]);
+  expect(seen).not.toContain("");
+
+  watch.disconnect();
+  look.disconnect();
+  write.mockRestore();
+  await page.close();
+});
