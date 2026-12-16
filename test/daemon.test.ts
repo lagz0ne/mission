@@ -442,7 +442,8 @@ describe("mission daemon", () => {
     const d = mkdtempSync(join(tmpdir(), "mission-switch-")), main = join(import.meta.dir, "..", "cmds", "mission.ts");
     const go = (conf: object, extra: Record<string, string> = {}) => {
       writeFileSync(join(d, "config.json"), JSON.stringify({ projects: {}, ledgerDir: join(d, "led"), ...conf }));
-      const r = spawnSync(process.execPath, [main, "doctor"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_DAEMON_HOME: join(d, "dh"), ...extra } });
+      // status, not doctor: the doctor checks the dependencies first and stops before it reads the daemon (deps-check)
+      const r = spawnSync(process.execPath, [main, "status"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_DAEMON_HOME: join(d, "dh"), ...extra } });
       return { code: r.status, err: r.stderr };
     };
     // no daemon runs in either: the error names the home it read

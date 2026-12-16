@@ -9,12 +9,13 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { halfWrite } from "../server/both-port.ts";
+import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, hostMembers, linkWithin } from "../server/host-start.ts";
 import { manyPort } from "../server/many-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
-import { daemonTool } from "./daemon.ts";
+import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
@@ -68,6 +69,8 @@ const [selfArgv, selfWhy]: [string[], string] =
 // daemonServer (the folder @getpaseo/server is installed in) and daemonNode; the defaults are under XDG_DATA_HOME.
 const own = join(env.XDG_DATA_HOME || join(home, ".local", "share"), "mission-daemon");
 const daemonHome = (env.MISSION_DAEMON_HOME || (words.daemonHome ?? join(own, "home"))).replace(tilde, home);
+const daemonServer = (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home);
+const daemonNode = (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).replace(tilde, home);
 // "daemon": "own" points the command line at that daemon, also inside a lead whose env carries the PASEO_HOME of the
 // daemon it runs on, so new missions start there; without it, PASEO_HOME, else paseoHome names the daemon (as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
@@ -115,8 +118,8 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
 if (bad === "" && process.argv[2] === "daemon") {
   const w = {
     home: daemonHome,
-    server: (env.MISSION_DAEMON_SERVER || (words.daemonServer ?? join(own, "server"))).replace(tilde, home),
-    node: (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).replace(tilde, home),
+    server: daemonServer,
+    node: daemonNode,
     // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes
     notOurs: [join(home, ".paseo"), liveHome, home],
     // the live daemon whose config start carries over: the paseoHome word, not PASEO_HOME (in a lead on Mission's
@@ -184,6 +187,13 @@ const daemon = resource({
 
 let code = 1;
 const argv = process.argv.slice(2);
+// mission doctor: the dependencies first (server/deps-check.ts). One missing: its lines and exit 2, before the daemon is
+// read; none: no line, and the doctor runs as before.
+if (bad === "" && argv[0] === "doctor") {
+  const where = { configFile: file, projects, own: daemonWord === "own", paseoHome: cfg.paseoHome, server: daemonServer, node: daemonNode, pin: PIN, nodeMin: NODE_MIN, remote: Boolean(env.PASEO_HOST) };
+  const missing = missingDeps(where, machineProbe(env));
+  if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); process.exit(2); }
+}
 if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens

@@ -3,6 +3,8 @@
 # "== <step>", its output, then "-> exit <code>"; a failed step does not stop the run. scripts/sandbox.ts reads it.
 set -u
 cd "$HOME/mission" || exit 99
+# the server version README.md pins: the client's (test/readme.test.ts holds the README to it)
+PIN="$(sed -n 's/.*"@getpaseo\/client": "\([^"]*\)".*/\1/p' package.json)"
 step() { local name="$1"; shift; echo "== $name"; timeout 900 "$@" 2>&1; echo "-> exit $?"; }
 
 echo "== tools"; for t in git bash timeout bun node npm systemd-run; do printf '%s: ' "$t"; command -v "$t" || echo missing; done
@@ -14,6 +16,7 @@ step bun-install bun install
 step build bun run build
 step setup bun bin/mission-setup.ts
 step cp-bin cp dist/mission "$HOME/.local/bin/mission"
+step doctor-gap-no-config mission doctor
 step project bash -c 'mkdir -p ~/demo && cd ~/demo && git init -q && echo demo && pwd'
 step config bash -c 'mkdir -p ~/.config/mission && printf "%s\n" "{" "  \"projects\": { \"demo\": \"~/demo\" }" "}" > ~/.config/mission/config.json && cat ~/.config/mission/config.json'
 step doctor-gap-no-daemon mission doctor
@@ -23,7 +26,7 @@ own() { printf '{ "projects": { "demo": "~/demo" }, "daemon": "own", "self": "~/
 step config-gap-own-only bash -c "$(declare -f own); own ''; cat ~/.config/mission/config.json"
 step doctor-gap-no-server mission doctor
 step start-gap-no-server mission daemon start
-step server-install npm install --prefix "$HOME/.local/share/mission-daemon/server" @getpaseo/server@0.21.0
+step server-install npm install --prefix "$HOME/.local/share/mission-daemon/server" "@getpaseo/server@$PIN"
 step doctor-gap-not-started mission doctor
 step start-gap-no-systemd mission daemon start
 step stop-gap-after mission daemon stop
