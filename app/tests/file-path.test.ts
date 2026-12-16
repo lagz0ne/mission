@@ -135,7 +135,7 @@ test("a file an agent names: its folder with a trailing slash, or a query string
   expect(place("/repo/w1/src/a.ts")).toMatchObject(file);
   expect(place("file:///repo/w1/src/a.ts")).toMatchObject(file);
   expect(place("src/a.ts?x")).toMatchObject(file);
-  expect(place("/repo/w1/src/a.ts?x#L3")).toMatchObject(file);
+  expect(place("/repo/w1/src/a.ts?x#L3")).toMatchObject({ ...file, line: 3, to: `${file.to}&line=3` });
   // an encoded "?" is part of the name, not a query
   expect(place("docs/faq%3F.md")).toMatchObject({ to: "/workspaces/w1/file?path=docs%2Ffaq%3F.md" });
   expect(place("file:///repo/w1/docs/faq%3F.md?x")).toMatchObject({
