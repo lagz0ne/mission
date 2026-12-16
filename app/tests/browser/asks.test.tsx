@@ -258,6 +258,31 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     .poll(() => asks().map((one) => one.getAttribute("data-ask")))
     .toEqual(["mission/app build", "mission/alone scope"]);
 
+  // An answer is the answer to its ask: the same leg asked again (a new since) shows no answer and no outcome yet.
+  const scope = () => element.querySelector('[data-ask="mission/alone scope"]') ?? document.body;
+  const said = () => scope().querySelector("[data-answer-said] dd")?.textContent ?? null;
+  const send = async (text: string) => {
+    const form = scope().querySelector("form");
+    const field = scope().querySelector("textarea");
+    if (!form || !field) throw new Error("no answer box on the scope ask");
+
+    field.value = text;
+    await act(async () => form.requestSubmit());
+  };
+  expect(said()).toBe("the narrow one");
+  await act(async () =>
+    write.set(
+      mission(
+        "alone",
+        [{ ...leg("scope", "ask", "Which scope, now?"), since: "2026-12-11T13:00:00Z" }],
+        "2026-12-11T11:00:00Z",
+      ),
+    ),
+  );
+  await expect.poll(() => scope().querySelector("[data-ask-text]")?.textContent).toContain("now?");
+  expect(said()).toBeNull();
+  expect(scope().textContent).not.toContain("On the leg, for its next lead");
+
   page.unmount();
   await tab.close();
   await server.close();
