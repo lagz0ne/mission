@@ -808,19 +808,22 @@ export const keyedRuns = resource({
   depends: (c) => ({ all: runs({ agent: c.agent }), homes: runHomes({ agent: c.agent }) }),
   factory: ({ all, homes }) => {
     const was = homes.get();
+    const parts = all.get().split(" ").filter(Boolean);
+    const groups = parts.map((run) => (run.startsWith("~") ? run.slice(1).split(",") : []));
+
+    // first, a run that holds the step its key was taken from keeps that key: a split leaves it on that part
+    const keys = groups.map((ids) => ids.find((id) => was.get(id) === id));
+    const used = new Set(keys.filter((key) => key !== undefined));
+
+    // then each other run takes a key it had, else its first step's id, never one a run took already
     const now = new Map<string, string>();
-    const used = new Set<string>();
+    const text = parts
+      .map((run, at) => {
+        const ids = groups[at] ?? [];
+        if (!ids.length) return run;
 
-    const text = all
-      .get()
-      .split(" ")
-      .filter(Boolean)
-      .map((run) => {
-        if (!run.startsWith("~")) return run;
-
-        const ids = run.slice(1).split(",");
-        const kept = ids.map((id) => was.get(id)).find((key) => key !== undefined && !used.has(key));
-        const key = kept ?? ids[0] ?? run;
+        const had = ids.map((id) => was.get(id)).find((key) => key !== undefined && !used.has(key));
+        const key = keys[at] ?? had ?? ids.find((id) => !used.has(id)) ?? run;
         used.add(key);
         for (const id of ids) now.set(id, key);
         return `~${key}:${ids.join(",")}`;

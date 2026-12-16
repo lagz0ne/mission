@@ -1,5 +1,6 @@
 import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
+import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,7 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
-import { order } from "@/paseo/feed";
+import { keyedRuns, lines, order, type Line } from "@/paseo/feed";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -109,4 +110,29 @@ test("an open run of steps at the chat's top stays open, the same line, when the
   await act(async () => root.unmount());
   host.remove();
   await live.close();
+});
+
+const line = (at: number, item: object): Line =>
+  JSON.parse(
+    JSON.stringify({ agent: "a1", id: String(at), at, item, phase: "complete", time: `t${at}` }),
+  );
+
+test("a run split in two keeps its key on the part that holds its first step, and no two runs share a key", async () => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const write = scope.controller(lines);
+  const keyed = () => scope.resolve(keyedRuns({ agent: "a1" })).get();
+  [20, 21].forEach((at) => write.set(line(at, step(at))));
+  write.set(line(22, { type: "assistant_message", text: "Done." }));
+  expect(keyed()).toBe("~20:20,21 22");
+
+  // the page before ends in steps: they join the run, which keeps its key
+  write.set(line(18, step(18)));
+  write.set(line(19, step(19)));
+  expect(keyed()).toBe("~20:18,19,20,21 22");
+
+  // 19 turns out to launch a sub-agent: no step, so the run splits around it; the part with step 20 keeps its key
+  write.set(line(19, { ...step(19), detail: { type: "sub_agent" } }));
+  expect(keyed()).toBe("~18:18 19 ~20:20,21 22");
+
+  await scope.close();
 });
