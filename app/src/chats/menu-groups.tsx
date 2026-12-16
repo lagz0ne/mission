@@ -224,7 +224,8 @@ function FoldToggle({
       onClick={flip}
       onKeyDown={(event) => {
         // Enter or Space, as a button; Alt+Shift+↑/↓ go on to the head
-        if (event.key !== "Enter" && event.key !== " ") return;
+        // a held key repeats: only its first press flips the group
+        if ((event.key !== "Enter" && event.key !== " ") || event.repeat) return;
 
         event.preventDefault();
         flip();

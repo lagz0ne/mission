@@ -418,3 +418,27 @@ test("a folded head's red count reads AA on the head's band, at rest and focused
   document.documentElement.classList.remove("dark");
   await close();
 });
+
+test("a held key does not flap a group open and shut: the fold takes the first press only", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, close } = await open();
+  const toggle = () =>
+    element.querySelector<HTMLElement>("[data-group-of='gamma'] [data-group-toggle]");
+  const press = (repeat: boolean) =>
+    act(
+      async () =>
+        void toggle()?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true }),
+        ),
+    );
+  await expect.poll(toggle, { timeout: 5000 }).not.toBeNull();
+
+  await press(true);
+  expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+  await press(false);
+  await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+  await press(true);
+  expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+  localStorage.removeItem("mission.folded");
+  await close();
+});
