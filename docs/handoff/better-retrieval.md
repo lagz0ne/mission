@@ -15,15 +15,17 @@ touch, and file locks are no longer needed. Look back into the other mission's r
   firstly".** This is the human's yes to change these outputs (CLAUDE.md: an output change needs it):
   worktree lead rules (claim line and the "A file that another live mission claims or changes" line), the claim and
   who notices (no "Agree on the approach: mission send ..."), the MCP claim tool text. Both cores
-  (src/mission, server/core). Shared-checkout text is unchanged: there a claim still refuses. Stream no-ask.cut.
+  (src/mission, server/core). Shared-checkout text is unchanged: there a claim still refuses. Shipped 1da9a08,
+  ec8b9d1 (who: a claim in another checkout is a notice, no "Ask it"), bfea77d (canonical paths); on main at 54d6da0.
+  Codex cross-review failed twice (reconnecting, no verdict); a fresh subagent reviewed: one low finding, fixed.
 - **The human, 2026-12-16 03:15 UTC: send new instructions directly to the current leads, do not wait for a
   compaction.** The no-ask rule went to all 14 live leads at 03:19 UTC (mission send).
 
 ## In flight
-`mission ledger mission/better-retrieval --verify`. Take no-ask.cut first: tests, commit, ship.
+`mission ledger mission/better-retrieval --verify`. Take the conflicts leg next.
 
 ## Next steps
-1. no-ask.cut: tests and tinker precheck on vibea2, commit, rebase, ship; close with the sha.
+1. conflicts: design merge-tree in who (prior art: Crystal; `git merge-tree --write-tree`), golden cases, bench.
 2. Then: conflicts (merge-tree in who), lookback, claims optional in a worktree, proof.
 3. find and linked Q&A are cut; a new page only if proof shows questions remain.
 
@@ -34,6 +36,10 @@ touch, and file locks are no longer needed. Look back into the other mission's r
 - The no-ask.cut check (offload test run) takes over 90 s, so open timed out on it; that is not a failure.
 - Live leads read the new rules only after the new mission bin is installed; until then the message is what they have.
 - A message to an idle lead starts a turn: 14 sends cost 14 turns.
+- The root tinker.graph has a files/lines count line that every root commit on main changes, and other leads do not
+  refresh it: before each ship, rebase, run `offload --host vibea2 --pull tinker.graph -- bunx tinker graph --write`,
+  commit it, push. Main moves fast (two retries on 12-16).
+- codex exec kept reconnecting on 12-16 (twice, 15+ min, no verdict). Fallback: a fresh subagent review.
 
 ## Start here
 1. Read this file and the mission page.
