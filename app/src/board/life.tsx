@@ -243,25 +243,28 @@ function SleepHint({ lead, look }: { lead: { status: string } | undefined; look:
   ) : null;
 }
 
-/** How the lead is, in a dot and a word: none, at work, waiting, starting, asleep, or in error. */
+/**
+ * How each lead's words look (the human, 12-16: "get loose of dot ... it should be implicit using color and
+ * typography"): at work, the foreground a step heavier; waiting or starting, the foreground; asleep or none, muted; in
+ * error, red. Another status reads as waiting.
+ */
+const leadLooks: Readonly<Record<string, string>> = {
+  "": "text-muted-foreground",
+  running: "font-medium text-foreground",
+  closed: "text-muted-foreground",
+  error: "text-destructive",
+};
+
+/** How the lead is, in its words alone: none, at work, waiting, starting, asleep, or in error. */
 function LeadWord({ status }: { status: string }) {
   return (
-    <>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-2 shrink-0 rounded-full border",
-          status ? "border-leg-now" : "border-leg-next",
-          status === "running" && "bg-leg-now",
-        )}
-      />
-      <span className="min-w-0 flex-1 truncate text-sm">
-        {leadWords[status] ?? `The lead is ${status}`}
-        {status === "" ? (
-          <span className="text-muted-foreground"> · a new one reads the handoff</span>
-        ) : null}
-      </span>
-    </>
+    <span
+      data-lead-word={status || "none"}
+      className={cn("min-w-0 flex-1 truncate text-sm", leadLooks[status] ?? "text-foreground")}
+    >
+      {leadWords[status] ?? `The lead is ${status}`}
+      {status === "" ? <span className="font-normal"> · a new one reads the handoff</span> : null}
+    </span>
   );
 }
 
@@ -592,7 +595,7 @@ const footHold = resource({
 
 /**
  * The brief's foot (the human, 12-15: "the footer is very squeezed. Those buttons should be combined to one with
- * selectable options"): how the lead is, in a dot and a word, and one menu of what to do with it, on one line. Its
+ * selectable options"): how the lead is, in its words, and one menu of what to do with it, on one line. Its
  * commands run here, so what they said shows under the line once the menu has shut.
  */
 export function LeadAdmin({ project, slug }: { project: string; slug: string }) {

@@ -94,3 +94,26 @@ test("a long run shows its own icon in the facts, the same one the header marks"
   await expect.poll(() => at("[data-facts] [data-icon='long-run']")).not.toBeNull();
   expect(at("h1 [data-mark='long']")?.getAttribute("data-icon")).toBe("long-run");
 });
+
+test("the lead's state is in the colour and weight of its words, no dot", async () => {
+  const { at } = await open(1440);
+  expect(at("[data-admin-lead]")?.querySelector(".rounded-full")).toBeNull();
+  const word = at("[data-lead-word]");
+  expect(word?.getAttribute("data-lead-word")).toBe("running");
+  expect(word ? getComputedStyle(word).fontWeight : "").toBe("560");
+});
+
+test("with no lead, its words are muted, as the facts' labels", async () => {
+  const { at } = await open(1440, "solo");
+  const word = at("[data-lead-word]");
+  const muted = at("[data-facts] dt");
+  if (!word || !muted) throw new Error("no word or label");
+
+  expect(getComputedStyle(word).color).toBe(getComputedStyle(muted).color);
+});
+
+test("the workspace's labels are words in the facts, no dots", async () => {
+  const { at } = await open(1440);
+  await expect.poll(() => at("[data-facts]")?.textContent).toContain("Labelsui");
+  expect(at("[data-facts]")?.querySelector(".rounded-full")).toBeNull();
+});
