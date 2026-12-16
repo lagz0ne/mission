@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { SquareTerminal } from "lucide-react";
 import { lazy, Suspense, type MouseEvent } from "react";
 import { z } from "zod/mini";
@@ -10,6 +10,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
+import { listKit, terminalList } from "./terminals";
 import type { Permit } from "./contract";
 
 // What an agent waits on the human for, answered here: in its chat, and on /asks. A tool shows what it
@@ -212,10 +213,30 @@ export function Permits({ agent }: { agent: string }) {
   );
 }
 
-/** The terminal `agent` waits on the human in (a lead's `mission term`): it opens there, to type. */
+/**
+ * The terminal `agent` waits on the human in (a lead's `mission term`): it opens there, to type. Its workspace's
+ * terminals are read when it shows; one they do not list is gone, and shows nothing. Not read (no folder for the
+ * workspace, or Paseo cannot list them): the app cannot know, so the link stays.
+ */
 function TermWait({ agent }: { agent: string }) {
+  const kit = useResource(listKit);
   const term = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
-  return term ? (
+  const spaces = useData(bridge.live.workspaces.where({}));
+  const listed = useData(terminalList, (list) => (term ? list.terms[term.workspace] : undefined));
+  if (!term) return null;
+
+  const dir = [...spaces].find((one) => one.id === term.workspace)?.dir ?? "";
+  const gone = listed !== undefined && !listed.some((one) => one.id === term.id);
+  return (
+    <div ref={kit.list(term.workspace, dir, term.id)} className={gone ? "hidden" : "contents"}>
+      {gone ? null : <Wait term={term} />}
+    </div>
+  );
+}
+
+/** The link to the terminal a lead waits in. */
+function Wait({ term }: { term: { id: string; workspace: string; name: string } }) {
+  return (
     <Link
       to="/terminals/$terminal"
       params={{ terminal: term.id }}
@@ -227,5 +248,5 @@ function TermWait({ agent }: { agent: string }) {
       <span className="min-w-0 flex-1 truncate">Waits for you in a terminal: {term.name}</span>
       <span className="font-medium text-primary">Open</span>
     </Link>
-  ) : null;
+  );
 }

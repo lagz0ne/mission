@@ -67,6 +67,32 @@ export const loadTerminals = operation({
   },
 });
 
+/**
+ * A workspace's terminals read when a box shows, with no xterm: a lead's wait (permits.tsx) knows its terminal still
+ * lives. The ref is the same call for the same terminal, workspace and folder: a render does not read again.
+ */
+export const listKit = resource({
+  label: "paseo.terminals.listKit",
+  depends: { loadTerminals },
+  factory: ({ loadTerminals }) => {
+    const refs = new Map<string, (box: HTMLElement | null) => undefined>();
+    return {
+      list: (workspace: string, dir: string, terminal = "") => {
+        const key = `${terminal} ${workspace} ${dir}`;
+        const known = refs.get(key);
+        if (known) return known;
+
+        const made = (box: HTMLElement | null) => {
+          if (box && dir !== "") void loadTerminals.run({ input: { workspace, dir } });
+          return undefined;
+        };
+        refs.set(key, made);
+        return made;
+      },
+    };
+  },
+});
+
 /** A new terminal in a workspace, its shell in the workspace's folder: its id to open, or why not. */
 export const newTerminal = operation({
   label: "paseo.terminals.new",
@@ -156,11 +182,11 @@ export const terminalKit = resource({
     follow: bridge.api["terminal.follow"],
     typeTerminal,
     markTerminal,
-    loadTerminals,
+    listKit,
     xterm: xtermModule,
     fit: fitModule,
   },
-  factory: async ({ follow, typeTerminal, markTerminal, loadTerminals, xterm, fit }) => {
+  factory: async ({ follow, typeTerminal, markTerminal, listKit, xterm, fit }) => {
     // a box's ref is the same call for the same terminal (or list): a render does not open it again
     const refs = new Map<string, (box: HTMLElement | null) => (() => void) | undefined>();
     const self = {
@@ -174,17 +200,7 @@ export const terminalKit = resource({
         return made;
       },
       /** The ref of a workspace's list: it reads the terminals when it shows. */
-      list: (workspace: string, dir: string) => {
-        const known = refs.get(`list ${workspace} ${dir}`);
-        if (known) return known;
-
-        const made = (box: HTMLElement | null) => {
-          if (box && dir !== "") void loadTerminals.run({ input: { workspace, dir } });
-          return undefined;
-        };
-        refs.set(`list ${workspace} ${dir}`, made);
-        return made;
-      },
+      list: (workspace: string, dir: string) => listKit.list(workspace, dir),
       open: (box: HTMLElement, terminal: string) => {
         const quit = new AbortController();
         void markTerminal.run({ input: { terminal, state: "opening" } });

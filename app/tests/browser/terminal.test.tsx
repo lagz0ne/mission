@@ -286,3 +286,46 @@ test("a lead that waits for the human in a terminal says so where it asks, and t
 
   await close();
 });
+
+test("a lead's terminal that is gone shows no Open link; one that is listed still does; a list Paseo cannot give keeps it", async () => {
+  const lead = (id: string, terminal: string) => ({
+    agent: {
+      id,
+      title: `m: mission/${id}`,
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/mission/w1",
+      createdAt: "2026-12-14T08:00:00Z",
+      updatedAt: "2026-12-14T08:00:00Z",
+      requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: id },
+      pendingPermissions: [],
+      metadata: { terminal: { id: terminal, workspace: "w1", name: "For you: sudo true" } },
+    },
+    project: { projectName: "mission" },
+  });
+  const leads = [lead("a1", "t1"), lead("a2", "t7")];
+
+  // t7 is not in the workspace's terminals: once they are read, its link goes
+  const { calls, host, router, close } = await setUp("/a/a2", [], leads);
+  await expect
+    .poll(() => calls)
+    .toContain('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
+  await expect.poll(() => host.querySelector("[data-term-wait]")).toBeNull();
+
+  // t1 is listed: its link stays
+  await act(async () => router.history.push("/a/a1"));
+  await expect
+    .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
+    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+  await close();
+
+  // Paseo cannot list them: the app cannot know, so the link stays
+  const down = await setUp("/a/a2", ["listTerminals"], leads);
+  await expect.poll(() => down.calls).toContain('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
+  await expect
+    .poll(() => down.host.querySelector("[data-term-wait=t7]")?.textContent)
+    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+  await down.close();
+});
