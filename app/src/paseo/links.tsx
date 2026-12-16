@@ -108,6 +108,8 @@ export const linkText = resource({
 
       return parts.filter((part) => part !== "" && part !== ".").join("/") || null;
     },
+    /** A URL's hash when it names a line ("#L12"), for the file; any other hash ("#top") is no part of a file. */
+    lineHash: (hash: string) => (/^#L\d/.test(hash) ? hash : ""),
     /** The line a mark at the end of a file's name names (the first of a range); 0 when it has none. */
     line: (named: string) => Number(/\d+/.exec(lineMark.exec(named)?.[0] ?? "")?.[0] ?? 0),
     /** Paseo's base64url text, read; null when it is not one (it must write back the same). */
@@ -333,7 +335,8 @@ export const paseoLinks = resource({
 
     /** A web address: Mission's own, Paseo's web app (a pairing link: Settings, where a host is added), or the web's. */
     const webPlace = (url: URL, from: string, origin: string): Place => {
-      if (url.origin === origin) return pathPlace(url.pathname, url, from);
+      const own = url.pathname + text.lineHash(url.hash);
+      if (url.origin === origin) return pathPlace(own, url, from);
       if (url.hostname !== "app.paseo.sh") return { kind: "web" };
       if (/^#(offer|connect)=/.test(url.hash)) return { kind: "route", to: "/settings" };
 
@@ -355,7 +358,10 @@ export const paseoLinks = resource({
         const kind = kinds.find(([pattern]) => pattern.test(href))?.[1] ?? "name";
         const by: Readonly<Record<string, () => Place>> = {
           paseo: () => deepPlace(new URL(href)),
-          file: () => filePlace(new URL(href).pathname, from),
+          file: () => {
+            const url = new URL(href);
+            return filePlace(url.pathname + text.lineHash(url.hash), from);
+          },
           http: () => webPlace(new URL(href), from, origin),
           path: () => pathPlace(href, new URL(href, origin), from),
           name: () => filePlace(href, from),

@@ -9,7 +9,8 @@ import { closeFile, filePanel, type FileView } from "./files";
 import { WorkspaceFile } from "./files-screen";
 
 // A file an agent names, beside its chat, as Paseo's app opens it in a pane (p-file-link): a sheet on the right, at the
-// bottom on a phone, as the sub-agent's panel (subagent-panel.tsx). Its path is its title; Open full is its own page.
+// bottom on a phone, as the sub-agent's panel (subagent-panel.tsx). Its path is its title; Open full is its own page, at
+// the same line.
 
 /** The side panel on the file a link in this chat opened: its path, Open full, Close, and its text at the line. */
 export function FilePanel({ agent }: { agent: string }) {
@@ -47,7 +48,7 @@ function Shown({ view }: { view: FileView }) {
         <Link
           to="/workspaces/$space/file"
           params={{ space: view.space }}
-          search={{ path: view.path, host: view.host }}
+          search={{ path: view.path, host: view.host, ...(view.line ? { line: view.line } : {}) }}
           onClick={() => close.run({ input: { agent: view.agent } })}
           className={buttonVariants({ variant: "ghost", size: "sm" })}
         >

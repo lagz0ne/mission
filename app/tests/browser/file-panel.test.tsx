@@ -236,7 +236,8 @@ test("Open full goes to the file's own page and shuts the panel", async () => {
   );
   if (!full) throw new Error("no Open full link");
   // as the files' own links write it (files-screen.tsx): the host, "" for this daemon, in the search
-  expect(full.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts&host=");
+  // p-file-hash: its line goes with it, for the page to mark
+  expect(full.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts&host=&line=150");
   await userEvent.click(full);
 
   await expect

@@ -205,7 +205,15 @@ const spaceFiles = createRoute({
 const spaceFile = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/file",
-  validateSearch: (search: Record<string, unknown>) => ({
+  // the line to mark, when there is one (a file link's, through Open full); "12" too, as the router reads a quoted
+  // number
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { path: string; host: string; line?: number } => ({
+    ...(typeof search.line === "number" ? { line: search.line } : {}),
+    ...(typeof search.line === "string" && /^\d+$/.test(search.line)
+      ? { line: Number(search.line) }
+      : {}),
     path:
       typeof search.path === "number"
         ? String(search.path)
@@ -232,7 +240,10 @@ const spaceFile = createRoute({
       )
       .catch(() => undefined);
   },
-  component: () => <FileScreen {...spaceFile.useParams()} {...spaceFile.useSearch()} />,
+  component: () => {
+    const { line = 0, ...search } = spaceFile.useSearch();
+    return <FileScreen {...spaceFile.useParams()} {...search} line={line} />;
+  },
 });
 
 const terminals = createRoute({

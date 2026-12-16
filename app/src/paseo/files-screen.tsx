@@ -157,8 +157,18 @@ function EntryLink({ host, space, entry }: { host: string; space: string; entry:
   );
 }
 
-/** One file whole: its text, or what it is when it is not shown. */
-export function FileScreen({ space, path, host }: { space: string; path: string; host: string }) {
+/** One file whole: its text, or what it is when it is not shown; `line` marked (0: none). */
+export function FileScreen({
+  space,
+  path,
+  host,
+  line,
+}: {
+  space: string;
+  path: string;
+  host: string;
+  line: number;
+}) {
   const here = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
   const there = useData(hostViews)[host]?.workspaces.find((one) => one.id === space);
   const workspace = host ? there : here;
@@ -168,7 +178,7 @@ export function FileScreen({ space, path, host }: { space: string; path: string;
         <Crumbs host={host} space={space} name={workspace?.name ?? ""} path={path} />
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto" data-file={path}>
-        {workspace ? <FileBody host={host} dir={workspace.dir} path={path} /> : null}
+        {workspace ? <FileBody host={host} dir={workspace.dir} path={path} line={line} /> : null}
       </div>
     </>
   );

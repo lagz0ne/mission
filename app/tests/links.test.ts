@@ -306,3 +306,24 @@ test("a path of digits reads back as its text: quoted, as the router writes it",
 
   await close();
 });
+
+test("p-file-hash: a file: URL or Mission's own address keeps its #L line", async () => {
+  const { place, close } = await tab();
+  const file = (line: number) => ({
+    kind: "file",
+    agent: "a1",
+    space: "w1",
+    host: "",
+    path: "src/a.ts",
+    line,
+    to: "/workspaces/w1/file?path=src%2Fa.ts",
+  });
+
+  expect(place("file:///repo/w1/src/a.ts#L12")).toEqual(file(12));
+  expect(place("https://mission.test/repo/w1/src/a.ts#L12-L20")).toEqual(file(12));
+
+  // a hash that names no line is no part of the file
+  expect(place("file:///repo/w1/src/a.ts#top")).toEqual(file(0));
+
+  await close();
+});
