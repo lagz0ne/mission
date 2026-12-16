@@ -70,7 +70,7 @@ function daemon(items: object[], subagents: object[] = [], listed: object[] = []
       return () => undefined;
     },
   });
-  return { link: fake.link, asked, items, now };
+  return { link: fake.link, tell: fake.tell, asked, items, now };
 }
 
 /** A daemon with no plugins. */
@@ -85,25 +85,28 @@ const plugins: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-/** Agent a1 as the daemon lists it, at work (its jobs are read every 5 s while it works). */
-const working = JSON.parse(
-  JSON.stringify({
-    agent: {
-      id: "a1",
-      title: "a1",
-      status: "running",
-      provider: "claude",
-      workspaceId: "w1",
-      cwd: "/repo",
-      createdAt: "2026-12-16T10:00:00Z",
-      updatedAt: "2026-12-16T10:00:00Z",
-      requiresAttention: false,
-      labels: {},
-      pendingPermissions: [],
-    },
-    project: { projectName: "mission" },
-  }),
-);
+/** Agent a1 as the daemon lists it: `running` (its jobs are read every 5 s while it works) or idle; no count of jobs. */
+const listedAs = (status: string) =>
+  JSON.parse(
+    JSON.stringify({
+      agent: {
+        id: "a1",
+        title: "a1",
+        status,
+        provider: "claude",
+        workspaceId: "w1",
+        cwd: "/repo",
+        createdAt: "2026-12-16T10:00:00Z",
+        updatedAt: "2026-12-16T10:00:00Z",
+        requiresAttention: false,
+        labels: {},
+        pendingPermissions: [],
+      },
+      project: { projectName: "mission" },
+    }),
+  );
+
+const working = listedAs("running");
 
 async function mount(items: object[], subagents: object[] = [], listed: object[] = []) {
   const fake = daemon(items, subagents, listed);
@@ -357,6 +360,73 @@ test("a slow read that lands after a newer one (Stop's) is dropped: the stopped 
       .map((one) => one.id),
   ).toEqual(["j2"]);
   expect(rows(host).map((one) => one.dataset.job)).toEqual(["j2"]);
+
+  await end();
+});
+
+test("an idle agent's list that fails once reads again until one is read: its job comes back", async () => {
+  const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+
+  const step = async (seconds: number) => {
+    for (let at = 0; at < seconds; at++) {
+      await act(async () => clock.advance(1_000));
+      await new Promise((done) => setTimeout(done, 30));
+    }
+  };
+
+  // Paseo fails one read: the job is not shown as if it ran now
+  fake.now.down = true;
+  await step(5);
+  await expect.poll(() => rows(host).length).toBe(0);
+
+  // Paseo is back: the agent is idle and says no count of jobs, yet the list reads again, and the job is back
+  fake.now.down = false;
+  await step(20);
+  await expect.poll(() => rows(host).length).toBe(1);
+
+  await end();
+});
+
+test("a read given up at the deadline does not leave the next wait long once the list is idle: a turn shows its jobs in 5 s", async () => {
+  const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
+  const summary = await line(host);
+  await expect.poll(() => summary.textContent).toBe("1 job");
+
+  const reads = () => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length;
+  // the clock a second at a time; the second of each read
+  const times: number[] = [];
+  const pass = async (seconds: number) => {
+    for (let at = 0; at < seconds; at++) {
+      const was = reads();
+      await act(async () => clock.advance(1_000));
+      await new Promise((done) => setTimeout(done, 30));
+      if (reads() > was) times.push(clock.currentTimeMillis() / 1_000);
+    }
+  };
+
+  // the job ends, and the next read is slow: the list gives it up at the deadline, 15 s on, and waits longer
+  fake.items.length = 0;
+  const gate: { open: () => void } = { open: () => undefined };
+  fake.now.held = new Promise<void>((done) => {
+    gate.open = done;
+  });
+  await pass(5);
+  expect(times).toHaveLength(1);
+  fake.now.held = null;
+  await pass(15);
+
+  // its answer comes at last: no jobs, and the idle agent is not read again
+  gate.open();
+  await expect.poll(() => rows(host).length).toBe(0);
+  await pass(11);
+  expect(times).toHaveLength(1);
+
+  // a turn starts: its jobs are read within 5 s of the last check, not after the long wait
+  fake.tell({ kind: "all", entries: [working] });
+  await pass(14);
+  expect(times.map((one) => one - (times[0] ?? 0)).slice(0, 2)).toEqual([0, 30]);
 
   await end();
 });

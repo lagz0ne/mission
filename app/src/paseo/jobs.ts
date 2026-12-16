@@ -36,22 +36,34 @@ export const jobs = data({
 });
 
 /**
- * Each agent's newest read of its jobs, by its number: an answer to an older one lands too late and is dropped. Not a
- * cell: a read starts inside a render (the list's first read), where no cell may be written.
+ * Each agent's newest read of its jobs, by its number: an answer to an older one lands too late and is dropped; and the
+ * agents whose last read failed, so the list reads them again until one is read. Not a cell: a read starts inside a
+ * render (the list's first read), where no cell may be written. An agent with no read out and no jobs has no entry.
  */
 const reads = resource({
   label: "paseo.jobs.reads",
   factory: () => {
     const newest = new Map<string, number>();
+    const failing = new Set<string>();
+    // one count for all agents, so a number is never given twice, even after an agent's entry goes
+    let count = 0;
     return {
       // a read starts: its number, the agent's newest
       start: (agent: string) => {
-        const read = (newest.get(agent) ?? 0) + 1;
-        newest.set(agent, read);
-        return read;
+        count += 1;
+        newest.set(agent, count);
+        return count;
       },
       // whether no read of the agent started after this one
       last: (agent: string, read: number) => newest.get(agent) === read,
+      // the newest read ended: failed, the agent is read again; read with no jobs, its entry goes
+      end: (agent: string, read: boolean, jobs: number) => {
+        if (!read) return void failing.add(agent);
+
+        failing.delete(agent);
+        if (jobs === 0) newest.delete(agent);
+      },
+      failed: (agent: string) => failing.has(agent),
     };
   },
 });
@@ -125,6 +137,7 @@ export const loadJobs = operation({
 
     const read = answer.kind === "failed" ? answer : list.run({ input: answer.value });
     const count = put.run({ input: { agent, items: read.kind === "failed" ? [] : read.items } });
+    numbers.end(agent, read.kind !== "failed", count);
     return read.kind === "failed" ? read : ({ kind: "read", count } as const);
   },
 });
@@ -148,14 +161,18 @@ export const stopJob = operation({
   },
 });
 
-/** Whether the list reads again now: the agent works, or Paseo or the list says it has jobs. */
+/**
+ * Whether the list reads again now: the agent works, Paseo or the list says it has jobs, or its last read failed (the
+ * rows went with it; an idle agent Paseo gives no count for would not be read again).
+ */
 const jobsDue = operation({
   label: "paseo.jobs.due",
-  depends: { all: agents, mine: jobs.controller },
-  run: ({ all, mine }, { input: { agent } }: Operation.Ctx<{ agent: string }>) => {
+  depends: { all: agents, mine: jobs.controller, numbers: reads },
+  run: ({ all, mine, numbers }, { input: { agent } }: Operation.Ctx<{ agent: string }>) => {
     const one = all.find((each) => each.id === agent);
     return (
       one?.status === "running" ||
+      numbers.failed(agent) ||
       (one?.background ?? 0) > 0 ||
       mine.where({ agent }).get().length > 0
     );
@@ -173,7 +190,8 @@ const agentId = tag<string>({ label: "paseo.jobs.agent" });
 /**
  * Reads an agent's jobs while something shows them: at once, then every 5 s while the agent works or has jobs, and
  * not while the tab hides. An idle agent with none is not asked again. A read that fails or is not answered waits twice
- * as long before the next (10 s, 20 s, up to 60 s); one that is read goes back to 5 s.
+ * as long before the next (10 s, 20 s, up to 60 s), and the list reads again until one is read; one that is read, or a
+ * check with nothing to read, goes back to 5 s.
  */
 export const pollJobs = resource({
   label: "paseo.jobs.poll",
@@ -197,6 +215,9 @@ export const pollJobs = resource({
             nap.run({ input: deadline, signal }).then(() => false),
           ]);
           wait = read ? every : Math.min(wait * 2, most);
+        } else {
+          // no read now: a turn that starts later is read in 5 s, not after a long wait left by a failed read
+          wait = every;
         }
         await nap.run({ input: wait, signal });
       }
