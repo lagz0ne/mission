@@ -64,6 +64,9 @@ codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no to
 0. mission send to mission/migrate-to-smith failed 09:00 ("more than one lead", the same id twice): dedupe leads by
    agent id where send lists them (likely the lead seen at home and through a host link). Tell it b355ee0 if the
    human has not.
+0b. mission retire of a lead on vibea from smith's home: exit 1, no output, no retired line, the agent stays
+   (migrate-to-smith 09:0x; bin b93d430 and 598d96a). Workaround: paseo archive <id> on vibea. Likely the same
+   cause as 0 (the home finds the far lead twice, or not at all): leg b-far-leads.
 1. b-mcp-route: codex review of 7081c93 (give the diff inline; long codex reads lost their link twice), then the
    delivery to leads at home. Then b-mcp-stdio, b-far-term (a far lead's mission term/terms: shim READS/WRITES and
    host MCP tools; do not run mission terms --sweep on smith until mission/terminal ships it sweep-safe).
