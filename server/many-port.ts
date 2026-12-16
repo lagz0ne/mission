@@ -84,6 +84,14 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     archiveWorkspace: async (id) => (await spaceAt(id)).archiveWorkspace(id),
     createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; const p = hostAt(host); return p.createWorktree(rest).then(made(spacesAt, p, (w: { id: string; dir: string }) => w.id)); },
     pauseSchedule: async (id) => (await planAt(id)).pauseSchedule(id),
+    // the accounts of the home: a lead starts there, and its usage is the home's to say
+    ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
+    // a move goes to the daemon that holds the agent
+    switchProvider: async (id, to, text) => {
+      const p = await agentAt(id);
+      if (!p.switchProvider) throw new Error("this daemon cannot move an agent to another provider");
+      return p.switchProvider(id, to, text);
+    },
   };
   const offline = (): string[] => [...down];
   if (!all.some((p) => p.openTerminal)) return { port, offline };

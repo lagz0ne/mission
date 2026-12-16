@@ -1,0 +1,62 @@
+// mission new with "rotation" in the config (mission/account-auto-rotation): the lead starts on the account with the
+// most room, as the daemon reports usage; every account out: it starts on the one back first, and the human is told.
+import { beforeAll, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { disk } from "../../cmds/host.ts";
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import type { Host, PaseoPort, PortUsage } from "../../src/mission/types.ts";
+import { fakePort } from "../fake-paseo.ts";
+import { buildWorld, NOW, ROOT, STATE, worldConfig } from "../world.ts";
+
+// the test world is shared with other runs: wait for its lock here, not inside a test's 5 s
+beforeAll(() => { buildWorld(); }, 600_000);
+
+const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
+const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
+
+async function start(rotation: object | null, usage: PortUsage[], slug: string) {
+  buildWorld();
+  const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
+  writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, ...(rotation ? { rotation } : {}) }));
+  const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: "claude/claude-opus-5-5" };
+  const said = { out: "", err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
+  const port: PaseoPort = { ...fakePort(STATE, NOW), usage: async () => usage };
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
+  const app = mission({ cfg: { ...worldConfig(env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  const code = await live.run(app.main, { input: { argv: ["new", `gamma/${slug}`, "a goal"], agentId: "", taskActor: "", cwd: ROOT } });
+  await live.close();
+  const run = JSON.parse(readFileSync(STATE, "utf8")).calls.find((c: { op: string; title?: string }) => c.op === "run" && c.title === `m: gamma/${slug}`);
+  return { code, provider: run?.provider ?? "", err: said.err };
+}
+
+const rotation = { accounts: ["claude", "claude-b"], switchAt: 95 };
+
+test("mission new starts the lead on the account with the most room; the model stays", async () => {
+  const r = await start(rotation, [used("claude", 80, at(1)), used("claude-b", 10, at(2))], "rot1");
+  expect(r.code).toBe(0);
+  expect(r.provider).toBe("claude-b/claude-opus-5-5");
+  expect(r.err).not.toContain("every account is out");
+});
+
+test("every account out: the lead starts on the one back first, and the human is told until when", async () => {
+  const r = await start(rotation, [used("claude", 99, at(1)), used("claude-b", 100, at(3))], "rot2");
+  expect(r.code).toBe(0);
+  expect(r.provider).toBe("claude/claude-opus-5-5");
+  expect(r.err).toContain(`mission: every account is out; claude is back first, at ${at(1)}: the lead waits until then`);
+});
+
+test("no rotation in the config: the lead starts on the config's lead, whatever the usage", async () => {
+  const r = await start(null, [used("claude", 100, at(1))], "rot3");
+  expect(r.code).toBe(0);
+  expect(r.provider).toBe("claude/claude-opus-5-5");
+});

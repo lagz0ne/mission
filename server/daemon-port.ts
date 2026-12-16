@@ -25,6 +25,7 @@ function scheduleRow(s: any): PortSchedule {
 }
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
+  ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
@@ -124,6 +125,14 @@ export function portOn(c: any): PaseoPort {
       if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to pause schedule: ${id}`);
       return scheduleRow(r.schedule);
     },
+    // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
+    usage: () => as("Failed to list provider usage", async () =>
+      ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "",
+        windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),
+    // after the running turn (queue), so a lead is never moved inside one
+    switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
+      await c.switchAgentProvider(id, { provider: to.provider, model: to.model, text, activeTurnBehavior: "queue" });
+    }),
     // terminals, as the Paseo app shows them (mission term)
     openTerminal: (r) => as("Failed to create terminal", async () => {
       const made = await c.createTerminal(r.cwd, r.name, undefined, { workspaceId: r.workspaceId, command: r.command, args: r.args });

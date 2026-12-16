@@ -4,6 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
+import { pickAccount } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
@@ -207,8 +208,8 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules },
-  run: async (d, { input }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount },
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
@@ -223,7 +224,11 @@ export const spawnLead = operation({
     const rulesText = session ? d.rules.run({ input: m }) : "";
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes(c.lead.split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
-    try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
+    // the account with the most room, when the config has a rotation (src/mission/accounts.ts); else the config's lead
+    const usage = c.rotation && P.usage ? await P.usage().catch(() => null) : null;
+    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now: clock.currentTimeMillis() } });
+    if (account.why !== "") h.err(`mission: ${account.why}\n`);
+    try { id = await P.run({ workspace: w, provider: account.provider, mode: c.mode, thinking: m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);

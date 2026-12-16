@@ -47,6 +47,9 @@ export const paseoLink = resource({
           listTerminals: p.listTerminals,
           captureTerminal: p.captureTerminal,
           typeTerminal: p.typeTerminal,
+          // accounts (mission/account-auto-rotation): a read the link does not keep, and a move that changes no read it keeps
+          usage: p.usage,
+          switchProvider: p.switchProvider,
         };
       },
     };

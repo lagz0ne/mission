@@ -9,6 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { halfWrite } from "../server/both-port.ts";
+import { rotationOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
@@ -96,6 +97,8 @@ const base: Config = {
   self: selfArgv,
   selfWhy,
   configFile: file,
+  // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
+  ...rotationOf(raw.rotation),
 };
 // Both daemons, while the missions move over (server/both-port.ts): the other one is Mission's daemon, or the live one
 // when the home is Mission's. Only when it runs (its paseo.pid names a live process); PASEO_HOST names one daemon. The

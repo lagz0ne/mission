@@ -12,6 +12,10 @@ export interface PortAgent {
   cwd: string;
   createdAt: string;
   background: boolean;
+  /** the provider it runs on (its account) and its model, as the daemon says; the last error of its turn */
+  provider?: string;
+  model?: string | null;
+  lastError?: string;
 }
 export interface PortWorkspace {
   id: string;
@@ -72,7 +76,15 @@ export interface PaseoPort {
   captureTerminal?(id: string): Promise<string[]>;
   /** keys to a terminal, as text */
   typeTerminal?(id: string, data: string): Promise<void>;
+  /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
+  usage?(): Promise<PortUsage[]>;
+  /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
+   *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
+  switchProvider?(agentId: string, to: { provider: string; model: string | null }, text: string): Promise<void>;
 }
+/** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
+ *  resets ("": not said). */
+export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
 export class PaseoFail extends Error {}

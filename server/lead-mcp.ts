@@ -221,10 +221,18 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     throw e;
   }
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
+  // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
+  const [{ keepAccounts }, { loadConfig }, { portOn }] = await Promise.all([import("./rotation.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const accounts = keepAccounts({
+    cfg: { ...loadConfig(process.env, configFile), cacheDir: "" },
+    port: async () => { const d = await daemon(); return { port: portOn(d.c), close: d.close }; },
+    say: (l) => say("lead-mcp: " + l + "\n"),
+  });
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
   // a second signal while closing: exit now (the exit hook of the tunnels still stops each ssh)
   for (const sig of sigs) process.once(sig, () => process.exit(1));
+  accounts.close();
   await s.close();
   return 0;
 }

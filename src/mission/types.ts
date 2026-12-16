@@ -24,6 +24,9 @@ export interface Config {
   /** this program as a command to run (the bin, or bun and the script), for the MCP server of a lead; empty when it
    *  cannot be named or the daemon is not the config's (PASEO_HOST) */
   self?: string[];
+  /** the accounts a lead may run on, and the used % at which an account counts as out (mission/account-auto-rotation);
+   *  none: every lead runs on `lead`, as before */
+  rotation?: Rotation;
   /** the config file this program read, for the MCP server of a lead to read the same */
   configFile?: string;
   /** why self is empty: "remote" (PASEO_HOST names another daemon: no session, nothing said), or what to fix */
@@ -130,6 +133,10 @@ export interface PortAgent {
   cwd: string;
   createdAt: string;
   background: boolean;
+  /** the provider it runs on (its account) and its model, as the daemon says; the last error of its turn */
+  provider?: string;
+  model?: string | null;
+  lastError?: string;
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
@@ -148,6 +155,11 @@ export interface WorktreeRequest { repo: string; branch: string; base: string; f
 /** A live terminal, as the daemon lists it. */
 export interface PortTerminal { id: string; name: string; workspaceId: string; cwd: string; createdAt: string }
 export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
+/** "rotation" in the config: accounts are Paseo provider ids (claude, or a profile built on it with its own sign-in) */
+export interface Rotation { accounts: string[]; switchAt: number }
+/** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
+ *  it is (null: not said) and when it resets ("" : not said). */
+export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
@@ -176,6 +188,11 @@ export interface PaseoPort {
   captureTerminal?(id: string): Promise<string[]>;
   /** keys to a terminal, as text */
   typeTerminal?(id: string, data: string): Promise<void>;
+  /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
+  usage?(): Promise<PortUsage[]>;
+  /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
+   *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
+  switchProvider?(agentId: string, to: { provider: string; model: string | null }, text: string): Promise<void>;
 }
 /** The way to Paseo: opened on the first call that needs it, once for a command. */
 export interface PaseoLink { open(): Promise<PaseoPort> }

@@ -1,4 +1,7 @@
 # tinker.effects 1
+account.moves value writes{}
+account.pick value writes{}
+account.rooms value writes{}
 agents.contextTokens value writes{}
 agents.keyOf value writes{}
 agents.lsRows value writes{}

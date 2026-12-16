@@ -28,12 +28,24 @@ export interface Config {
   worktrees: Record<string, { setup: string }>;
   /** the projects set to false in "worktrees": a new mission there works in the project folder (new-new) */
   mainOnly?: string[];
+  /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
+  rotation?: { accounts: string[]; switchAt: number };
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
   env.MISSION_CONFIG || join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "mission", "config.json");
 
 const tilde = (p: string, home: string): string => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
+
+/** "rotation": { "accounts": [<provider id>, ...], "switchAt": <used %, 95 when not given> }. No accounts: no rotation. */
+export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switchAt: number } } {
+  if (typeof v !== "object" || v === null) return {};
+  const r = v as { accounts?: unknown; switchAt?: unknown };
+  const accounts = Array.isArray(r.accounts) ? r.accounts.filter((a): a is string => typeof a === "string" && a !== "") : [];
+  if (accounts.length === 0) return {};
+  const at = Number(r.switchAt ?? 95);
+  return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95 } };
+}
 
 /** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */
 export function worktreesOf(v: unknown): Record<string, { setup: string }> {
@@ -80,5 +92,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     socket: tilde(env.MISSION_SOCKET || str("socket", join(paseoHome, "mission.sock")), home),
     worktrees: worktreesOf(raw.worktrees),
     mainOnly: mainOnlyOf(raw.worktrees),
+    ...rotationOf(raw.rotation),
   };
 }
