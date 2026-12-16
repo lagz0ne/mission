@@ -2,7 +2,8 @@
 
 Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missions/bugee.md`.
 Leads so far: paseo-6f70285 (generation 1), the daemon lead of 12-15 18:22 (generation 2), parked 12-16 ~07:00 for the
-move of Mission's home to smith; generation 3 (12-16 07:03) leads from smith's home and works on vibea. Do not resume any.
+move of Mission's home to smith; generation 3 (12-16 07:03-08:53, on vibea) parked at the human's word (via
+migrate-to-smith 08:5x: leads run on smith). Do not resume any. Generation 4 starts on smith.
 
 ## Goal
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
@@ -134,7 +135,7 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    show the sweep's own shots of the live build instead.
    u-review (now): a Fable cross-review of the batch (6 findings, note on the leg); a fix agent in its own worktree
    takes 1 (answer keyed by leg only), 2, 3 (menu move past folded rows), 4 (pick: in words), 5 (copy fallback);
-   held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt is 1f90e751 (hourly :17 UTC).
+   held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt 1f90e751 was deleted at park: remake it on smith (same prompt, 17 * * * * UTC).
    Also: b-observer-microtask (tinkered 0.48.2: drop the microtask in telemetry/queue.ts except a span ending inside
    another reader's build), b-new-flow (lead rules: start another mission with mission new, then mission send).
    08:44 (gen 3): u-review shipped 2b31b5b..eb6f542, live build 2026.12.16-0843 (two Fable reviews; the per-Answer
