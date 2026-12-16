@@ -44,16 +44,16 @@ Owner: mission/app (bugee may run it too). The bin and the hook launcher are liv
    dist/server.bundle. A non-zero exit: ship the bundle as it is and tell mission/app.
 4. `ln -sfn <mission-app>/src-<sha>/app <mission-app>/current`; `systemctl --user restart mission-app`.
 5. Proof on 172.18.0.1:38491 (not 127.0.0.1): `/api/health` 200, and the page meta `mission-build` shows the new
-   stamp (`curl --compressed`).
+   stamp (`curl --compressed`). The proof fails: run the way back at once (below), then tell mission/app.
 6. An app deploy moves only `current`. `release` (the bin, the hooks, mission-setup) moves in a bin deploy, with a
    backup of the old link.
-Way back: point `current` at the last src-<sha>/app and restart.
+Way back: `ln -sfn` `current` to the last src-<sha>/app, restart, and check health again. Keep the old src-<sha>.
 
 ## Next steps
 None: the mission is done. The human retires it: `mission retire mission/migrate-to-smith`.
 
 ## Waiting on the human
-- Nothing on this road. smith is overloaded (load ~37 on 8 cores at 09:01): a box change in ~/work, not here.
+- Nothing on this road. smith is overloaded (load ~37 on 8 cores at 09:01): a box change in the work project, not here.
 
 ## Traps
 - Run setup as `sh <mission-app>/release/bin/mission-setup --no-skill`: the launcher then names the link, not one

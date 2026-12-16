@@ -10,7 +10,7 @@ Agreed by the human, 2026-12-16 02:52 UTC: "that's right", to the page and the f
 sign-in at the new address; a helper agent on smith runs the probe; the move in a window the human names).
 State: done (2026-12-16). Every Done when holds; the handoff file has the deploy steps and the traps.
 
-## What is there today (checked 2026-12-16)
+## What was there before the move (checked 2026-12-16; now history, see State)
 - smith is a Paseo host, joined to Mission's daemon by the Paseo relay, online, Paseo 0.21.1 (this machine 0.21.0).
   Mission's daemon lists its workspaces and agents (`list_workspaces` with its serverId). Its repos are its user's own
   clones (tinkered and others); no Mission clone there. No ssh entry to it here, and Paseo's terminal tools reach this
