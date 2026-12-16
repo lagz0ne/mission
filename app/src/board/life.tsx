@@ -34,6 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
 
@@ -341,6 +342,8 @@ function Rule({ look }: { look: Look }) {
 function Commands(props: {
   look: Look;
   lead: { id: string; status: string } | undefined;
+  /** Its lead runs on a linked host (far.ts): no second one starts here. */
+  far?: boolean;
   busy: boolean;
   starting: boolean;
   stopping: boolean;
@@ -361,7 +364,7 @@ function Commands(props: {
           <Square className="fill-current" />
           Stop
         </Control>
-      ) : (
+      ) : props.far ? null : (
         <>
           <Control look={props.look} disabled={props.busy} onClick={props.onStart}>
             {props.starting ? <Spinner /> : <Play />}
@@ -405,6 +408,10 @@ export function LeadControls({
         agent.labels.mission === slug,
     ),
   );
+  // its lead on a linked host: the held menu starts no second one here
+  const far = [...useData(bridge.live.farLeads.where({}))].some(
+    (one) => one.agent.labels.project === project && one.agent.labels.mission === slug,
+  );
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
   const askHalt = useRun(askStop);
@@ -415,6 +422,7 @@ export function LeadControls({
       <Commands
         look={look}
         lead={lead}
+        far={far}
         busy={start.status === "pending"}
         starting={start.status === "pending"}
         stopping={false}

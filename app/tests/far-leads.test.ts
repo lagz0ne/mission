@@ -44,9 +44,16 @@ const hosts = {
 
 test("each online host's leads come to the board's far leads; its other agents do not; out of reach they go stale", async () => {
   const watching: string[] = [];
+  // the first read fails, as at the start while the daemon's link connects: the next one comes in 2 s, not 30
+  const reads = { count: 0 };
   const tell: { far: (told: Told) => void } = { far: () => undefined };
   const fake = fakeLink([], false, {
-    hosts: async () => hosts,
+    hosts: async () => {
+      reads.count += 1;
+      if (reads.count === 1) throw new Error("Not connected");
+
+      return hosts;
+    },
     watchHost: (server, listener) => {
       watching.push(server);
       tell.far = listener;
@@ -61,7 +68,7 @@ test("each online host's leads come to the board's far leads; its other agents d
   const far = live.resolve(bridge.live.farLeads.where({}));
   const held = far.watch(() => undefined);
   const rows = () => [...far.get()];
-  await expect.poll(() => watching.length).toBe(1);
+  await expect.poll(() => watching.length, { timeout: 5_000 }).toBe(1);
 
   // only the online host is watched: the offline one and the one with no server id are not
   expect(watching).toEqual(["srv-far"]);

@@ -306,7 +306,7 @@ view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.fail
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/life.tsx#GoalField reads{board.newFrom.get,paseo.agents.get} runs{}
 view src/board/life.tsx#LeadAdmin reads{paseo.agents.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
-view src/board/life.tsx#LeadControls reads{paseo.agents.get} runs{board.askRetire,board.askStop,board.startFromMenu}
+view src/board/life.tsx#LeadControls reads{paseo.agents.get,paseo.live.farLeads.where} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
 view src/board/life.tsx#NewMission reads{board.making.get,board.newOpen.get} runs{board.newMission,board.projects.read,board.setNewOpen}
@@ -321,6 +321,7 @@ view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat}
+view src/chats/admin.tsx#Admin reads{paseo.agents.get,paseo.live.farLeads.where} runs{}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#Held reads{?} runs{}
 view src/chats/brief-more.tsx#HeldPage reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
@@ -540,4 +541,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
 outside scripts files{14} lines{2870}
-outside tests files{152} lines{27806}
+outside tests files{152} lines{27842}

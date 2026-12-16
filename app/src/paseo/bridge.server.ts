@@ -897,6 +897,9 @@ export const mirror = resource({
 /** How often the server reads the daemon's hosts again: a host that came online is watched from then. */
 const hostsEvery = 30_000;
 
+/** After a read that failed (at the start, the daemon's link is still connecting), the next one comes this soon. */
+const hostsRetry = 2_000;
+
 /** The daemon's hosts as listHosts gives them: the parts the far leads need. */
 const linkedHosts = z.object({
   hosts: z.array(
@@ -964,12 +967,13 @@ export const farMirror = resource({
       /** The hosts now: each online one is watched, one offline goes stale, one not listed loses its leads. */
       read: async () => {
         const listed = linkedHosts.safeParse(await link.hosts().catch(() => null));
-        if (!listed.success || closing.aborted) return;
+        if (!listed.success || closing.aborted) return false;
 
         const known = new Set(listed.data.hosts.map((one) => one.serverId ?? ""));
         for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
 
         for (const one of listed.data.hosts) self.host(one);
+        return true;
       },
       /** One listed host: watched when it is on and online, else out of reach. */
       host: (one: LinkedHost) => {
@@ -990,8 +994,8 @@ export const farMirror = resource({
     void Promise.resolve()
       .then(async () => {
         while (!closing.aborted) {
-          await self.read().catch(() => undefined);
-          await clock.sleep(hostsEvery, closing).catch(() => undefined);
+          const read = await self.read().catch(() => false);
+          await clock.sleep(read ? hostsEvery : hostsRetry, closing).catch(() => undefined);
         }
       })
       .catch(() => undefined);

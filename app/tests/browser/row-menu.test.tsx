@@ -143,6 +143,27 @@ test("a lead Paseo let go after an hour idle is still the lead: its menu has no 
   await close();
 });
 
+test("a lead on a linked host is the mission's lead: its held menu starts no second one here, and still retires", async () => {
+  const { element, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("away", [leg("build", "now")])],
+    leads: { calm: "idle" },
+    farLeads: { away: "running" },
+  });
+  await expect
+    .poll(
+      () =>
+        element.querySelector("[aria-label='Missions menu'] [data-lead-of='away']")?.textContent,
+      { timeout: 10_000 },
+    )
+    .toBe("away, lead running");
+
+  const away = await hold(element, "away");
+  await expect.poll(() => items(away()).at(-1)).toBe("Retire");
+  expect(named(away(), "Start a lead")).toBeUndefined();
+
+  await close();
+});
+
 test("The brief on another mission goes there and shows its brief, after the route opens its chat", async () => {
   const { element, router, close } = await openMission("/m/mission/calm", {
     missions: [mission("calm", [leg("build", "now")]), mission("other", [leg("build", "now")])],
