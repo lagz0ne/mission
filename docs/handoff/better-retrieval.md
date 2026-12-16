@@ -1,7 +1,7 @@
 # Handoff: better-retrieval
 
 Written 2026-12-16 by lead f63e495 (generation 1). Repo: `dev/mission`, worktree branch `m-better-retrieval`.
-Mission page: `docs/missions/better-retrieval.md` (merge-first; waits on the human's yes, leg page).
+Mission page: `docs/missions/better-retrieval.md` (merge first; the human's yes 2026-12-16 03:46 UTC).
 Leads so far: f63e495. Do not resume it.
 
 ## Goal
@@ -24,11 +24,11 @@ touch, and file locks are no longer needed. Look back into the other mission's r
 
 ## Next steps
 1. no-ask.cut: tests and tinker precheck on vibea2, commit, rebase, ship; close with the sha.
-2. After the page's yes: conflicts (merge-tree in who), lookback, claims optional in a worktree, proof.
+2. Then: conflicts (merge-tree in who), lookback, claims optional in a worktree, proof.
 3. find and linked Q&A are cut; a new page only if proof shows questions remain.
 
 ## Waiting on the human
-- page: the merge-first mission page, yes? Pick: yes.
+- none (page: the human said yes, "merge first", 12-16 03:46 UTC).
 
 ## Traps
 - The no-ask.cut check (offload test run) takes over 90 s, so open timed out on it; that is not a failure.
