@@ -1,9 +1,9 @@
 # Handoff: mission/make-mission-works-cross-hosts
 
-Written 2026-12-16 by the generation 1 lead; parked 06:45 for the move of Mission's home to smith. Generation 2 ran
-on vibea from smith's home 07:02-09:00 and parked at the human's word (via mission/migrate-to-smith 08:5x): mission
-leads run on smith now; create and work stay on vibea. The next lead starts on smith. Schedules and heartbeats held: none. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
-Leads so far: generation 1, generation 2 (parked 09:00). Do not resume them.
+Written 2026-12-16 by the generation 1 lead; parked 06:45 for the move of Mission's home to a new home host. Generation 2
+ran on the relay host from the new home 07:02-09:00 and parked at the human's word (via mission/migrate-to-smith 08:5x):
+mission leads run on the new home host now; create and work stay on the relay host. Generation 3 runs on the new home host. Schedules and heartbeats held: none. Repo: this repo. Mission page: `docs/missions/make-mission-works-cross-hosts.md`.
+Leads so far: generation 1, generation 2 (parked 09:00), generation 3. Do not resume 1 or 2.
 
 ## Goal
 One Mission controller (Mission's daemon and one always-on Mission service at home) runs leads on every connected
@@ -35,12 +35,12 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   handshake, base64 lines checked by sha256). hostLead installs the shim and token with it on a host with no ssh;
   revoke removes the file there (15 s at most). Unit tests test/term-run.test.ts; smoke scripts/term-run-smoke.ts PASS.
 
-- Proof, relay part (12-16 06:43, at 9b2c5d8, the human's yes 06:25): smith's home (controller: hosts vibea) started
-  mission/far-lead-proof on vibea by label, its tools reached smith's ledger through the broker, its shell mission
+- Proof, relay part (12-16 06:43, at 9b2c5d8, the human's yes 06:25): the new home (controller: the relay host) started
+  mission/far-lead-proof on the relay host by label, its tools reached the home's ledger through the broker, its shell mission
   command worked, retire archived it, and the retired token got 401. Evidence: ~/.cache/mission/evidence/far-lead-proof.
   Driver: scripts/far-lead-proof.ts (mission commands in a home on another host through a Paseo terminal).
 - 9b2c5d8: the controller opens Mission's daemon as the mission command resolves it ("daemon": "own"); loadConfig
-  alone reads paseoHome, so on smith it asked the live daemon for hosts.
+  alone reads paseoHome, so on the new home it asked the live daemon for hosts.
 
 - b-mcp-reg (7fde51d, 6c37b4d): server/mcp-list.ts, the list mcp.<name> = {host, url | command, args?, envFile?,
   missions} in Mission's config, read at each call; an entry that does not read is left out with its reason (no
@@ -49,54 +49,50 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   authorization or cookie and a still() that asks token and grant again. Reviews: a Claude agent and codex, fixed.
 - b-host-handoff (8cd9ea2, b355ee0), for mission/migrate-to-smith: start --host with no clone at home (or one with
   no origin/main) reads docs/handoff/<slug>.md on the host (probe HANDOFF_PROBE in server/host-start.ts, over ssh
-  or a Paseo terminal). A host clone with no origin/main (work on vibea: master, no remote) works in its main
+  or a Paseo terminal). A host clone with no origin/main (work on the relay host: master, no remote) works in its main
   folder there, its own workspace tagged for the mission, as such a project does at home.
 - b-mcp-route (7081c93): server/mcp-route.ts mcpRoute + controllerDial: home's server dialed here, another host's
   through a Paseo tunnel (one per host); streamed both ways, hop headers off, a stream ends when still() fails.
   start --host puts each granted server in the far lead's mcpServers at /s/<name> with its token. Unit
   test/mcp-route.test.ts; smoke scripts/mcp-route-smoke.ts PASS over a real tunnel (two scratch daemons).
 
-## In flight
-- No stream open. Last done 12-16 12:43:
-- b-mcp-stdio DONE (db5de86..6a0cb1d, two codex rounds): config `mcp.<name>` with `command`, `args`, `envFile`, `port`
-  runs a stdio MCP server behind a bridge on its own host (home: a child; another host: a Paseo terminal named
+- b-far-leads: send/status dedupe 12bc09a (by mission/migrate-to-smith); retire of a lead with no agent record here
+  skips it with one stderr line (the human's ok to ask-retire-skip A).
+- b-mcp-stdio (db5de86..6a0cb1d, two codex rounds): config `mcp.<name>` with `command`, `args`, `envFile`, `port` runs a
+  stdio MCP server behind a bridge on its own host (home: a child; another host: a Paseo terminal named
   `mission mcp <name> <owner>`, kept alive by a lease). The controller starts, restarts and stops the bridges from config.
-- proof, cross-host MCP part DONE 12-16 12:43: a throwaway lead on vibea (mission/far-lead-proof, retired) called stdio
-  servers on smith and on vibea through smith's controller; a server not granted got 403 and was not in its list; a
-  killed bridge came back; removing the entries stopped the bridges. Evidence on the proof leg's notes.
-- Left on the proof leg: the ssh host. Then b-drop-ssh. Also open: b-mcp-home, b-far-term, b-term-retire (retire leaves
-  the dead token file on a host with no ssh; one is on vibea from efddfd3, harmless, 401).
-- On smith, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
-- Smith's config now has hosts.vibea.projects.mission (the clone on vibea), added for start --host vibea.
+- Proof, cross-host MCP part (12-16 12:43): a throwaway lead on the relay host (mission/far-lead-proof, retired) called
+  stdio servers on the home and on the relay host through the home's controller. A server not granted got 403 and was
+  not in its list. A killed bridge came back. Removing the entries stopped the bridges. Evidence: the proof leg's notes.
+
+## In flight
+- No stream open. The proof leg has one part left: the ssh host. It waits on ask-ssh-host (below).
+- Open legs: b-term-retire, b-far-term, b-mcp-home; b-drop-ssh after the proof leg is done.
+- Retire leaves the dead token file on a host with no ssh (b-term-retire). One such file is on the relay host from
+  lead efddfd3; it is harmless (401).
+- On the new home host, clean main fails test/lead-shim.test.ts (8: bun is a link to bun.exe) and worktree MT2 (5 s timeout).
+- The new home's config has `hosts.<relay host>.projects.mission` (the clone there), added for `start --host`.
 
 ## Next steps
-0. DONE 12-16: send/status duplicates fixed by 12bc09a (migrate-to-smith; many-port agents keep the first id).
-0-old. mission send to mission/migrate-to-smith failed 09:00 ("more than one lead", the same id twice): dedupe leads by
-   agent id where send lists them (likely the lead seen at home and through a host link). Tell it b355ee0 if the
-   human has not.
-0b. mission retire of a lead on vibea from smith's home: exit 1, no output, no retired line, the agent stays
-   (migrate-to-smith 09:0x; bin b93d430 and 598d96a). Workaround: paseo archive <id> on vibea. Likely the same
-   cause as 0 (the home finds the far lead twice, or not at all): leg b-far-leads.
-1. b-mcp-route: codex review of 7081c93 (give the diff inline; long codex reads lost their link twice), then the
-   delivery to leads at home. Then b-mcp-stdio, b-far-term (a far lead's mission term/terms: shim READS/WRITES and
-   host MCP tools; do not run mission terms --sweep on smith until mission/terminal ships it sweep-safe).
+1. Act on the human's answer to ask-ssh-host. A: mark the proof leg done for relay hosts, then b-drop-ssh.
+   B: run the same proof on the ssh host (about 20 min), then b-drop-ssh.
 2. b-term-retire: retire removes the token file over a Paseo terminal on a host with no ssh (today the next use's
    401 removes it).
-2. b-mcp-reg, then b-mcp-route, b-mcp-stdio (research part 6).
-3. proof, the rest: the ssh host, a cross-host MCP call and a refused grant (after b-mcp). b-drop-ssh after.
-3. Then b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc). Tokens stay until retire when a
-   broker goes down for a while (a revoke would kill the lead); the host leaves the state file while it is down.
-3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
+3. b-far-term: a far lead (start --host) gets mission term/terms (shim READS/WRITES and host MCP tools). Do not run
+   `mission terms --sweep` on the home until mission/terminal ships it sweep-safe.
+4. b-mcp-home: leads at home get the granted MCP servers too. Not in Done when.
 
 ## Waiting on the human
-- ask-ssh-host (12-16 12:45): the ssh host (vibea2) is linked by ssh only to vibea's old home; smith cannot reach it.
-  Pick A: proof done for relay hosts, ssh-host proof moves to a later mission. B: the human gives smith a way to
-  vibea2, then the same proof runs there.
-- none open. Decisions: the human 12-16 10:2x said ok to ask-retire-skip A: retire skips a lead with no agent record here
-  and prints one stderr line naming it (a change of the bash CLI's output: this is the yes the repo rules ask for).
-  The human 12-16 10:37: a reversible step goes ahead unasked; an irreversible one is prepared and put on the road
+- ask-ssh-host (12-16 12:45): the ssh host is linked by ssh only to the relay host's old home; the new home cannot
+  reach it. Pick A: proof done for relay hosts, the ssh-host proof moves to a later mission. B: the human gives the new
+  home a way to the ssh host, then the same proof runs there.
+
+## Decisions
+- The human 12-16 10:2x: ok to ask-retire-skip A. Retire skips a lead with no agent record here and prints one stderr
+  line naming it (a change of the bash CLI's output: this is the yes the repo rules ask for).
+- The human 12-16 10:37: a reversible step goes ahead unasked; an irreversible one is prepared and put on the road
   as an ask (what changes, the way back, the exact command, the risk).
-- none. The human 12-16 06:25: yes to the proof run (smith's home, a throwaway lead on vibea); done 06:43.
+- The human 12-16 06:25: yes to the proof run (the new home, a throwaway lead on the relay host); done 06:43.
 
 ## Others
 - mission/migrate-to-smith: its move leg waits on our relay proof. It wants the home's place from config, and checks
@@ -104,7 +100,7 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 
 ## How
 - Route smoke: `bun scripts/mcp-route-smoke.ts` (paseo on PATH, ~15 s, scratch homes under ~/.cache/mission).
-- Checks for a ship: `offload --host vibea2 --pull tinker.graph -- bash -c 'bun test <files> && bunx tinker check --write'`,
+- Checks for a ship: `offload --host <build host> --pull tinker.graph -- bash -c 'bun test <files> && bunx tinker check --write'`,
   commit tinker.graph, rebase, push. The ledger's close checks run in the worktree: `bun install --frozen-lockfile` there first.
 - Proof driver: `bun scripts/far-lead-proof.ts <home host label or serverId> --look`, then
   `... --cwd <clone there> --config <its MISSION_CONFIG> --cli <its mission> --step <name> -- <mission words>`
@@ -123,7 +119,7 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - The controller opens Mission's daemon from the mission command's resolved paseoHome (9b2c5d8): server/core/config.ts
   loadConfig reads only paseoHome and ignores "daemon": "own".
 - In a REPL or Bun `$`, a bare `~/...` word is expanded here: pass far paths as a quoted value.
-- The host labelled vibea on smith's Mission's daemon is vibea's live Paseo daemon: a far lead's worktree is under its
+- The relay host's label on the new home's Mission daemon is that host's live Paseo daemon: a far lead's worktree is under its
   worktrees folder; `paseo agent logs <id> --home <that daemon's home>` reads the lead.
 - The far mission command has no `ledger --verify`; a far lead's send to a mission whose lead is on another home is
   refused (no lead there).
