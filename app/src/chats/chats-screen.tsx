@@ -3,6 +3,7 @@ import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 
+import { AgentName } from "@/components/agent-name";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ChatScreen } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
@@ -20,13 +21,6 @@ import { chatGroups, chatsView, scratchChats } from "./threads";
 // right shows the menu under it, the chat kept at the right edge; a swipe left on the menu, a tap on that edge or on a
 // chat's row brings it back (src/chats/swipe.ts).
 
-/** An agent's state as a dot: running, waits on the human, failed, or at rest. */
-const dots: Record<string, string> = {
-  running: "bg-leg-now",
-  error: "bg-destructive",
-  initializing: "bg-leg-next",
-};
-
 /** A project's name over its chats: as the missions menu's head, with no drag. */
 const head =
   "flex h-8 items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] select-none";
@@ -38,7 +32,7 @@ const head =
 const scratchHead =
   "flex h-8 items-center gap-2 border-b border-dashed bg-muted/60 pr-2 pl-4 pt-1 font-mono text-xs font-medium text-muted-foreground shadow-[inset_2px_0_0_var(--color-muted-foreground)] select-none";
 
-/** One chat: its state, its name, what it is for. A tap opens it; the one on screen is marked. */
+/** One chat: its name in its state's tone (AgentName, no dot), what it is for. A tap opens it; the one on screen is marked. */
 function ChatRow({ chat }: { chat: Agent }) {
   const view = useResource(chatsView);
   const purpose = view.purposeOf(chat);
@@ -50,15 +44,7 @@ function ChatRow({ chat }: { chat: Agent }) {
         data-chat={chat.id}
         className="flex h-10 items-center gap-2.5 border-b px-4 text-sm hover:bg-muted data-[status=active]:bg-accent data-[status=active]:font-medium"
       >
-        <span
-          role="img"
-          aria-label={chat.attention ? "Waits on you" : chat.status}
-          className={cn(
-            "size-2 shrink-0 rounded-full",
-            chat.attention ? "bg-leg-ask" : (dots[chat.status] ?? "bg-muted-foreground/40"),
-          )}
-        />
-        <span className="min-w-0 flex-1 truncate">{chat.title || "Untitled"}</span>
+        <AgentName agent={chat} />
         {purpose && purpose !== "scratch" ? (
           <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
             {purpose}
@@ -79,7 +65,9 @@ function ScratchGroup() {
         <NewScratch />
       </div>
       {chats.length === 0 ? (
-        <p className="border-b px-4 py-2 text-xs text-muted-foreground">Throwaway chats, each in a folder of its own.</p>
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground">
+          Throwaway chats, each in a folder of its own.
+        </p>
       ) : (
         <ul>
           {chats.map((chat) => (

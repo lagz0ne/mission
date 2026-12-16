@@ -135,9 +135,9 @@ test.each([
       ...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]"),
     ];
     await expect.poll(() => rows().length, { timeout: 10_000 }).toBe(40);
-    // the leads' dots
+    // the leads at work (their key's tone, mission-row.tsx LeadName)
     await expect
-      .poll(() => element.querySelectorAll("[aria-label='Lead running']").length, {
+      .poll(() => element.querySelectorAll("[data-lead='running']").length, {
         timeout: 10_000,
       })
       .toBe(4);

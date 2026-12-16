@@ -5,7 +5,6 @@ import { GitCommitVertical, type LucideIcon, Repeat } from "lucide-react";
 import { cloneElement, lazy, memo, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
-import { WorkingRing } from "@/components/working-ring";
 import { agents } from "@/paseo/chat";
 
 import type { Leg, Mission } from "./contract";
@@ -91,7 +90,12 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   return (
     <>
       {/* a line's height with no line said, so every row is one height */}
-      <span className={cn("flex min-h-5 min-w-0 items-baseline gap-2", quiet && "text-muted-foreground")}>
+      <span
+        className={cn(
+          "flex min-h-5 min-w-0 items-baseline gap-2",
+          quiet && "text-muted-foreground",
+        )}
+      >
         {/* alone, a line's height, so it sits as its age does; beside its line, on that line's baseline */}
         <span
           className={cn(
@@ -108,31 +112,38 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
   );
 }
 
-/** A lead's state as the colour of its dot; idle is a ring; at work it turns (WorkingRing). */
-const leadTone: Record<string, string> = {
-  initializing: "bg-leg-now",
-  error: "bg-destructive",
+/**
+ * A mission's state and its lead's, by its slug's colour and weight, not a dot (the human, 12-16: "get loose of dot
+ * (for example the leads work) ... it should be implicit using color and typography"): its lead failed, destructive;
+ * waiting on you (an ask), the signal colour in medium; its lead at work, the foreground in medium; done or quiet,
+ * muted; else the foreground. A reader hears it after the slug.
+ */
+const toneOf = (status: string, state: Mission["state"]) => {
+  if (status === "error") return "text-destructive";
+  if (state === "ask") return "font-medium text-signal";
+  if (status === "running") return "font-medium text-foreground";
+  return state === "now" ? "text-foreground" : "text-muted-foreground";
 };
 
-/** The lead's dot; with no lead, the room it takes, so the keys line up. At work, its ring in the working amber, faded. */
-export function LeadDot({ status }: { status: string }) {
-  if (status === "") return <span className="size-1.5 shrink-0" />;
-  if (status === "running") {
-    return (
-      <span aria-label="Lead running" className="-mx-0.5 grid shrink-0 place-items-center">
-        <WorkingRing className="size-2.5 text-working/70" />
-      </span>
-    );
-  }
+/** What a reader hears after the slug: an ask first, then the lead's state; nothing with neither, or a lead at rest. */
+const saidOf = (status: string, state: Mission["state"]) =>
+  state === "ask" ? ", waits on you" : status === "" || status === "idle" ? "" : `, lead ${status}`;
 
+/** The mission's slug in its state's tone (toneOf), and what a reader hears of it. */
+export function LeadName({
+  slug,
+  status,
+  state,
+}: {
+  slug: string;
+  status: string;
+  state: Mission["state"];
+}) {
   return (
-    <span
-      aria-label={`Lead ${status}`}
-      className={cn(
-        "size-1.5 shrink-0 rounded-full",
-        leadTone[status] ?? "ring-1 ring-muted-foreground ring-inset",
-      )}
-    />
+    <span data-lead={status || undefined} data-lead-of={slug} className={toneOf(status, state)}>
+      {slug}
+      <span className="sr-only">{saidOf(status, state)}</span>
+    </span>
   );
 }
 
@@ -142,21 +153,53 @@ export function LeadDot({ status }: { status: string }) {
  * muted, no colour, no motion; nothing for one until done in a worktree. Each says what it is, to a reader and in its
  * tip. quiet: no tip and no pointer, for a line whose link covers it (a tap still takes the line).
  */
-function Mark({ on, name, label, icon: Icon, quiet }: { on: boolean; name: string; label: string; icon: LucideIcon; quiet: boolean }) {
+function Mark({
+  on,
+  name,
+  label,
+  icon: Icon,
+  quiet,
+}: {
+  on: boolean;
+  name: string;
+  label: string;
+  icon: LucideIcon;
+  quiet: boolean;
+}) {
   if (!on) return null;
 
   const icon = <Icon role="img" aria-label={label} data-mark={name} className="size-3" />;
   return quiet ? icon : <Tip label={label}>{icon}</Tip>;
 }
 
-export function Marks({ project, slug, quiet = false }: { project: string; slug: string; quiet?: boolean }) {
+export function Marks({
+  project,
+  slug,
+  quiet = false,
+}: {
+  project: string;
+  slug: string;
+  quiet?: boolean;
+}) {
   const one = useData(board.live.missions.of({ project, slug }));
   if (!one?.long && !one?.main) return null;
 
   return (
-    <span data-marks className={cn("flex shrink-0 items-center gap-1 text-muted-foreground/70", quiet && "pointer-events-none")}>
+    <span
+      data-marks
+      className={cn(
+        "flex shrink-0 items-center gap-1 text-muted-foreground/70",
+        quiet && "pointer-events-none",
+      )}
+    >
       <Mark on={one.long === true} name="long" label="Long run" icon={Repeat} quiet={quiet} />
-      <Mark on={one.main === true} name="main" label="Main checkout" icon={GitCommitVertical} quiet={quiet} />
+      <Mark
+        on={one.main === true}
+        name="main"
+        label="Main checkout"
+        icon={GitCommitVertical}
+        quiet={quiet}
+      />
     </span>
   );
 }
@@ -165,18 +208,18 @@ export function Marks({ project, slug, quiet = false }: { project: string; slug:
 const whole = "truncate after:absolute after:inset-0 hover:underline";
 
 /**
- * The mission's key, a link that opens its screen, after its lead's state as a dot. Its
- * lead is the agent labelled as this mission's lead, the newest first. Paseo down: no dot.
+ * The mission's key, a link that opens its screen, its slug in its state's tone (LeadName). Its lead is the agent
+ * labelled as this mission's lead, the newest first. Paseo down: no lead.
  */
 function Key({
   project,
   slug,
-  quiet,
+  state,
   grouped,
 }: {
   project: string;
   slug: string;
-  quiet: boolean;
+  state: Mission["state"];
   grouped: boolean;
 }) {
   const lead = useData(agents, (list) => {
@@ -186,22 +229,15 @@ function Key({
         agent.labels.project === project &&
         agent.labels.mission === slug,
     );
-    return one ? `${one.id} ${one.status}` : "";
+    return one?.status ?? "";
   });
-  const [id = "", status = ""] = lead.split(" ");
-  const name = (
-    <>
-      {/* under its project's name in the menu's groups, the project is said, not shown */}
-      <span className={cn("text-muted-foreground", grouped && "sr-only")}>{project}/</span>
-      <span className={cn("font-medium", quiet && "font-normal")}>{slug}</span>
-    </>
-  );
 
   return (
-    <span className={cn("flex min-w-0 items-center gap-2", quiet && "text-muted-foreground")}>
-      <LeadDot status={status} />
+    <span className="flex min-w-0 items-center gap-2">
       <Link to="/m/$project/$slug" params={{ project, slug }} className={whole}>
-        {name}
+        {/* under its project's name in the menu's groups, the project is said, not shown */}
+        <span className={cn("text-muted-foreground", grouped && "sr-only")}>{project}/</span>
+        <LeadName slug={slug} status={lead} state={state} />
       </Link>
       <Marks project={project} slug={slug} quiet />
     </span>
@@ -235,7 +271,7 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
   );
   const cells = (
     <>
-      <Key project={project} slug={slug} quiet={quiet} grouped={grouped} />
+      <Key project={project} slug={slug} state={mission.state} grouped={grouped} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
       <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
         <Road mission={mission} />

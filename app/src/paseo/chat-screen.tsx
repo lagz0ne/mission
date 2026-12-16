@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
+import { AgentName } from "@/components/agent-name";
 import { Markdown } from "@/components/markdown";
 import { Tip } from "@/components/tip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -26,7 +27,6 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
-import type { Agent } from "./contract";
 import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { LinkedText, LinkFrom } from "./links";
@@ -53,18 +53,6 @@ function SubagentSheet({ agent }: { agent: string }) {
       <SubagentPanel agent={agent} />
     </Suspense>
   ) : null;
-}
-
-const dots: Record<string, string> = {
-  running: "bg-leg-now",
-  error: "bg-destructive",
-  initializing: "bg-leg-next",
-};
-
-/** An agent's state as a dot: running, needs the human, failed, or at rest. */
-function Dot({ agent }: { agent: Agent }) {
-  const tone = agent.attention ? "bg-leg-ask" : (dots[agent.status] ?? "bg-muted-foreground/40");
-  return <span aria-label={agent.status} className={`size-2 shrink-0 rounded-full ${tone}`} />;
 }
 
 /** The daemon's agents, newest first as the screen opened (agents-order.ts): new ones on top; a row opens its chat. */
@@ -120,8 +108,8 @@ export function AgentsScreen() {
                 params={{ agent: agent.id }}
                 className="flex h-11 items-center gap-3 px-6 hover:bg-muted max-sm:px-4"
               >
-                <Dot agent={agent} />
-                <span className="min-w-0 flex-1 truncate text-sm">{agent.title || "Untitled"}</span>
+                {/* its state in its name's tone, no dot (AgentName) */}
+                <AgentName agent={agent} className="text-sm" />
                 <span className="shrink-0 text-xs text-muted-foreground">{agent.project}</span>
               </Link>
             </li>
