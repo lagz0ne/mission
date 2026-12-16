@@ -158,3 +158,18 @@ test("the pick's letter reads before an en dash too", async () => {
   const read = await parts("Which? A: keep. B: cut. Pick: B – it is cheaper");
   expect(read.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["B", "Pick"]);
 });
+
+test("a pick inside a word names no option: Nitpick, cherry-pick", async () => {
+  // "pick:" counts only at a word's start: the end of "Nitpick:" or "cherry-pick:" is no pick
+  const nit = await parts("Which? A: keep. B: cut. Nitpick: B. the rest is fine");
+  expect(nit.parts.map((one) => [one.label, one.pick])).toEqual([
+    ["A", false],
+    ["B", false],
+  ]);
+
+  const cherry = await parts("Which? A: revert. B: keep. We could cherry-pick: A) the fix");
+  expect(cherry.parts.map((one) => [one.label, one.pick])).toEqual([
+    ["A", false],
+    ["B", false],
+  ]);
+});
