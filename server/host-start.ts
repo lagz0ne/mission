@@ -135,7 +135,7 @@ export function hostsWithLeads(ledgerDir: string): string[] {
   const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
   // a sender is a plain process there, with no lead to read
   store.has((l) => { if (l.kind !== "sender") ids.add(l.serverId); return false; });
-  for (const l of store.parked(() => true)) ids.add(l.serverId);
+  for (const l of store.parked((x) => x.kind !== "sender")) ids.add(l.serverId);
   return [...ids];
 }
 
