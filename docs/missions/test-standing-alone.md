@@ -5,7 +5,9 @@ following README.md only, inside a throwaway container. Fix what that run shows 
 say which dependency is missing and how to fix it, instead of failing on the first connect.
 
 Asked by the human, 2026-12-16: "use docker as a sandbox if the installation can work as desired, help with checking
-doctor, dependencies." Not agreed yet.
+doctor, dependencies." Agreed by the human, 2026-12-16: "Page: yes as written."
+
+State: done 2026-12-16 (shipped on main; see docs/handoff/test-standing-alone.md).
 
 ## What is there today (checked 2026-12-16)
 - Install path: README.md "Set up a new machine" (bun install, bun run build, bin/mission-setup.ts, config file,
