@@ -144,6 +144,11 @@ export function portOn(c: any): PaseoPort {
       else signal.addEventListener("abort", () => end("stopped"), { once: true });
     }),
     killTerminal: (id) => as("Failed to kill terminal", async () => { await c.killTerminal(id); }),
+    // no folder and no workspace: every terminal of the daemon
+    listTerminals: () => as("Failed to list terminals", async () => {
+      const r = await c.listTerminals();
+      return (r.terminals ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), workspaceId: String(x.workspaceId ?? ""), cwd: String(x.cwd ?? ""), createdAt: String(x.createdAt ?? "") }));
+    }),
   };
   return port;
 }

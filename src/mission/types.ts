@@ -138,6 +138,8 @@ export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }
 /** A terminal that runs a command for the human, in the workspace of the agent that asks (mission term). */
+/** A live terminal, as the daemon lists it. */
+export interface PortTerminal { id: string; name: string; workspaceId: string; cwd: string; createdAt: string }
 export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
@@ -161,6 +163,8 @@ export interface PaseoPort {
   /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */
   followTerminal?(id: string, chunk: (text: string) => void, signal: AbortSignal): Promise<string>;
   killTerminal?(id: string): Promise<void>;
+  /** every live terminal of the daemon (mission terms) */
+  listTerminals?(): Promise<PortTerminal[]>;
 }
 /** The way to Paseo: opened on the first call that needs it, once for a command. */
 export interface PaseoLink { open(): Promise<PaseoPort> }

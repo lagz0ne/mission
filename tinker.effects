@@ -44,6 +44,7 @@ cmd.send value writes{}
 cmd.start value writes{}
 cmd.status value writes{}
 cmd.term value writes{}
+cmd.terms value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
 ctx.actor value writes{}
@@ -127,8 +128,10 @@ telemetry.record value writes{}
 telemetry.ship value writes{}
 term.options value writes{}
 terms.end value writes{}
+terms.endOwned value writes{}
 terms.file value writes{}
 terms.own value writes{}
+terms.ownerGone value writes{}
 terms.read value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}

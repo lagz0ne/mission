@@ -4,6 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
+import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
@@ -679,7 +680,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -718,6 +719,8 @@ export const cmdRetire = operation({
       if (parked.some((x) => x.agentId === id)) h.unpark?.(id);
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
+    // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
+    const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
     // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
     // archives the rest and writes it then.
@@ -743,6 +746,7 @@ export const cmdRetire = operation({
       if (w !== "") { h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); archived = true; }
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
+    if (termsEnded.length > 0) h.say(`terminals ended: ${termsEnded.join(" ")}`);
     if (m.wt) h.say(await d.git.retire(m, f, d.cfg.projects[m.p] ?? "", keep, archived, branch, (text) => d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text } } })));
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }
     // the first "State:" in the head of the page, before its first ## (the pages say "... Agreed by the human: <date>.

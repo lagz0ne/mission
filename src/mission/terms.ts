@@ -6,11 +6,15 @@
 // glob of projects or missions reads it as a ledger.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor } from "./ctx.ts";
-import { cfg, host } from "./deps.ts";
-import { Die } from "./fail.ts";
+import { liveLeads } from "./claims.ts";
+import { actor, agentIndex, callerMission } from "./ctx.ts";
+import { cfg, host, paseo } from "./deps.ts";
+import { Die, PaseoFail } from "./fail.ts";
 import { append } from "./ledger-cmds.ts";
 import { text } from "./text.ts";
+import type { PaseoPort, PortTerminal } from "./types.ts";
+
+export const TERMS_USAGE = "mission terms [--sweep]";
 
 /** A terminal's owner, as the last "own" line of it says. */
 export interface TermOwner { id: string; owner: string; name: string; by: string; t: string }
@@ -63,5 +67,77 @@ export const endTerminal = operation({
   depends: { ownersFile, append, actor, text },
   run: (d, { input, clock }: Operation.Ctx<{ id: string }>): void => {
     d.append.run({ input: { file: d.ownersFile.run(), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "end", id: input.id } } });
+  },
+});
+
+/** Ends the live terminals an owner has and their records (retire: the mission's own). Gives the ids it ended. A
+ *  terminal Paseo cannot end keeps its record, for a sweep after. */
+export const endOwned = operation({
+  label: "terms.endOwned",
+  depends: { readOwners, endTerminal },
+  run: async (d, { input }: Operation.Ctx<{ P: PaseoPort; owner: string }>): Promise<string[]> => {
+    const mine = [...d.readOwners.run().values()].filter((x) => x.owner === input.owner);
+    if (mine.length === 0 || !input.P.listTerminals || !input.P.killTerminal) return [];
+    const live = new Set((await input.P.listTerminals().catch(() => [])).map((x) => x.id)), out: string[] = [];
+    for (const x of mine) {
+      if (live.has(x.id)) { try { await input.P.killTerminal(x.id); } catch { continue; } out.push(x.id); }
+      d.endTerminal.run({ input: { id: x.id } });
+    }
+    return out;
+  },
+});
+
+/** Is an owner gone: a mission with no live lead, a project the config no longer has. */
+export const ownerGone = operation({
+  label: "terms.ownerGone",
+  depends: { cfg },
+  run: ({ cfg }, { input }: Operation.Ctx<{ owner: string; live: ReadonlyMap<string, string> }>): boolean =>
+    input.owner.includes("/") ? !input.live.has(input.owner) : !cfg.projects[input.owner],
+});
+
+/** terms [--sweep]: each live terminal, its owner (or unmanaged), its age and name. A lead sees its mission's terminals,
+ *  the human all. --sweep ends the terminals whose owner is gone and the records of terminals that are gone; it names
+ *  the unmanaged ones and never ends one of them. */
+export const cmdTerms = operation({
+  label: "cmd.terms",
+  depends: { host: host.required, paseo: paseo.required, text, readOwners, endTerminal, callerMission, liveLeads, agentIndex, ownerGone },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
+    const h = d.host.get(), t = d.text, sweep = a[0] === "--sweep";
+    if (a.length > (sweep ? 1 : 0)) throw new Die(`terms: ${a.join(" ")} is not an option: ${TERMS_USAGE}`);
+    const P = await d.paseo.get().open();
+    if (!P.listTerminals) throw new Die("this way to Paseo has no terminals: run the mission bin on the daemon");
+    const live = await P.listTerminals().catch((e: unknown) => { throw new PaseoFail(e); }), owners = d.readOwners.run();
+    // a lead: only its mission's (the human 12-16: a lead types into a terminal of the human only after a hand-over)
+    const me = d.callerMission.run(), lead = /^[^/\n]+\/[^/\n]+$/.test(me);
+    const now = clock.currentTimeMillis();
+    const row = (x: PortTerminal): string => {
+      const o = owners.get(x.id);
+      return [x.id, o ? o.owner : "unmanaged", t.askedAgo(x.createdAt || o?.t || "", now) || "-", o?.name || x.name].join("\t");
+    };
+    if (!sweep) {
+      const shown = live.filter((x) => !lead || owners.get(x.id)?.owner === me);
+      if (shown.length === 0) { h.say(lead ? `no terminals of ${me}` : "no terminals"); return 0; }
+      h.say(["ID", "OWNER", "AGE", "NAME"].join("\t"));
+      for (const x of shown) h.say(row(x));
+      return 0;
+    }
+    if (lead) throw new Die("terms --sweep is the human's: it ends the terminals of every mission whose lead is gone");
+    // an agent record that does not read makes no lead live: then the sweep ends nothing (it would end every mission's)
+    if (d.agentIndex.run().some((x) => x.bad)) throw new Die("an agent record does not read (mission doctor names it): the sweep ends nothing until it does");
+    const leads = d.liveLeads.run(), ids = new Set(live.map((x) => x.id));
+    let ended = 0, gone = 0;
+    for (const o of owners.values()) {
+      if (!ids.has(o.id)) { d.endTerminal.run({ input: { id: o.id } }); gone++; continue; }
+      if (!d.ownerGone.run({ input: { owner: o.owner, live: leads } })) continue;
+      if (!P.killTerminal) throw new Die("this way to Paseo has no terminals: run the mission bin on the daemon");
+      await P.killTerminal(o.id).catch((e: unknown) => { throw new PaseoFail(e); });
+      d.endTerminal.run({ input: { id: o.id } });
+      h.say(`ended ${o.id} (${o.name || "no name"}): its owner ${o.owner} is gone`);
+      ended++;
+    }
+    const loose = live.filter((x) => !owners.has(x.id));
+    for (const x of loose) h.say(`unmanaged: ${x.id} (${x.name}), kept: give it an owner or end it`);
+    h.say(`sweep: ${ended} ended, ${gone} records of gone terminals closed, ${loose.length} unmanaged`);
+    return 0;
   },
 });

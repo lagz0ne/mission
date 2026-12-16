@@ -11,13 +11,21 @@ import { disk } from "../../cmds/host.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
-import { endTerminal, ownTerminal, readOwners } from "../../src/mission/terms.ts";
-import type { Host, PaseoPort } from "../../src/mission/types.ts";
+import { endOwned, endTerminal, ownTerminal, readOwners } from "../../src/mission/terms.ts";
+import type { Host, PaseoPort, PortTerminal } from "../../src/mission/types.ts";
 import { fakePort } from "../fake-paseo.ts";
 import { NOW, ROOT, STATE, worldConfig } from "../world.ts";
 
 const LEAD = "bbbbbbbb-2222-4222-8222-222222222222";
-const cfg = { ...worldConfig(), cacheDir: `${ROOT}/cache`, ledgerDir: `${ROOT}/terms-ledgers` };
+const HOME = `${ROOT}/terms-home`;
+const cfg = { ...worldConfig(), cacheDir: `${HOME}/cache`, ledgerDir: `${HOME}/ledgers`, paseoHome: `${HOME}/.paseo`, otherHome: "", pastHome: "", projects: { alpha: `${HOME}/alpha` } };
+/** An agent record as Paseo keeps it; a lead of a mission when labels say so. */
+const agent = (id: string, labels: Record<string, string>, raw?: string): void => {
+  const f = join(cfg.paseoHome, "agents", "terms", id + ".json");
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, raw ?? JSON.stringify({ id, labels }));
+};
+const fresh = (): void => { rmSync(HOME, { recursive: true, force: true }); };
 const FILE = `${cfg.ledgerDir}/terminals.jsonl`;
 
 async function scope(p: PaseoPort = fakePort(STATE, NOW), agentId = "") {
@@ -30,7 +38,7 @@ async function scope(p: PaseoPort = fakePort(STATE, NOW), agentId = "") {
 }
 
 test("the owners: the last own of a terminal holds, an end takes it away, a broken line is passed over", async () => {
-  rmSync(cfg.ledgerDir, { recursive: true, force: true });
+  fresh();
   const { live } = await scope();
   expect([...(await live.run(readOwners, {})).keys()]).toEqual([]);
   await live.run(ownTerminal, { input: { id: "t1", owner: "alpha/one", name: "apt" } });
@@ -60,10 +68,8 @@ test("an owner is a mission or a project, and a terminal has an id", async () =>
 });
 
 test("mission term gives its terminal to the caller's mission while it runs, and ends the record after", async () => {
-  rmSync(cfg.ledgerDir, { recursive: true, force: true });
-  const rec = join(ROOT, "home", ".paseo", "agents", "terms", LEAD + ".json");
-  mkdirSync(dirname(rec), { recursive: true });
-  writeFileSync(rec, JSON.stringify({ id: LEAD, labels: { project: "alpha", mission: "term-x", role: "lead" } }));
+  fresh();
+  agent(LEAD, { project: "alpha", mission: "term-x", role: "lead" });
   const seen: string[] = [];
   const base = fakePort(STATE, NOW);
   const p: PaseoPort = {
@@ -87,5 +93,88 @@ test("mission term gives its terminal to the caller's mission while it runs, and
   expect([...(await live.run(readOwners, {})).keys()]).toEqual([]);
   expect(readFileSync(FILE, "utf8").trim().split("\n").map((l) => JSON.parse(l).kind)).toEqual(["own", "end"]);
   await live.close();
-  rmSync(rec, { force: true });
+});
+
+/** A made-up daemon with these terminals live; what it was asked to end. */
+function daemon(ids: string[], lists = true) {
+  const killed: string[] = [];
+  const live = (): PortTerminal[] => ids.filter((i) => !killed.includes(i)).map((id) => ({ id, name: `shell ${id}`, workspaceId: "w1", cwd: ROOT, createdAt: "2026-12-01T01:00:00Z" }));
+  const p: PaseoPort = { ...fakePort(STATE, NOW), ...(lists ? { listTerminals: async () => live(), killTerminal: async (id: string) => { killed.push(id); } } : {}) };
+  return { p, killed };
+}
+async function terms(argv: string[], p: PaseoPort, agentId = "") {
+  const { live, app, said } = await scope(p);
+  const code = await live.run(app.main, { input: { argv: ["terms", ...argv], agentId, taskActor: "", cwd: ROOT } });
+  await live.close();
+  return { code, ...said };
+}
+async function own(rows: [string, string][]) {
+  const { live } = await scope();
+  for (const [id, owner] of rows) await live.run(ownTerminal, { input: { id, owner, name: `for ${owner}` } });
+  await live.close();
+}
+
+test("terms lists each live terminal with its owner, unmanaged when it has none; a lead sees its mission's only", async () => {
+  fresh();
+  agent(LEAD, { project: "alpha", mission: "term-x", role: "lead" });
+  await own([["t1", "alpha/term-x"], ["t2", "alpha"]]);
+  const d = daemon(["t1", "t2", "t3"]);
+  const all = await terms([], d.p);
+  expect(all).toEqual({ code: 0, err: "", out: "ID\tOWNER\tAGE\tNAME\nt1\talpha/term-x\t3h\tfor alpha/term-x\nt2\talpha\t3h\tfor alpha\nt3\tunmanaged\t3h\tshell t3\n" });
+  const mine = await terms([], d.p, LEAD);
+  expect(mine.out).toBe("ID\tOWNER\tAGE\tNAME\nt1\talpha/term-x\t3h\tfor alpha/term-x\n");
+  expect((await terms([], daemon([]).p)).out).toBe("no terminals\n");
+  expect((await terms([], daemon(["t2"]).p, LEAD)).out).toBe("no terminals of alpha/term-x\n");
+  expect(d.killed).toEqual([]);
+});
+
+test("terms --sweep ends the terminals of a gone owner, closes records of gone terminals, keeps the unmanaged", async () => {
+  fresh();
+  agent(LEAD, { project: "alpha", mission: "live", role: "lead" });
+  await own([["t1", "alpha/gone"], ["t2", "alpha/live"], ["t3", "alpha/live"], ["t4", "alpha"], ["t5", "omega"]]);
+  const d = daemon(["t1", "t2", "t4", "t5", "t6"]);
+  const r = await terms(["--sweep"], d.p);
+  expect(r.code).toBe(0);
+  expect(r.out).toBe([
+    "ended t1 (for alpha/gone): its owner alpha/gone is gone",
+    "ended t5 (for omega): its owner omega is gone",
+    "unmanaged: t6 (shell t6), kept: give it an owner or end it",
+    "sweep: 2 ended, 1 records of gone terminals closed, 1 unmanaged",
+    "",
+  ].join("\n"));
+  expect(d.killed).toEqual(["t1", "t5"]);
+  const { live } = await scope();
+  expect([...(await live.run(readOwners, {})).keys()]).toEqual(["t2", "t4"]);
+  await live.close();
+});
+
+test("terms refuses: a wrong option, a lead's sweep, a sweep while an agent record does not read, no terminals", async () => {
+  fresh();
+  agent(LEAD, { project: "alpha", mission: "live", role: "lead" });
+  const d = daemon(["t1"]);
+  expect(await terms(["--all"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --all is not an option: mission terms [--sweep]\n" });
+  expect(await terms(["--sweep", "x"], d.p)).toEqual({ code: 1, out: "", err: "mission: terms: --sweep x is not an option: mission terms [--sweep]\n" });
+  expect((await terms(["--sweep"], d.p, LEAD)).err).toBe("mission: terms --sweep is the human's: it ends the terminals of every mission whose lead is gone\n");
+  expect((await terms([], daemon([], false).p)).err).toBe("mission: this way to Paseo has no terminals: run the mission bin on the daemon\n");
+  const failing: PaseoPort = { ...d.p, listTerminals: async () => { throw new Error("daemon down"); } };
+  expect(await terms([], failing)).toEqual({ code: 1, out: "", err: "Error: daemon down\n" });
+  await own([["t1", "alpha/gone"]]);
+  agent("cccccccc-3333-4333-8333-333333333333", {}, "{not json");
+  expect((await terms(["--sweep"], d.p)).err).toBe("mission: an agent record does not read (mission doctor names it): the sweep ends nothing until it does\n");
+  expect(d.killed).toEqual([]);
+});
+
+test("retire's part: endOwned ends the live terminals of one owner and closes their records; one Paseo cannot end stays", async () => {
+  fresh();
+  await own([["t1", "alpha/x"], ["t2", "alpha/x"], ["t3", "alpha/y"], ["t4", "alpha/x"]]);
+  const d = daemon(["t1", "t3", "t4"]);
+  const p: PaseoPort = { ...d.p, killTerminal: async (id: string) => { if (id === "t4") throw new Error("busy"); d.killed.push(id); } };
+  const { live } = await scope();
+  expect(await live.run(endOwned, { input: { P: p, owner: "alpha/x" } })).toEqual(["t1"]);
+  expect(d.killed).toEqual(["t1"]);
+  expect([...(await live.run(readOwners, {})).keys()]).toEqual(["t3", "t4"]);
+  // an owner with nothing, or a way to Paseo with no terminals: nothing to do
+  expect(await live.run(endOwned, { input: { P: p, owner: "alpha/z" } })).toEqual([]);
+  expect(await live.run(endOwned, { input: { P: daemon([], false).p, owner: "alpha/y" } })).toEqual([]);
+  await live.close();
 });
