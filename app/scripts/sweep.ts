@@ -92,6 +92,8 @@ const cells = new Set([
   "inspectAsks",
   "workspaces",
   "faults",
+  // the terminals' owners (src/terms/contract.ts), served from terminals.jsonl: mission/terminal, live 12-16 0806
+  "termOwners",
 ]);
 
 /** The calls that only read. */
