@@ -165,10 +165,11 @@ paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugi
 paseo.profiles.add exits{added,failed,refused} faults{} reads{} writes{} calls{paseo.profiles.home} uses{module:node:fs/promises,module:node:os,paseo.server.link} tree{if ?? if paseo.profiles.home ?: ?: catch(?:)} own{7} depth{2} reach{4} weight{16}
 paseo.profiles.add.tab exits{added,failed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/profiles.add,paseo.profiles.load} uses{} tree{paseo.bridge.api/profiles.add if paseo.profiles.load} own{1} depth{1} reach{3} weight{2}
 paseo.profiles.home exits{value} faults{} reads{} writes{} calls{paseo.own.words} uses{module:node:os} tree{paseo.own.words || if fn(||) fn fn(||) ??} own{4} depth{1} reach{3} weight{9}
+paseo.profiles.hosts exits{value} faults{} reads{} writes{} calls{paseo.profiles.usage} uses{paseo.server.link} tree{.catch if .flatMap(&& ?:(||)) .map(Promise(setTimeout) paseo.profiles.usage .finally ?:(.map))} own{7} depth{3} reach{1} weight{19}
 paseo.profiles.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.profiles.get} writes{paseo.profiles.set} calls{paseo.bridge.api/profiles.read} uses{} tree{paseo.bridge.api/profiles.read if} own{1} depth{1} reach{1} weight{1}
 paseo.profiles.one exits{value} faults{} reads{} writes{} calls{paseo.profiles.signed} uses{} tree{?? paseo.profiles.signed ?? ??} own{0} depth{2} reach{2} weight{10}
 paseo.profiles.place exits{place,refused} faults{} reads{} writes{} calls{} uses{} tree{?? && if ??} own{2} depth{1} reach{0} weight{2}
-paseo.profiles.read exits{failed,read} faults{} reads{} writes{} calls{paseo.profiles.one,paseo.profiles.usage} uses{paseo.server.link} tree{paseo.profiles.usage ?? ?: ?: .map(paseo.profiles.one ??) catch(?:)} own{5} depth{3} reach{4} weight{31}
+paseo.profiles.read exits{failed,read} faults{} reads{} writes{} calls{paseo.profiles.hosts,paseo.profiles.one,paseo.profiles.usage} uses{paseo.server.link} tree{paseo.profiles.usage paseo.profiles.hosts ?? ?: ?: .map(paseo.profiles.one ??) catch(?:)} own{5} depth{3} reach{5} weight{38}
 paseo.profiles.signed exits{value} faults{} reads{} writes{} calls{paseo.own.json} uses{paseo.profiles.cli} tree{if(paseo.own.json if ?: ??) if ?:} own{7} depth{2} reach{1} weight{10}
 paseo.profiles.signin exits{failed,opened,refused} faults{} reads{} writes{} calls{paseo.profiles.signin.line} uses{paseo.server.link} tree{?? paseo.profiles.signin.line if || ?:(||) catch(?:)} own{7} depth{2} reach{2} weight{12}
 paseo.profiles.signin.line exits{line,refused} faults{} reads{} writes{} calls{paseo.profiles.place} uses{paseo.profiles.cli} tree{paseo.profiles.place if ?? if ?:} own{3} depth{1} reach{1} weight{5}
@@ -536,5 +537,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{155}
-outside scripts files{14} lines{2850}
-outside tests files{148} lines{27118}
+outside scripts files{14} lines{2851}
+outside tests files{148} lines{27184}
