@@ -74,6 +74,16 @@ const leads = Object.fromEntries(
 const frames = () =>
   new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
+/**
+ * The menu at rest: no line coming, going or moving (auto-animate's fades and glides, menu-groups.tsx), only the
+ * leads' turning rings (infinite). A line on its way out stays in the list as a copy, out of flow, with the height it
+ * read on its way in (under its group's entering scale(0.98)): read then, a row is a copy a pixel or more short.
+ */
+const still = (menu: Element | null) =>
+  (menu?.getAnimations({ subtree: true }) ?? []).filter(
+    (one) => one.playState !== "finished" && one.effect?.getComputedTiming().endTime !== Infinity,
+  ).length;
+
 /** A row's height but the line under it, as laid out (a phone's menu is drawn scaled as it slides). */
 const heightOf = (one: Element) =>
   one instanceof HTMLElement
@@ -88,6 +98,9 @@ test.each([
   "on a %s the missions menu draws in place: no layout shift as its rows draw; every row the height a row not drawn yet holds, before and after it scrolls into view",
   async (view, width, height) => {
     await browser.viewport(width, height);
+    // a line's held menu (row-menu.tsx) is lazy: loaded late (on a loaded box its chunk can come after the leads' dots,
+    // full checks 12-16), each line draws anew and the old one fades out as a copy, which "held" then read (61 to 63)
+    await import("@/board/row-menu");
     // what moved, from before the menu's first frame
     const seen: number[] = [];
     const keep = (entries: PerformanceEntryList) => {
@@ -114,7 +127,7 @@ test.each([
       ...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]"),
     ];
     await expect.poll(() => rows().length, { timeout: 10_000 }).toBe(40);
-    // the leads' dots, and each line's held menu (loaded on its own)
+    // the leads' dots
     await expect
       .poll(() => element.querySelectorAll("[aria-label='Lead running']").length, {
         timeout: 10_000,
@@ -122,6 +135,8 @@ test.each([
       .toBe(4);
     await frames();
     await frames();
+    const menu = element.querySelector("[aria-label='Missions menu']");
+    await expect.poll(() => [still(menu), rows().length], { timeout: 5_000 }).toEqual([0, 40]);
 
     // the last row is far below the view, not drawn: the height a row holds until it draws
     const last = () => rows().at(-1) ?? element;
@@ -139,6 +154,7 @@ test.each([
     await frames();
     // (a phone's menu slides open as its line comes into view: read once it is still)
     await expect.poll(off, { timeout: 5_000 }).toEqual([]);
+    await expect.poll(() => [still(menu), rows().length], { timeout: 5_000 }).toEqual([0, 40]);
     const drawn = heightOf(last());
     const after = off();
     // the shift through the first frames and the scroll (one by the scroll itself is no shift)
