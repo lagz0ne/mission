@@ -194,23 +194,53 @@ test("a code block has a copy button: it copies the code, says Copied, and copie
   const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
   if (!button) throw new Error("no copy button on the code block");
 
+  // what it says goes to a screen reader beside the button, not inside its name
+  const status = () => button.nextElementSibling;
+  expect(status()?.getAttribute("role")).toBe("status");
   // the code stays the code: the button is beside it, not in it
   expect(page.host.querySelector("pre")?.textContent).toBe("bun run check\n");
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await act(async () => button.click());
-  await expect.poll(() => button.querySelector("[role='status']")?.textContent).toBe("Copied");
+  await expect.poll(() => status()?.textContent).toBe("Copied");
+  expect(button.textContent).toBe("Copied");
   expect(button.hasAttribute("data-copied")).toBe(true);
   expect(write).toHaveBeenCalledWith("bun run check");
 
-  // a page the clipboard API refuses (plain http, no permission): the copy command
+  // a page the clipboard API refuses (plain http, no permission): the copy command, then focus back on the button
   write.mockRejectedValue(new Error("not allowed"));
   const copy = vi.spyOn(document, "execCommand").mockReturnValue(true);
   await act(async () => button.click());
   await expect.poll(() => copy.mock.calls.length).toBe(1);
   expect(copy).toHaveBeenCalledWith("copy");
-  expect(button.querySelector("[role='status']")?.textContent).toBe("Copied");
+  expect(status()?.textContent).toBe("Copied");
+  expect(document.activeElement).toBe(button);
+
+  // neither works: it says so, and does not claim Copied
+  copy.mockReturnValue(false);
+  await act(async () => button.click());
+  await expect.poll(() => status()?.textContent).toBe("Not copied");
+  expect(button.hasAttribute("data-copied")).toBe(false);
+  expect(button.hasAttribute("data-failed")).toBe(true);
 
   write.mockRestore();
   copy.mockRestore();
+  await page.close();
+});
+
+test("a second press of copy starts its moment again: Copied is not cut short", async () => {
+  const page = await drawn("```sh\nls\n```");
+  const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
+  if (!button) throw new Error("no copy button on the code block");
+
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await act(async () => button.click());
+  await new Promise((done) => setTimeout(done, 1000));
+  await act(async () => button.click());
+  // past the first press's 1.5 s: the second's moment still runs
+  await new Promise((done) => setTimeout(done, 700));
+  expect(button.nextElementSibling?.textContent).toBe("Copied");
+  await expect.poll(() => button.nextElementSibling?.textContent, { timeout: 3000 }).toBe("");
+
+  write.mockRestore();
   await page.close();
 });
