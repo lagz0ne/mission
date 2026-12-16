@@ -1043,6 +1043,45 @@ export const hostAgentsOf = operation({
   },
 });
 
+/**
+ * A path a tab asks for in a workspace, from its folder `dir` (Fable's review, 12-16): "" for the folder itself, the
+ * path from the folder after each "." and ".." is walked, or null when it leaves the folder (an absolute path elsewhere,
+ * or one that climbs out). The daemon reads, maybe on another host: a symlink inside is the daemon's to follow.
+ */
+export const insideOf = operation({
+  label: "paseo.server.file.inside",
+  run: (_, { input: { dir, path } }: { input: { dir: string; path: string } }) => {
+    // each part walked: "" and "." stay, ".." goes up one, and one above the top is no path
+    const [root, full] = [dir, path.startsWith("/") ? path : `${dir}/${path}`].map((text) => {
+      const kept: string[] = [];
+      for (const part of text.split("/")) {
+        if (part === ".." && kept.length === 0) return null;
+        if (part === "..") kept.pop();
+        else if (part !== "" && part !== ".") kept.push(part);
+      }
+      return kept;
+    });
+    if (!root || !full || root.some((part, at) => full[at] !== part)) return null;
+
+    return full.slice(root.length).join("/");
+  },
+});
+
+/** What a tab is told for a path that leaves its workspace. */
+const outsideError = "outside the workspace";
+
+/** Why a folder the daemon's listDirectory is asked for (its workspace's folder, then the path) is refused; "" when it is not. */
+export const folderRefusal = operation({
+  label: "paseo.server.folder.refusal",
+  depends: { insideOf },
+  run: ({ insideOf }, { input: [dir, path] }: { input: readonly unknown[] }) =>
+    typeof dir === "string" &&
+    typeof path === "string" &&
+    insideOf.run({ input: { dir, path } }) !== null
+      ? ""
+      : outsideError,
+});
+
 /** The most of a file a tab is shown: a longer one says how long it is. */
 const mostShown = 256 * 1024;
 
@@ -1050,10 +1089,13 @@ const mostShown = 256 * 1024;
 export const fileReadOf = operation({
   label: "paseo.server.file.read",
   input: paseoApi["file.read"].input,
-  depends: { link },
-  run: async ({ link }, { input }): Promise<FileRead> => {
+  depends: { link, insideOf },
+  run: async ({ link, insideOf }, { input }): Promise<FileRead> => {
+    const path = insideOf.run({ input });
+    if (path === null) return { kind: "failed", error: outsideError };
+
     const read = await link
-      .file(input.dir, input.path, mostShown, input.server)
+      .file(input.dir, path, mostShown, input.server)
       .catch((failed: unknown) => ({
         error: failed instanceof Error ? failed.message : String(failed),
       }));
@@ -1163,22 +1205,25 @@ const configCalls = new Set(["getDaemonConfig", "patchDaemonConfig"]);
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown },
+  depends: { link, hostRefusal, patchRefusal, configShown, folderRefusal },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown },
+    { link, hostRefusal, patchRefusal, configShown, folderRefusal },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
       return { kind: "failed", error: `Mission does not pass ${method} to Paseo` } as const;
     }
 
-    // a host only by a connection that proves who answers (host-rule.ts); a provider's env only from the server
+    // a host only by a connection that proves who answers (host-rule.ts); a provider's env only from the server; a
+    // folder only inside its workspace
     const refused =
       method === "addHost"
         ? hostRefusal.run({ input: args })
         : method === "patchDaemonConfig"
           ? patchRefusal.run({ input: args })
-          : "";
+          : method === "listDirectory"
+            ? folderRefusal.run({ input: args })
+            : "";
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
     return link.call(method, args, server).then(

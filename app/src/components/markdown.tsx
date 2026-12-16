@@ -84,13 +84,19 @@ const Block = memo(function Block({ text }: { text: string }) {
       // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
       // A paseo: or file: link, or a file and its line ("a.ts:12"), stays for the link to place (src/paseo/links.tsx);
       // react-markdown would drop it.
-      urlTransform={(url) =>
-        url.startsWith("file://") && url.includes("/paseo-attachments/")
-          ? `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`
-          : /^(paseo|file):/i.test(url) || /^[^/:?#]+\.[^/:?#]*:\d/.test(url)
+      // A picture's path that does not decode (a bad %-escape) is no picture: its words stay, the chat still draws.
+      urlTransform={(url) => {
+        if (!(url.startsWith("file://") && url.includes("/paseo-attachments/"))) {
+          return /^(paseo|file):/i.test(url) || /^[^/:?#]+\.[^/:?#]*:\d/.test(url)
             ? url
-            : defaultUrlTransform(url)
-      }
+            : defaultUrlTransform(url);
+        }
+        try {
+          return `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`;
+        } catch {
+          return "";
+        }
+      }}
       components={components}
     >
       {text}

@@ -286,8 +286,13 @@ export const paseoLinks = resource({
       const one = agents.get().find((agent) => agent.id === from);
       if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
 
-      const bare = text.decode(raw).replace(lineMark, "");
-      const under = bare.startsWith(`${one.cwd}/`) ? bare.slice(one.cwd.length + 1) : bare;
+      // a query string after its name ("a.ts?x") is no part of the file; a folder with a trailing slash is the same folder
+      const bare = text
+        .decode(raw)
+        .replace(/\?[^#]*/, "")
+        .replace(lineMark, "");
+      const cwd = one.cwd.replace(/\/+$/, "");
+      const under = bare.startsWith(`${cwd}/`) ? bare.slice(cwd.length + 1) : bare;
       const path = text.inside(under);
       if (!path) return { kind: "none", note: "outside this agent's workspace" };
 
