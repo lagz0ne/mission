@@ -126,6 +126,10 @@ telemetry.batch value writes{}
 telemetry.record value writes{}
 telemetry.ship value writes{}
 term.options value writes{}
+terms.end value writes{}
+terms.file value writes{}
+terms.own value writes{}
+terms.read value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
