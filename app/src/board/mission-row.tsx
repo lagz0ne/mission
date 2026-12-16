@@ -114,13 +114,13 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
 
 /**
  * A mission's state and its lead's, by its slug's colour and weight, not a dot (the human, 12-16: "get loose of dot
- * (for example the leads work) ... it should be implicit using color and typography"): its lead failed, destructive;
- * waiting on you (an ask), the signal colour in medium; its lead at work, the foreground in medium; done or quiet,
+ * (for example the leads work) ... it should be implicit using color and typography"): its lead failed, the red as text
+ * (--signal-text, AA on every row ground); waiting on you (an ask), that red in medium; its lead at work, the foreground in medium; done or quiet,
  * muted; else the foreground. A reader hears it after the slug.
  */
 const toneOf = (status: string, state: Mission["state"]) => {
-  if (status === "error") return "text-destructive";
-  if (state === "ask") return "font-medium text-signal";
+  if (status === "error") return "text-signal-text";
+  if (state === "ask") return "font-medium text-signal-text";
   if (status === "running") return "font-medium text-foreground";
   return state === "now" ? "text-foreground" : "text-muted-foreground";
 };

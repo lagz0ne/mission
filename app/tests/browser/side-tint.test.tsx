@@ -9,8 +9,8 @@ import "@/style.css";
 
 // A lead's or an agent's state in the menus, by its name's colour and weight, not a dot (the human, 12-16: "get loose
 // of dot (for example the leads work), most of the time it is the wrong thing to do, and it should be implicit using
-// color and typography"): at work, the foreground in medium; waiting on you, the signal colour; failed, destructive;
-// at rest, muted. A screen reader still hears the state. Light and dark.
+// color and typography"): at work, the foreground in medium; waiting on you, the red as text (--signal-text, AA on
+// every row ground); failed, that red; at rest, muted. A screen reader still hears the state. Light and dark.
 
 /** The colour and weight a class gives, as the browser computes them. */
 const styleOf = (className: string) => {
@@ -34,6 +34,44 @@ const render = async (children: React.ReactNode) => {
     host.remove();
   };
   return { host, close };
+};
+
+/** A colour's relative luminance (WCAG 2), read through a canvas so any CSS colour form works. */
+const luminance = (colour: string) => {
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!paint) throw new Error("no canvas");
+
+  paint.fillStyle = colour;
+  paint.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = paint.getImageData(0, 0, 1, 1).data;
+  const linear = (c: number) =>
+    c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+};
+
+/** The contrast of a text colour on a ground (WCAG 2): 1 to 21. */
+const contrast = (text: string, ground: string) => {
+  const [hi, lo] = [luminance(text), luminance(ground)].toSorted((a, b) => b - a);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+};
+
+/** The grounds a menu's row lies on: the page, the wide menu (card), a hovered or open row (muted), a picked chat (accent). */
+const grounds = ["bg-background", "bg-card", "bg-muted", "bg-accent"];
+
+/** The lowest contrast of a line's colour on every row ground, in the current look. */
+const worst = (host: Element, selector: string) => {
+  const text = getComputedStyle(host.querySelector(selector) ?? document.body).color;
+  return Math.min(
+    ...grounds.map((ground) => {
+      const probe = document.createElement("div");
+      probe.className = ground;
+      document.body.append(probe);
+
+      const colour = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return contrast(text, colour);
+    }),
+  );
 };
 
 /** What a named line looks like: its colour and weight, and what a reader hears. */
@@ -62,7 +100,7 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
       said: "build, lead running",
     });
     expect(seen(host, "[data-lead-of='review']")).toEqual({
-      ...styleOf("text-signal font-medium"),
+      ...styleOf("text-signal-text font-medium"),
       said: "review, waits on you",
     });
 
@@ -71,7 +109,7 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
       said: "docs",
     });
     expect(seen(host, "[data-lead='error']")).toEqual({
-      ...styleOf("text-destructive font-normal"),
+      ...styleOf("text-signal-text font-normal"),
       said: "broken, lead error",
     });
 
@@ -79,6 +117,15 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
       ...styleOf("text-foreground font-normal"),
       said: "plain",
     });
+  }
+  document.documentElement.classList.remove("dark");
+
+  // the reds read as text: WCAG AA (4.5:1) on every row ground, light and dark
+  for (const dark of [false, true]) {
+    document.documentElement.classList.toggle("dark", dark);
+
+    expect(worst(host, "[data-lead-of='review']")).toBeGreaterThanOrEqual(4.5);
+    expect(worst(host, "[data-lead='error']")).toBeGreaterThanOrEqual(4.5);
   }
   document.documentElement.classList.remove("dark");
 
@@ -102,7 +149,7 @@ test("an agent's name in the chats and agents lists says its state by colour and
     said: "works, working",
   });
   expect(seen(host, "[data-agent-state='attention']")).toEqual({
-    ...styleOf("text-signal font-medium"),
+    ...styleOf("text-signal-text font-medium"),
     said: "asks, waits on you",
   });
   expect(seen(host, "[data-agent-state='idle']")).toEqual({
@@ -110,9 +157,17 @@ test("an agent's name in the chats and agents lists says its state by colour and
     said: "rests",
   });
   expect(seen(host, "[data-agent-state='error']")).toEqual({
-    ...styleOf("text-destructive font-normal"),
+    ...styleOf("text-signal-text font-normal"),
     said: "Untitled, failed",
   });
   expect(host.querySelector(".rounded-full")).toBeNull();
+
+  for (const dark of [false, true]) {
+    document.documentElement.classList.toggle("dark", dark);
+
+    expect(worst(host, "[data-agent-state='attention']")).toBeGreaterThanOrEqual(4.5);
+    expect(worst(host, "[data-agent-state='error']")).toBeGreaterThanOrEqual(4.5);
+  }
+  document.documentElement.classList.remove("dark");
   await close();
 });

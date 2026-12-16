@@ -3,14 +3,14 @@ import { cn } from "cn";
 /**
  * An agent's state, said by its name's colour and weight, not a dot (the human, 12-16: "get loose of dot ... it should
  * be implicit using color and typography"), as Linear's and Vercel's lists: at work, the foreground in medium; waiting
- * on you, the signal colour in medium; failed, destructive; starting, the foreground; at rest, muted. A reader hears
+ * on you, the red as text in medium (--signal-text: AA on every row ground, where --signal is not); failed, that red; starting, the foreground; at rest, muted. A reader hears
  * the state after the name; at rest, the plain case, nothing.
  */
 const states: Record<string, { tone: string; said: string } | undefined> = {
-  attention: { tone: "font-medium text-signal", said: "waits on you" },
+  attention: { tone: "font-medium text-signal-text", said: "waits on you" },
   running: { tone: "font-medium text-foreground", said: "working" },
   initializing: { tone: "text-foreground", said: "starting" },
-  error: { tone: "text-destructive", said: "failed" },
+  error: { tone: "text-signal-text", said: "failed" },
 };
 
 /** The state an agent is in, for its tone: waiting on you comes first. */
