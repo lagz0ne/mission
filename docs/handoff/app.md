@@ -421,17 +421,25 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
 - Home moved (12-16, mission/migrate-to-smith): this mission's lead, ledgers and the live app are on smith now; the old
-  address 301s to the new one (`~/.config/mission/public-origin` on smith holds the new one). Smith's app runs the plain
-  bundle from a release worktree (`current/dist/server`, build b5623c9 at 08:50), not AOT. Deploys to smith go as
+  address 301s to the new one (`~/.config/mission/public-origin` on smith holds the new one). Smith's app runs from a
+  release worktree (`current/dist/server`). Deploys to smith go as
   `mission send mission/migrate-to-smith "deploy <sha> ..."` until a deploy over --host exists; the old box's deploy.sh
   is not used any more.
-- aot-smith (ask): AOT on smith too, or wait for a stable Bun (aot-stable waits on it). The AOT notes of 12-16 (bench,
-  aot-build on the old box, 8fba572 telemetry off without its env) are on the aot-stable leg.
-- where-host (12-16, e6b7a81; the human: "show where the service is, use the name from paseo", then "A"): the brief's
-  facts show Host after Type: this Paseo's name (listHosts self) for a lead here, else the label (or address) of the host
-  whose agents list it. readLeadHost (src/paseo/hosts.ts) runs from the /m route's loader. Live after the deploy.
-  Known: a lead on another host is not this page's lead (MissionChat reads only the local agents): its brief shows
-  Host but the foot offers Start a lead.
+- aot-stable: AOT live on smith 11:27 (39fb7d5, build 1122; the human 10:37: a reversible step goes ahead). Build:
+  `bash scripts/build-aot.sh` in a release's app/ after build:client and build:server (a canary Bun is fetched into the
+  user's data folder, bun-canary/bun). Way back: current to the release before, or `mv dist/server.bundle dist/server`,
+  then restart. Bench on smith (benchctl, median 5, rough): start 1333 vs 2280 ms, rss 104 vs 151 MB. Live 11:28: 132 MB
+  (the bundle: 366 MB). Watch memory and errors till 12-17 ~11:30, then done.
+- where-host (12-16, e6b7a81, live): the brief's facts show Host after Type: this Paseo's name (listHosts self) for a lead
+  here, else the label (or address) of the host whose agents list it. readLeadHost (src/paseo/hosts.ts) runs from the /m
+  route's loader. Known: a lead on another host is not this page's lead (MissionChat reads only the local agents): its
+  brief shows Host but the foot offers Start a lead.
+- Ops files with host names (the old box's deploy.sh, ship.sh, aot-*.sh, bench/serve-paseo.ts, records) are in
+  ~/dev/mission-ops on smith (git, no remote; the human 12-16: raw folders under control). Not in this public repo.
+- Time code with benchctl: `benchctl exec --cwd app --rw /tmp --net -- bun scripts/bench-server.ts --runs 5 a=<server> b=<server>`.
+- mission close skips a check with "the lead ca61c83 is not on host vibea" (12-16 11:28): sent to
+  mission/make-mission-works-cross-hosts.
+
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
