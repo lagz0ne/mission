@@ -57,11 +57,17 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   test/mcp-route.test.ts; smoke scripts/mcp-route-smoke.ts PASS over a real tunnel (two scratch daemons).
 
 ## In flight
+- 12-16 09:27 generation 3 (smith): b-host-send.token built by a background agent in its own worktree (no push yet):
+  a send-only token for a plain process on a host (migrate-to-smith's hub timer on vibea). Review, codex, smoke, then
+  tell migrate-to-smith the command.
+- ask-retire-skip (to the human): retire of a moved mission exits 1, no output: src/mission/lead-cmds.ts:693 dirtyOf quits
+  for a ledger author with no agent record here (leads of vibea's old home). Pick A: skip it with one stderr line.
 In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. No stream open. b-mcp-route is now:
 codex review of 7081c93 not run yet; leads at home get no MCP servers yet (no token there).
 
 ## Next steps
-0. mission send to mission/migrate-to-smith failed 09:00 ("more than one lead", the same id twice): dedupe leads by
+0. DONE 12-16: send/status duplicates fixed by 12bc09a (migrate-to-smith; many-port agents keep the first id).
+0-old. mission send to mission/migrate-to-smith failed 09:00 ("more than one lead", the same id twice): dedupe leads by
    agent id where send lists them (likely the lead seen at home and through a host link). Tell it b355ee0 if the
    human has not.
 0b. mission retire of a lead on vibea from smith's home: exit 1, no output, no retired line, the agent stays
