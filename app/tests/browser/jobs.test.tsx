@@ -585,3 +585,27 @@ test("a tab hidden while the agent was gone longer than 10 min: its failed read 
 
   await end();
 });
+
+test("an agent back from gone with no jobs is read once: then, idle with none, it is not read again", async () => {
+  const { fake, clock, host, end } = await mount([], [], [listedAs("idle")]);
+  const { reads, pass } = counted(fake, clock);
+  await pass(1);
+
+  // a read fails, then the agent leaves Paseo's list for a minute
+  fake.now.down = true;
+  fake.tell({ kind: "all", entries: [listedAs("running")] });
+  await pass(5);
+  fake.tell({ kind: "all", entries: [] });
+  const was = reads();
+  await pass(60);
+  expect(reads()).toBe(was);
+
+  // it comes back, idle, with no jobs: its failed read is kept, so it is read once, and only once
+  fake.now.down = false;
+  fake.tell({ kind: "all", entries: [listedAs("idle")] });
+  await pass(70);
+  expect(reads()).toBe(was + 1);
+  expect(rows(host)).toHaveLength(0);
+
+  await end();
+});
