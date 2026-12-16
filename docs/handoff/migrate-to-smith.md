@@ -25,21 +25,22 @@ The human 12-16: controller only: the home moves, the leads keep working on the 
 
 ## In flight
 In the ledger: `mission ledger mission/migrate-to-smith --verify`.
-- Where leads run (the human 12-16 08:5x): mission on smith (--host smith), create on vibea, work on vibea (it looks
-  after vibea and vibea2). Config hosts.smith.projects.mission, hosts.vibea.projects create/easel/work; vibea2 linked,
-  no projects. Home, ledgers and the app are on smith; the old address 301s to the new one (hq-oof).
-- All moved 09:11: mission leads on smith (app, account-auto-rotation, better-retrieval, terminal, bugee, cross-hosts,
-  this one), create's 7 and work's 2 on vibea. Bin on smith: 358f6f5 build.
-- Smith's app: built in a release worktree per sha, unit runs `current/dist/server`; deploy steps in the switch notes.
-- Open: hq-if5 (stream switch.oldhome): the hub lists timers on vibea that call mission (they read the old ledgers),
-  and stops the old Mission daemon there.
+- Done 10:11: every lead moved (mission on smith with --host smith; create and work on vibea, work looks after vibea
+  and vibea2). Old address 301s to the new one; old app, auth and old home daemon on vibea are off (hq-oof, hq-2n4,
+  hq-if5). perf-guard on vibea sends to work/perf with a send-only token (mission sender vibea perf-guard --to
+  work/perf; work repo 4cf09e5).
+- Smith: config.json = home-stage.json; bin built from origin/main per ship (last 8794509); app runs
+  current -> src-<sha>/app (last e6b7a81, stamp 2026.12.16-0956); a release link points at the last full build.
+- Deploys to smith's app come to this mission as "deploy <sha>" (bugee, app); vibea's deploy.sh is not used.
+- Open: ask-hooks: Claude Code's guard on smith runs the shared checkout's hook and matches Bash only, so terminal's
+  keys-guard is off. Pick: mission-setup --no-skill from the release build (settings backup first).
 
 ## Next steps
-1. On hq-if5: point each listed timer at smith's home (how: ask cross-hosts for a send from a host to the home).
-2. Then the end leg: Done when 1-6 on the mission page; write State: done there; free the claims.
+1. On ask-hooks yes: cd <mission-app>/release && bun bin/mission-setup.ts --no-skill; test a lead's send-keys is denied.
+2. The end leg: Done when 1-6; State: done on the page; free the claims; hand the deploy job to a lasting owner.
 
 ## Waiting on the human
-- Nothing on the road. smith is overloaded (load ~37 on 8 cores, 09:01): a box change in ~/work, not here.
+- ask-hooks (on the road). smith is overloaded (load ~37 on 8 cores at 09:01): a box change in ~/work, not here.
 
 ## Traps
 - mission retire of a lead on vibea from smith exits 1 silently (cross-hosts knows): archive the agent in vibea's
