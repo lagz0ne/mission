@@ -9,7 +9,7 @@ import { agents } from "@/paseo/chat";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
-import { answer } from "./answer";
+import { answerAndKeep, keptAnswers } from "./answer-kept";
 import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
@@ -63,20 +63,13 @@ export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }
 }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
-function AnswerTo({
-  ask,
-  agent,
-  answered,
-}: {
-  ask: AskKey;
-  agent: string;
-  answered?: boolean;
-}) {
-  const send = useRun(answer);
-  const kept = send.data !== undefined && send.data.kind !== "refused";
+function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answered?: boolean }) {
+  const send = useRun(answerAndKeep);
+  // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
+  const kept = useData(keptAnswers.of(ask))?.text ?? "";
   return (
     <>
-      <AnswerSaid text={kept ? (send.variables?.input?.text ?? "") : ""} />
+      <AnswerSaid text={kept} />
       {answered ? (
         <p data-answered className="text-xs text-muted-foreground">
           Answered, waits on the lead

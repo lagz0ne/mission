@@ -299,7 +299,9 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     .toBe(true);
   expect(said()).not.toBe("too late");
   await act(async () => letGo());
-  await expect.poll(() => scope().textContent).toContain("no leg scope on the road of mission/alone");
+  await expect
+    .poll(() => scope().textContent)
+    .toContain("no leg scope on the road of mission/alone");
   expect(said()).not.toBe("too late");
 
   // The same leg's name in another mission, as a lead's chat keys its line by the leg's name alone: a new slug, then a
@@ -361,6 +363,76 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   lone.remove();
 
   page.unmount();
+  await tab.close();
+  await server.close();
+});
+
+test("Asks: a refused resend keeps the answer the leg kept in sight", async () => {
+  const paseoSide = serverSide(lead.link);
+  const server = await createScope({
+    capsules: [
+      board.live({ serve: true }),
+      api,
+      ...paseoSide.capsules,
+      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
+    ],
+    presets: paseoSide.presets,
+  }).ready;
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const tab = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      ...tabSide(),
+      board.api({ remote: memory.client }),
+      shell(),
+      backend,
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  }).ready;
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  const page = createRoot(element);
+  const draw = (since: string) =>
+    act(async () =>
+      page.render(
+        <ScopeProvider scope={tab}>
+          <Answer ask={{ project: "mission", slug: "kept", leg: "pick", since }} agent="" />
+        </ScopeProvider>,
+      ),
+    );
+  const said = () => element.querySelector("[data-answer-said] dd")?.textContent ?? null;
+  const send = async (text: string) => {
+    const form = element.querySelector("form");
+    const field = element.querySelector("textarea");
+    if (!form || !field) throw new Error("no answer box");
+
+    field.value = text;
+    await act(async () => form.requestSubmit());
+  };
+
+  await draw("2026-12-11T10:00:00Z");
+  await send("the first");
+  await expect.poll(said).toBe("the first");
+  expect(element.textContent).toContain("On the leg, for its next lead");
+
+  // a refused resend: the refusal shows in the box, and the answer the leg kept stays in sight
+  await send("too late");
+  await expect.poll(() => element.textContent).toContain("no leg pick on the road of mission/kept");
+  expect(said()).toBe("the first");
+
+  // a newer kept answer takes its place
+  await send("the second");
+  await expect.poll(said).toBe("the second");
+
+  // the same leg asked again (a new since) starts with no answer
+  await draw("2026-12-11T11:00:00Z");
+  expect(said()).toBeNull();
+
+  page.unmount();
+  element.remove();
   await tab.close();
   await server.close();
 });
