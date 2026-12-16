@@ -27,7 +27,7 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
-import { feeds, follow, runs, shown, stepsOf, type Block, type Line } from "./feed";
+import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Line } from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { FilePanelHere, LinkedText, LinkFrom } from "./links";
@@ -340,7 +340,7 @@ const reading = resource({
 export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
-  const ids = useData(runs({ agent }));
+  const ids = useData(keyedRuns({ agent }));
   const reader = useData(reading({ agent }));
   const feed = useData(feeds.of({ agent }));
   // a file link in a line opens beside the chat (FilesBeside)
@@ -370,14 +370,14 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
             ) : null}
             <Older agent={agent} />
             {ids ? (
-              ids.split(" ").map((run) =>
-                // a run of steps is one line from its first step on: a step that joins it keeps the line in place
-                run.startsWith("~") ? (
-                  <Steps key={run.slice(1).split(",")[0]} agent={agent} ids={run.slice(1)} />
-                ) : (
-                  <Row key={run} agent={agent} id={run} />
-                ),
-              )
+              ids.split(" ").map((run) => {
+                if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
+
+                // a run of steps is one line under its key: a step that joins it, newer or older, keeps the line in
+                // place, open or shut
+                const [key = "", list = ""] = run.slice(1).split(":");
+                return <Steps key={`~${key}`} agent={agent} ids={list} />;
+              })
             ) : feed ? (
               <Empty>
                 <EmptyHeader>

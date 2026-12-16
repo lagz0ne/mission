@@ -789,6 +789,51 @@ export const runs = resource({
   },
 });
 
+/** Each shown step's id, with the key its run's line was drawn under last (keyedRuns). */
+const runHomes = resource({
+  label: "paseo.chat.run.homes",
+  config: { agent: agentId.required },
+  factory: () => new Map<string, string>(),
+});
+
+/**
+ * The chat's runs as `runs` gives them, each run of steps with the key its line is drawn under: "~key:ids". A run keeps
+ * its key when older steps join it at its front (a page read back as the top comes in sight that ends in steps; the
+ * live sweep, b-agents-move): keyed by its first step alone, it was drawn as a new line, shut, under a reader who had
+ * opened it, and all below it moved by its height. A new run takes its first step's id; no two runs share a key.
+ */
+export const keyedRuns = resource({
+  label: "paseo.chat.runs.keyed",
+  config: { agent: agentId.required },
+  depends: (c) => ({ all: runs({ agent: c.agent }), homes: runHomes({ agent: c.agent }) }),
+  factory: ({ all, homes }) => {
+    const was = homes.get();
+    const now = new Map<string, string>();
+    const used = new Set<string>();
+
+    const text = all
+      .get()
+      .split(" ")
+      .filter(Boolean)
+      .map((run) => {
+        if (!run.startsWith("~")) return run;
+
+        const ids = run.slice(1).split(",");
+        const kept = ids.map((id) => was.get(id)).find((key) => key !== undefined && !used.has(key));
+        const key = kept ?? ids[0] ?? run;
+        used.add(key);
+        for (const id of ids) now.set(id, key);
+        return `~${key}:${ids.join(",")}`;
+      })
+      .join(" ");
+
+    // only the shown steps: a step that went takes its key with it
+    was.clear();
+    for (const [id, key] of now) was.set(id, key);
+    return text;
+  },
+});
+
 /**
  * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
  * lines; the ids of a run of steps are joined by commas.
