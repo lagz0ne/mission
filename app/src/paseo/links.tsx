@@ -375,12 +375,12 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
 
 /**
  * What a person writes as a link in plain text: a markdown link (`[words](href)`, its href with one level of paired
- * parentheses, as Wikipedia's "Rust_(programming_language)"), or a bare address (http, https, paseo). A bare address
- * ends before the stop after it, and a ) at its end that pairs no ( is the sentence's (GitHub's autolink rule). Each
+ * parentheses, as Wikipedia's "Rust_(programming_language)"), or a bare address (http, https, paseo), up to the next
+ * space; its end is trimmed after (typedLinks: the stops, and a ) that pairs no (, GitHub's autolink rule). Each
  * part is bounded (words 300, with no [ in them; href 2000), so a long text with an unclosed "[" or "(" reads in linear time.
  */
 const inline =
-  /\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]*[^\s<>.,;:!?'"\]])/gi;
+  /\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]+)/gi;
 
 /** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
 const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
@@ -392,11 +392,24 @@ export type Piece = { text: string; href: string };
 export const typedLinks = resource({
   label: "paseo.links.typed",
   factory: () => {
-    // a bare address gives back each ) at its end that pairs no (
-    const unpaired = (url: string): string =>
-      url.endsWith(")") && url.split(")").length > url.split("(").length
-        ? unpaired(url.slice(0, -1))
-        : url;
+    /**
+     * A bare address, its end given back to the sentence: the stops at its end, then a ) that pairs no ( (more close
+     * than open), again until neither is there. Counted once, walked back once, cut once: linear in its length.
+     */
+    const trimmed = (url: string) => {
+      const opens = url.split("(").length - 1;
+      let closes = url.split(")").length - 1;
+      let end = url.length;
+      for (;;) {
+        while (end > 0 && `.,;:!?'"]`.includes(url.charAt(end - 1))) end--;
+        if (url.charAt(end - 1) !== ")" || closes <= opens) break;
+
+        end--;
+        closes--;
+      }
+
+      return url.slice(0, end);
+    };
 
     return {
       pieces: (text: string): Piece[] => {
@@ -404,7 +417,7 @@ export const typedLinks = resource({
         let from = 0;
         for (const match of text.matchAll(inline)) {
           const [found, words, written, bare = ""] = match;
-          const href = written ?? unpaired(bare);
+          const href = written ?? trimmed(bare);
           const whole = written ? found : href;
 
           pieces.push({ text: text.slice(from, match.index), href: "" });

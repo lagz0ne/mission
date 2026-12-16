@@ -366,12 +366,32 @@ test("a long text with no link's end is cut in linear time: 80 KB of an unclosed
   const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
   const { pieces } = scope.resolve(typedLinks);
   // the matcher alone, not React's draw: a budget a loaded box keeps (a quadratic read of 80 KB takes seconds)
-  for (const text of ["[a](".repeat(20_000), "[".repeat(80_000), `[a](${"x".repeat(80_000)}`]) {
+  for (const text of [
+    "[a](".repeat(20_000),
+    "[".repeat(80_000),
+    `[a](${"x".repeat(80_000)}`,
+    `http://x${")".repeat(80_000)}`,
+  ]) {
     const start = performance.now();
     const read = pieces(text);
     expect(performance.now() - start).toBeLessThan(200);
-    expect(read.filter((one) => one.href)).toEqual([]);
+    expect(read.filter((one) => one.href && one.href !== "http://x")).toEqual([]);
   }
 
   await scope.close();
+});
+
+test("a stop before a closing bracket is the sentence's, not the address's", async () => {
+  const read = await linked(
+    "(see https://example.com/a.) (https://x.com/a?) and https://example.com/b.). Fine: https://x.com/c_(d).",
+  );
+  expect(read.hrefs).toEqual([
+    "https://example.com/a",
+    "https://x.com/a",
+    "https://example.com/b",
+    "https://x.com/c_(d)",
+  ]);
+  expect(read.words).toBe(
+    "(see https://example.com/a.) (https://x.com/a?) and https://example.com/b.). Fine: https://x.com/c_(d).",
+  );
 });
