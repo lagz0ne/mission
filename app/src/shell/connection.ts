@@ -189,11 +189,14 @@ const pick = operation({
   },
 });
 
-/** No trouble: Back for 2 s after one that showed, then nothing. Answers when to look again. */
+/**
+ * No trouble: Back for 2 s after one that showed, then nothing; with nothing, the toast's long words shut, so the next
+ * toast opens on its line alone. Answers when to look again.
+ */
 const back = operation({
   label: "connection.back",
-  depends: { facts: facts.controller, status: status.controller },
-  run: ({ facts, status }, { clock }) => {
+  depends: { facts: facts.controller, status: status.controller, detail: detail.controller },
+  run: ({ facts, status, detail }, { clock }) => {
     const now = clock.currentTimeMillis();
     const was = facts.get();
     const backAt = was.shown ? now : was.backAt;
@@ -201,6 +204,7 @@ const back = operation({
 
     const left = backAt === null ? 0 : backAt + backFor - now;
     status.set(left > 0 ? { kind: "back" } : { kind: "well" });
+    if (left <= 0) detail.set(false);
     return { wait: left > 0 ? left : null, probe: false };
   },
 });

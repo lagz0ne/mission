@@ -138,6 +138,10 @@ function Line({
     >
       <div
         data-connection={kind}
+        // Escape shuts the long words, as a popover's
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) show.run({ input: false });
+        }}
         className={cn(
           "pointer-events-auto relative flex h-8 max-w-full items-center gap-1 rounded-md border bg-popover pl-1 text-xs text-popover-foreground shadow-md",
           children ? "pr-1" : "pr-2",

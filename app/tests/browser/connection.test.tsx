@@ -128,6 +128,15 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   expect(opened()).toEqual(["true", true]);
   await act(async () => line()?.click());
   expect(opened()).toEqual(["false", false]);
+  // Escape shuts them too
+  await act(async () => line()?.click());
+  await act(
+    async () =>
+      void line()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  expect(opened()).toEqual(["false", false]);
+  // left open, they are shut again once all is well (seen at the next toast)
+  await act(async () => line()?.click());
   // a screen reader hears the title, from a status region that is there all the time
   expect(host.querySelector("[role='status']")?.textContent).toBe("Offline");
   expect(bar()?.getAttribute("role")).toBeNull();
@@ -151,6 +160,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await expect
     .poll(says)
     .toBe("Paseo out of reach | Mission is up, but Paseo is out of reach; it keeps trying.");
+  expect(opened()).toEqual(["false", false]);
   await act(async () => server.controller(daemonReach).set("on"));
   await pass(2_000);
   await pass(2_000);
