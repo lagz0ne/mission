@@ -2,7 +2,8 @@
 
 Written 2026-12-16 by the lead of mission/terminal (generation 1); updated by generation 2 at its park. Repo: this repo, branch `m-terminal` in its own
 worktree. Mission page: `docs/missions/terminal.md` (agreed by the human 2026-12-16).
-Leads so far: generation 1 (old home), generation 2 (on the old machine, led from smith, parked 12-16 ~09:00). Do not resume an old lead.
+Leads so far: generation 1 (old home), generation 2 (on the old machine, led from smith, parked 12-16 ~09:00), generation 3
+(on smith, 12-16 09:05). Do not resume an old lead.
 
 ## Goal
 Terminals are first-level in the Mission app: a Rail item, one flat list. Each terminal has an owner (a mission or a
@@ -15,24 +16,20 @@ sudo password or yes, and never sees the keys.
   forgets adopted ones, takes back hand-overs. A lead reads/types only into its own or a handed terminal.
 - MCP tools `term` and `terms` on the mission server. Secret test: a typed password reaches no output and no file.
 - App: Terminals on the Rail (`/terminals`, app/src/terms/*), set owner, hand over, end, new; a mission's chat shows
-  its terminals; the menu tones a lead that waits in a terminal as an ask.
+  its terminals; the menu tones a lead## Shipped by generation 3 (main d9ad9ad, 12-16 09:36), not live yet
+- sweep-safe ed28e30: `mission terms --sweep` keeps the record of a terminal that is not listed (a host that does not
+  answer lists none: `server/many-port.ts`). Codex's 2nd finding (an unlisted adopted record is still forgotten) was
+  rejected: owner gone is a home fact (liveLeads), and retire (endOwned) forgets the same way.
+- keys-guard 9ec51a6 + 2296210: the `mission-hook guard` matcher `Bash|mcp__paseo__send_terminal_keys` refuses a lead's
+  keys through Paseo's tool or `paseo [opts] terminal [opts] send-keys` (codex fix: only --host/--home/-o/--format take
+  a value). A lead is found by its token file on a far host or its record at home (`isLeadAgent`).
+- Live: ships go through mission/migrate-to-smith (never deploy.sh on the old machine). Asked it 09:37 to take d9ad9ad.
+- Branch `m-terminal-gen2` is merged in spirit (rebased); it can be deleted.
 
-## In flight (parked 2026-12-16 by generation 2: leads now run on smith)
-In the ledger: `mission ledger mission/terminal --verify`. Code on branch `m-terminal-gen2` (not on main): two commits, tests
-and `tinker check: OK` on vibea2 (offload). Not reviewed yet: codex was unreachable (it went into reconnecting), so no
-cross-review ran.
-- sweep-safe (stream, leg under sweep-timer): `mission terms --sweep` no longer closes the record of a terminal that is not
-  listed. At home the list merges the hosts, and a host that does not answer or has no lead lists none
-  (`server/many-port.ts` listTerminals, `hostMembers`); the plugin link is home and beside only. The old sweep, on a timer
-  at smith, would have closed the record of every terminal on the old machine.
-- keys-guard (stream, leg under paseo-keys): the `mission-hook guard` matcher becomes `Bash|mcp__paseo__send_terminal_keys`.
-  A lead's keys through Paseo's tool or through `paseo terminal send-keys` are refused and pointed to `mission terms --keys`.
-  A lead is found by its token file on a far host (`~/.local/state/mission/leads/<id>.json`) or by its record at home
-  (`isLeadAgent`, `server/core/hooks.ts`). Other sessions pass.
+ore/hooks.ts`). Other sessions pass.
 
 ## Next steps
-1. Cross-review the branch diff (codex, else a Claude reviewer agent), fix what it finds, rebase onto origin/main, ship
-   to main, close sweep-safe and keys-guard with their shas.
+1. Wait for mission/migrate-to-smith to say d9ad9ad is live.
 2. ask-sweep-timer: a systemd user timer at home (smith) that runs `mission terms --sweep` hourly, after the switch and
    only after sweep-safe is live. Prior art: systemd timers; the plugin cannot run it (`terms` is in src/mission, not in
    server/core's runCli), and the old machine's old home still loads the plugin with a stale config.
