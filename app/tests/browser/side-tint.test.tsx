@@ -89,6 +89,8 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
       <LeadName slug="docs" status="idle" state="done" />
       <LeadName slug="broken" status="error" state="now" />
       <LeadName slug="plain" status="" state="now" />
+      <LeadName slug="stuck" status="error" state="ask" />
+      <LeadName slug="booting" status="initializing" state="now" />
     </>,
   );
 
@@ -115,10 +117,22 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
 
     expect(seen(host, "[data-lead-of='plain']")).toEqual({
       ...styleOf("text-foreground font-normal"),
-      said: "plain",
+      said: "plain, no lead",
+    });
+
+    // a failed lead on an asking mission says both; a lead starting looks at work
+    expect(seen(host, "[data-lead-of='stuck']").said).toBe("stuck, waits on you, lead error");
+    expect(seen(host, "[data-lead-of='booting']")).toEqual({
+      ...styleOf("text-foreground font-semibold"),
+      said: "booting, lead starting",
     });
   }
   document.documentElement.classList.remove("dark");
+
+  // no lead is in italics, unlike a lead at rest
+  const slant = (slug: string) =>
+    getComputedStyle(host.querySelector(`[data-lead-of='${slug}']`) ?? document.body).fontStyle;
+  expect([slant("plain"), slant("docs")]).toEqual(["italic", "normal"]);
 
   // the reds read as text: WCAG AA (4.5:1) on every row ground, light and dark
   for (const dark of [false, true]) {
@@ -135,7 +149,7 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
     [...host.querySelectorAll("svg")].map((one) =>
       one.closest("[data-lead-of]")?.getAttribute("data-lead-of"),
     ),
-  ).toEqual(["broken"]);
+  ).toEqual(["broken", "stuck"]);
   await close();
 });
 

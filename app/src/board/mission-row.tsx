@@ -115,19 +115,35 @@ function Focus({ mission, quiet }: { mission: Mission; quiet: boolean }) {
 /**
  * A mission's state and its lead's, by its slug's colour and weight, not a dot (the human, 12-16: "get loose of dot
  * (for example the leads work) ... it should be implicit using color and typography"): its lead failed, the red as text
- * (--signal-text, AA on every row ground); waiting on you (an ask), that red in medium; its lead at work, the foreground in semibold (a step past medium, so it parts from at rest's normal); done or quiet,
- * muted; else the foreground. A reader hears it after the slug.
+ * (--signal-text, AA on every row ground); waiting on you (an ask), that red in medium; its lead at work or starting, the foreground in semibold (a step past medium, so it parts from at rest's normal); done or quiet,
+ * muted; else the foreground; no lead at all, in italics. A reader hears it after the slug.
  */
-const toneOf = (status: string, state: Mission["state"]) => {
+const inkOf = (status: string, state: Mission["state"]) => {
   if (status === "error") return "text-signal-text";
   if (state === "ask") return "font-medium text-signal-text";
-  if (status === "running") return "font-semibold text-foreground";
+  if (status === "running" || status === "initializing") return "font-semibold text-foreground";
   return state === "now" ? "text-foreground" : "text-muted-foreground";
 };
 
-/** What a reader hears after the slug: an ask first, then the lead's state; nothing with neither, or a lead at rest. */
+/** The slug's tone: its ink (inkOf), and no lead at all in italics, so it parts from a lead at rest. */
+const toneOf = (status: string, state: Mission["state"]) =>
+  cn(inkOf(status, state), status === "" && "italic");
+
+/** What a reader hears of a lead, by its state; at rest, nothing. */
+const leadSaid: Record<string, string | undefined> = {
+  "": "no lead",
+  idle: "",
+  running: "lead running",
+  initializing: "lead starting",
+  error: "lead error",
+};
+
+/** What a reader hears after the slug: an ask, then the lead's state, each when there is one. */
 const saidOf = (status: string, state: Mission["state"]) =>
-  state === "ask" ? ", waits on you" : status === "" || status === "idle" ? "" : `, lead ${status}`;
+  [state === "ask" ? "waits on you" : "", leadSaid[status] ?? `lead ${status}`]
+    .filter((one) => one !== "")
+    .map((one) => `, ${one}`)
+    .join("");
 
 /** The mission's slug in its state's tone (toneOf), and what a reader hears of it. */
 export function LeadName({
