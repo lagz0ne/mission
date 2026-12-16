@@ -127,6 +127,10 @@ paseo.server.call done writes{}
 paseo.server.call failed writes{}
 paseo.server.config.patch value writes{}
 paseo.server.config.shown value writes{}
+paseo.server.file.inside value writes{}
+paseo.server.file.read failed writes{}
+paseo.server.file.read text writes{}
+paseo.server.folder.refusal value writes{}
 paseo.server.follow value writes{}
 paseo.server.host.read failed writes{}
 paseo.server.host.read read writes{}
