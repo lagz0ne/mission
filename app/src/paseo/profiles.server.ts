@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { link } from "./bridge.server";
 import {
+  type AccountUsage,
   paseoApi,
   type Profile,
   type ProfileAdded,
@@ -147,6 +148,63 @@ const settingsSaid = z.object({
   }),
 });
 
+/** What Paseo says of each account's usage: its plan, and each window with how full it is and when it resets. */
+const usageSaid = z.object({
+  providers: z.array(
+    z.object({
+      providerId: z.string(),
+      status: z.string(),
+      planLabel: z.optional(z.nullable(z.string())),
+      error: z.optional(z.nullable(z.string())),
+      windows: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          usedPct: z.optional(z.nullable(z.number())),
+          resetsAt: z.optional(z.nullable(z.string())),
+        }),
+      ),
+    }),
+  ),
+});
+
+/**
+ * Each account's usage, by its provider id, as the daemon reports it (the human, 12-16: "the account doesn't seem to
+ * report to the smith's mission, as such, the ui doesn't pick it up"). Paseo reads it with each provider's own env,
+ * so a profile with its own sign-in has its own usage. A failure here never stops the profiles from showing.
+ */
+export const usageRead = operation({
+  label: "paseo.profiles.usage",
+  depends: { link },
+  run: async ({ link }) => {
+    try {
+      const said = usageSaid.safeParse(await link.call("listProviderUsage", []));
+      if (!said.success) {
+        return { kind: "failed", error: "Paseo's usage list is not one Mission can read." } as const;
+      }
+
+      const byId: Record<string, AccountUsage> = Object.fromEntries(
+        said.data.providers.map((one) => [
+          one.providerId,
+          {
+            plan: one.planLabel ?? "",
+            windows: one.windows.map((window) => ({
+              id: window.id,
+              label: window.label,
+              usedPct: window.usedPct ?? null,
+              resetsAt: window.resetsAt ?? "",
+            })),
+            note: one.status === "available" ? "" : one.error || one.status,
+          },
+        ]),
+      );
+      return { kind: "read", byId } as const;
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) } as const;
+    }
+  },
+});
+
 /** One profile: Paseo's entry, its settings, and its CLI's word on signing in. */
 export const profileOf = operation({
   label: "paseo.profiles.one",
@@ -154,11 +212,12 @@ export const profileOf = operation({
   run: async (
     { signedIn },
     {
-      input: { entry, set },
+      input: { entry, set, usage },
     }: {
       input: {
         entry: z.infer<typeof snapshotSaid>["entries"][number];
         set: { extends?: string; label?: string; env?: Record<string, string> } | undefined;
+        usage: AccountUsage;
       };
     },
   ): Promise<Profile> => {
@@ -172,6 +231,7 @@ export const profileOf = operation({
       status: entry.status,
       enabled: entry.enabled !== false,
       ...signed,
+      usage,
     };
   },
 });
@@ -180,18 +240,30 @@ export const profileOf = operation({
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { link, profileOf },
-  run: async ({ link, profileOf }): Promise<ProfilesRead> => {
+  depends: { link, profileOf, usageRead },
+  run: async ({ link, profileOf, usageRead }): Promise<ProfilesRead> => {
     try {
-      const [listed, config] = await Promise.all([
+      const [listed, config, used] = await Promise.all([
         link.call("getProvidersSnapshot", [{}]),
         link.call("getDaemonConfig", []),
+        usageRead.run(),
       ]);
       const sets = settingsSaid.parse(config).config.providers ?? {};
+
+      // an account the daemon reports nothing for shows nothing; a usage read that failed says why on each
+      const byId: Record<string, AccountUsage> = used.kind === "read" ? used.byId : {};
+      const unread: AccountUsage = {
+        plan: "",
+        windows: [],
+        note: used.kind === "read" ? "" : `Could not read its usage: ${used.error}`,
+      };
+
       const profiles = await Promise.all(
-        snapshotSaid
-          .parse(listed)
-          .entries.map((entry) => profileOf.run({ input: { entry, set: sets[entry.provider] } })),
+        snapshotSaid.parse(listed).entries.map((entry) =>
+          profileOf.run({
+            input: { entry, set: sets[entry.provider], usage: byId[entry.provider] ?? unread },
+          }),
+        ),
       );
       return { kind: "read", profiles };
     } catch (failed) {

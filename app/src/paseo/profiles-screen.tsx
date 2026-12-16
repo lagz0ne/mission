@@ -82,8 +82,44 @@ function ProfileRow({ profile }: { profile: Profile }) {
           </span>
         </SettingsRow>
       </div>
+      <Usage profile={profile} />
       <TokenForm profile={profile} />
     </>
+  );
+}
+
+/**
+ * How much of its plan an account has used, as the daemon reports it: each window, how full, and when it resets (in
+ * this device's time); a full one in red. Or why Mission cannot say. Nothing when the daemon reports nothing.
+ */
+function Usage({ profile }: { profile: Profile }) {
+  const { plan, windows, note } = profile.usage;
+  if (windows.length === 0 && !note && !plan) return null;
+
+  return (
+    <p
+      data-usage={profile.id}
+      className="flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground"
+    >
+      {plan ? <span>{plan}</span> : null}
+      {windows.map((window) => (
+        <span
+          key={window.id}
+          data-window={window.id}
+          className={(window.usedPct ?? 0) >= 100 ? "text-destructive" : undefined}
+        >
+          {window.label} {window.usedPct === null ? "—" : `${Math.round(window.usedPct)}%`}
+          {window.resetsAt && Number.isFinite(Date.parse(window.resetsAt))
+            ? ` · resets ${new Date(window.resetsAt).toLocaleString([], {
+                weekday: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            : ""}
+        </span>
+      ))}
+      {note ? <span className="text-destructive">{note}</span> : null}
+    </p>
   );
 }
 

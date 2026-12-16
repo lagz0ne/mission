@@ -71,6 +71,31 @@ const config = {
   },
 };
 
+/** The daemon's word on usage: Claude's 5-hour window is full, its weekly one is not. */
+const usage = {
+  providers: [
+    {
+      providerId: "claude",
+      displayName: "Claude",
+      status: "available",
+      planLabel: "Max 20x",
+      windows: [
+        { id: "five_hour", label: "5-hour", usedPct: 100, resetsAt: "2026-12-16T09:10:00Z" },
+        { id: "weekly", label: "Weekly", usedPct: 54.4, resetsAt: "2026-12-20T07:00:00Z" },
+      ],
+    },
+    // a plan with no windows yet, and a window with a reset time that is no date: no "Invalid Date"
+    { providerId: "gemini", displayName: "Gemini", status: "available", planLabel: "Free", windows: [] },
+    {
+      providerId: "opencode",
+      displayName: "OpenCode",
+      status: "available",
+      planLabel: null,
+      windows: [{ id: "day", label: "Day", usedPct: null, resetsAt: "soon" }],
+    },
+  ],
+};
+
 test("Settings lists the profiles as it shows, says how each signs in, and reads them again on a tap", async () => {
   const asked: string[] = [];
   const down = { now: false };
@@ -78,6 +103,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
     call: async (method) => {
       asked.push(method);
       if (down.now) throw new Error("Paseo is down");
+      if (method === "listProviderUsage") return usage;
       return method === "getProvidersSnapshot" ? listed : config;
     },
   });
@@ -112,6 +138,19 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(row("work")).toBe("Claude (work)on claudesigned out");
   expect(row("gemini")).toBe("Geminiunavailable—");
   expect(row("opencode")).toBe("OpenCodeoff—");
+
+  // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
+  const at = (iso: string) =>
+    new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const used = (id: string) => host.querySelector(`[data-usage='${id}']`);
+  expect(used("claude")?.textContent).toBe(
+    `Max 20x5-hour 100% · resets ${at("2026-12-16T09:10:00Z")}Weekly 54% · resets ${at("2026-12-20T07:00:00Z")}`,
+  );
+  expect(used("claude")?.querySelector("[data-window='five_hour']")?.className).toBe("text-destructive");
+  expect(used("claude")?.querySelector("[data-window='weekly']")?.className).toBe("");
+  expect(used("work")).toBeNull();
+  expect(used("gemini")?.textContent).toBe("Free");
+  expect(used("opencode")?.textContent).toBe("Day —");
 
   // a tap reads them again; a daemon that does not answer says why, and what was read stays
   down.now = true;

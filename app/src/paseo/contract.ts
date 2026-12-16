@@ -180,7 +180,15 @@ export type Profile = {
   signedIn: "yes" | "no" | "";
   /** How, in the CLI's words: oauth_token, claude.ai, ChatGPT, an API key. */
   how: string;
+  /** How much of its plan the account has used, as the daemon reports it. */
+  usage: AccountUsage;
 };
+
+/** One usage window of an account, as Paseo reports it: how full it is, and when it empties ("" when Paseo does not say). */
+export type UsageWindow = { id: string; label: string; usedPct: number | null; resetsAt: string };
+
+/** An account's usage: its plan and its windows; `note` says why there is none ("" when Paseo reported it). */
+export type AccountUsage = { plan: string; windows: readonly UsageWindow[]; note: string };
 
 export type ProfilesRead =
   | { kind: "read"; profiles: readonly Profile[] }

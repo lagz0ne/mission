@@ -64,6 +64,30 @@ function clis() {
   return { ran, value: { run, exec: run, feed: run, where: async (name: string) => name } };
 }
 
+/** What the daemon says of each account's usage: Claude's windows, Codex's error; the others none. */
+const usage = {
+  providers: [
+    {
+      providerId: "claude",
+      displayName: "Claude",
+      status: "available",
+      planLabel: "Max 20x",
+      windows: [
+        { id: "five_hour", label: "5-hour", usedPct: 56, resetsAt: "2026-12-16T09:10:00Z" },
+        { id: "weekly", label: "Weekly", usedPct: null },
+      ],
+    },
+    { providerId: "codex", displayName: "Codex", status: "error", planLabel: null, error: "token expired", windows: [] },
+    { providerId: "codex-b", displayName: "Codex B", status: "unavailable", planLabel: null, windows: [] },
+  ],
+};
+
+/** The daemon's answers by method; `usage` answers listProviderUsage. */
+const answers =
+  (said: unknown = usage) =>
+  async (method: string) =>
+    method === "getProvidersSnapshot" ? listed : method === "listProviderUsage" ? said : config;
+
 async function side(call: (method: string) => Promise<unknown>) {
   const fake = fakeLink([], false, { call });
   const made = clis();
@@ -75,9 +99,7 @@ async function side(call: (method: string) => Promise<unknown>) {
 }
 
 test("each profile with whether its CLI is signed in, asked with that profile's env alone", async () => {
-  const { ran, scope } = await side(async (method) =>
-    method === "getProvidersSnapshot" ? listed : config,
-  );
+  const { ran, scope } = await side(answers());
   const read = await scope.run(profilesRead, { input: {} });
   expect(read).toEqual({
     kind: "read",
@@ -91,6 +113,14 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "yes",
         how: "oauth_token",
+        usage: {
+          plan: "Max 20x",
+          windows: [
+            { id: "five_hour", label: "5-hour", usedPct: 56, resetsAt: "2026-12-16T09:10:00Z" },
+            { id: "weekly", label: "Weekly", usedPct: null, resetsAt: "" },
+          ],
+          note: "",
+        },
       },
       {
         id: "work",
@@ -101,6 +131,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "no",
         how: "",
+        usage: { plan: "", windows: [], note: "" },
       },
       {
         id: "odd",
@@ -111,6 +142,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "",
         how: "",
+        usage: { plan: "", windows: [], note: "" },
       },
       {
         id: "codex",
@@ -121,6 +153,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "yes",
         how: "ChatGPT",
+        usage: { plan: "", windows: [], note: "token expired" },
       },
       {
         id: "codex-b",
@@ -131,6 +164,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "no",
         how: "",
+        usage: { plan: "", windows: [], note: "unavailable" },
       },
       {
         id: "opencode",
@@ -141,6 +175,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: false,
         signedIn: "",
         how: "",
+        usage: { plan: "", windows: [], note: "" },
       },
     ],
   });
@@ -155,6 +190,31 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
   ]);
 
   await scope.close();
+});
+
+test("usage that the daemon cannot give, or gives in a shape Mission cannot read: each profile says why, and still shows", async () => {
+  for (const [call, note] of [
+    [
+      async (method: string) => {
+        if (method === "listProviderUsage") throw new Error("no usage here");
+        return answers()(method);
+      },
+      "Could not read its usage: no usage here",
+    ],
+    [answers({ odd: true }), "Could not read its usage: Paseo's usage list is not one Mission can read."],
+  ] as const) {
+    const { scope } = await side(call);
+    const read = await scope.run(profilesRead, { input: {} });
+    if (read.kind !== "read") throw new Error(`not read: ${read.error}`);
+    expect(read.profiles.map((one) => [one.id, one.signedIn, one.usage])).toEqual(
+      ["claude", "work", "odd", "codex", "codex-b", "opencode"].map((id) => [
+        id,
+        { claude: "yes", work: "no", odd: "", codex: "yes", "codex-b": "no", opencode: "" }[id],
+        { plan: "", windows: [], note },
+      ]),
+    );
+    await scope.close();
+  }
 });
 
 test("a daemon that does not answer: the profiles say why", async () => {
