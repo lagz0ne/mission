@@ -5,6 +5,7 @@ import { CircleAlert, GitCommitVertical, type LucideIcon, Repeat } from "lucide-
 import { cloneElement, lazy, memo, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 
 import type { Leg, Mission } from "./contract";
@@ -131,18 +132,19 @@ const inkOf = (status: string, state: Mission["state"]) => {
 const toneOf = (status: string, state: Mission["state"]) =>
   cn(inkOf(status, state), status === "" && "italic");
 
-/** What a reader hears of a lead, by its state; at rest, nothing. */
-const leadSaid: Record<string, string | undefined> = {
-  "": "no lead",
-  idle: "",
-  running: "lead running",
-  initializing: "lead starting",
-  error: "lead error",
-};
+/** What a reader hears of a lead, by its state; at rest, or not known yet, nothing. */
+const leadSaid = new Map([
+  ["", "no lead"],
+  ["unknown", ""],
+  ["idle", ""],
+  ["running", "lead running"],
+  ["initializing", "lead starting"],
+  ["error", "lead error"],
+]);
 
 /** What a reader hears after the slug: an ask, then the lead's state, each when there is one. */
 const saidOf = (status: string, state: Mission["state"]) =>
-  [state === "ask" ? "waits on you" : "", leadSaid[status] ?? `lead ${status}`]
+  [state === "ask" ? "waits on you" : "", leadSaid.get(status) ?? `lead ${status}`]
     .filter((one) => one !== "")
     .map((one) => `, ${one}`)
     .join("");
@@ -159,7 +161,7 @@ export function LeadName({
 }) {
   return (
     <span
-      data-lead={status || undefined}
+      data-lead={status === "" || status === "unknown" ? undefined : status}
       data-lead-of={slug}
       className={cn("inline-flex max-w-full min-w-0 items-center gap-1", toneOf(status, state))}
     >
@@ -234,7 +236,8 @@ const whole = "truncate after:absolute after:inset-0 hover:underline";
 
 /**
  * The mission's key, a link that opens its screen, its slug in its state's tone (LeadName). Its lead is the agent
- * labelled as this mission's lead, the newest first. Paseo down: no lead.
+ * labelled as this mission's lead, the newest first. While Paseo's reach is not known to be on (out of reach, or not
+ * told yet), the lead is not known: "unknown", not "" (no lead).
  */
 function Key({
   project,
@@ -256,6 +259,8 @@ function Key({
     );
     return one?.status ?? "";
   });
+  const known = useData(bridge.live.reach, (reach) => reach === "on");
+  const status = known ? lead : "unknown";
 
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -268,7 +273,7 @@ function Key({
         <span className={cn("shrink-0 text-muted-foreground", grouped && "sr-only")}>
           {project}/
         </span>
-        <LeadName slug={slug} status={lead} state={state} />
+        <LeadName slug={slug} status={status} state={state} />
       </Link>
       <Marks project={project} slug={slug} quiet />
     </span>

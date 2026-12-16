@@ -196,6 +196,16 @@ test("an agent's name in the chats and agents lists says its state by colour and
   await close();
 });
 
+test("a lead not known yet (Paseo out of reach, agents not read) is not marked as no lead", async () => {
+  const { host, close } = await render(<LeadName slug="unseen" status="unknown" state="now" />);
+  const one = host.querySelector("[data-lead-of='unseen']") ?? document.body;
+
+  expect([one.textContent, getComputedStyle(one).fontStyle, one.hasAttribute("data-lead")]).toEqual(
+    ["unseen", "normal", false],
+  );
+  await close();
+});
+
 test("a failed lead's mark stays whole beside a long slug that is cut short", async () => {
   // the key's link as the menu draws it (mission-row.tsx Key: `whole`, truncate), in a narrow row
   const { host, close } = await render(
