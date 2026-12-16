@@ -16,6 +16,7 @@ import { chromium } from "playwright";
 const ledgers = await mkdtemp(tmpdir() + "/mission-sw-");
 // The folder goes when the script ends, also on a throw or a failed check.
 process.on("exit", () => rmSync(ledgers, { recursive: true, force: true }));
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) process.on(sig, () => process.exit(code));
 
 /** The built server on a port (0: a free one), and the url it says it listens on. */
 const serve = async (port: string) => {

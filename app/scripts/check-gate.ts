@@ -14,6 +14,7 @@ const folder = await mkdtemp(tmpdir() + "/mission-gate-");
 const file = folder + "/app-password";
 // The folder goes when the script ends, also on a throw or a failed check.
 process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) process.on(sig, () => process.exit(code));
 
 const server = Bun.spawn(["dist/server"], {
   env: {

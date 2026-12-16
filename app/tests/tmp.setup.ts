@@ -1,5 +1,5 @@
-// One temp dir for each Vitest run of the server tests, gone when the run ends (as scripts/test-tmp.preload.ts does for
-// `bun test`). Tests make their temp dirs with os.tmpdir() and do not remove them; here TMPDIR (and TMP, TEMP) points
+// One temp dir for each Vitest run of the server tests, gone when the run ends (as the repo root's scripts/test-tmp.preload.ts
+// does for `bun test`). Tests make their temp dirs with os.tmpdir() and do not remove them; here TMPDIR (and TMP, TEMP) points
 // into one run dir, so all of that lands inside it, and the teardown removes it whole. The workers start after this
 // setup, so they get the new TMPDIR; Bun's os.tmpdir() reads it at each call.
 // The run dir is named mt-* as the preload's are: a run cut short (SIGKILL) leaves it, and the preload's sweep removes
