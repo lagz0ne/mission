@@ -94,6 +94,8 @@ const cells = new Set([
   "faults",
   // the terminals' owners (src/terms/contract.ts), served from terminals.jsonl: mission/terminal, live 12-16 0806
   "termOwners",
+  // the leads on linked hosts (src/paseo/far.ts), watched by the server through each host's route: a07eb0c, 12-16
+  "farLeads",
 ]);
 
 /** The calls that only read. */
@@ -1027,13 +1029,32 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   });
 
   // --scroll-chat: this mission's chat, not the longest one seen
-  const longest =
-    flag("scroll-chat", "") || ([...heights].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "");
+  // the longest first; a mission whose chat is not here (its lead runs on a linked host: far.ts) shows its page, not a
+  // chat, so the step goes on to the next one and says which it passed
+  const byHeight = [...heights].sort((a, b) => b[1] - a[1]).map(([key]) => key);
+  const chosen = flag("scroll-chat", "");
+  const others = missions.map((one) => one.key).filter((key) => !heights.has(key));
+  const candidates = chosen ? [chosen] : [...byHeight, ...others];
 
   await step("chat-scroll", async () => {
-    if (!longest) throw new Error("no mission with a chat");
-    await pick(longest);
-    await page.locator(scroller).first().waitFor({ state: "visible", timeout: 10000 });
+    if (candidates.length === 0) throw new Error("no mission with a chat");
+    const passed: string[] = [];
+    let longest = "";
+    for (const key of candidates.slice(0, 10)) {
+      await pick(key);
+      const shown = await page
+        .locator(scroller)
+        .first()
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => true)
+        .catch(() => false);
+      if (shown) {
+        longest = key;
+        break;
+      }
+      passed.push(key);
+    }
+    if (!longest) throw new Error("no chat shown in " + passed.join(", "));
     const first = await readScroll(page);
 
     // up: the older turns load as the top comes near
@@ -1059,6 +1080,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     const down = await readScroll(page);
     return (
+      (passed.length ? "no chat here in " + passed.join(", ") + "; " : "") +
       longest +
       ": height " +
       first.height +
