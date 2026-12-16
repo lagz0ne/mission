@@ -53,7 +53,8 @@ export const rulesLead = operation({
         "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, and it names that mission)\n" +
         "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
         "  mission who <file or folder>              (who claims it or changes it in a worktree, and if that lead is live; no argument: all claims, and each file two missions touch)\n" +
-        "  A file that another live mission claims or changes: go on, do not ask it first. A real clash shows when you rebase onto origin/main: settle it there, and send that lead a message only if the clash needs its answer.\n"
+        "  A file that another live mission claims or changes: go on, do not ask it first. A real clash shows when you rebase onto origin/main: settle it there, and send that lead a message only if the clash needs its answer.\n" +
+        "  Before you ship, run mission who and settle what it says conflicts.\n"
       : "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n" +
         "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
         "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
