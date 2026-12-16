@@ -1,5 +1,6 @@
 # tinker.graph 4
 board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.answered.get} writes{board.answered.set} calls{board.api/ask.answer,paseo.chat.say} uses{} tree{board.api/ask.answer if if paseo.chat.say if} own{3} depth{3} reach{5} weight{20}
+board.answer.keep exits{failed,noted,refused,sent} faults{} reads{} writes{board.kept.set} calls{board.answer} uses{} tree{board.answer if} own{1} depth{3} reach{6} weight{21}
 board.askFoot exits{value} faults{} reads{} writes{board.footAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askRetire exits{value} faults{} reads{} writes{board.retireAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askStop exits{value} faults{} reads{} writes{board.stopAsked.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -298,7 +299,7 @@ terms.read exits{value} faults{} reads{?} writes{} calls{terms.file,terms.line,t
 terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
 terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
-view src/board/asks-screen.tsx#AnswerTo reads{} runs{board.answer}
+view src/board/asks-screen.tsx#AnswerTo reads{board.kept.of} runs{board.answer.keep}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
@@ -541,4 +542,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{2887}
-outside tests files{154} lines{28064}
+outside tests files{154} lines{28125}
