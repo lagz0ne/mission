@@ -2,6 +2,7 @@
 
 Written 2026-12-16 06:55 UTC by lead f63e495 (generation 1), parked for the move of Mission's home to smith.
 Updated 2026-12-16 07:52 UTC by the generation-2 lead: the lookback review is done and its fixes are in (bab0ac3).
+Updated 2026-12-16 09:15 UTC by the generation-3 lead on smith: the proof day runs (stream proof.day, till 12-17 09:15 UTC).
 Repo: `dev/mission` on vibea, worktree branch `m-better-retrieval`. Mission page: `docs/missions/better-retrieval.md`
 (merge first; the human's yes 12-16 03:46). Leads so far: f63e495. Do not resume it.
 
@@ -25,12 +26,16 @@ proof day shows questions remain.
   found nothing. Record: docs/research/lookback-review.md. tinker.graph refreshed after the rebase in the same commit.
 
 ## In flight
-No stream open. (`mission ledger` runs only at home; on vibea it says so.)
+- proof.day (leg proof, now): 1 day of lead-to-lead sends and who conflicts on smith, 12-16 09:15 to 12-17 09:15 UTC.
+  Counter: scripts/msg-kinds.ts (32cf61b, reviewed by a fresh subagent, 5 fixes in). Its check writes
+  docs/research/proof-day.json; close the stream after 09:15 on 12-17, then write docs/research/proof.md.
+  Mission leads run on smith; create and work leads stay on vibea, which smith cannot reach: compare shares, not totals. (`mission ledger` runs only at home; on vibea it says so.)
 
 ## Next steps
-1. proof leg: 1 day on live leads (messages by kind vs the 589; conflicts caught before a rebase). It needs the new bin
-   installed for live leads; the install waits on Duke's yes (migrate-to-smith held ask-install). Until then live
-   leads run the old who. The install now rides on migrate-to-smith's switch leg (next, behind its move leg).
+1. 12-17 09:15 UTC: close proof.day, write docs/research/proof.md (shares vs the 589: 57% file or commit, ~26 asks).
+   The new who is live on smith since 12-16 08:52 (build cli-b93d430).
+2. Done when 5: only if the proof shows questions the record could answer are still common, write a find page for the
+   human's yes. Else the end leg.
 
 ## Waiting on the human
 - none on this road (proof waits on the install, which is another mission's ask).
@@ -54,12 +59,12 @@ No stream open. (`mission ledger` runs only at home; on vibea it says so.)
 - Tinker rules: no `as` casts, no plain helper functions (use an operation, a resource entry, or a closure in run).
 
 ## Schedules and heartbeats
-- none.
+- a one-shot session cron at 12-17 09:17 UTC to close proof.day (session-only: gone if the lead restarts).
 
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/better-retrieval --verify`. A FAIL or DO line is your first job.
-3. Run `git log --oneline -10` and `git status --short` in the worktree on vibea.
+3. Run `git log --oneline -10` and `git status --short` in the worktree (on smith since gen 3).
 4. `mission road mission/better-retrieval`.
 
 ## How
