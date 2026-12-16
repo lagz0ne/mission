@@ -16,8 +16,9 @@ const hold = async (element: HTMLElement, slug: string) => {
     document.querySelector<HTMLElement>(`[role='menu'][aria-label='mission/${slug}']`);
   const menu = () => found() ?? document.body;
   const open = () => {
+    // on its link, which covers the line: what a finger or a pointer holds
     const line = element.querySelector(
-      `[aria-label='Missions menu'] li[data-mission='mission/${slug}']`,
+      `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
     );
     // this mission's own menu, not one still shutting
     if (!found()) {

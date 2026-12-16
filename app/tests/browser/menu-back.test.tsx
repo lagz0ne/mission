@@ -11,7 +11,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -28,6 +28,15 @@ import { terms } from "@/terms/contract";
 import "@/style.css";
 
 import { fakeLink, serverSide } from "./paseo-side";
+
+// A line's held menu (row-menu.tsx) is not start code: its chunk is held here until a test lets it come, as a slow
+// network or a loaded box has it come late (mission/bugee, b-menu-flip).
+const rowMenu = vi.hoisted(() => Promise.withResolvers<void>());
+
+vi.mock("@/board/row-menu", async (actual) => {
+  await rowMenu.promise;
+  return actual();
+});
 
 // The desktop menu holds still when the link comes back (the sweep, run 28, desktop, online-recover: 0.018). The tab
 // was reloaded offline: the worker's shell drew it from the page's first data, the missions in it, but not the menu's
@@ -313,9 +322,14 @@ test("reloaded offline, the desktop menu draws its rows in the kept order, and t
   await expect.poll(tab.state, { timeout: 10_000 }).toBe("fault");
   await frames();
   const offline = rowsOf(tab.host);
+  // the menu has measured its rows (auto-animate, after its 180 ms)
+  await new Promise((done) => setTimeout(done, 600));
 
   const stop = watchMenu(tab.host);
   await tab.back();
+  // the held menu's chunk comes in as the link does (under load it came late: a row's old line, fading out, was put
+  // back before the first row, so b1 showed above b3)
+  rowMenu.resolve();
   await expect.poll(tab.state, { timeout: 15_000 }).toBe("ready");
   // the kept order, on the tab
   await expect.poll(() => rowsOf(tab.host), { timeout: 5_000 }).toEqual(keptRows);
@@ -323,18 +337,19 @@ test("reloaded offline, the desktop menu draws its rows in the kept order, and t
   await frames();
   const seen = stop();
 
-  // each row's line is drawn again in its place as its mission's part turns ready (seen.gone): no row moves or leaves
-  // the order, and nothing shifts
+  // no row is drawn again, moves or leaves the order, and nothing shifts
   console.info("menu-back offline-reload", JSON.stringify({ offline, ...seen }));
-  expect({ offline, orders: seen.orders, shift: seen.total }).toEqual({
+  expect({ offline, orders: seen.orders, gone: seen.gone, shift: seen.total }).toEqual({
     offline: keptRows,
     orders: [keptRows.join(" ")],
+    gone: [],
     shift: 0,
   });
   await tab.close();
 });
 
 test("the desktop menu keeps its rows, in place, through a link fault and the reconnect", async () => {
+  rowMenu.resolve();
   const tab = await open(false);
   await expect.poll(() => rowsOf(tab.host), { timeout: 10_000 }).toEqual(keptRows);
   await expect.poll(tab.state).toBe("ready");

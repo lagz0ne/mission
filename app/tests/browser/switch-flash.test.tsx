@@ -107,10 +107,14 @@ const drawnAs: [string, (one: Element) => boolean][] = [
   ["raw", (one) => one.textContent?.includes('Card("Pick') === true],
   ["off", (one) => one.querySelector("[data-genui-off]") !== null],
   ["spin", (one) => one.matches("svg")],
-  // skipped by content-visibility: its stand-in height, blank
+  // skipped by content-visibility: its stand-in height, blank. A part laid out as contents has no box of its own (a
+  // menu row's held menu, mission-row.tsx): its first part is read
   [
     "skip",
-    (one) => one.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) === false,
+    (one) =>
+      one
+        .querySelector(":scope > :not(.contents), :scope > .contents > *")
+        ?.checkVisibility({ contentVisibilityAuto: true }) === false,
   ],
 ];
 

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
 import { CircleAlert, GitCommitVertical } from "lucide-react";
-import { cloneElement, lazy, memo, Suspense, type ComponentType, type ReactNode } from "react";
+import { lazy, memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { LongRun } from "@/components/long-run";
 import { Tip } from "@/components/tip";
@@ -356,7 +356,21 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
   if (!mission) return null;
 
   const quiet = mission.state !== "ask" && mission.state !== "now";
-  const row = (
+  const cells = (
+    <>
+      <Key project={project} slug={slug} state={mission.state} grouped={grouped} />
+      {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
+      <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
+        <Road mission={mission} />
+      </span>
+      <Focus mission={mission} quiet={quiet} />
+      <Age at={mission.last} />
+    </>
+  );
+  // the held menu comes in inside the line, so the line stays the same node as it loads: as its trigger the line was
+  // drawn again, and the menu's auto-animate put each old one back to fade out, one of them over the first row
+  // (mission/bugee, b-menu-flip)
+  return (
     <li
       data-mission={`${project}/${slug}`}
       data-state={mission.state}
@@ -369,24 +383,12 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
         // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
         "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
       )}
-    />
-  );
-  const cells = (
-    <>
-      <Key project={project} slug={slug} state={mission.state} grouped={grouped} />
-      {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
-      <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
-        <Road mission={mission} />
-      </span>
-      <Focus mission={mission} quiet={quiet} />
-      <Age at={mission.last} />
-    </>
-  );
-  return (
-    <Suspense fallback={cloneElement(row, undefined, cells)}>
-      <RowMenu project={project} slug={slug} row={row}>
-        {cells}
-      </RowMenu>
-    </Suspense>
+    >
+      <Suspense fallback={cells}>
+        <RowMenu project={project} slug={slug}>
+          {cells}
+        </RowMenu>
+      </Suspense>
+    </li>
   );
 });

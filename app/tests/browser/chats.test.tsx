@@ -502,7 +502,7 @@ test("the missions menu: a new mission at its head, the settings and the chats a
   expect(strip.hasAttribute("data-menu")).toBe(false);
 
   // a line holds its own menu (Base UI's, which keeps a touch on the line to itself): loaded, held once, let go
-  const line = menu.querySelector("li[data-mission='mission/old']");
+  const line = menu.querySelector("li[data-mission='mission/old'] a");
   line?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }));
   const held = () => document.querySelector("[role='menu'][aria-label='mission/old']");
   await expect.poll(held).not.toBeNull();
@@ -583,7 +583,7 @@ test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes
 
   // on a phone: the held line of a mission with a lead has Find in chat; it opens that chat with its bar
   await act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "old" } }));
-  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/app']");
+  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/app'] a");
   await expect.poll(line).not.toBeNull();
   line()?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 }));
   const item = () =>
@@ -600,7 +600,7 @@ test("find in the lead's chat, out of sight: ⌘F opens its bar (again, it takes
 
 test("a mission's line, held, opens its own menu: the chat, the brief, its key, its lead's admin", async () => {
   const { element, close } = await open("/m/mission/app");
-  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old']");
+  const line = () => element.querySelector("[aria-label='Missions menu'] li[data-mission='mission/old'] a");
   await expect.poll(line, { timeout: 10_000 }).not.toBeNull();
 
   // a long press on a phone, a right click on a computer: Base UI's ContextMenu opens on either

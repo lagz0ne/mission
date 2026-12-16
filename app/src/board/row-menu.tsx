@@ -2,7 +2,7 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowDown, ArrowUp, ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
 import { agents } from "@/paseo/chat";
@@ -56,18 +56,16 @@ function MoveItems({ project, slug }: { project: string; slug: string }) {
 }
 
 /**
- * The line, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
+ * The line's cells, as the trigger, and the menu it holds: the chat, find in it (with a lead: the human, 12-13, "Bring
  * find-in-chat back somewhere less visible"), the brief, the key copied; then its lead's admin, as the brief's foot.
  */
 export function RowMenu({
   project,
   slug,
-  row,
   children,
 }: {
   project: string;
   slug: string;
-  row: ReactElement;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -91,7 +89,8 @@ export function RowMenu({
   return (
     <>
       <ContextMenu.Root>
-        <ContextMenu.Trigger render={row}>{children}</ContextMenu.Trigger>
+        {/* the line's cells as they are laid out in it (display: contents): the line stays the mission row's own */}
+        <ContextMenu.Trigger className="contents">{children}</ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup
