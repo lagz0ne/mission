@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { cn } from "cn";
-import { GitCommitVertical, type LucideIcon, Repeat } from "lucide-react";
+import { CircleAlert, GitCommitVertical, type LucideIcon, Repeat } from "lucide-react";
 import { cloneElement, lazy, memo, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
@@ -142,6 +142,10 @@ export function LeadName({
   return (
     <span data-lead={status || undefined} data-lead-of={slug} className={toneOf(status, state)}>
       {slug}
+      {/* failed has a mark that is not colour: in dark it is the same red as an ask */}
+      {status === "error" ? (
+        <CircleAlert aria-hidden className="ml-1 inline size-3 align-[-0.1em]" />
+      ) : null}
       <span className="sr-only">{saidOf(status, state)}</span>
     </span>
   );

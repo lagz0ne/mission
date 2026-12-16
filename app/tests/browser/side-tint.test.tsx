@@ -129,8 +129,13 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
   }
   document.documentElement.classList.remove("dark");
 
-  // no dot, no turning ring
-  expect(host.querySelector(".rounded-full, svg")).toBeNull();
+  // no dot, no turning ring; failed alone has a mark that is not colour, so it parts from an ask in dark (one red)
+  expect(host.querySelector(".rounded-full")).toBeNull();
+  expect(
+    [...host.querySelectorAll("svg")].map((one) =>
+      one.closest("[data-lead-of]")?.getAttribute("data-lead-of"),
+    ),
+  ).toEqual(["broken"]);
   await close();
 });
 
@@ -161,6 +166,11 @@ test("an agent's name in the chats and agents lists says its state by colour and
     said: "Untitled, failed",
   });
   expect(host.querySelector(".rounded-full")).toBeNull();
+  expect(
+    [...host.querySelectorAll("svg")].map((one) =>
+      one.closest("[data-agent-state]")?.getAttribute("data-agent-state"),
+    ),
+  ).toEqual(["error"]);
 
   for (const dark of [false, true]) {
     document.documentElement.classList.toggle("dark", dark);
