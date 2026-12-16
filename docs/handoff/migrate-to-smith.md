@@ -28,8 +28,8 @@ In the ledger: `mission ledger mission/migrate-to-smith --verify`.
 - Done 2026-12-16: every Done when holds. Mission leads run on smith (--host smith); create and work leads on the old
   machine, and work looks after it and the second old machine. The old address 301s to the new one; old app, auth and old home daemon
   are off (hq-oof, hq-2n4, hq-if5). perf-guard there sends to work/perf with a send-only token (work repo 4cf09e5).
-- Smith: config.json = home-stage.json; the bin built from origin/main (last 8794509); the app runs
-  current -> src-<sha>/app (last 3594b76); release -> src-8794509.
+- Smith: config.json = home-stage.json; the bin built from origin/main (last 6a0cb1d); the app runs
+  current -> src-<sha>/app (last 3085679); release -> src-6a0cb1d (the bin, hooks and launcher read it).
 - ask-hooks (yes 10:3x): mission-setup --no-skill ran from the release build. Keys-guard is live: a lead's
   send_terminal_keys and the CLI keys form are denied. The Stop hook (mission-hook stop) was put back by hand, and the
   old compact hook removed (it doubled the session-start text).
@@ -37,11 +37,17 @@ In the ledger: `mission ledger mission/migrate-to-smith --verify`.
   changes, the way back, the command, the risk) as an ask for review.
 
 ## How: deploy a sha to smith's app
-Owner: mission/app (bugee may run it too). The bin and the hook launcher are live tools: moving them needs the human's yes.
+Owner: mission/app (bugee may run it too). The bin and the hook launcher are live tools: move them only with a backup and a way back.
 1. `git worktree add --detach <mission-app>/src-<sha> <sha>`; `bun install --frozen-lockfile` at its root and in app.
-2. `cd app; rm -rf dist; bun run build:client; bun run build:server`.
-3. `ln -sfn <mission-app>/src-<sha>/app <mission-app>/current`; `systemctl --user restart mission-app`.
-4. Proof: `/api/health` 200, and the page meta `mission-build` shows the new stamp.
+2. `cd app; rm -rf dist; bun run build`.
+3. In app: `bash scripts/build-aot.sh` (about 4 minutes). It builds dist/server.aot, probes it, swaps it in and keeps
+   dist/server.bundle. A non-zero exit: ship the bundle as it is and tell mission/app.
+4. `ln -sfn <mission-app>/src-<sha>/app <mission-app>/current`; `systemctl --user restart mission-app`.
+5. Proof on 172.18.0.1:38491 (not 127.0.0.1): `/api/health` 200, and the page meta `mission-build` shows the new
+   stamp (`curl --compressed`).
+6. An app deploy moves only `current`. `release` (the bin, the hooks, mission-setup) moves in a bin deploy, with a
+   backup of the old link.
+Way back: point `current` at the last src-<sha>/app and restart.
 
 ## Next steps
 None: the mission is done. The human retires it: `mission retire mission/migrate-to-smith`.
@@ -50,13 +56,11 @@ None: the mission is done. The human retires it: `mission retire mission/migrate
 - Nothing on this road. smith is overloaded (load ~37 on 8 cores at 09:01): a box change in ~/work, not here.
 
 ## Traps
-- mission-setup drops the Stop hook (it trusts the mission plugin for the road nudge), but no Paseo on smith loads that
-  plugin. After a setup run, put `mission-hook stop` back under Stop. The launcher pins one src-<sha>, not the link.
-- The keys-guard denies a Bash command whose quoted text only names the CLI keys words (a mission send about them).
-  Reword the text.
+- Run setup as `sh <mission-app>/release/bin/mission-setup --no-skill`: the launcher then names the link, not one
+  src-<sha> (fixed 41ed86c). Setup keeps the Stop hook since add17e5.
 - A send fails with "more than one lead" when an old closed lead is still on the old machine: archive it there.
-- mission retire of a lead on vibea from smith exits 1 silently (cross-hosts knows): archive the agent in vibea's
-  Paseo, run the retire (it revokes the token), then mission start --host smith.
+- mission retire of a lead on the old machine from smith exits 1 silently (cross-hosts knows): archive the agent in
+  the old machine's Paseo, run the retire (it revokes the token), then mission start --host smith.
 - Run a command on the old home: `MISSION_CONFIG=<smith home-stage.json> bun scripts/far-lead-proof.ts <its serverId>
   --cwd <folder there> --config x --cli /bin/bash -- -c '<cmd>'` (no apostrophes in cmd; long output: gzip | base64 -w 76).
 - Changes on smith go through a helper agent there (`send_agent_prompt` with smith's serverId); d25502a2 did them all.
