@@ -124,6 +124,122 @@ export const changedIn = operation({
   },
 });
 
+/** A conflict that git merge-tree finds: the file (the caller's path), its kind (contents, modify/delete ...) and the
+ *  caller's line ranges. */
+export interface Conflict { file: string; kind: string; ranges: [number, number][] }
+/** The conflicts of a mission's checkout: each with whom (origin/main or <project>/<slug>), and those git could not merge. */
+export interface Conflicts { found: { with: string; c: Conflict }[]; failed: string[] }
+/** The files a tool writes again after a rebase (tinker check --write, bun install): no clash between missions. */
+const GENERATED = ["tinker.graph", "tinker.effects", "bun.lock"];
+/** The pure parts of the conflicts by git merge-tree (docs/research/conflicts.md), as server/core/claims.ts has them. */
+export const merges = resource({
+  label: "claims.merges",
+  depends: { order },
+  factory: ({ order }) => {
+    return {
+      /** A file a tool writes again after a rebase: its conflict is no clash between missions. */
+      generated: (f: string): boolean => GENERATED.includes(f.slice(f.lastIndexOf("/") + 1)),
+      /** git merge-tree --write-tree -z: exit 0 or 1 and a tree first; else it failed (a bad ref exits 1 too, with nothing). */
+      merged: (r: { code: number | null; out: string }): boolean => (r.code === 0 || r.code === 1) && /^[0-9a-f]{40,64}\0/.test(r.out),
+      /** The result tree and the conflicts of a merge-tree -z --name-only output, one a file, generated files left out.
+       *  The file of a message is its first path the caller changes, else its first path (git names a moved side d~HEAD). */
+      mergeOut: (out: string, mine: Set<string>): { tree: string; conflicts: Conflict[] } => {
+        const z = out.split("\0"), tree = z[0] ?? "", by = new Map<string, Conflict>();
+        let i = z.indexOf("", 1);
+        if (i === -1) return { tree, conflicts: [] };
+        for (i++; i < z.length;) {
+          const n = Number(z[i]);
+          if (!Number.isInteger(n) || n < 1) break;
+          const paths = z.slice(i + 1, i + 1 + n), m = /^CONFLICT \((.+)\)$/.exec(z[i + 1 + n] ?? "");
+          i += n + 3;
+          if (!m) continue;
+          const file = paths.find((f) => mine.has(f)) ?? paths[0] ?? "";
+          if (file !== "" && !by.has(file) && !GENERATED.includes(file.slice(file.lastIndexOf("/") + 1))) by.set(file, { file, kind: m[1] ?? "", ranges: [] });
+        }
+        return { tree, conflicts: [...by.values()].sort((a, b) => order.cmp(a.file, b.file)) };
+      },
+      /** The caller's lines in each conflict, from git diff-tree -p -U0 <its HEAD> <result tree>: the result keeps the
+       *  caller's lines as they were between "<<<<<<< " and "=======", so their old numbers are the caller's own. */
+      rangesOf: (diff: string): Map<string, [number, number][]> => {
+        const out = new Map<string, [number, number][]>();
+        let file = "", head = false, cur = 0, start = 0;
+        for (const raw of diff.split("\n")) {
+          const l = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+          if (l.startsWith("diff --git ")) { file = ""; head = true; start = 0; continue; }
+          const h = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(l);
+          if (h) { head = false; const a = Number(h[1]); cur = h[2] === "0" ? a + 1 : a; continue; }
+          if (head) { if (l.startsWith("+++ ")) file = l.startsWith("+++ b/") ? l.slice(6) : ""; continue; }
+          if (file === "") continue;
+          if (l.startsWith("-")) cur++;
+          else if (l.startsWith("+<<<<<<< ")) start = cur;
+          else if (l.startsWith("+=======") && start > 0) { out.set(file, [...(out.get(file) ?? []), [start, Math.max(start, cur - 1)]]); start = 0; }
+        }
+        return out;
+      },
+      /** "conflicts with <whom> at your lines 12-30 88 (git merge-tree, commits only)." At most 3 ranges, then "and N
+       *  more"; no ranges: the kind. With origin/main it ends "Rebase." */
+      conflictText: (c: Conflict, whom: string): string => {
+        const m: [number, number][] = [];
+        for (const r of [...c.ranges].sort((a, b) => a[0] - b[0])) { const last = m[m.length - 1]; if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]); else m.push([r[0], r[1]]); }
+        const t = m.slice(0, 3).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(" ") + (m.length > 3 ? ` and ${m.length - 3} more` : "");
+        return `conflicts with ${whom}${m.length > 0 ? ` at your lines ${t}` : `: ${c.kind}`} (git merge-tree, commits only).${whom === "origin/main" ? " Rebase." : ""}`;
+      },
+    };
+  },
+});
+
+/** Where the commits of mission s really conflict, by git merge-tree in memory (no worktree, no index is touched;
+ *  docs/research/conflicts.md, the human's yes 12-16): its HEAD with origin/main, and with each other live worktree
+ *  whose changed files meet its own. A file it conflicts on with origin/main, or the other branch does, is not blamed
+ *  on the pair. Only commits: uncommitted files stay named by changedIn. Nothing outside a worktree. */
+export const conflictsOf = operation({
+  label: "claims.conflictsOf",
+  depends: { host: host.required, worktreeOf, merges, order },
+  run: async ({ host, worktreeOf, merges: g, order }, { input }: { input: { p: string; s: string; got: Changed; live: Map<string, string> } }): Promise<Conflicts> => {
+    const h = host.get(), { p, s, got, live } = input, out: Conflicts = { found: [], failed: [] }, { dir } = worktreeOf.run({ input: { p, s } });
+    const mine = new Set(got.files.filter(([o]) => o === s).map(([, f]) => f));
+    if (dir === "" || !h.exists(dir) || mine.size === 0) return out;
+    const run = (at: string, args: string[]) => h.gitRun(at, ["--no-optional-locks", ...args]);
+    const MT = ["-c", "merge.conflictStyle=merge", "-c", "merge.renames=true", "merge-tree", "--write-tree", "-z", "--name-only"];
+    const others: [string, string][] = [];
+    for (const k of [...live.keys()].sort()) {
+      const o = k.startsWith(p + "/") ? k.slice(p.length + 1) : "";
+      if (o === "" || o === s) continue;
+      const od = worktreeOf.run({ input: { p, s: o } }).dir;
+      if (od !== "" && h.exists(od) && got.files.some(([x, f]) => x === o && mine.has(f) && !g.generated(f))) others.push([o, od]);
+    }
+    const [head, main] = await Promise.all([run(dir, ["rev-parse", "HEAD"]), run(dir, [...MT, "HEAD", "origin/main"])]);
+    const oid = head.code === 0 ? head.out.trim() : "";
+    if (oid === "" || !g.merged(main)) { out.failed.push("origin/main"); return out; }
+    const atMain = g.mergeOut(main.out, mine), onMain = new Set(atMain.conflicts.map((x) => x.file));
+    const pairs = await Promise.all(others.map(async ([o, od]) => ({ o, od, r: await run(od, [...MT, oid, "HEAD"]) })));
+    const ranged = async (tree: string, cs: Conflict[]): Promise<void> => {
+      if (cs.length === 0) return;
+      const d = await run(dir, ["diff-tree", "-p", "-U0", "--no-renames", oid, tree, "--", ...cs.map((x) => x.file)]), rs = g.rangesOf(d.code === 0 ? d.out : "");
+      for (const x of cs) x.ranges = rs.get(x.file) ?? [];
+    };
+    const late: Promise<void>[] = [ranged(atMain.tree, atMain.conflicts)];
+    for (const x of atMain.conflicts) out.found.push({ with: "origin/main", c: x });
+    for (const { o, od, r } of pairs) {
+      if (!g.merged(r)) { out.failed.push(`${p}/${o}`); continue; }
+      const at = g.mergeOut(r.out, mine), cs = at.conflicts.filter((x) => !onMain.has(x.file));
+      if (cs.length === 0) continue;
+      // the other branch against origin/main: a stale branch is not blamed on the pair
+      const settle = async (): Promise<void> => {
+        const theirs = new Set(got.files.filter(([x]) => x === o).map(([, f]) => f)), m = await run(od, [...MT, "origin/main", "HEAD"]);
+        const stale = g.merged(m) ? new Set(g.mergeOut(m.out, theirs).conflicts.map((x) => x.file)) : new Set<string>();
+        const keep = cs.filter((x) => !stale.has(x.file));
+        await ranged(at.tree, keep);
+        for (const x of keep) out.found.push({ with: `${p}/${o}`, c: x });
+      };
+      late.push(settle());
+    }
+    await Promise.all(late);
+    out.found.sort((a, b) => order.cmp(a.c.file, b.c.file) || order.cmp(a.with, b.with));
+    return out;
+  },
+});
+
 /** realpath -m: a full path with the links of its existing part resolved; the missing part may not exist. */
 export const canon = operation({
   label: "claims.canon",
@@ -161,7 +277,7 @@ export const cpath = operation({
 /** claim <project/slug> <file or folder>...: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, changes, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), args = a.slice(1);
     if (args.length === 0) throw new Die("give a file or a folder");
@@ -169,7 +285,7 @@ export const cmdClaim = operation({
     const dir = `${d.cfg.ledgerDir}/${m.p}`;
     h.mkdir(dir);
     // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
-    const git = await d.changedIn.run({ input: { p: m.p, live: d.liveLeads.run() } });
+    const L0 = d.liveLeads.run(), git = await d.changedIn.run({ input: { p: m.p, live: L0 } }), cf = await d.conflictsOf.run({ input: { p: m.p, s: m.s, got: git, live: L0 } });
     const free = await h.flock(`${dir}/.claims.lock`, 20);
     if (free === "busy") throw new Die(`another claim in ${m.p} runs now. Try again.`);
     try {
@@ -186,6 +302,7 @@ export const cmdClaim = operation({
           else told.push(`${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
         }
         for (const [o, ys] of d.changes.changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
+        for (const f of cf.found) if (d.changes.over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`);
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files } } });
@@ -193,6 +310,7 @@ export const cmdClaim = operation({
       for (const t of took) h.say(`free before, now yours: ${t}`);
       for (const t of told) h.say(t);
       for (const o of git.failed) if (o !== m.s) h.err(`git could not read the worktree of ${m.p}/${o}: what it changes is unknown\n`);
+      for (const w of cf.failed) h.err(`git merge-tree failed for ${w}: its conflicts with you are unknown\n`);
     } finally { await free(); }
   },
 });
@@ -248,7 +366,7 @@ export const worktreeRoot = operation({
  *  is live. No argument: all claims here, then each file a worktree changes that another live mission changes or claims. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, cpath, worktreeRoot },
+  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, conflictsOf, merges, worktreeOf, cpath, worktreeRoot },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
@@ -292,6 +410,18 @@ export const cmdWho = operation({
       gitOf.set(p, got);
       return got;
     };
+    // the conflicts of the mission whose worktree this is (docs/research/conflicts.md); none in the main folder
+    const memo: { cf: Promise<Conflicts> | null } = { cf: null };
+    const conflicts = (): Promise<Conflicts> => {
+      if (memo.cf) return memo.cf;
+      let s = "";
+      for (const k of [...L.keys()].sort()) {
+        const o = k.startsWith(base.p + "/") ? k.slice(base.p.length + 1) : "", w = o !== "" ? d.worktreeOf.run({ input: { p: base.p, s: o } }).dir : "";
+        if (w !== "" && d.canon.run({ input: w }) === d.canon.run({ input: base.dir })) { s = o; break; }
+      }
+      memo.cf = s === "" ? Promise.resolve({ found: [], failed: [] }) : git(base.p).then((got) => d.conflictsOf.run({ input: { p: base.p, s, got, live: L } }));
+      return memo.cf;
+    };
     if (a.length === 0) {
       const claims = d.claimsOf.run({ input: base.p });
       for (const [o, y] of claims) {
@@ -305,7 +435,10 @@ export const cmdWho = operation({
         for (const [o, y] of claims) if (o !== "" && L.has(`${base.p}/${o}`) && d.changes.over(f, y)) who.add(o);
         if (who.size > 1) h.say(`${t.padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main).`);
       }
+      const cf = await conflicts();
+      for (const f of cf.found) h.say(`${t.padBytes(f.c.file, 48)} ${d.merges.conflictText(f.c, f.with)}`);
       for (const o of got.failed) h.err(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown\n`);
+      for (const w of cf.failed) h.err(`git merge-tree failed for ${w}: its conflicts with you are unknown\n`);
       return;
     }
     // the same checkout: both paths canonical (a ledger keeps the path as written); unknown counts as the same, so it asks
@@ -330,8 +463,11 @@ export const cmdWho = operation({
         const k = `${p}/${o}`;
         h.say(k === me ? `${x}: yours (your worktree changes ${d.changes.some(ys)})` : `${x}: ${k} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
       }
+      if (p === base.p) for (const f of (await conflicts()).found) if (d.changes.over(f.c.file, x)) { hit = true; h.say(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`); }
       if (!hit && got.failed.length > 0) h.say(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
       else if (!hit) h.say(`${x}: free (no mission claims it)`);
     }
+    const ran = memo.cf;
+    if (ran) for (const w of (await ran).failed) h.err(`git merge-tree failed for ${w}: its conflicts with you are unknown\n`);
   },
 });

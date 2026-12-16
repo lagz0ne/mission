@@ -17,6 +17,7 @@ card.sl value writes{}
 claims.active value writes{}
 claims.canon value writes{}
 claims.changedIn value writes{}
+claims.conflictsOf value writes{}
 claims.cpath value writes{}
 claims.liveLeads value writes{}
 claims.of value writes{}
