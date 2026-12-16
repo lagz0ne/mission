@@ -1,0 +1,28 @@
+# A clean machine for the install test of Mission (docs/missions/test-standing-alone.md).
+# Builds with podman or docker, from the repo root:
+#   podman build -f test/sandbox/Containerfile --ignorefile test/sandbox/Containerfile.dockerignore --target bare .
+#   docker build -f test/sandbox/Containerfile --target full .
+# bare: what a new Debian machine has, plus git, bash, curl. full: bare plus bun and Node, installed the way their
+# own docs say (bun.sh/install, the nodejs.org tarball). The README steps run in test/sandbox/steps.sh.
+ARG BASE=docker.io/library/debian:trixie-slim
+FROM ${BASE} AS bare
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git bash coreutils ca-certificates curl xz-utils unzip \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash dev
+USER dev
+WORKDIR /home/dev
+ENV PATH=/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin
+# the checkout that stays where it is (README step 1); steps.sh makes it a git repo
+COPY --chown=dev:dev . /home/dev/mission
+
+FROM bare AS full
+ARG BUN_VERSION=1.4.4
+# Paseo's floor (cmds/daemon.ts NODE_MIN): the oldest Node the README allows
+ARG NODE_VERSION=22.16.0
+RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
+RUN mkdir -p /home/dev/.local/node \
+ && arch="$(uname -m | sed -e s/x86_64/x64/ -e s/aarch64/arm64/)" \
+ && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" \
+  | tar -xJ -C /home/dev/.local/node --strip-components=1
+ENV PATH=/home/dev/.local/bin:/home/dev/.bun/bin:/home/dev/.local/node/bin:/usr/local/bin:/usr/bin:/bin

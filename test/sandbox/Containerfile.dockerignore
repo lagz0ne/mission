@@ -1,0 +1,7 @@
+# what a fresh checkout does not have
+**/node_modules
+dist
+app/dist
+test/sandbox/out
+.git
+*.log

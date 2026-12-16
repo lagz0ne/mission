@@ -13,7 +13,8 @@ doctor, dependencies." Not agreed yet.
   later, `"daemon": "own"`, mission daemon start/status). It has never run on a clean machine.
 - `mission doctor` (src/mission/doctor.ts) only audits leads and workspaces through the Paseo daemon. It checks no
   dependency: no git, bash, timeout, bun or node version, no config file, no project folder, no server install. With
-  no daemon it prints one `mission-meta: <error>` line and exits 2.
+  no daemon it prints `Error: ENOENT: no such file or directory, open '<paseoHome>/paseo.pid'` and exits 1 (the
+  sandbox run, 2026-12-16).
 - Docker: the docker CLI is on this machine and on the offload host, but this user is not in the docker group and has
   no sudo, so the docker socket is closed. Rootless podman works on both (6.1.4 here, 5.8.5 on the offload host).
 - Prior art: `flutter doctor` and `brew doctor` (one line per dependency, found or missing, with the fix), `npm
