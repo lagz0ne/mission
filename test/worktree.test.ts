@@ -358,6 +358,11 @@ describe("worktrees: a claim is a notice across checkouts, and git shows the ove
       expect(c.stdout).toMatch(/docs: gamma\/wtm claims docs\/a\.md too \(lead \S+, live\), in another checkout\.\n/);
       expect(c.stdout).not.toContain("Agree on the approach");
       expect(c.stderr).not.toContain("not claimed");
+      // who from the other worktree: the claim is a notice there too, with no ask
+      const w = await run(env, ["who", "docs/a.md"], WT2);
+      expect(w.stdout).toMatch(/docs\/a\.md: gamma\/wtm claims docs\/a\.md too \(lead \S+, live\), in another checkout\.\n/);
+      // gamma/two's own claim is in this checkout (the test runs with no lead id), so only that line may ask
+      expect(w.stdout).not.toMatch(/gamma\/wtm claims[^\n]*Ask it/);
     });
 
     test(`${name}: claim and who name the files another worktree changes, and who lists each file two missions touch`, async () => {
@@ -396,6 +401,10 @@ describe("worktrees: a claim is a notice across checkouts, and git shows the ove
       expect(yes.code).toBe(0);
       expect(yes.stdout).toMatch(/docs\/x\.md: gamma\/three claims docs\/x\.md too \(lead \S+, live\), in another checkout\./);
       expect(readFileSync(LEDGER, "utf8")).toContain('"kind":"claim","files":["docs/x.md"]');
+      // who in the main folder: a claim in the same checkout still says ask it; the worktree's is a notice
+      const w = await run(env, ["who", "docs/x.md"], G);
+      expect(w.stdout).toMatch(/docs\/x\.md: gamma\/three claims docs\/x\.md \(lead \S+, live\)\. Ask it: mission send gamma\/three "\.\.\."/);
+      expect(w.stdout).toMatch(/docs\/x\.md: gamma\/wtm claims docs\/x\.md too \(lead \S+, live\), in another checkout\.\n/);
     });
 
     test(`${name}: git names a renamed file's old path, drops a file a squash shipped, shortens a long list, and says when it cannot read a worktree`, async () => {
