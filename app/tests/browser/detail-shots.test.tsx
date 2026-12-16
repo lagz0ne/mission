@@ -10,8 +10,8 @@ import { setChat } from "@/shell/state";
 import { openDetail } from "./detail-screen";
 
 // Shots of the brief for the human (ux-detail): the brief at desktop and phone width, light and dark, its head close up,
-// and the long run's icon candidates. Saved only with VITE_SHOT set (its value names them), into .shots/ux-detail/
-// (gitignored); without it, the tests only draw.
+// and the long run's icon beside the one it replaced. Run only with VITE_SHOT set (its value names the shots), into
+// .shots/ux-detail/ (gitignored).
 
 const tag = import.meta.env.VITE_SHOT ?? "";
 
@@ -45,46 +45,26 @@ const shoot = async (width: number, slug: string, word: string) => {
   await browser.viewport(414, 896);
 };
 
-test("shots: the brief of a long run with its lead, beside its chat on a computer", async () => {
-  await shoot(1440, "long", "The lead works");
-});
+test.skipIf(!tag)(
+  "shots: the brief of a long run with its lead, beside its chat on a computer",
+  async () => {
+    await shoot(1440, "long", "The lead works");
+  },
+);
 
-test("shots: the brief of a long run on the main checkout, no lead, on a phone", async () => {
-  await shoot(393, "solo", "No lead");
-});
-
-const svg = {
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 2,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-} as const;
+test.skipIf(!tag)(
+  "shots: the brief of a long run on the main checkout, no lead, on a phone",
+  async () => {
+    await shoot(393, "solo", "No lead");
+  },
+);
 
 type Icon = (props: { className: string }) => ReactNode;
 
-/** The candidates shown to the human: the one picked (A, src/components/long-run.tsx), and two more drawn here. */
+/** The long run's icon beside the one it replaced. */
 const candidates: [string, Icon][] = [
   ["was: Repeat", Repeat],
-  ["A orbit (picked)", LongRun],
-  [
-    "B spiral",
-    (props) => (
-      <svg {...svg} {...props}>
-        <path d="M9.5 13.25a2.5 2.5 0 0 1 5 0a5 5 0 0 1-10 0a7.5 7.5 0 0 1 15 0" />
-      </svg>
-    ),
-  ],
-  [
-    "C track",
-    (props) => (
-      <svg {...svg} {...props}>
-        <path d="M12 12c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4s-4 4-6 4a4 4 0 0 1-3.46-6" />
-        <circle cx="7.4" cy="8.2" r="1.5" fill="currentColor" />
-      </svg>
-    ),
-  ],
+  ["now: LongRun", LongRun],
 ];
 
 const Row = ({ name, icon: Draw }: { name: string; icon: Icon }) => (
@@ -100,7 +80,7 @@ const Row = ({ name, icon: Draw }: { name: string; icon: Icon }) => (
   </div>
 );
 
-test("shots: the long run's icon, the one picked and the other candidates", async () => {
+test.skipIf(!tag)("shots: the long run's icon, and the one it replaced", async () => {
   const host = document.createElement("div");
   host.className = "inline-flex flex-col gap-3 bg-background p-4 text-foreground";
   document.body.append(host);
