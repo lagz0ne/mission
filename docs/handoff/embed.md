@@ -92,6 +92,13 @@ own; the human picks; then plan the build.
   (seen in Mission's schedule list); throughput's crons and design-from-app's /loop are session-only (their word).
   Left on the live daemon: this lead (moves last) and four closed agents of no mission.
 
+## Parked 12-16 (the human: "retire embeded to move on to make mission works cross and to migrate to smith")
+- Shipped: everything (b-past a8a4c6c, this handoff). No open streams; claims freed.
+- Handed over, not done here: ask-install (bin at origin/main with r-fix a6ac315 and b-past) goes to
+  mission/migrate-to-smith, whose move waits on it, and mission/hosts (its real-host rerun waits on it); ask-scratch
+  (the forced remove of the scratch worktree) and ask-pair are cut: the human moved on.
+- b-compact still waits on the hub (hq-hil); whoever owns the daemons next restarts the plugin when it lands.
+
 ## Done 12-16 (generation 3)
 - mig-embed: this lead runs on Mission's daemon (PASEO_HOME is its home; worktree m-embed under its worktrees folder).
 - b-past: retire after the live daemon stops. A moved mission's ledger names leads that ran on the live daemon, and
