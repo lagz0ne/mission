@@ -41,7 +41,11 @@ const luminance = (colour: string) => {
   const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!paint) throw new Error("no canvas");
 
+  // a colour the canvas cannot parse leaves the last fill: a sentinel before it shows that
+  paint.fillStyle = "#010203";
   paint.fillStyle = colour;
+  if (paint.fillStyle === "#010203") throw new Error(`not a colour: ${colour}`);
+
   paint.fillRect(0, 0, 1, 1);
   const [r = 0, g = 0, b = 0] = paint.getImageData(0, 0, 1, 1).data;
   const linear = (c: number) =>
