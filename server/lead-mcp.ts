@@ -174,11 +174,12 @@ export function readLeadState(ledgerDir: string): LeadState | null {
 }
 
 /** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */
-export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void): Promise<number> {
+export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string): Promise<number> {
   // Mission's daemon, for the hosts with no ssh (a fresh client for each round of a host)
   const daemon = async (): Promise<{ c: any; close: () => Promise<void> }> => {
     const [{ loadConfig }, { daemonClient }] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
-    const c = await daemonClient(loadConfig(process.env, configFile), process.env, 10_000);
+    // the home the mission command resolved ("daemon": "own" names Mission's daemon; loadConfig reads only paseoHome)
+    const c = await daemonClient({ ...loadConfig(process.env, configFile), ...(paseoHome ? { paseoHome } : {}) }, process.env, 10_000);
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   let s: Awaited<ReturnType<typeof startLeadMcp>>;

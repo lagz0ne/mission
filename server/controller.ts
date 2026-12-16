@@ -73,7 +73,9 @@ export const controllerLog = (ledgerDir: string): string => `${ledgerDir}/.lead-
 
 const line = (s: LeadState): string => {
   const hosts = Object.keys(s.hosts);
-  return `pid ${s.pid} · 127.0.0.1:${s.port} · ${hosts.length === 0 ? "no host linked" : "hosts " + hosts.sort().join(", ")}`;
+  // what Paseo lists, when no host is linked: an empty list and a list with no clone in the config read apart
+  const listed = s.paseo === undefined ? "Paseo's hosts not listed yet" : `Paseo lists ${s.paseo.length}${s.paseo.length > 0 ? ": " + s.paseo.map((r) => r.label || r.serverId).sort().join(", ") : ""}`;
+  return `pid ${s.pid} · 127.0.0.1:${s.port} · ${hosts.length === 0 ? "no host linked (" + listed + ")" : "hosts " + hosts.sort().join(", ")}`;
 };
 
 /** start | stop | status of the controller; lines to out and err; the exit code as mission daemon's (status: 0 running,

@@ -28,6 +28,9 @@ describe("controller", () => {
     const b = io();
     expect(await controller("status", where, b.o, b.e, fake({ state: () => up }).d)).toBe(0);
     expect(b.out.join("")).toBe("controller: running · pid 4242 · 127.0.0.1:5151 · hosts a, b\n");
+    const c = io();
+    await controller("status", where, c.o, c.e, fake({ state: () => ({ ...up, hosts: {}, paseo: [{ label: "vibea", serverId: "s", online: true }] }) }).d);
+    expect(c.out.join("")).toBe("controller: running · pid 4242 · 127.0.0.1:5151 · no host linked (Paseo lists 1: vibea)\n");
   });
 
   test("start in the unit's slice: a transient service, the lead's marks left out, then it waits for the state", async () => {
