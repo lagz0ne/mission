@@ -119,3 +119,13 @@ test("a pick names its option only by the letter alone; PICK in capitals is a la
   const loud = await parts("Keep it? PICK: yes");
   expect(loud.parts).toEqual([{ label: "PICK", text: "yes", pick: true }]);
 });
+
+test("a part's end is trimmed in linear time", async () => {
+  const start = performance.now();
+  const read = await parts(`Pick: ${",".repeat(80_000)}x`);
+  expect(performance.now() - start).toBeLessThan(200);
+  expect(read.parts[0]?.text.endsWith("x")).toBe(true);
+
+  const trailing = await parts(`Keep it? Pick: yes${", ;".repeat(30_000)}`);
+  expect(trailing.parts).toEqual([{ label: "Pick", text: "yes", pick: true }]);
+});

@@ -39,6 +39,15 @@ export const askText = resource({
         "g",
       );
 
+    /** A part's text, its spaces as one and the spaces, commas and semicolons at its end cut: walked back once. */
+    const tidy = (part: string) => {
+      const one = part.replace(/\s+/g, " ");
+      let end = one.length;
+      while (end > 0 && " ,;".includes(one.charAt(end - 1))) end--;
+
+      return one.slice(0, end);
+    };
+
     return {
       parts: (text: string): AskParts => {
         // each line's spaces as one, its line breaks kept: a label at a line's start starts a part
@@ -53,7 +62,7 @@ export const askText = resource({
         const [head = "", ...rest] = flat.split(label(lettered));
         const marked = Array.from({ length: Math.floor(rest.length / 2) }, (_, i) => ({
           label: rest[i * 2] ?? "",
-          text: (rest[i * 2 + 1] ?? "").replace(/\s+/g, " ").replace(/[\s,;]+$/, ""),
+          text: tidy(rest[i * 2 + 1] ?? ""),
         }));
 
         // "ASK:" parts the context (before it) from the question (after it); else a sentence with "?" asks, and
