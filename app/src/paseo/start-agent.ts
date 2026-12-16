@@ -5,7 +5,7 @@ import { z } from "zod/mini";
 import { bridge } from "./bridge";
 import { go } from "./state";
 
-// A new agent, as Paseo starts one: a provider, a folder and what to do. The providers are read when the form opens.
+// A new agent, as Paseo starts one: a provider, a folder, what to do, and a model when one is picked. The providers are read when the form opens.
 
 /** What the daemon lists: each provider, and whether it runs here. */
 type Listed = Awaited<ReturnType<DaemonClient["listAvailableProviders"]>>;
@@ -50,7 +50,8 @@ export const loadProviders = operation({
 const made = z.custom<Awaited<ReturnType<DaemonClient["createAgent"]>>>();
 
 /**
- * Starts an agent in `cwd` with `provider`, told `prompt`; the tab opens its chat. Started from the chats on no
+ * Starts an agent in `cwd` with `provider`, told `prompt`, on `model` thinking `thinking` when they are given (else
+ * the provider's default); the tab opens its chat. Started from the chats on no
  * mission (`place`), it opens there, labelled with its `purpose` when it has one (src/chats/threads.ts).
  */
 export const start = operation({
@@ -61,15 +62,24 @@ export const start = operation({
     prompt: z.string().check(z.minLength(1)),
     purpose: z.optional(z.string().check(z.maxLength(40))),
     place: z.optional(z.enum(["agents", "chats"])),
+    model: z.optional(z.string()),
+    thinking: z.optional(z.string()),
   }),
   depends: { call: bridge.api["daemon.call"], go },
   run: async (
     { call, go },
-    { input: { provider, cwd, prompt, purpose = "", place = "agents" } },
+    { input: { provider, cwd, prompt, purpose = "", place = "agents", model, thinking } },
   ) => {
     const labels = purpose.trim() ? { labels: { purpose: purpose.trim() } } : {};
+    // a model and its thinking only when picked: none, and the provider's default runs
+    const picked = Object.fromEntries(
+      Object.entries({ model, thinkingOptionId: thinking }).filter(([, value]) => value),
+    );
     const answer = await call.run({
-      input: { method: "createAgent", args: [{ provider, cwd, initialPrompt: prompt, ...labels }] },
+      input: {
+        method: "createAgent",
+        args: [{ provider, cwd, initialPrompt: prompt, ...labels, ...picked }],
+      },
     });
     switch (answer.kind) {
       case "failed":

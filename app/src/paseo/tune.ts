@@ -56,6 +56,77 @@ export const loadModels = operation({
   },
 });
 
+/** The model picker open now, as Paseo's: who it is for (an agent, or a new agent's form), the provider whose models it
+ * lists, and the words searched. `null` when it is shut. */
+export const picker = data<{ for: string; provider: string; query: string } | null>({
+  label: "paseo.chat.picker",
+  initial: null,
+});
+
+/** Opens the model picker for `for`, with `provider`'s models (read for the folder, once a tab). */
+export const openPicker = operation({
+  label: "paseo.chat.picker.open",
+  input: z.object({ for: z.string(), provider: z.string(), cwd: z.string() }),
+  depends: { picker: picker.controller, load: loadModels },
+  run: ({ picker, load }, { input }) => {
+    picker.set({ for: input.for, provider: input.provider, query: "" });
+    return load.run({ input: { provider: input.provider, cwd: input.cwd } });
+  },
+});
+
+/** Keeps the models whose names hold `input`. */
+export const searchPicker = operation({
+  label: "paseo.chat.picker.search",
+  input: z.string(),
+  depends: { picker: picker.controller },
+  run: ({ picker }, { input }) => {
+    const now = picker.get();
+    if (now) picker.set({ ...now, query: input });
+  },
+});
+
+/** Shuts the model picker. */
+export const closePicker = operation({
+  label: "paseo.chat.picker.close",
+  depends: { picker: picker.controller },
+  run: ({ picker }) => {
+    picker.set(null);
+  },
+});
+
+/** A model a new agent's form picked, with how hard it thinks; for the provider it was picked from. */
+export type Draft = { provider: string; model: string; thinking?: string };
+
+/** Each new agent's form's model, by the form. */
+export const drafts = data<Readonly<Record<string, Draft>>>({
+  label: "paseo.new.models",
+  initial: {},
+});
+
+/** Puts the model picked on the form `for`, for the provider the picker lists, and shuts the picker. */
+export const draftModel = operation({
+  label: "paseo.new.model",
+  input: z.object({ for: z.string(), model: z.string(), thinking: z.optional(z.string()) }),
+  depends: { drafts: drafts.controller, picker: picker.controller },
+  run: ({ drafts, picker }, { input: { for: form, model, thinking } }) => {
+    const open = picker.get();
+    if (open?.for !== form) return;
+
+    drafts.set({ ...drafts.get(), [form]: { provider: open.provider, model, thinking } });
+    picker.set(null);
+  },
+});
+
+/** Takes the model off the form `input`: its provider changed, so the provider's default runs. */
+export const undraftModel = operation({
+  label: "paseo.new.model.clear",
+  input: z.string(),
+  depends: { drafts: drafts.controller },
+  run: ({ drafts }, { input }) => {
+    drafts.set(Object.fromEntries(Object.entries(drafts.get()).filter(([form]) => form !== input)));
+  },
+});
+
 /** Sets one of the agent's provider features: a toggle on or off, a choice by its id. */
 export const feature = operation({
   label: "paseo.chat.feature",
@@ -96,4 +167,32 @@ export const tune = operation({
     call.run({
       input: { method: setters[what], args: [agent, id, { expectedProvider: provider }] },
     }),
+});
+
+/**
+ * Sets the agent's model from the picker, then how hard it thinks when the model has options (as Paseo's picker
+ * does), and shuts the picker. A refusal leaves the picker open to say why.
+ */
+export const chooseModel = operation({
+  label: "paseo.chat.model.choose",
+  input: z.object({
+    agent: z.string(),
+    provider: z.string(),
+    model: z.string(),
+    thinking: z.optional(z.string()),
+  }),
+  depends: { tune, picker: picker.controller },
+  run: async ({ tune, picker }, { input: { agent, provider, model, thinking } }) => {
+    const set = await tune.run({ input: { agent, provider, what: "model", id: model } });
+    if (set.kind === "failed") return set;
+
+    if (thinking !== undefined) {
+      const thought = await tune.run({
+        input: { agent, provider, what: "thinking", id: thinking },
+      });
+      if (thought.kind === "failed") return thought;
+    }
+    picker.set(null);
+    return { kind: "chosen" } as const;
+  },
 });

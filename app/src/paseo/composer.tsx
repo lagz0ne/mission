@@ -26,10 +26,20 @@ import { Tip } from "@/components/tip";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
+import { ModelPicker } from "./model-picker";
 import { running } from "./state";
-import { ContextRing, Working } from "./working";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
-import { feature, loadModels, models, tune, unlisted, type Model } from "./tune";
+import {
+  chooseModel,
+  feature,
+  loadModels,
+  models,
+  openPicker,
+  tune,
+  unlisted,
+  type Model,
+} from "./tune";
+import { ContextRing, Working } from "./working";
 
 // The message box, as Paseo's own: one rounded box, the words on top; under them add, the agent's model (it opens the
 // agent's settings), and send, which is stop while the agent works and the box is empty. / at the start and @ in a
@@ -104,7 +114,10 @@ export function Composer({ agent }: { agent: string }) {
           ?.scrollTo({ top: 0, behavior: "smooth" });
       }}
     >
-      <div data-composer-column className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl">
+      <div
+        data-composer-column
+        className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
+      >
         {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
         <Working agent={agent} />
         {send.data?.kind === "failed" ? (
@@ -327,17 +340,17 @@ function AddPicture({ agent }: { agent: string }) {
         }}
       />
       <Tip label="Add an image" side="top">
-      <button
-        type="button"
-        aria-label="Add an image"
-        className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
-        onClick={(event) => {
-          const field = event.currentTarget.form?.elements.namedItem("images");
-          if (field instanceof HTMLInputElement) field.click();
-        }}
-      >
-        <Plus className="size-5" />
-      </button>
+        <button
+          type="button"
+          aria-label="Add an image"
+          className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
+          onClick={(event) => {
+            const field = event.currentTarget.form?.elements.namedItem("images");
+            if (field instanceof HTMLInputElement) field.click();
+          }}
+        >
+          <Plus className="size-5" />
+        </button>
       </Tip>
     </>
   );
@@ -360,7 +373,9 @@ function AgentSettings({ agent }: { agent: string }) {
         if (event.currentTarget.open) load.run({ input: { provider: row.provider, cwd: row.cwd } });
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") event.currentTarget.open = false;
+        // Escape in the model picker shuts the picker only: it is over the page, not in the settings
+        const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+        if (event.key === "Escape" && inside) event.currentTarget.open = false;
       }}
     >
       <summary
@@ -429,36 +444,37 @@ function Chip({ row }: { row: Agent }) {
   );
 }
 
-/** The model: its name in a row that opens the provider's models. */
+/** The model: its name in a row that opens the model picker, as Paseo's. */
 function ModelRow({ row }: { row: Agent }) {
-  const all = useData(models, (each) => each[row.provider] ?? noModels);
-  const set = useRun(tune);
-  const now = all.find((one) => one.id === row.model);
-  return all.length ? (
-    <details className="group/model rounded-2xl border bg-card">
-      <summary className="flex h-12 cursor-pointer list-none items-center gap-3 px-4 text-sm [&::-webkit-details-marker]:hidden">
+  const label = useData(
+    models,
+    (each) => (each[row.provider] ?? noModels).find((one) => one.id === row.model)?.label,
+  );
+  const listed = useData(models, (each) => (each[row.provider] ?? noModels).length > 0);
+  const open = useRun(openPicker);
+  const choose = useRun(chooseModel);
+  return listed ? (
+    <>
+      <button
+        type="button"
+        aria-label="Model"
+        className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
+        onClick={() => open.run({ input: { for: row.id, provider: row.provider, cwd: row.cwd } })}
+      >
         <span className="flex-1">Model</span>
-        <span className="max-w-[55%] truncate text-muted-foreground">
-          {now?.label ?? row.model}
-        </span>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/model:rotate-90" />
-      </summary>
-      <div className="flex flex-col border-t p-1">
-        {all.map((one) => (
-          <Choice
-            key={one.id}
-            label={one.label}
-            chosen={one.id === row.model}
-            onChoose={() =>
-              set.run({
-                input: { agent: row.id, provider: row.provider, what: "model", id: one.id },
-              })
-            }
-          />
-        ))}
-      </div>
-      <Failed answer={set.data} />
-    </details>
+        <span className="max-w-[55%] truncate text-muted-foreground">{label ?? row.model}</span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+      <ModelPicker
+        id={row.id}
+        model={row.model}
+        thinking={row.thinking}
+        failed={choose.data?.kind === "failed" ? choose.data.error : undefined}
+        onChoose={(model, thinking) =>
+          choose.run({ input: { agent: row.id, provider: row.provider, model, thinking } })
+        }
+      />
+    </>
   ) : null;
 }
 

@@ -167,6 +167,113 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
   await live.close();
 });
 
+const models = {
+  provider: "claude",
+  models: [
+    {
+      provider: "claude",
+      id: "m1",
+      label: "Model One",
+      thinkingOptions: [
+        { id: "low", label: "Low" },
+        { id: "high", label: "High" },
+      ],
+      defaultThinkingOptionId: "high",
+    },
+    { provider: "claude", id: "m2", label: "Model Two" },
+  ],
+  fetchedAt: "t1",
+  requestId: "r1",
+};
+
+/** The model picker, open over the page, or `null`. */
+const picker = () => document.querySelector('[role="dialog"][aria-label="Model"]');
+
+test("a new agent's model comes from the model picker, as in Paseo, and goes with the start", async () => {
+  const calls: string[] = [];
+  const went: string[] = [];
+  const fake = fakeLink([entry], false, {
+    call: async (method, args) => {
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "listAvailableProviders") return listed;
+      if (method === "listProviderModels" && args[0] === "codex") throw new Error("Paseo is down");
+      return method === "listProviderModels" ? models : { id: "a9" };
+    },
+  });
+  const backend = paseo({ store: localStorage, go: (href) => went.push(href) });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewAgent />
+      </ScopeProvider>,
+    ),
+  );
+
+  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+  await expect.poll(() => provider.options.length).toBe(2);
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  const model = the(host, 'button[aria-label="Model"]', HTMLButtonElement);
+  expect(model.textContent).toBe("Default model");
+
+  // the picker reads the provider's models for the folder; the model alone takes its own default thinking
+  model.click();
+  await expect
+    .poll(() => [...(picker()?.querySelectorAll("[data-model] > button") ?? [])].length)
+    .toBe(2);
+  expect(calls.at(-1)).toBe('listProviderModels ["claude",{"cwd":"/repo"}]');
+  const one = [...(picker()?.querySelectorAll("[data-model] > button") ?? [])].find(
+    (each) => each.textContent === "Model One",
+  );
+  if (!(one instanceof HTMLButtonElement)) throw new Error("no Model One");
+  one.click();
+  await expect.poll(() => model.textContent).toBe("Model One High");
+
+  // a model's thinking option picks both
+  model.click();
+  await expect.poll(() => picker()?.querySelectorAll("[data-model] > button").length).toBe(2);
+  expect(
+    picker()?.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("aria-label"),
+  ).toBe("Model One High");
+  const low = picker()?.querySelector('[role="radio"][aria-label="Model One Low"]');
+  if (!(low instanceof HTMLButtonElement)) throw new Error("no Low");
+  low.click();
+  await expect.poll(picker).toBeNull();
+  await expect.poll(() => model.textContent).toBe("Model One Low");
+
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
+  the(host, 'button[type="submit"]', HTMLButtonElement).click();
+  await expect.poll(() => went).toEqual(["/agents/a9"]);
+  expect(calls.at(-1)).toBe(
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Fix the build","model":"m1","thinkingOptionId":"low"}]',
+  );
+
+  // another provider: the model goes back to its default; models that do not come say why
+  await userEvent.selectOptions(provider, "codex");
+  await expect.poll(() => model.textContent).toBe("Default model");
+  model.click();
+  await expect.poll(() => picker()?.textContent).toContain("Models: Paseo is down");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(picker).toBeNull();
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
+  the(host, 'button[type="submit"]', HTMLButtonElement).click();
+  await expect
+    .poll(() => calls.at(-1))
+    .toBe('createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]');
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
 test("providers that do not come say why", async () => {
   const fake = fakeLink([entry], false, {
     call: async () => {

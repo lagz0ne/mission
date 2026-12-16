@@ -1,13 +1,16 @@
 import { useData, useRun } from "@tinkered/react";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 
 import { Purposes } from "@/chats/purposes";
 import { Button } from "@/components/ui/button";
 
 import { agents } from "./chat";
+import { ModelPicker } from "./model-picker";
 import { loadProviders, providers, start, unprovided } from "./start-agent";
+import { draftModel, drafts, models, openPicker, undraftModel } from "./tune";
 
-// A new agent from the agents' bar: a form over the list, as Paseo's new agent has it.
+// A new agent from the agents' bar: a form over the list, as Paseo's new agent has it. Its Model field opens the
+// model picker (model-picker.tsx); a model not picked leaves the provider's default.
 
 const none: readonly string[] = [];
 
@@ -32,6 +35,58 @@ function Folders() {
   );
 }
 
+/** The form's model: a field that opens the model picker for the provider picked, and the model it gave. */
+function ModelField({ form }: { form: string }) {
+  const draft = useData(drafts, (all) => all[form]);
+  const open = useRun(openPicker);
+  const pick = useRun(draftModel);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Model"
+        className="flex items-center gap-2 rounded-sm border px-2 py-1 text-left"
+        onClick={(event) => {
+          const fields = new FormData(event.currentTarget.form ?? undefined);
+          const [provider = "", cwd = ""] = ["provider", "cwd"].map((name) => {
+            const value = fields.get(name);
+            return typeof value === "string" ? value.trim() : "";
+          });
+
+          open.run({ input: { for: form, provider, cwd } });
+        }}
+      >
+        <Picked form={form} />
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+      <input type="hidden" name="model" value={draft?.model ?? ""} />
+      <input type="hidden" name="thinking" value={draft?.thinking ?? ""} />
+      <ModelPicker
+        id={form}
+        model={draft?.model}
+        thinking={draft?.thinking}
+        onChoose={(model, thinking) => pick.run({ input: { for: form, model, thinking } })}
+      />
+    </>
+  );
+}
+
+/** The model the form picked, by name with how hard it thinks; none: the provider's default. */
+function Picked({ form }: { form: string }) {
+  const draft = useData(drafts, (all) => all[form]);
+  const model = useData(models, (all) =>
+    draft ? (all[draft.provider] ?? []).find((one) => one.id === draft.model) : undefined,
+  );
+  const thinking = model?.thinkingOptions?.find((one) => one.id === draft?.thinking)?.label;
+
+  return (
+    <span className="flex-1 truncate">
+      {draft ? [model?.label ?? draft.model, thinking].filter(Boolean).join(" ") : "Default model"}
+    </span>
+  );
+}
+
 /**
  * The form for a new agent: its provider, its folder, what it should do. In the chats on no mission (`place`), a new
  * chat: what it is for too, and it opens there.
@@ -41,6 +96,9 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const why = useData(unprovided);
   const load = useRun(loadProviders);
   const begin = useRun(start);
+  const undraft = useRun(undraftModel);
+  const sheet = `new-${place}`;
+
   return (
     <details
       className="relative"
@@ -58,21 +116,27 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
         className="absolute top-full right-0 z-20 mt-1 flex w-80 flex-col gap-2 rounded-md border bg-popover p-3 text-sm shadow-md"
         onSubmit={(event) => {
           event.preventDefault();
+
           const form = new FormData(event.currentTarget);
-          const [provider = "", cwd = "", prompt = "", purpose = ""] = [
+          const [provider = "", cwd = "", prompt = "", purpose = "", model = "", thinking = ""] = [
             "provider",
             "cwd",
             "prompt",
             "purpose",
+            "model",
+            "thinking",
           ].map((name) => String(form.get(name) ?? "").trim());
           const chat = place === "chats" ? { purpose, place } : {};
-          begin.run({ input: { provider, cwd, prompt, ...chat } });
+
+          begin.run({ input: { provider, cwd, prompt, ...chat, model, thinking } });
         }}
       >
         <select
           name="provider"
           aria-label="Provider"
           className="rounded-sm border bg-transparent px-2 py-1"
+          // a model is the provider's: another provider starts on its own default
+          onChange={() => undraft.run({ input: sheet })}
         >
           {listed.map((one) => (
             <option key={one} value={one}>
@@ -80,6 +144,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
             </option>
           ))}
         </select>
+        <ModelField form={sheet} />
         <input
           name="cwd"
           aria-label="Folder"

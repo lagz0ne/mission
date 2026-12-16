@@ -4,6 +4,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
@@ -14,7 +15,9 @@ import { fakeLink, joined } from "./paseo-side";
 import "@/style.css";
 
 // The agent's mode, model and thinking, set from its chat as in Paseo's composer: a chip under the
-// words ("Model One High") that opens the agent's settings. The models are read when it first opens.
+// words ("Model One High") that opens the agent's settings. The models are read when it first opens. The
+// settings' Model row opens the model picker, as Paseo's: a dialog over the page that searches the models by name,
+// marks the one now, and shows each model's thinking options.
 
 /** An agent as the daemon lists it. */
 const entry = (id: string, provider: string, agent: object = {}) =>
@@ -81,6 +84,19 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
+/** The model picker, open over the page. */
+function picker() {
+  const found = document.querySelector('[role="dialog"][aria-label="Model"]');
+  if (!(found instanceof HTMLElement)) throw new Error("no model picker");
+  return found;
+}
+
+/** The names of the models the picker lists. */
+const names = () =>
+  [...picker().querySelectorAll("[data-model] > button")].map((one) =>
+    one.getAttribute("aria-label"),
+  );
+
 /** The button in `host` whose words are `label`. */
 function button(host: Element, label: string) {
   const found = [...host.querySelectorAll("button")].find((one) => one.textContent === label);
@@ -140,7 +156,34 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   expect(button(sheet, "Default").getAttribute("aria-pressed")).toBe("true");
 
   button(sheet, "Plan").click();
-  button(sheet, "Model Two").click();
+  await expect.poll(() => calls.length).toBe(2);
+
+  // the Model row opens the picker: every model, the one now marked, each one's thinking options
+  the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+  const current = () =>
+    picker()
+      .querySelector('[data-model] > button[aria-current="true"]')
+      ?.getAttribute("aria-label");
+  expect(current()).toBe("Model One");
+  expect(
+    [...picker().querySelectorAll('[data-model] [role="radio"]')].map(
+      (one) => `${one.getAttribute("aria-label")} ${one.getAttribute("aria-checked")}`,
+    ),
+  ).toEqual(["Model One Low false", "Model One High true"]);
+
+  // a search keeps the models whose names hold it; none: it says so
+  const search = the(picker(), 'input[aria-label="Search models"]', HTMLInputElement);
+  await userEvent.fill(search, "two");
+  await expect.poll(names).toEqual(["Model Two"]);
+  await userEvent.fill(search, "nine");
+  await expect.poll(() => picker().textContent).toContain("No model matches");
+  await userEvent.fill(search, "");
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+
+  // a model with no thinking options: only the model is set, and the picker shuts
+  button(picker(), "Model Two").click();
+  await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   the(sheet, '[role="radio"][aria-label="Low"]', HTMLButtonElement).click();
   await expect
     .poll(() => calls.slice(1))
@@ -157,6 +200,29 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   });
   await expect.poll(chip).toBe("Model Two");
   expect(button(sheet, "Plan").getAttribute("aria-pressed")).toBe("true");
+
+  // a model with thinking options: the model, then how hard it thinks (the one picked, here Low)
+  the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+  the(picker(), '[role="radio"][aria-label="Model One Low"]', HTMLButtonElement).click();
+  await expect
+    .poll(() => calls.slice(4))
+    .toEqual([
+      'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
+      'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
+    ]);
+  // the model alone: how hard it thinks stays, when the model has it
+  await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
+  the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+  button(picker(), "Model One").click();
+  await expect
+    .poll(() => calls.slice(6))
+    .toEqual([
+      'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
+      'setAgentThinkingOption ["a1","high",{"expectedProvider":"claude"}]',
+    ]);
+
   the(sheet, 'button[aria-label="Close"]', HTMLButtonElement).click();
   expect(the(chat, "[data-controls]", HTMLDetailsElement).open).toBe(false);
   the(chat, "[data-controls] > summary", HTMLElement).click();
@@ -167,6 +233,13 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   down = true;
   button(sheet, "Default").click();
   await expect.poll(() => chat.textContent).toContain("Not changed: Paseo is down");
+  // a model not set: the picker stays open and says why
+  the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+  button(picker(), "Model Two").click();
+  await expect.poll(() => picker().textContent).toContain("Not changed: Paseo is down");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   const other = the(host, '[data-chat="a2"]', HTMLDivElement);
   the(other, "[data-controls] > summary", HTMLElement).click();
   await expect.poll(() => other.textContent).toContain("Models: Paseo is down");
