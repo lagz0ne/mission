@@ -2,7 +2,7 @@
 
 Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missions/bugee.md`.
 Leads so far: paseo-6f70285 (generation 1), the daemon lead of 12-15 18:22 (generation 2), parked 12-16 ~07:00 for the
-move of Mission's home to smith (generation 3 starts from smith with --host vibea and works on vibea). Do not resume any.
+move of Mission's home to smith; generation 3 (12-16 07:03) leads from smith's home and works on vibea. Do not resume any.
 
 ## Goal
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
@@ -125,18 +125,16 @@ Sweep runs 5 to 9 are in the sweep folder; run 8 is the last full one. Left from
 records a second (writes to single lines, nothing cheap to narrow); long tasks up to about 400 ms in the sub-agent step.
 
 ## Next steps
-0. Round 6 (r6, the human's UX list 12-16 04:27 + 04:28 switch flash), state at park (see the road and the r6 notes):
-   all of it is on m-bugee, unpushed at park unless the park reply names a pushed sha: row-flake-2 (the browser
-   setup clears mission.* keys per test), ux-chat (asks as rows, copy buttons, links in the human's posts), ux-shell
-   (toast top-centre with a detail button, folding groups, no dots, --signal-text), ux-detail (inline facts, compact
-   Actions, number on the bar, orbit long-run icon, 12rem fold box), switch-flash (held page reads of the recents),
-   then type and rules fixes and dd49515 (asks carried in Group, not a menu-wide read: it remounted rows). Full check 4
-   (bde3a7llo, 06:51) failed only on tests/binary.test.ts timing out at 60 s while it builds the binary (vibea2 load;
-   it passed in checks 2 and 3), so the batch is NOT pushed. Run the full check once more; if it is not green: fix, run it again; then git fetch, rebase, push HEAD:main; deploy.sh
-   (AOT by default since mission/app 0626; AOT=0 for the old bundle; aot-revert.sh beside it goes back); grep the live
-   dist for "signal-text"; then the live sweep (b-watch). Then report r6 to the human with before/after shots (agent
-   worktrees' app/.shots/ux-*, switch-flash) and the small picks for them: orbit icon, 12rem fold box, toast over the
-   chat's first line, running vs idle by weight only, "Where" only for the main checkout.
+0. Round 6 (r6, the human's UX list 12-16 04:27 + 04:28 switch flash) is LIVE: generation 3 (12-16 07:03, on vibea)
+   ran full check 5 (OK), rebased onto 3b07f8d, full check 6 (OK), pushed 3b07f8d..9772cf9, deploy.sh bugee-r6:
+   live 9772cf9 build 2026.12.16-0732, "signal-text" in the live binary. Sweep run-r6b on 0732: all steps pass, 0 dropped
+   (after 9ef9172: the sweep reads a lead as [data-lead], the dot is gone). Small picks reported to the human (they may
+   overrule): orbit icon, 12rem fold box, toast over the chat's first line, running vs idle by weight only, "Where" only
+   for the main checkout. Before/after shots: the agent worktrees' app/.shots/ux-* are older than the last commits;
+   show the sweep's own shots of the live build instead.
+   u-review (now): a Fable cross-review of the batch (6 findings, note on the leg); a fix agent in its own worktree
+   takes 1 (answer keyed by leg only), 2, 3 (menu move past folded rows), 4 (pick: in words), 5 (copy fallback);
+   held page reads refetching per recent mission waits a measure. Heartbeat bugee-hunt is 1f90e751 (hourly :17 UTC).
    Also: b-observer-microtask (tinkered 0.48.2: drop the microtask in telemetry/queue.ts except a span ending inside
    another reader's build), b-new-flow (lead rules: start another mission with mission new, then mission send).
 1. When a subagent returns: rebase onto origin/main (graph conflicts: take main's, then regenerate), one offload run
