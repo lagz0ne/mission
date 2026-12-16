@@ -108,7 +108,10 @@ function MissionPage(key: Key) {
  */
 export function HowItRuns({ project, slug }: { project: string; slug: string }) {
   const one = useData(board.live.missions.of({ project, slug }));
-  const long = one?.long === true, main = one?.main === true;
+  // not read yet: nothing (the facts' line holds its height), not the defaults that flip as it comes
+  if (!one) return null;
+
+  const long = one.long === true, main = one.main === true;
   return (
     <>
       <Fact label="Type">

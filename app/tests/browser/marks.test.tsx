@@ -57,6 +57,9 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
         <dl data-case="how-plain">
           <HowItRuns project="p" slug="plain" />
         </dl>
+        <dl data-case="how-later">
+          <HowItRuns project="p" slug="later" />
+        </dl>
       </ScopeProvider>,
     ),
   );
@@ -81,6 +84,10 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
   // in the brief's facts: its type and where it works, each a small label and its value (ux-detail)
   expect(at("[data-case=how-both]")?.textContent).toBe("TypeLong runWhereMain checkout");
   expect(at("[data-case=how-plain]")?.textContent).toBe("TypeUntil doneWhereWorktree");
+  // not read yet: nothing, not the defaults that would flip (review: "Until done" turned "Long run" as it came)
+  expect(at("[data-case=how-later]")?.textContent).toBe("");
+  write.set(mission("later", { long: true, main: true }));
+  await expect.poll(() => at("[data-case=how-later]")?.textContent).toBe("TypeLong runWhereMain checkout");
 
   await act(async () => page.unmount());
   element.remove();
