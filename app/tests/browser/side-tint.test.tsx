@@ -9,7 +9,7 @@ import "@/style.css";
 
 // A lead's or an agent's state in the menus, by its name's colour and weight, not a dot (the human, 12-16: "get loose
 // of dot (for example the leads work), most of the time it is the wrong thing to do, and it should be implicit using
-// color and typography"): at work, the foreground in medium; waiting on you, the red as text (--signal-text, AA on
+// color and typography"): at work, the foreground in semibold; waiting on you, the red as text (--signal-text, AA on
 // every row ground); failed, that red; at rest, muted. A screen reader still hears the state. Light and dark.
 
 /** The colour and weight a class gives, as the browser computes them. */
@@ -96,7 +96,7 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
     document.documentElement.classList.toggle("dark", dark);
 
     expect(seen(host, "[data-lead='running']")).toEqual({
-      ...styleOf("text-foreground font-medium"),
+      ...styleOf("text-foreground font-semibold"),
       said: "build, lead running",
     });
     expect(seen(host, "[data-lead-of='review']")).toEqual({
@@ -150,7 +150,7 @@ test("an agent's name in the chats and agents lists says its state by colour and
   );
 
   expect(seen(host, "[data-agent-state='running']")).toEqual({
-    ...styleOf("text-foreground font-medium"),
+    ...styleOf("text-foreground font-semibold"),
     said: "works, working",
   });
   expect(seen(host, "[data-agent-state='attention']")).toEqual({
