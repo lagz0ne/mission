@@ -1,0 +1,287 @@
+import { act } from "react";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { commands, page as browser } from "vite-plus/test/browser/context";
+
+import type { Daemon } from "@/paseo/daemon";
+
+import genui from "./genui/client.bundle.txt?raw";
+import { leg, memoryStore, mission, openMission } from "./mission-screen";
+
+// Switching missions shows no flash (the human, 12-16: "switching between mission might show a flash on item, maybe
+// that is due to the late rendering of the genui"). Mission a's lead has a chat with rich words and a ui block the
+// Generative UI plugin draws; b's lead has its own. The app's crossfade runs (a view transition, src/style.css), and
+// the chat's and the page's reads take as long as over a real link. After a first visit to each, each frame of a
+// switch is read once it is painted: a line of the chat, a section of the brief, a row of the menu or a part of the
+// panes drawn, then gone, blank, another height or a fallback (the ui block as raw code, the spinner) before the
+// screen settles on the other mission is a flash. Each read lands after a frame's paint (a task queued from it), so
+// the read itself forces no layout the frame did not do.
+
+const fence = "```";
+
+const daemon: Daemon = {
+  catalog: async () => [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+  plugins: async () => [
+    { id: "genui", name: "Generative UI", path: "/p/genui", enabled: true, status: "running" },
+  ],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/** A timeline's items, numbered from 1. */
+const entries = (items: object[]) =>
+  items.map((item, at) => ({ seqStart: at + 1, timestamp: `2026-12-16T10:0${at}:00Z`, item }));
+
+const you = (text: string) => ({ type: "user_message", text, messageId: `u-${text.length}` });
+const said = (text: string, id: string) => ({ type: "assistant_message", text, messageId: id });
+
+const call = (id: string) => ({
+  type: "tool_call",
+  callId: id,
+  name: "Bash",
+  status: "completed",
+  detail: { type: "shell", command: `run ${id}`, output: "" },
+  error: null,
+});
+
+const ui = (words: string, card: string) => [words, "", `${fence}ui`, card, fence].join("\n");
+
+const timelines = {
+  "lead-a": entries([
+    you("Show me the pick"),
+    said(
+      ["## The plan", "", "- one", "- two", "", `${fence}ts`, "const a = 1;", fence].join("\n"),
+      "m2",
+    ),
+    call("c3"),
+    said(
+      ui(
+        "Here is the pick.",
+        'Card("Pick one", [Button("Yes", variant: "primary"), Button("No")])',
+      ),
+      "m4",
+    ),
+    you("Yes"),
+    said("Done, **thanks**.", "m6"),
+  ]),
+  "lead-b": entries([
+    you("And b?"),
+    said("## B\n\nb's words, *some* of them.", "m2"),
+    said(ui("B's pick.", 'Card("Pick b", [Button("Yes", variant: "primary")])'), "m3"),
+  ]),
+};
+
+/** Two frames: what a change drew is on the page. */
+const frames = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Each node read, by a number of its own: a node taken out and another put in its place reads as a new number. */
+const ids = new WeakMap<Element, number>();
+const count = { next: 0 };
+
+const idOf = (one: Element) => {
+  const known = ids.get(one);
+  if (known !== undefined) return known;
+  count.next += 1;
+  ids.set(one, count.next);
+  return count.next;
+};
+
+const height = (one: Element) => Math.round(one.getBoundingClientRect().height);
+
+/** A line, a section or a row by its name: its id, its mission, its label. */
+const nameOf = (one: Element) =>
+  one.getAttribute("data-at") ??
+  one.getAttribute("data-mission") ??
+  one.getAttribute("aria-label") ??
+  (one.hasAttribute("data-steps") ? "steps" : one.tagName.toLowerCase());
+
+/** What a line of the chat is drawn as: by the plugin (ui), as raw code, the plugin off, the spinner, not drawn. */
+const drawnAs: [string, (one: Element) => boolean][] = [
+  ["ui", (one) => one.querySelector("button")?.textContent?.includes("Yes") === true],
+  ["raw", (one) => one.textContent?.includes('Card("Pick') === true],
+  ["off", (one) => one.querySelector("[data-genui-off]") !== null],
+  ["spin", (one) => one.matches("svg")],
+  // skipped by content-visibility: its stand-in height, blank
+  [
+    "skip",
+    (one) => one.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) === false,
+  ],
+];
+
+/** A line of the chat: its name, height and place, and what it is drawn as. */
+const lineOf = (one: Element) => {
+  const marks = drawnAs.filter(([, is]) => is(one)).map(([mark]) => mark);
+  const top = Math.round(one.getBoundingClientRect().top);
+  return `${nameOf(one)}:${height(one)}@${top}${marks.length ? `[${marks.join(",")}]` : ""}`;
+};
+
+/** What the screen shows now, part by part: the chat's lines, the brief's sections, the menu's rows, the panes. */
+const look = (element: HTMLElement) => {
+  const chat = [...(element.querySelector("[data-chat-column]")?.children ?? [])].map(lineOf);
+  const brief = [...element.querySelectorAll("[data-brief] > div > section[aria-label]")].map(
+    (one) => `${one.getAttribute("aria-label")}:${height(one)}`,
+  );
+  const menu = [...element.querySelectorAll("[aria-label='Missions menu'] li[data-mission]")].map(
+    (one) =>
+      `${one.getAttribute("data-mission")}#${idOf(one)}:${height(one)}${one instanceof HTMLElement && one.style.position ? `(${one.style.position})` : ""}`,
+  );
+  const panes = [
+    ...element.querySelectorAll(
+      "[data-panes] header, [data-chat-pane] > *, [data-chat-pane] form, [data-brief-pane] > *, [data-brief-pane] > * > *",
+    ),
+  ]
+    // the panes' own parts (a line's form is the chat's)
+    .filter(
+      (one) =>
+        one instanceof HTMLElement && one.offsetHeight > 0 && !one.closest("[data-scroller]"),
+    )
+    .map((one) => `${one.tagName.toLowerCase()}#${idOf(one)}:${height(one)}`);
+  return {
+    chat: chat.join(" "),
+    brief: brief.join(" "),
+    menu: menu.join(" "),
+    panes: panes.join(" "),
+  };
+};
+
+type Look = ReturnType<typeof look>;
+
+const parts = ["chat", "brief", "menu", "panes"] as const;
+
+/**
+ * Each painted frame from now until stopped, as it changed: at how many ms, which part, what it showed, and whether
+ * the crossfade ran; and the lines, sections and rows taken out.
+ */
+const record = (element: HTMLElement) => {
+  const start = performance.now();
+  const seen: { at: number; part: (typeof parts)[number]; now: string; fading: boolean }[] = [];
+  const gone: string[] = [];
+  const last: Look = { chat: "", brief: "", menu: "", panes: "" };
+  const state = { on: true };
+  const at = () => Math.round(performance.now() - start);
+
+  const named = "[data-at], [data-steps], li[data-mission], section[aria-label]";
+  const out = (node: Node) =>
+    node instanceof Element
+      ? [...(node.matches(named) ? [node] : node.querySelectorAll(named))]
+      : [];
+  const watch = new MutationObserver((changes) =>
+    changes
+      .flatMap((change) => [...change.removedNodes].flatMap(out))
+      .forEach((one) => gone.push(`${at()}ms ${nameOf(one)}`)),
+  );
+  watch.observe(element, { childList: true, subtree: true });
+
+  const each = () => {
+    if (!state.on) return;
+    const now = look(element);
+    const fading = document.documentElement.matches(":active-view-transition");
+    for (const part of parts) {
+      if (now[part] !== last[part]) seen.push({ at: at(), part, now: now[part], fading });
+      last[part] = now[part];
+    }
+    requestAnimationFrame(() => setTimeout(each, 0));
+  };
+  each();
+  return {
+    stop: () => {
+      state.on = false;
+      watch.disconnect();
+      return { seen, gone };
+    },
+  };
+};
+
+/** What a switch drew on its way, part by part, that is neither where it began nor where it settled. */
+const flashes = (trip: ReturnType<ReturnType<typeof record>["stop"]>, settled: Look) =>
+  parts.flatMap((part) => {
+    const states = trip.seen.filter((one) => one.part === part);
+    const before = states[0]?.now;
+    return states
+      .filter((one) => one.now !== before && one.now !== settled[part])
+      .map((one) => `${one.at}ms ${part}${one.fading ? " (fading)" : ""}: ${one.now}`);
+  });
+
+test.each([
+  ["desktop", 1440, 900],
+  ["phone", 390, 844],
+])(
+  "on a %s, from one mission to another and back, no line of the chat, section of the brief or row of the menu flashes",
+  async (view, width, height) => {
+    await browser.viewport(width, height);
+    // a line's held menu is lazy (row-menu.tsx); its landing redraws each row once (b-row-blink), not a switch's
+    await import("@/board/row-menu");
+    const { element, router, close } = await openMission("/m/mission/a", {
+      missions: [
+        mission("a", [leg("build", "now"), leg("ship", "next")]),
+        mission("b", [leg("look", "now")]),
+      ],
+      leads: { a: "idle", b: "idle" },
+      // a fresh tab's: the plugin let run, the menu open beside the chat
+      store: memoryStore({
+        "mission.plugins.approved": JSON.stringify(["genui"]),
+        "mission.menu": "open",
+      }),
+      daemon,
+      timelines,
+      // each read takes as long as over a real link: what a switch reads again lands after its first frames
+      timelineLate: 200,
+      pageLate: 200,
+      switchFade: true,
+      fill: true,
+    });
+    onTestFinished(close);
+    const go = (slug: string) =>
+      act(async () =>
+        router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
+      );
+    const settle = async () => {
+      await expect.poll(() => look(element).chat, { timeout: 15_000 }).toContain("[ui]");
+      await expect.poll(() => look(element).brief, { timeout: 15_000 }).toContain("Where it works");
+      await wait(500);
+      await frames();
+      return look(element);
+    };
+
+    // a first visit to each: its chat and its page are read
+    const a = await settle();
+    await go("b");
+    const b = await settle();
+
+    // then back and forth, each frame read
+    const trips = [];
+    for (const [slug, to, shot] of [
+      ["a", a, false],
+      ["b", b, false],
+      ["a", a, true],
+    ] as const) {
+      const trip = record(element);
+      await go(slug);
+
+      // the screen as the crossfade runs: the brief whole, or with its section yet to come
+      if (shot) await browser.screenshot({ path: `../../.shots/switch-flash/${view}-fading.png` });
+
+      await wait(800);
+      const seen = trip.stop();
+      trips.push({ to: slug, flashes: flashes(seen, to), seen, settled: look(element) });
+    }
+
+    await commands.writeFile(
+      `.shots/switch-flash/frames-${view}.json`,
+      JSON.stringify({ a, b, trips }, null, 1),
+    );
+    expect(
+      trips.map((one) => ({ to: one.to, flashes: one.flashes, settled: one.settled })),
+    ).toEqual([
+      { to: "a", flashes: [], settled: a },
+      { to: "b", flashes: [], settled: b },
+      { to: "a", flashes: [], settled: a },
+    ]);
+  },
+);

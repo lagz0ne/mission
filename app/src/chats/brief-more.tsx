@@ -11,6 +11,7 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { linkRounds } from "@/shell/connection";
+import { recents } from "@/shell/state";
 
 // At the end of a brief, small (the human, 12-14: the sheet of all legs removed, its worktree and page moved here): the
 // mission's worktree, and its page folded. Both read the page call, so they load with the brief, not at start. A read
@@ -134,19 +135,52 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
  * over the Mission page fold as the read came, and moved it 72 px down.
  */
 export function BriefMore({ project, slug }: { project: string; slug: string }) {
+  const key = usePageKey(project, slug);
+  return (
+    <>
+      <HeldPages />
+      {key.last ? (
+        // one per mission: a new mission's section waits for its own page, never showing the last one's worktree (its
+        // button would run for the wrong state) while the deferred read keeps the old answer
+        <Suspense key={`${project}/${slug}`} fallback={null}>
+          <WhereItWorks {...key} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+}
+
+/** A mission's page read: its last ledger time, and the round (the link back, Read again); no last: not read yet. */
+function usePageKey(project: string, slug: string): Key {
   const last = useData(board.live.missions.of({ project, slug }))?.last ?? "";
   const rounds = useData(linkRounds);
   const tries = useData(pageTries);
-  if (!last) return null;
+  return { project, slug, last, round: rounds + tries };
+}
 
-  const key = { project, slug, last, round: rounds + tries };
-  return (
-    // one per mission: a new mission's section waits for its own page, never showing the last one's worktree (its
-    // button would run for the wrong state) while the deferred read keeps the old answer
-    <Suspense key={`${project}/${slug}`} fallback={null}>
-      <WhereItWorks {...key} />
-    </Suspense>
-  );
+/**
+ * The page reads of the missions the tab showed last (the recents, shell/state.ts), held while a brief shows: back on
+ * one, its section draws with the brief at once, as TanStack Query's cache and the chat's kept lines (paseo/feed.ts)
+ * do. Unheld, a read went with its brief, and came back after the switch: "Where it works" was drawn, gone on the
+ * way back, and came in again as the switch's crossfade ended (the human, 12-16: "switching between mission might
+ * show a flash on item"; tests/browser/switch-flash.test.tsx).
+ */
+function HeldPages() {
+  const shown = useData(recents);
+  return shown.map((one) => (
+    <HeldPage key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
+  ));
+}
+
+/** One mission's page read, held: reading it holds it, as its last ledger time and the round move on. */
+function HeldPage({ project, slug }: { project: string; slug: string }) {
+  const key = usePageKey(project, slug);
+  return key.last ? <Held {...key} /> : null;
+}
+
+function Held(key: Key) {
+  void useData(missionPageOf(key));
+  return null;
 }
 
 /** The section under the road, once its page is read; a read again keeps it as it was until the answer is in. */
