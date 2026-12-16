@@ -217,6 +217,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   an offload slot (work/perf 12-15 19:12). Sweeps and test files stay in offload.
 - Chrome's CLS in the chat (column-reverse) is not proof of a move: a row growing above the view reads as 0.2-0.4.
   Check row rects per frame before calling a chat shift a bug.
+- Since 12-16 08:50 the human's app is served from smith (migrate-to-smith). Ship: push to origin/main, then
+  mission send mission/migrate-to-smith "deploy <sha>"; it builds on smith and answers with the health check. Also run
+  deploy.sh on vibea for the old app the sweep can reach (it cannot reach smith's), sweep that on the same sha, and say
+  in every report that the sweep ran on vibea's old app.
 - Ship from the worktree: git push origin HEAD:main, then mission/app's work folder deploy.sh <run> <sha> (it builds
   origin/main on vibea2 and refuses an older build); then grep the live dist for a string the change added.
 
