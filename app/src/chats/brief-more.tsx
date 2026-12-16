@@ -103,8 +103,9 @@ function MissionPage(key: Key) {
 
 /**
  * How it runs, as the first facts of the brief's facts group (the human, 12-16: "the type, workspace mode ... need to go
- * inline with the overall theme"): its type, until done or a long run, and where it works, a worktree or the main
- * checkout (the worktree's own state is under the road, read with the page).
+ * inline with the overall theme"): its type, until done or a long run, and, when it works on the main checkout, that.
+ * A worktree's own state (none yet, made, in it) is the Worktree row under the road, read with the page: a bare
+ * "Worktree" here would say one is there before it is made.
  */
 export function HowItRuns({ project, slug }: { project: string; slug: string }) {
   const one = useData(board.live.missions.of({ project, slug }));
@@ -118,10 +119,12 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
         {long ? <LongRun aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
         {long ? "Long run" : "Until done"}
       </Fact>
-      <Fact label="Where">
-        {main ? <GitCommitVertical aria-hidden="true" className="size-3 text-muted-foreground" /> : null}
-        {main ? "Main checkout" : "Worktree"}
-      </Fact>
+      {main ? (
+        <Fact label="Where">
+          <GitCommitVertical aria-hidden="true" className="size-3 text-muted-foreground" />
+          Main checkout
+        </Fact>
+      ) : null}
     </>
   );
 }

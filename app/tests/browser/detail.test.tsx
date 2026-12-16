@@ -31,13 +31,12 @@ test("the facts are one inline group of small muted labels and foreground values
   const { at } = await open(1440);
   await expect
     .poll(() => texts(at("[data-facts]")?.querySelectorAll("dt") ?? []))
-    .toEqual(["Type", "Where", "Branch", "Diff", "Labels"]);
+    .toEqual(["Type", "Branch", "Diff", "Labels"]);
   const facts = at("[data-facts]");
   if (!facts) throw new Error("no facts");
 
   expect(texts(facts.querySelectorAll("dd"))).toEqual([
     "Long run",
-    "Worktree",
     "m-long",
     "+12 −3",
     "ui",

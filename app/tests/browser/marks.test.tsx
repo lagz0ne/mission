@@ -83,7 +83,7 @@ test("a long run and a main checkout get a mark each, with its words and tip; th
 
   // in the brief's facts: its type and where it works, each a small label and its value (ux-detail)
   expect(at("[data-case=how-both]")?.textContent).toBe("TypeLong runWhereMain checkout");
-  expect(at("[data-case=how-plain]")?.textContent).toBe("TypeUntil doneWhereWorktree");
+  expect(at("[data-case=how-plain]")?.textContent).toBe("TypeUntil done");
   // not read yet: nothing, not the defaults that would flip (review: "Until done" turned "Long run" as it came)
   expect(at("[data-case=how-later]")?.textContent).toBe("");
   write.set(mission("later", { long: true, main: true }));
