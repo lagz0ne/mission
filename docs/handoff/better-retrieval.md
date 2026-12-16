@@ -34,12 +34,14 @@ touch, and file locks are no longer needed. Look back into the other mission's r
 `mission ledger mission/better-retrieval --verify`. Take the conflicts leg next.
 
 ## Next steps
-1. conflicts: design merge-tree in who (prior art: Crystal; `git merge-tree --write-tree`), golden cases, bench.
-2. Then: conflicts (merge-tree in who), lookback, claims optional in a worktree, proof.
-3. find and linked Q&A are cut; a new page only if proof shows questions remain.
+1. After the human answers ask-lookback (docs/research/lookback.md): build lookback in both cores (under each conflict
+   line with a mission; notes and legs whose text names the full path; 3 at most, 160 chars; first 5 conflicts), then
+   the optional-claim rule line in the worktree rules (both texts.ts). Stamp, tests, tinker check in one offload run.
+2. proof: 1 day on live leads needs the new bin installed; the install waits on Duke's yes (migrate-to-smith holds
+   ask-install). Until then live leads run the old who.
 
 ## Waiting on the human
-- none (page: the human said yes, "merge first", 12-16 03:46 UTC).
+- ask-lookback: the lookback lines and the optional-claim rule in docs/research/lookback.md. Pick: yes, as written.
 
 ## Traps
 - The no-ask.cut check (offload test run) takes over 90 s, so open timed out on it; that is not a failure.
