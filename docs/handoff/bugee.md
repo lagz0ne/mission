@@ -218,9 +218,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   an offload slot (work/perf 12-15 19:12). Sweeps and test files stay in offload.
 - Chrome's CLS in the chat (column-reverse) is not proof of a move: a row growing above the view reads as 0.2-0.4.
   Check row rects per frame before calling a chat shift a bug.
-- Since 12-16 08:50 the human's app is served from smith (migrate-to-smith). Ship: push to origin/main, then
-  mission send mission/migrate-to-smith "deploy <sha>"; it builds on smith and answers with the health check. Never run
-  deploy.sh on vibea (migrate-to-smith 12-16 09:2x: it restarted the old app there; the hub turned it off, hq-2n4).
+- Since 12-16 08:50 the human's app is served from smith. Since 11:11 mission/app owns deploys (migrate-to-smith is
+  done); bugee may run them too: docs/handoff/migrate-to-smith.md "How: deploy a sha" (a src-<sha> worktree, build,
+  move the current link, restart; the old src-<sha> is the way back). Tell mission/app each sha you deploy. Never run
+  deploy.sh on vibea (it restarted the old app there; the hub turned it off, hq-2n4).
 - The sweep runs on smith against smith's own app (since 12-16 09:07): SWEEP_URL = the mission-app unit's HOST:PORT,
   SWEEP_ORIGIN = its PUBLIC_ORIGIN (the public-origin config file on smith still names the old origin). The live build
   is the src-<sha> folder that ~/.local/share/mission-app/current points into.
@@ -229,9 +230,8 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   the same offload command (binary.test.ts needs the root packages). One graph conflict per rebase: take main's
   app/tinker.graph, then `cd app && bunx tinker graph --write`.
 - `mission who` with no argument fails in a smith worktree (leg b-who-host); give a full home path instead.
-- Ship from the worktree: git push origin HEAD:main, then mission send mission/migrate-to-smith "deploy <sha>"; then grep
-  smith's live dist (~/.local/share/mission-app/current) for a string the change added.
-
+- Ship from the worktree: git push origin HEAD:main, deploy the sha as above, then grep smith's live dist
+  (~/.local/share/mission-app/current/dist/host.js for server code) for a string the change added.
 - Run `cd app && bunx tinker check --no-tests --json` locally (about 15 s) before any full check: the r6 branch agents
   ran none and the batch then hit 12 type errors and 19 rules findings over three full checks. Tell every app subagent
   to run it before it reports.
