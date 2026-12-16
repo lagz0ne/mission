@@ -4,6 +4,7 @@
 // when the session is gone, an open from the service worker's cached shell ends on the sign-in page. The socket
 // compresses its frames (permessage-deflate) for a browser that offers it.
 //   bun scripts/check-gate.ts
+import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
@@ -11,6 +12,8 @@ import { chromium } from "playwright";
 
 const folder = await mkdtemp(tmpdir() + "/mission-gate-");
 const file = folder + "/app-password";
+// The folder goes when the script ends, also on a throw or a failed check.
+process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
 
 const server = Bun.spawn(["dist/server"], {
   env: {

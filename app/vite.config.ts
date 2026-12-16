@@ -120,6 +120,8 @@ export default defineConfig({
           root: at("."),
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/browser/**", "**/node_modules/**", "tests/.gen-*/**"],
+          // one TMPDIR for the run, removed at its end: tests leave their mkdtemp dirs in it (tests/tmp.setup.ts)
+          globalSetup: ["tests/tmp.setup.ts"],
         },
       },
       {

@@ -7,12 +7,15 @@
 // starts the server again on the same port: the offline page must open the app by itself, and the worker must keep
 // that page as the shell again; an open that answers an error (a 404) with no shell kept keeps the shell too.
 //   bun scripts/check-sw.ts
+import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 import { chromium } from "playwright";
 
 const ledgers = await mkdtemp(tmpdir() + "/mission-sw-");
+// The folder goes when the script ends, also on a throw or a failed check.
+process.on("exit", () => rmSync(ledgers, { recursive: true, force: true }));
 
 /** The built server on a port (0: a free one), and the url it says it listens on. */
 const serve = async (port: string) => {
