@@ -17,10 +17,10 @@ export type AskParts = { said: Said[]; parts: Part[] };
 const letter = /(?:^|[.;!?)] |, |\n)([A-F])(?: \(my pick\))?:\s/g;
 
 /**
- * The option the lead picks: the letter alone that "Pick:" names (a stop, a dash, a bracket or the line's end after it:
+ * The option the lead picks: the letter alone that "Pick:" names (a stop, a dash of any length, a bracket or the line's end after it:
  * "pick: A new table" picks no option), or the one marked "(my pick)".
  */
-const picked = /(?<=(?:[Pp]ick|PICK): )[A-F](?=[.,;:!?)]|$| - | — | \()|[A-F](?= \(my pick\):)/m;
+const picked = /(?<=(?:[Pp]ick|PICK): )[A-F](?=[.,;:!?)]|$| [-–—] | \()|[A-F](?= \(my pick\):)/m;
 
 /** Reads an ask into what it said and its labelled parts. */
 export const askText = resource({

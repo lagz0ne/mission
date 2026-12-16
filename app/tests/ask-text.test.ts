@@ -153,3 +153,8 @@ test("the pick's letter reads before a dash or a bracket too", async () => {
     expect(read.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["B", "Pick"]);
   }
 });
+
+test("the pick's letter reads before an en dash too", async () => {
+  const read = await parts("Which? A: keep. B: cut. Pick: B – it is cheaper");
+  expect(read.parts.filter((one) => one.pick).map((one) => one.label)).toEqual(["B", "Pick"]);
+});
