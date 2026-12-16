@@ -7,9 +7,13 @@ import { dirname } from "node:path";
 /** A mission as a lead names it: <project>/<slug>, no path in it. */
 export const MISSION = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 
+/** A sender's name, as `mission sender <host> <name>` takes it: its agent id is sender-<name>. */
+export const SENDER = /^[a-z0-9-]{1,40}$/;
+
 /** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
- *  when it was made. */
-export interface Lead { mission: string; agentId: string; serverId: string; name?: string; at: string }
+ *  when it was made. kind "sender": a plain process on that host (a timer script, not a lead) that only sends to the
+ *  missions of to; its mission is "", so no read of a mission's lead finds it. A file with no kind names a lead. */
+export interface Lead { mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[] }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
@@ -75,13 +79,17 @@ export function tokenStore(file: string): Tokens {
   };
   return {
     mint: (lead, opts = {}) => {
-      if (!MISSION.test(lead.mission) || lead.agentId === "" || lead.serverId === "") throw new Error("a lead token needs a mission <project>/<slug>, an agent id and a host");
+      const sender = lead.kind === "sender";
+      if (sender) {
+        if (!lead.agentId.startsWith("sender-") || !SENDER.test(lead.agentId.slice(7)) || lead.serverId === "") throw new Error("a sender token needs an agent id sender-<name> (a-z, 0-9, -, at most 40) and a host");
+        if (!lead.to || lead.to.length === 0 || !lead.to.every((m) => MISSION.test(m))) throw new Error("a sender token needs the missions it sends to, each <project>/<slug>");
+      } else if (!MISSION.test(lead.mission) || lead.agentId === "" || lead.serverId === "") throw new Error("a lead token needs a mission <project>/<slug>, an agent id and a host");
       const clash = (opts.taken ?? []).find((id) => id.slice(0, 7) === lead.agentId.slice(0, 7));
       if (clash !== undefined) throw new Error(`the agent id ${lead.agentId} is, or reads in a ledger as, an agent of this machine (${clash.slice(0, 7)})`);
       const token = randomBytes(32).toString("base64url");
       locked(() => {
         const leads = read();
-        leads[hash(token)] = { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString() };
+        leads[hash(token)] = { mission: sender ? "" : lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString(), ...(sender ? { kind: "sender" as const, to: [...new Set(lead.to)] } : {}) };
         save(leads);
       });
       return token;

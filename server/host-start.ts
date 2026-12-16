@@ -133,7 +133,8 @@ export function knownHosts(ledgerDir: string, configFile: string): HostEntry[] {
  *  command opens a route only to those. */
 export function hostsWithLeads(ledgerDir: string): string[] {
   const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
-  store.has((l) => { ids.add(l.serverId); return false; });
+  // a sender is a plain process there, with no lead to read
+  store.has((l) => { if (l.kind !== "sender") ids.add(l.serverId); return false; });
   for (const l of store.parked(() => true)) ids.add(l.serverId);
   return [...ids];
 }
