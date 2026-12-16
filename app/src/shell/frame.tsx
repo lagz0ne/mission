@@ -25,8 +25,8 @@ export const topStrip =
  * the way back to it. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
  * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). Installed, a hairline under that strip: the
  * window's title over the app has no line of its own, so the bars below looked cut off (the human, 12-14). A newer build on the server: a line over the
- * screen offers it. A link to Mission that is not well: a line over the screen says what is wrong and what Mission does
- * (connection-bar.tsx).
+ * screen offers it. A link to Mission that is not well: a small toast over the screen says what is wrong, its tip what Mission
+ * does (connection-bar.tsx).
  */
 export function Frame({ children }: { children: ReactNode }) {
   const open = useData(palette);
@@ -38,10 +38,8 @@ export function Frame({ children }: { children: ReactNode }) {
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
             <UpdateBanner />
-            {/* the connection bar lies over the screen from here: under the update line, over the screen's bar */}
-            <div className="relative h-0 shrink-0">
-              <ConnectionBar />
-            </div>
+            {/* the connection toast lies over the screen, fixed: it moves nothing */}
+            <ConnectionBar />
             {children}
           </main>
         </div>

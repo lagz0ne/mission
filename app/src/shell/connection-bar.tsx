@@ -1,8 +1,7 @@
 import { useData, useRun } from "@tinkered/react";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { cn } from "cn";
+import { Check, Loader2, Unplug, WifiOff, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-
-import { Button } from "@/components/ui/button";
 
 import { connection, type Status } from "./connection";
 
@@ -13,152 +12,152 @@ const server = {
   trouble: "The app loads, but the live link fails: Mission's server has trouble. ",
 } as const;
 
-/** The bar's title for each kind. */
-const titles = {
-  back: "Back",
+/** What a screen reader hears of each kind; nothing while all is well, or signed out (its own bar). */
+const spoken = {
+  well: "",
+  "signed-out": "",
+  back: "Back online",
   offline: "Offline",
   reconnecting: "Reconnecting",
   paseo: "Paseo out of reach",
 } as const;
 
-/** What a screen reader hears of each kind: its title; nothing while all is well, or signed out (its own bar). */
-const spoken = { well: "", "signed-out": "", ...titles } as const;
-
 /**
- * A small pill over the screen while the link to Mission is not well (src/shell/connection.ts): what is wrong in a
- * word, and Retry now; a tap on it opens what Mission does about it and how old the data on screen is (the human, for
- * a wait: "expose the underneath logic ... so user knows what to expect"). "Back" for a moment after. Nothing while
- * all is well, and nothing for a blip. Signed out has its own bar (frame.tsx). It does not move the page: it lies over
- * the screen, under the screen's own bar (and under the update line, frame.tsx), as a snackbar or Google Docs' "Trying
- * to connect" does; one line, one height whatever it says, and it takes clicks only on itself.
+ * A small toast while the link to Mission is not well (src/shell/connection.ts), as Sonner's or Linear's: one line, what
+ * is wrong in a word, with a quiet icon; Retry now as a small text button while it reconnects (it asks the worker's
+ * probe at once, connection.retry). Its long words (what Mission does, how old the data on screen is: the human, for a
+ * wait, "expose the underneath logic ... so user knows what to expect") are its tip. "Back online" for 2 s after, and it
+ * fades on its way. Nothing while all is well, and nothing for a blip. Signed out has its own bar (frame.tsx). The
+ * human, 12-16: "the reconnecting panel block is quite funny ... shoudn't be a select ... should be a very refined toast".
+ * It lies over the page, fixed: bottom right on a wide screen, under the screen's bar on a phone (the composer is at the
+ * bottom there); it moves nothing, and takes clicks only on itself.
  */
 export function ConnectionBar() {
   const now = useData(connection.status);
   return (
     <>
-      {/* what a screen reader hears: the title only, from a region there all the time, so a change is read */}
+      {/* what a screen reader hears: from a region there all the time, so a change is read */}
       <span role="status" className="sr-only">
         {spoken[now.kind]}
       </span>
-      <Pill now={now} />
+      <Toast now={now} />
     </>
   );
 }
 
-/** The pill for what the bar says now; nothing while all is well or signed out. */
-function Pill({ now }: { now: Status }) {
-  const retry = useRun(connection.retry);
+/** The toast for what the bar says now; nothing while all is well or signed out. */
+function Toast({ now }: { now: Status }) {
   switch (now.kind) {
     case "well":
     case "signed-out":
       return null;
     case "back":
-      return <Line kind="back">Back. The data is live again.</Line>;
+      return (
+        <Line kind="back" icon={Check} title="Back online" detail="Back. The data is live again." />
+      );
     case "offline":
       return (
-        <Line kind="offline">
-          Offline. Mission reconnects when the network is back.
-          {now.since === null ? null : <AsOf at={now.since} />}
-        </Line>
+        <Line
+          kind="offline"
+          icon={WifiOff}
+          title="Offline"
+          detail={`Offline. Mission reconnects when the network is back.${now.since === null ? "" : asOf(now.since)}`}
+        />
       );
     case "reconnecting":
+      return <Reconnecting now={now} />;
+    case "paseo":
       return (
         <Line
-          kind="reconnecting"
-          action={
-            <Button size="sm" disabled={retry.status === "pending"} onClick={() => retry.run()}>
-              Retry now
-            </Button>
-          }
-        >
-          Reconnecting to Mission since <Clock at={now.since} />. {server[now.server]}
-          {"It tries again at least every 5 s."}
-          <NextCheck at={now.next} />
-          <AsOf at={now.since} />
-        </Line>
+          kind="paseo"
+          icon={Unplug}
+          title="Paseo out of reach"
+          detail="Mission is up, but Paseo is out of reach; it keeps trying."
+        />
       );
-    case "paseo":
-      return <Line kind="paseo">Mission is up, but Paseo is out of reach; it keeps trying.</Line>;
   }
 }
 
+/** Reconnecting: a quiet spinner, its words, and Retry now. */
+function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> }) {
+  const retry = useRun(connection.retry);
+  const detail =
+    `Reconnecting to Mission since ${clock(now.since)}. ${server[now.server]}It tries again at least every 5 s.` +
+    `${nextCheck(now.next)}${asOf(now.since)}`;
+  return (
+    <Line kind="reconnecting" icon={Loader2} title="Reconnecting…" detail={detail}>
+      <button
+        type="button"
+        disabled={retry.status === "pending"}
+        onClick={() => retry.run()}
+        className="h-6 cursor-pointer rounded px-2 font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+      >
+        Retry now
+      </button>
+    </Line>
+  );
+}
+
+/** How each kind's icon looks: muted; the reconnecting one turns (none for a phone set to reduce motion). */
+const icons = {
+  back: "",
+  offline: "",
+  reconnecting: "animate-spin motion-reduce:animate-none",
+  paseo: "",
+} as const;
+
 /**
- * The pill itself: centred over the screen, under its bar (the tallest, the missions menu's, is 3 rem on a phone),
- * clear of the notch's sides; one line, of one width and one height, so a new title moves nothing. Its long words
- * open under it, the pill's width, in a box of their own (a native details: no state), over the screen. Only the pill takes clicks: the row around it lets
- * them through.
+ * The toast itself: one line of one height, its words in the theme's small type, the long ones as its tip. Back fades
+ * out over its last half second (tw-animate-css), so it does not blink away.
  */
 function Line({
   kind,
+  icon: Icon,
+  title,
+  detail,
   children,
-  action,
 }: {
-  kind: keyof typeof titles;
-  children: ReactNode;
-  action?: ReactNode;
+  kind: keyof typeof icons;
+  icon: LucideIcon;
+  title: string;
+  detail: string;
+  children?: ReactNode;
 }) {
   return (
     <div
       data-connection-wrap
-      className="pointer-events-none absolute top-[3.25rem] right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-30 flex justify-center"
+      className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.25rem)] z-40 flex justify-center px-2 sm:inset-x-auto sm:top-auto sm:right-[max(1rem,env(safe-area-inset-right))] sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:px-0"
     >
       <div
         data-connection={kind}
-        className="pointer-events-auto relative flex w-72 max-w-full items-start rounded-md border bg-card text-sm shadow-md"
+        title={detail}
+        className={cn(
+          "pointer-events-auto flex h-8 max-w-full items-center gap-2 rounded-md border bg-popover pl-3 text-xs text-popover-foreground shadow-md",
+          children ? "pr-1" : "pr-3",
+          kind === "back" && "animate-out fade-out fill-mode-forwards delay-1500 duration-500",
+        )}
       >
-        <details className="group min-w-0 flex-1">
-          <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md pr-2 pl-3 outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
-            <RefreshCw className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="min-w-0 flex-1 truncate font-medium">{titles[kind]}</span>
-            <ChevronDown
-              className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
-              aria-hidden
-            />
-          </summary>
-          <p
-            data-connection-text
-            className="absolute inset-x-0 top-full mt-1 rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground shadow-md"
-          >
-            {children}
-          </p>
-        </details>
-        {/* the slot for Retry now, there for every kind: a button that comes moves nothing */}
-        <div className="flex h-8 w-24 shrink-0 items-center justify-end pr-1">{action}</div>
+        <Icon className={cn("size-3.5 shrink-0 text-muted-foreground", icons[kind])} aria-hidden />
+        <span data-connection-title className="truncate font-medium">
+          {title}
+        </span>
+        {children}
       </div>
     </div>
   );
 }
 
 /** A time of day, as the tab's locale writes it: 10:42, or 10:42:30 with its seconds. */
-function Clock({ at, seconds }: { at: number; seconds?: boolean }) {
-  return (
-    <time dateTime={new Date(at).toISOString()}>
-      {new Date(at).toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-        second: seconds ? "2-digit" : undefined,
-      })}
-    </time>
-  );
-}
+const clock = (at: number, seconds = false) =>
+  new Date(at).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
+  });
 
 /** When the worker checks the server next; none before its first check (it runs at once). */
-function NextCheck({ at }: { at: number }) {
-  if (!Number.isFinite(at)) return null;
-  return (
-    <>
-      {" "}
-      Next server check at <Clock at={at} seconds />.
-    </>
-  );
-}
+const nextCheck = (at: number) =>
+  Number.isFinite(at) ? ` Next server check at ${clock(at, true)}.` : "";
 
 /** How old the data on screen is: the time the link last held. */
-function AsOf({ at }: { at: number }) {
-  return (
-    <>
-      {" "}
-      The data on screen is as of <Clock at={at} />.
-    </>
-  );
-}
+const asOf = (at: number) => ` The data on screen is as of ${clock(at)}.`;

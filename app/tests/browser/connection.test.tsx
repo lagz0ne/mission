@@ -17,7 +17,9 @@ import "@/style.css";
 
 // The connection bar (the human: "We'll need page for offline and reconnecting for pwa"; and for a wait, "expose the
 // underneath logic ... so user knows what to expect"): it says what is wrong, what Mission does about it, and how old
-// the data on screen is. Hidden while all is well.
+// the data on screen is. Hidden while all is well. Since 12-16 a small toast ("the reconnecting panel block is quite
+// funny ... shoudn't be a select ... should be a very refined toast"): one line, no select, over the page (it moves
+// nothing); the long words are its tip; "Back online" fades by itself.
 
 const asked = data({ label: "test.bar.asked", initial: 0 });
 
@@ -78,11 +80,23 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     ),
   );
   const bar = () => host.querySelector("[data-connection]");
-  /** What the bar says: its title, then the words that open under it. */
+  /** What the toast says: its one line, then its long words (its tip). */
   const says = () =>
     bar()
-      ? `${bar()?.querySelector("summary")?.textContent} | ${bar()?.querySelector("[data-connection-text]")?.textContent}`
+      ? `${bar()?.querySelector("[data-connection-title]")?.textContent} | ${bar()?.getAttribute("title")}`
       : undefined;
+  /** What a screen reader hears now, and the toast's animation (Back fades). */
+  const heard = () => host.querySelector("[role='status']")?.textContent;
+  const motion = () => getComputedStyle(bar() ?? document.body).animationName;
+  /** A toast, not a block: one line over the page, no select (details) to open, nothing that moves the page. */
+  const toast = () => {
+    const wrap = host.querySelector("[data-connection-wrap]");
+    return [
+      wrap ? getComputedStyle(wrap).position : "none",
+      bar()?.querySelector("details, summary, select") ?? null,
+      bar()?.getBoundingClientRect().height,
+    ];
+  };
   const pass = async (ms: number) => {
     await act(async () => {
       await new Promise((done) => setTimeout(done, 30));
@@ -98,6 +112,7 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   window.dispatchEvent(new Event("offline"));
   await pass(2_000);
   await expect.poll(says).toBe("Offline | Offline. Mission reconnects when the network is back.");
+  expect(toast()).toEqual(["fixed", null, 32]);
   // a screen reader hears the title, from a status region that is there all the time
   expect(host.querySelector("[role='status']")?.textContent).toBe("Offline");
   expect(bar()?.getAttribute("role")).toBeNull();
@@ -106,7 +121,11 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   // back on line: Back, briefly
   window.dispatchEvent(new Event("online"));
   await pass(0);
-  await expect.poll(says).toBe("Back | Back. The data is live again.");
+  await expect.poll(says).toBe("Back online | Back. The data is live again.");
+  expect(toast()).toEqual(["fixed", null, 32]);
+  // it fades out by itself before it goes
+  expect(motion()).toBe("exit");
+  expect(heard()).toBe("Back online");
   await pass(2_000);
   await expect.poll(bar).toBeNull();
 
@@ -129,8 +148,10 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
   await pass(0);
   await pass(2_000);
   const said = (next: number) =>
-    `Reconnecting | Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.`;
+    `Reconnecting… | Reconnecting to Mission since ${lost}. The app loads, but the live link fails: Mission's server has trouble. It tries again at least every 5 s. Next server check at ${clockOf(next, true)}. The data on screen is as of ${lost}.`;
   await expect.poll(says).toBe(said(closed + 2_000 + 30_000));
+  expect(toast()).toEqual(["fixed", null, 32]);
+  expect(heard()).toBe("Reconnecting");
   expect(tab.controller(asked).get()).toBe(1);
 
   // Retry now just after a check: the next one comes 15 s after it, and the bar says when
