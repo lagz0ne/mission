@@ -23,7 +23,10 @@ export const menuOrder = z.object({
 export type MenuOrder = z.infer<typeof menuOrder>;
 
 /** The order the server keeps, live in each tab. */
-export const order = data<MenuOrder>({ label: "board.order", initial: { projects: [], missions: {} } });
+export const order = data<MenuOrder>({
+  label: "board.order",
+  initial: { projects: [], missions: {} },
+});
 
 /** The order, live: the server serves it, each tab reads it. */
 export const orderLive = remoteData({ order });
@@ -34,8 +37,8 @@ export const orderApi = rpc({ "order.set": { input: menuOrder, output: menuOrder
 /** The menu's order: the live cell and the call that sets it (`menus.live`, `menus.api`). */
 export const menus = capsule({ label: "menus", exports: { live: orderLive, api: orderApi } });
 
-/** One project's missions in the menu, by slug. */
-export type Group = { project: string; missions: string[] };
+/** One project's missions in the menu, by slug; asks: those that wait on the human (a folded head counts them). */
+export type Group = { project: string; missions: string[]; asks: string[] };
 
 /** Sorts what is shown by the kept order: the projects, then each project's missions; one not in it yet first. */
 export const ordered = resource({
@@ -51,10 +54,14 @@ export const ordered = resource({
             .filter((one) => one.project === project && !one.retired)
             .sort(
               (a, b) =>
-                (kept.missions[project] ?? []).indexOf(a.slug) - (kept.missions[project] ?? []).indexOf(b.slug) ||
+                (kept.missions[project] ?? []).indexOf(a.slug) -
+                  (kept.missions[project] ?? []).indexOf(b.slug) ||
                 b.last.localeCompare(a.last) ||
                 a.slug.localeCompare(b.slug),
             )
+            .map((one) => one.slug),
+          asks: all
+            .filter((one) => one.project === project && one.state === "ask")
             .map((one) => one.slug),
         })),
   }),
@@ -72,16 +79,25 @@ export const menuOf = resource({
   depends: { ordered },
   factory: ({ ordered }) => ({
     of: (missions: readonly Mission[], kept: MenuOrder, days: number, wide: boolean) => {
-      const newest = Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
+      const newest =
+        Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
       const since = new Date(newest - days * 86_400_000).toISOString();
-      const fresh = new Set(missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`));
+      const fresh = new Set(
+        missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`),
+      );
       const groups = ordered.groups(missions, kept);
 
       const active = groups
-        .map((one) => ({ ...one, missions: one.missions.filter((slug) => fresh.has(`${one.project}/${slug}`)) }))
+        .map((one) => ({
+          ...one,
+          missions: one.missions.filter((slug) => fresh.has(`${one.project}/${slug}`)),
+        }))
         .filter((one) => one.missions.length > 0);
       const quiet = groups
-        .map((one) => ({ ...one, missions: one.missions.filter((slug) => !fresh.has(`${one.project}/${slug}`)) }))
+        .map((one) => ({
+          ...one,
+          missions: one.missions.filter((slug) => !fresh.has(`${one.project}/${slug}`)),
+        }))
         .filter((one) => one.missions.length > 0);
       const shown = [...active, ...(wide ? quiet : [])];
       return {

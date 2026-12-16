@@ -5,7 +5,6 @@ import { cn } from "cn";
 import { ChevronRight, Plus } from "lucide-react";
 import { Fragment, useId, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
-import { board } from "@/board";
 import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject } from "@/board/order";
 import { Tip } from "@/components/tip";
@@ -272,11 +271,9 @@ function ProjectGroup({
   const kind = "application/x-mission-project";
   const at = projects.indexOf(group.project);
   const shut = useData(folded, (all) => all.includes(group.project));
-  const missions = useData(board.live.missions.where({}));
-  const asks = missions.filter(
-    (one) =>
-      one.project === group.project && one.state === "ask" && group.missions.includes(one.slug),
-  ).length;
+  // its missions that wait on you, from the group the menu already has: no read of every mission here, which drew
+  // every group again on each change (rows left and came back as a tab reloaded offline turned ready, menu-back test)
+  const asks = group.asks.filter((slug) => group.missions.includes(slug)).length;
   const id = useId();
 
   return (

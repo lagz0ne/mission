@@ -176,19 +176,21 @@ function sits(element: HTMLElement) {
   return { under, side: through(panes.left + 12, bar.top + bar.height / 2) };
 }
 
-/** Opens the bar's long words, looks while they are open, and shuts them: whether they opened, and what they said. */
+/**
+ * Opens the bar's long words (its line is a button that opens them under it), looks while they are open, and shuts
+ * them: whether they opened, and what they said.
+ */
 async function longWords(bar: HTMLElement, look: () => void) {
-  const summary = bar.querySelector("summary");
-  const details = bar.querySelector("details");
-  if (!summary || !details) throw new Error("no long words");
+  const line = bar.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  if (!line) throw new Error("no long words");
 
-  summary.click();
+  await act(async () => line.click());
   await frames();
-  const open = details.open;
+  const open = line.getAttribute("aria-expanded") === "true";
   const said = bar.querySelector("[data-connection-text]")?.textContent ?? "";
   look();
 
-  summary.click();
+  await act(async () => line.click());
   await frames();
   return { open, said };
 }
