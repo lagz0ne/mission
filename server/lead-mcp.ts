@@ -14,6 +14,7 @@ import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
+import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
 import { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -25,6 +26,12 @@ export interface LeadMcpOptions {
   port?: number;
   /** for the tests: a scope of mcpTool with its runner swapped */
   scope?: Scope;
+  /** the MCP servers of Mission's config (server/mcp-list.ts), asked at each call to /s/<name>; none: no servers */
+  mcp?: () => McpList;
+  /** carries a granted call to its server (b-mcp-route); none: the call is answered 501
+   *  (the request comes with no authorization or cookie: the lead's token is home's only; still() asks again whether the
+   *  token and the grant hold, for a call or a stream that goes on) */
+  route?: (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => void | Promise<void>;
 }
 export interface LeadMcp { port: number; close(): Promise<void> }
 
@@ -63,7 +70,14 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, ...(o.scope ? { scope: o.scope } : {}) });
+    // the MCP list is read at each call, so a change of the config counts at once; what it leaves out is said once
+    let told = "";
+    const mcp = (): McpList => {
+      const l = mcpServersOf(o.configFile), now = l.errors.join("; ");
+      if (now !== told) { told = now; if (now !== "") o.say?.(`mcp: left out: ${now}`); }
+      return l;
+    };
+    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, ...(o.scope ? { scope: o.scope } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let paseo: PaseoHost[] | undefined;
@@ -279,11 +293,23 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // a page of a browser on this machine must not reach the tools (DNS rebinding): only a local host, no other origin
       const origin = req.headers.origin, host = req.headers.host ?? "";
       if (!LOCAL.test(host) || (origin !== undefined && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin))) { send(res, 403, { error: "not a local request" }); return; }
-      if ((req.url ?? "").split("?")[0] !== "/mcp") { send(res, 404, { error: "no such path: /mcp" }); return; }
-      if (req.method !== "POST") { send(res, 405, { error: "POST only" }, { allow: "POST" }); return; }
+      const path = (req.url ?? "").split("?")[0] ?? "";
+      const served = path.startsWith("/s/") ? path.slice(3) : null;
+      if (path !== "/mcp" && served === null) { send(res, 404, { error: "no such path: /mcp, or /s/<name> for an MCP server of Mission's config" }); return; }
+      if (served === null && req.method !== "POST") { send(res, 405, { error: "POST only" }, { allow: "POST" }); return; }
       const auth = req.headers.authorization ?? "", token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const lead = o.tokens.find(token), still = (): boolean => o.tokens.find(token) !== null;
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
+      // an MCP server of the config: the token's mission must be granted, at each call (docs/research/controller.md part 6)
+      if (served !== null) {
+        const grant = () => grantOf(o.mcp?.() ?? { servers: [], errors: [] }, served, lead.mission);
+        const g = grant();
+        if (!g.ok) { send(res, g.code, { error: g.why }); return; }
+        if (!o.route) { send(res, 501, { error: `MCP server ${g.server.name} is granted to ${lead.mission}, but this controller has no route to MCP servers yet` }); return; }
+        delete req.headers.authorization; delete req.headers.cookie;
+        await o.route(g.server, lead, req, res, () => still() && grant().ok);
+        return;
+      }
       // a version the server does not speak is a 400 (Streamable HTTP); no header: 2025-03-26, as the spec says
       const version = String(req.headers["mcp-protocol-version"] ?? "2025-03-26");
       if (!VERSIONS.includes(version)) { send(res, 400, { error: `MCP-Protocol-Version ${version} is not one of ${VERSIONS.join(", ")}` }); return; }

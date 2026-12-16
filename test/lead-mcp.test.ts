@@ -11,6 +11,7 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
+import { mcpListOf } from "../server/mcp-list.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lead-mcp-"));
 const tokens = tokenStore(join(dir, "tokens.json"));
@@ -212,5 +213,46 @@ describe("what a lead may do", () => {
       expect(seen?.aborted).toBe(true);
       await pending;
     } finally { await srv2.close(); await s2.close(); }
+  });
+});
+
+describe("the door to the MCP servers of Mission's config (/s/<name>)", () => {
+  test("the token's mission must be granted: a refused grant says why and reaches no server; a granted call goes to the route", async () => {
+    let list = mcpListOf({ mcp: { docs: { host: "far", url: "http://127.0.0.1:1/mcp", missions: ["proj/*"] }, db: { host: "home", command: "db-mcp", missions: ["other/two"] } } });
+    const routed: string[] = [], creds: unknown[] = [];
+    let held: (() => boolean) | undefined;
+    const s4 = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
+    const srv4 = await serveLeadMcp({ tokens, scope: s4, mcp: () => list, route: (srv, lead, req, res, still) => { routed.push(`${srv.name} ${lead.mission} ${req.method}`); creds.push(req.headers.authorization, req.headers.cookie); held = still; res.writeHead(200).end("ok"); } });
+    const bare = await serveLeadMcp({ tokens, scope: s4, mcp: () => list });
+    try {
+      const at = (p: string, h: Record<string, string> = {}, method = "POST", port = srv4.port) => fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { authorization: `Bearer ${token}`, ...h }, body: method === "POST" ? "{}" : undefined });
+      const ok = await at("/s/docs", { cookie: "c=1" });
+      expect(ok.status).toBe(200);
+      // the lead's token and cookies stay at home: the route never sees them
+      expect(creds).toEqual([undefined, undefined]);
+      expect(held?.()).toBe(true);
+      expect(await at("/s/docs", {}, "GET")).toHaveProperty("status", 200);
+      expect(routed).toEqual(["docs proj/remote POST", "docs proj/remote GET"]);
+      const no = await at("/s/db");
+      expect(no.status).toBe(403);
+      expect(JSON.stringify(await no.json())).toContain("not granted to mission proj/remote");
+      expect((await at("/s/nope")).status).toBe(404);
+      expect((await at("/s/%zz")).status).toBe(404);
+      expect((await at("/s/docs", { authorization: "Bearer nope" })).status).toBe(401);
+      expect((await at("/s/docs", { origin: "https://evil.example" })).status).toBe(403);
+      expect(routed).toHaveLength(2);
+      const unrouted = await at("/s/docs", {}, "POST", bare.port);
+      expect(unrouted.status).toBe(501);
+      expect(JSON.stringify(await unrouted.json())).toContain("no route to MCP servers yet");
+      // a stream that goes on asks again: the grant taken out of the config, or the token taken back, ends it
+      list = mcpListOf({ mcp: { docs: { host: "far", url: "http://127.0.0.1:1/mcp", missions: ["other/*"] } } });
+      expect(held?.()).toBe(false);
+      list = mcpListOf({ mcp: { docs: { host: "far", url: "http://127.0.0.1:1/mcp", missions: ["proj/*"] } } });
+      expect(held?.()).toBe(true);
+      const t2 = tokens.mint({ mission: "proj/held", agentId: "agent-held", serverId: "srv_b" });
+      expect((await at("/s/docs", { authorization: `Bearer ${t2}` })).status).toBe(200);
+      tokens.revoke((l) => l.agentId === "agent-held");
+      expect(held?.()).toBe(false);
+    } finally { await srv4.close(); await bare.close(); await s4.close(); }
   });
 });
