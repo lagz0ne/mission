@@ -230,3 +230,16 @@ shell.setTip value writes{shell.tip}
 shell.showMission value writes{shell.chat,shell.menu,shell.recents}
 shell.toggleTheme value writes{shell.dark}
 telemetry.off value writes{}
+terms.end.do written writes{terms.owners}
+terms.file value writes{}
+terms.hand.do refused writes{}
+terms.hand.do written writes{terms.owners}
+terms.handable value writes{}
+terms.handedOn value writes{}
+terms.line value writes{}
+terms.next value writes{}
+terms.own.do refused writes{}
+terms.own.do written writes{terms.owners}
+terms.read value writes{}
+terms.sync value writes{terms.owners}
+terms.write value writes{terms.owners}
