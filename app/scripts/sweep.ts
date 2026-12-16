@@ -134,6 +134,8 @@ const daemonReads = new Set([
   "listCommands",
   "listAvailableProviders",
   "listProviderSubagents",
+  // the jobs list's read (p-jobs, 12-16): an agent's background work
+  "listAgentBackgroundWork",
   "listProviderModels",
   "listTerminals",
   "fetchAgent",

@@ -220,7 +220,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Check row rects per frame before calling a chat shift a bug.
 - Since 12-16 08:50 the human's app is served from smith. Since 11:11 mission/app owns deploys (migrate-to-smith is
   done); bugee may run them too: docs/handoff/migrate-to-smith.md "How: deploy a sha" (a src-<sha> worktree, build,
-  move the current link, restart; the old src-<sha> is the way back). Tell mission/app each sha you deploy. Never run
+  move the current link, restart; the old src-<sha> is the way back). After bun run build (from app/): bash
+  scripts/build-aot.sh (about 4 min on smith; builds dist/server.aot, probes it on port 38997, swaps it in and keeps
+  dist/server.bundle; non-zero exit: ship the bundle and tell mission/app). Without it the server is the bundle
+  launcher (~261 MB vs ~155 MB). Tell mission/app each sha you deploy. Never run
   deploy.sh on vibea (it restarted the old app there; the hub turned it off, hq-2n4).
 - The sweep runs on smith against smith's own app (since 12-16 09:07): SWEEP_URL = the mission-app unit's HOST:PORT,
   SWEEP_ORIGIN = its PUBLIC_ORIGIN (the public-origin config file on smith still names the old origin). The live build
