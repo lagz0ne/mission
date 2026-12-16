@@ -487,3 +487,47 @@ test("in a folded group, Alt+Shift+↑/↓ steps over the hidden lines: the line
   expect(document.activeElement).toBe(link);
   await close();
 });
+
+test("a folded group's keys on a browser without checkVisibility (Safari before 17.4): a plain key throws nothing, Alt+Shift+↓ still steps over the hidden lines", async () => {
+  localStorage.removeItem("mission.folded");
+  // alpha: a, b (open), c, d (asks); folded, b and d show, a and c are hidden
+  const { element, close } = await open([
+    mission("alpha", "c"),
+    { ...mission("alpha", "d"), state: "ask" },
+  ]);
+  const items = () =>
+    [...element.querySelectorAll("[data-group-of='alpha'] [data-mission]")].map(
+      (one) => one.getAttribute("data-mission")?.split("/")[1],
+    );
+  const toggle = () =>
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+  await expect
+    .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
+      timeout: 5000,
+    })
+    .toBe("ask");
+  await act(async () => toggle()?.click());
+  await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+
+  const had = Object.getOwnPropertyDescriptor(Element.prototype, "checkVisibility");
+  Reflect.deleteProperty(Element.prototype, "checkVisibility");
+  const thrown: unknown[] = [];
+  const caught = (event: ErrorEvent) => thrown.push(event.error);
+  window.addEventListener("error", caught);
+  try {
+    const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
+    link?.focus();
+    await userEvent.keyboard("x");
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(thrown).toEqual([]);
+
+    // ↓ on b: it goes under d, the next line seen, not under the hidden c
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+    await expect.poll(items).toEqual(["a", "c", "d", "b"]);
+    expect(thrown).toEqual([]);
+  } finally {
+    window.removeEventListener("error", caught);
+    if (had) Object.defineProperty(Element.prototype, "checkVisibility", had);
+  }
+  await close();
+});

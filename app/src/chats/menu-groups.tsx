@@ -59,6 +59,14 @@ const moves = resource({
           event.clientY < box.top + box.height / 2 ? "before" : "after",
         );
       },
+      /**
+       * Whether a line shows: checkVisibility where the browser has it (Safari from 17.4), else the display a folded
+       * group's hidden line gets (style.css sets it to none).
+       */
+      seen: (line: Element) =>
+        typeof line.checkVisibility === "function"
+          ? line.checkVisibility()
+          : getComputedStyle(line).display !== "none",
       /** Where a slug goes, past `target` (after it, or before), in the full list without it. */
       place: (full: readonly string[], moved: string, target: string, after: boolean) =>
         full.filter((one) => one !== moved).indexOf(target) + Number(after),
@@ -138,15 +146,17 @@ function ProjectLines({
       }}
       onKeyDown={(event: KeyboardEvent) => {
         const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
+        if (!by || !event.altKey || !event.shiftKey) return;
+
         const { slug } = kit.lineOf(event);
         // folded, it steps over the lines style.css hides: a move past one changes nothing seen
         const seen = shut
           ? Array.from(event.currentTarget.querySelectorAll("[data-mission]"))
-              .filter((one) => one.checkVisibility())
+              .filter(kit.seen)
               .map((one) => kit.lineOf({ target: one }).slug)
           : shown;
         const next = seen[seen.indexOf(slug) + by];
-        if (!by || !event.altKey || !event.shiftKey || !next) return;
+        if (!next) return;
 
         event.preventDefault();
         move.run({ input: { project, slug, to: kit.place(full, slug, next, by > 0) } });
