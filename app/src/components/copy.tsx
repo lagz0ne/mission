@@ -43,10 +43,14 @@ export function CopyButton({
         onClick={async (event) => {
           const button = event.currentTarget;
           const value = text(button);
-          const copied = await navigator.clipboard?.writeText(value).then(
-            () => true,
-            () => false,
-          );
+          // with no clipboard API (plain http), no await before the copy command: a browser lets it copy only in
+          // the click's own task
+          const copied = navigator.clipboard
+            ? await navigator.clipboard.writeText(value).then(
+                () => true,
+                () => false,
+              )
+            : false;
 
           /** The copy command, through a hidden field it focuses and selects; then focus goes back to the button. */
           const byCommand = () => {
