@@ -5,7 +5,7 @@
 // is "not run" (75 and the mark file), never a pass or a fail.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,6 +19,10 @@ import { installShim, removeLeadFiles, type SshRun } from "../server/lead-shim.t
 
 const dir = mkdtempSync(join(tmpdir(), "lead-shim-")), wt = join(dir, "wt"), bin = join(dir, ".local", "share", "mission", "bin", "mission");
 const leads = join(dir, ".local", "state", "mission", "leads");
+/** bun as `bun` on the shim's PATH: the launcher runs `bun`, and on some machines this bun's file has another name (bun.exe) */
+const bunDir = join(dir, "bun-bin");
+mkdirSync(bunDir, { recursive: true });
+symlinkSync(process.execPath, join(bunDir, "bun"));
 /** ssh to the host, here: the command as the host's login shell gets it, with this test's HOME */
 const ssh: SshRun = (_dest, command, input) => { const r = spawnSync("sh", ["-c", command], { input, encoding: "utf8", env: { HOME: dir, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
 const tokens = tokenStore(join(dir, "tokens.json"));
@@ -46,7 +50,7 @@ afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(di
 
 /** Runs the shim as a lead's shell on the host would: env over a clean one with bun on PATH. */
 const shim = (argv: string[], env: Record<string, string> = { MISSION_LEAD_ID: "agent-on-b" }, cwd = wt): Promise<{ code: number | null; out: string; err: string }> => new Promise((done) => {
-  const p = spawn(bin, argv, { cwd, env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(bin, argv, { cwd, env: { PATH: `${bunDir}:/usr/bin:/bin`, HOME: dir, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let out = "", err = "";
   p.stdout.on("data", (b: Buffer) => { out += b.toString(); });
   p.stderr.on("data", (b: Buffer) => { err += b.toString(); });
