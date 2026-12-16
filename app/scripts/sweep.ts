@@ -2019,6 +2019,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return now;
   };
 
+  /**
+   * Under --direct no relay holds back the size a terminal sends to the daemon as it opens (terminals.ts, on "ready"):
+   * the human's terminal would take this view's size. So none is opened there.
+   */
+  const noOpen =
+    "none opened: under --direct no relay holds back the size a terminal sends as it opens";
+
   /** A terminal opened from `link`, read only, then back to where `back` shows; a write it sent fails the step. */
   const openOnly = async (link: Locator, back: Locator) => {
     const before = dropped.length;
@@ -2050,20 +2057,19 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const tags = await page.locator(list + " [data-term-owner]").allInnerTexts();
     termOwners = [...new Set(tags.map((one) => one.trim()))].filter((one) => keys.has(one));
     const owned = tags.filter((one) => one.trim() !== "unmanaged").length;
-
-    // the first row's name: a tap on it opens the terminal (the row's menu, a sibling, is never opened)
-    const state = await openOnly(rows.first().locator("a").first(), rows.first());
-
-    return (
+    const seen =
       count +
       " terminals (" +
       owned +
       " with an owner, missions " +
       (termOwners.join(", ") || "none") +
-      "); the first opened (" +
-      state +
-      "), nothing typed; back"
-    );
+      ")";
+    if (direct) return seen + "; " + noOpen;
+
+    // the first row's name: a tap on it opens the terminal (the row's menu, a sibling, is never opened)
+    const state = await openOnly(rows.first().locator("a").first(), rows.first());
+
+    return seen + "; the first opened (" + state + "), nothing typed; back";
   });
 
   /** A mission's chat opened, as the strip's step reads it: false when its lead runs on a linked host (no chat here). */
@@ -2084,13 +2090,17 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   const strip = "[data-chat-pane] [data-owned-terms] a[data-owned-term]";
 
-  /** The first chat with a terminals strip in sight, of up to 3 shown (1 when /terminals listed none); what it passed. */
+  /**
+   * The first chat with a terminals strip in sight, of up to 3 shown (1 when /terminals listed none); what it passed, and
+   * the owners /terminals tagged whose chat showed no strip.
+   */
   const findStrip = async () => {
     // the owners' chats first, else the leads': a chat with no terminal of its own shows no strip
     const leads = missions.filter((one) => one.lead).map((one) => one.key);
     const keys = [...new Set([...termOwners, ...leads])].slice(0, 12);
     const enough = termCount === 0 ? 1 : 3;
     const looked: string[] = [];
+    const missed: string[] = [];
     let chats = 0;
     for (const key of keys) {
       if (chats >= enough) break;
@@ -2110,15 +2120,23 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
           () => true,
           () => false,
         );
-      if (seen) return { found: key, looked };
+      if (seen) return { found: key, looked, missed };
       looked.push(key);
+      if (termOwners.includes(key)) missed.push(key);
     }
 
-    return { found: "", looked };
+    return { found: "", looked, missed };
   };
 
   await step("mission-terms", async () => {
-    const { found, looked } = await findStrip();
+    const { found, looked, missed } = await findStrip();
+    // an owner /terminals tagged, its chat here, and no strip after 10 s: the strip lost its terminal
+    if (missed.length) {
+      throw new Error(
+        "no terminals strip in the chat of " + missed.join(", ") + ", which own a live terminal",
+      );
+    }
+
     if (!found) {
       return (
         "no terminals strip in this chat" + (looked.length ? " (" + looked.join(", ") + ")" : "")
@@ -2126,6 +2144,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     const count = await page.locator(strip).count();
+    if (direct) return found + ": a strip of " + count + "; " + noOpen;
+
     const state = await openOnly(page.locator(strip).first(), page.locator(strip).first());
     return (
       found +
