@@ -69,7 +69,7 @@ test("Mission's own daemon: the README says how to set it up, with each config w
   expect(from).toBeGreaterThanOrEqual(0);
   expect(to).toBeGreaterThan(from);
   const part = readme.slice(from, to);
-  expect(SEAM.sort()).toEqual(["daemon", "mcp"]);
+  expect(SEAM.sort()).toEqual(["daemon", "mcp", "sender"]);
   const seam = readFileSync(join(ROOT, "cmds", "mission.ts"), "utf8");
   // each word, in the README and read by the seam
   for (const w of ["daemon", "daemonHome", "daemonServer", "daemonNode", "self"]) {

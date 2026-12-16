@@ -161,6 +161,12 @@ if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
   process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome));
 }
 
+// mission sender: a token on another host that only sends, for a plain process there (server/host-sender.ts)
+if (bad === "" && process.argv[2] === "sender") {
+  const { senderCmd, senderTerm } = await import("../server/host-sender.ts");
+  process.exit(await senderCmd(process.argv.slice(3), { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", say: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s), term: senderTerm(cfg, env) }));
+}
+
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
 if (env.MISSION_SHIP === "1") {
   if (tele !== null) {
