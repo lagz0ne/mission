@@ -82,8 +82,10 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-// The server's side of the calls: answers kept here; "too late" is refused, as for a leg moved on.
+// The server's side of the calls: answers kept here; "too late" is refused, as for a leg moved on. An answer waits
+// while `held` does, so a test can see it pending.
 const noted: string[][] = [];
+let held: Promise<void> = Promise.resolve();
 
 const api = board.api({
   implement: {
@@ -100,7 +102,8 @@ const api = board.api({
     "ask.answer": operation({
       label: "test.ask.answer",
       input: boardApi["ask.answer"].input,
-      run: (_, { input }) => {
+      run: async (_, { input }) => {
+        await held;
         if (input.text === "too late") {
           return {
             kind: "refused",
@@ -282,6 +285,22 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect.poll(() => scope().querySelector("[data-ask-text]")?.textContent).toContain("now?");
   expect(said()).toBeNull();
   expect(scope().textContent).not.toContain("On the leg, for its next lead");
+
+  // A second answer while it is on its way is not shown as the answer; refused, it never is.
+  await send("the wide one");
+  await expect.poll(said).toBe("the wide one");
+  let letGo = () => {};
+  held = new Promise((done) => {
+    letGo = done;
+  });
+  await send("too late");
+  await expect
+    .poll(() => scope().querySelector("button[aria-label='Send']")?.hasAttribute("disabled"))
+    .toBe(true);
+  expect(said()).not.toBe("too late");
+  await act(async () => letGo());
+  await expect.poll(() => scope().textContent).toContain("no leg scope on the road of mission/alone");
+  expect(said()).not.toBe("too late");
 
   page.unmount();
   await tab.close();
