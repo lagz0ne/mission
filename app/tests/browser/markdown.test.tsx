@@ -212,7 +212,8 @@ test("a code block has a copy button: it copies the code, says Copied, and copie
   await act(async () => button.click());
   await expect.poll(() => copy.mock.calls.length).toBe(1);
   expect(copy).toHaveBeenCalledWith("copy");
-  expect(status()?.textContent).toBe("Copied");
+  // said on the next frame (a second press clears it first, for a screen reader)
+  await expect.poll(() => status()?.textContent).toBe("Copied");
   expect(document.activeElement).toBe(button);
 
   // neither works: it says so, and does not claim Copied
@@ -241,6 +242,28 @@ test("a second press of copy starts its moment again: Copied is not cut short", 
   expect(button.nextElementSibling?.textContent).toBe("Copied");
   await expect.poll(() => button.nextElementSibling?.textContent, { timeout: 3000 }).toBe("");
 
+  write.mockRestore();
+  await page.close();
+});
+
+test("a second press of copy clears its status, then says it again, so a screen reader hears it again", async () => {
+  const page = await drawn("```sh\nls\n```");
+  const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
+  const status = button?.nextElementSibling;
+  if (!button || !status) throw new Error("no copy button or status");
+
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await act(async () => button.click());
+  await expect.poll(() => status.textContent).toBe("Copied");
+
+  const said: string[] = [];
+  const watch = new MutationObserver(() => said.push(status.textContent ?? ""));
+  watch.observe(status, { childList: true, characterData: true, subtree: true });
+  await act(async () => button.click());
+  await expect.poll(() => said.at(-1)).toBe("Copied");
+  expect(said.slice(-2)).toEqual(["", "Copied"]);
+
+  watch.disconnect();
   write.mockRestore();
   await page.close();
 });

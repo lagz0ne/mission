@@ -53,8 +53,10 @@ export function CopyButton({
     delete button.dataset.copied;
     delete button.dataset.failed;
 
+    // cleared, then said on the next frame: a screen reader announces a second press again
     button.dataset[ok ? "copied" : "failed"] = "";
-    show(ok ? "Copied" : "Not copied");
+    show("");
+    requestAnimationFrame(() => show(ok ? "Copied" : "Not copied"));
     timers.set(
       button,
       setTimeout(() => {
