@@ -134,6 +134,7 @@ terms.mayUse value writes{}
 terms.own value writes{}
 terms.ownerGone value writes{}
 terms.read value writes{}
+terms.unhand value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}

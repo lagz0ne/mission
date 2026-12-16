@@ -57,20 +57,24 @@ export const cmdTerm = operation({
     // its owner is the caller's mission, so a retire or a sweep ends it if this command cannot (mission/terminal)
     const owner = d.callerMission.run();
     const owned = /^[^/\n]+\/[^/\n]+$/.test(owner);
-    if (owned) d.ownTerminal.run({ input: { id, owner, name: title } });
-    await P.setAgentMetadata(me, { terminal: { id, workspace: self.workspaceId, name: title } });
-    h.err(`mission: terminal ${id} runs ${cmd.join(" ")} in your workspace; the human is told; waiting up to ${wait} min\n`);
+    if (owned) d.ownTerminal.run({ input: { id, owner, name: title, made: true } });
     const exit = new RegExp(`\\[${mark} exit (\\d+)\\]`);
     const late = AbortSignal.timeout(wait * 60_000), seen = new AbortController();
-    let screen = "";
-    const ended = await followTerminal.call(P, id, (piece) => {
-      screen += piece;
-      if (exit.test(screen.replace(ESCAPES, ""))) seen.abort();
-    }, AbortSignal.any([late, seen.signal]));
-    // the lead waits no more: the human is not asked, and the terminal goes (it has ended, or it waits on no one)
-    await P.setAgentMetadata(me, { terminal: null }).catch(() => undefined);
-    await killTerminal.call(P, id).catch(() => undefined);
-    if (owned) d.endTerminal.run({ input: { id } });
+    let screen = "", ended = "";
+    try {
+      await P.setAgentMetadata(me, { terminal: { id, workspace: self.workspaceId, name: title } });
+      h.err(`mission: terminal ${id} runs ${cmd.join(" ")} in your workspace; the human is told; waiting up to ${wait} min\n`);
+      ended = await followTerminal.call(P, id, (piece) => {
+        screen += piece;
+        if (exit.test(screen.replace(ESCAPES, ""))) seen.abort();
+      }, AbortSignal.any([late, seen.signal]));
+    } finally {
+      // the lead waits no more: the human is not asked, and the terminal goes (it has ended, or it waits on no one). Its
+      // record ends only when it is gone: one Paseo could not end stays for a retire or a sweep
+      await P.setAgentMetadata(me, { terminal: null }).catch(() => undefined);
+      const gone = await killTerminal.call(P, id).then(() => true, () => false);
+      if (owned && gone) d.endTerminal.run({ input: { id } });
+    }
     const text = screen.replace(ESCAPES, "").replace(/\r/g, ""), hit = exit.exec(text);
     // the mark's line starts with a line break of its own
     const shown = hit ? text.slice(0, hit.index).replace(/\n$/, "") : text;
