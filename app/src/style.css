@@ -60,6 +60,11 @@
   }
 }
 
+/* A folded group of the missions menu (src/chats/menu-groups.tsx): its lines hidden, but the open mission's. */
+[data-folded] > [data-mission]:not(:has([aria-current="page"])) {
+  display: none;
+}
+
 /* Find in a chat: the match's words (src/paseo/chat-screen.tsx, marks). */
 ::highlight(find) {
   background-color: color-mix(in oklab, var(--primary) 35%, transparent);

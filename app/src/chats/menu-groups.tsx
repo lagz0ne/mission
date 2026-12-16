@@ -1,18 +1,23 @@
 import autoAnimate from "@formkit/auto-animate";
 import { resource } from "@tinkered/core";
-import { useResource, useRun } from "@tinkered/react";
-import { Plus } from "lucide-react";
-import { Fragment, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { cn } from "cn";
+import { ChevronRight, Plus } from "lucide-react";
+import { Fragment, useId, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject } from "@/board/order";
 import { Tip } from "@/components/tip";
+import { foldGroup, folded } from "@/shell/state";
 
 // The missions menu in groups by project, each mission at a place that stays (the human, 12-14: "Categorized the menu
 // mission by project, static position and can change position"). As Slack's sidebar sections: a project's name over
 // its missions; a drag moves a mission in its project, or a project among the projects (a line shows where it lands),
 // and so does Alt+Shift+↑/↓ on a focused line or name. The server keeps the order (src/board/order.ts), every tab
-// follows. A drop of a mission onto another project's line is refused: a mission belongs to its project.
+// follows. A drop of a mission onto another project's line is refused: a mission belongs to its project. A head folds
+// its group (the human, 12-16: "the category group of mission on side panel should be collapsable"), as a Linear or
+// Slack sidebar section: its chevron and name are a button (a click, Enter or Space; aria-expanded), its count shows
+// while folded, the tab keeps it (shell.folded); the open mission's line still shows in a folded group (style.css).
 //
 // A line is the menu's own row (`row`, an li with data-mission="<project>/<slug>"): its list listens for the drag
 // and the keys of each line in it, so the row stays as the menu draws it. Its link is what the drag carries.
@@ -39,13 +44,20 @@ const moves = resource({
       },
       /** The line an event is on, and its slug. */
       lineOf: (event: { target: EventTarget | null }) => {
-        const line = event.target instanceof Element ? event.target.closest("[data-mission]") : null;
-        return { line, slug: line?.getAttribute("data-mission")?.split("/").slice(1).join("/") ?? "" };
+        const line =
+          event.target instanceof Element ? event.target.closest("[data-mission]") : null;
+        return {
+          line,
+          slug: line?.getAttribute("data-mission")?.split("/").slice(1).join("/") ?? "",
+        };
       },
       /** Marks the half of the line the pointer is over. */
       mark: (line: Element, event: DragEvent) => {
         const box = line.getBoundingClientRect();
-        line.setAttribute("data-drop", event.clientY < box.top + box.height / 2 ? "before" : "after");
+        line.setAttribute(
+          "data-drop",
+          event.clientY < box.top + box.height / 2 ? "before" : "after",
+        );
       },
       /** Where a slug goes, past `target` (after it, or before), in the full list without it. */
       place: (full: readonly string[], moved: string, target: string, after: boolean) =>
@@ -59,7 +71,7 @@ const moves = resource({
  * in primary on a faint primary band, with a primary edge on the left.
  */
 export const projectHead =
-  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none focus-visible:bg-primary/10 active:cursor-grabbing";
+  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none has-[[data-group-toggle]:focus-visible]:bg-primary/10 active:cursor-grabbing";
 
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
@@ -70,11 +82,15 @@ const drops =
  * are the lines in this list, `full` the project's whole order (older ones too), which a move counts in.
  */
 function ProjectLines({
+  id,
+  shut,
   project,
   shown,
   full,
   row,
 }: {
+  id: string;
+  shut: boolean;
   project: string;
   shown: readonly string[];
   full: readonly string[];
@@ -86,7 +102,9 @@ function ProjectLines({
 
   return (
     <ul
+      id={id}
       ref={kit.glide}
+      data-folded={shut ? "" : undefined}
       className={drops}
       onDragStart={(event) => {
         const { line: on, slug } = kit.lineOf(event);
@@ -167,6 +185,48 @@ function NewIn({ project }: { project: string }) {
   );
 }
 
+/**
+ * A head's fold: its chevron, its name and, folded, its count of lines, in one button (WAI-ARIA's disclosure). The keys
+ * of the head (Alt+Shift+↑/↓) reach it from here; a drag of the head starts on it too.
+ */
+function FoldToggle({
+  project,
+  lines,
+  shut,
+  count,
+}: {
+  project: string;
+  lines: string;
+  shut: boolean;
+  count: number;
+}) {
+  const fold = useRun(foldGroup);
+  return (
+    <button
+      type="button"
+      data-group-toggle
+      aria-expanded={!shut}
+      aria-controls={lines}
+      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none active:cursor-grabbing"
+      onClick={() => fold.run({ input: { project, folded: !shut } })}
+    >
+      <ChevronRight
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0 text-primary/60 transition-transform",
+          !shut && "rotate-90",
+        )}
+      />
+      <span className="min-w-0 truncate">{project}</span>
+      {shut ? (
+        <span data-group-count className="shrink-0 font-normal text-primary/60 tabular-nums">
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /** One project: its name (a drag or Alt+Shift+↑/↓ on it moves the project) over its lines, and its + (NewIn). */
 function ProjectGroup({
   group,
@@ -185,6 +245,8 @@ function ProjectGroup({
   const kit = useResource(moves);
   const kind = "application/x-mission-project";
   const at = projects.indexOf(group.project);
+  const shut = useData(folded, (all) => all.includes(group.project));
+  const id = useId();
 
   return (
     <li
@@ -204,13 +266,14 @@ function ProjectGroup({
         if (!moved || moved === group.project) return;
 
         event.preventDefault();
-        lift.run({ input: { project: moved, to: kit.place(allProjects, moved, group.project, after) } });
+        lift.run({
+          input: { project: moved, to: kit.place(allProjects, moved, group.project, after) },
+        });
       }}
     >
       <h3
         data-project-head
         draggable
-        tabIndex={0}
         className={projectHead}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
@@ -222,13 +285,25 @@ function ProjectGroup({
           if (!by || !event.altKey || !event.shiftKey || !next) return;
 
           event.preventDefault();
-          lift.run({ input: { project: group.project, to: kit.place(allProjects, group.project, next, by > 0) } });
+          lift.run({
+            input: {
+              project: group.project,
+              to: kit.place(allProjects, group.project, next, by > 0),
+            },
+          });
         }}
       >
-        <span className="min-w-0 flex-1 truncate">{group.project}</span>
+        <FoldToggle project={group.project} lines={id} shut={shut} count={group.missions.length} />
         <NewIn project={group.project} />
       </h3>
-      <ProjectLines project={group.project} shown={group.missions} full={full} row={row} />
+      <ProjectLines
+        id={id}
+        shut={shut}
+        project={group.project}
+        shown={group.missions}
+        full={full}
+        row={row}
+      />
     </li>
   );
 }

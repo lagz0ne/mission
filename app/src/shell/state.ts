@@ -232,6 +232,52 @@ export const keptPanes = operation({
   },
 });
 
+/**
+ * The missions menu's groups folded by hand, by project (the human, 12-16: "the category group of mission on side panel
+ * should be collapsable"): as a sidebar section in Linear or Slack, each stays as the person left it; the tab keeps
+ * them.
+ */
+export const folded = data<string[]>({ label: "shell.folded", initial: [] });
+
+/** Where the tab keeps the folded groups: a JSON list of projects. */
+export const foldedKey = "mission.folded";
+
+/** Folds a project's group of the missions menu, or opens it; the tab keeps it. */
+export const foldGroup = operation({
+  label: "shell.foldGroup",
+  input: z.object({ project: z.string(), folded: z.boolean() }),
+  depends: { folded: folded.controller, store: store.optional },
+  run: ({ folded, store }, { input }) => {
+    const others = folded.get().filter((one) => one !== input.project);
+    const next = input.folded ? [...others, input.project] : others;
+    folded.set(next);
+    if (store.present) store.value.setItem(foldedKey, JSON.stringify(next));
+    return next;
+  },
+});
+
+const keptProjects = z.array(z.string());
+
+/** The folded groups the tab kept, read at the start; none kept or unreadable: none. */
+export const keptFolded = operation({
+  label: "shell.keptFolded",
+  depends: { folded: folded.controller, store: store.optional },
+  run: ({ folded, store }) => {
+    const raw = store.present ? store.value.getItem(foldedKey) : null;
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw ?? "null");
+    } catch {
+      parsed = null;
+    }
+
+    const kept = keptProjects.safeParse(parsed);
+    const value = kept.success ? kept.data : [];
+    folded.set(value);
+    return value;
+  },
+});
+
 /** The sheet of every key (?): open or shut. */
 export const keySheet = data({ label: "shell.keySheet", initial: false });
 

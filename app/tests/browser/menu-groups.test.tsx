@@ -5,6 +5,7 @@ import { ScopeProvider, useData } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
@@ -37,13 +38,16 @@ function Shown() {
         onClick={(event) => event.currentTarget.setAttribute("data-opened", "yes")}
       />
       <MenuGroups
-      groups={groups.active}
-      all={groups.all}
-      row={(project, slug) => (
-        <li data-mission={`${project}/${slug}`}>
-          <a href={`/m/${project}/${slug}`}>{slug}</a>
-        </li>
-      )}
+        groups={groups.active}
+        all={groups.all}
+        row={(project, slug) => (
+          <li data-mission={`${project}/${slug}`}>
+            {/* alpha/b is the open mission, as the router marks its link */}
+            <a href={`/m/${project}/${slug}`} aria-current={slug === "b" ? "page" : undefined}>
+              {slug}
+            </a>
+          </li>
+        )}
       />
     </>
   );
@@ -70,7 +74,9 @@ const open = async () => {
     ],
   }).ready;
   const write = server.controller(missions);
-  for (const one of [mission("alpha", "b"), mission("alpha", "a"), mission("gamma", "z")]) write.set(one);
+  for (const one of [mission("alpha", "b"), mission("alpha", "a"), mission("gamma", "z")]) {
+    write.set(one);
+  }
 
   const tab = await createScope({
     capsules: [
@@ -114,12 +120,22 @@ const computed = (className: string) => {
 
 test("the menu in groups by project: a key or a drag moves a mission in its project, or a project; never across", async () => {
   const { element, close } = await open();
-  const projects = () => [...element.querySelectorAll("[data-group-of]")].map((one) => one.getAttribute("data-group-of"));
+  const projects = () =>
+    [...element.querySelectorAll("[data-group-of]")].map((one) =>
+      one.getAttribute("data-group-of"),
+    );
   const items = (project: string) =>
-    [...element.querySelectorAll(`[data-group-of='${project}'] [data-mission]`)].map((one) => one.getAttribute("data-mission")?.split("/")[1]);
+    [...element.querySelectorAll(`[data-group-of='${project}'] [data-mission]`)].map(
+      (one) => one.getAttribute("data-mission")?.split("/")[1],
+    );
   const at = (selector: string) => element.querySelector(selector) ?? document.body;
   const key = (selector: string, name: string) =>
-    act(async () => void at(selector).dispatchEvent(new KeyboardEvent("keydown", { key: name, altKey: true, shiftKey: true, bubbles: true })));
+    act(
+      async () =>
+        void at(selector).dispatchEvent(
+          new KeyboardEvent("keydown", { key: name, altKey: true, shiftKey: true, bubbles: true }),
+        ),
+    );
   const drag = (from: string, to: string, lower: boolean) =>
     act(async () => {
       const carried = new DataTransfer();
@@ -127,8 +143,22 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
       const y = lower ? box.bottom - 2 : box.top + 2;
 
       at(from).dispatchEvent(new DragEvent("dragstart", { dataTransfer: carried, bubbles: true }));
-      at(to).dispatchEvent(new DragEvent("dragover", { dataTransfer: carried, clientY: y, bubbles: true, cancelable: true }));
-      at(to).dispatchEvent(new DragEvent("drop", { dataTransfer: carried, clientY: y, bubbles: true, cancelable: true }));
+      at(to).dispatchEvent(
+        new DragEvent("dragover", {
+          dataTransfer: carried,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      at(to).dispatchEvent(
+        new DragEvent("drop", {
+          dataTransfer: carried,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       at(from).dispatchEvent(new DragEvent("dragend", { dataTransfer: carried, bubbles: true }));
     });
 
@@ -138,14 +168,22 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha");
 
   // the + picks its project, then opens the New mission dialog by its own button
-  const plus = at("[data-group-of='gamma'] [data-project-head] button[aria-label='New mission in gamma']");
+  const plus = at(
+    "[data-group-of='gamma'] [data-project-head] button[aria-label='New mission in gamma']",
+  );
   if (!(plus instanceof HTMLElement)) throw new Error("no + on gamma's head");
   expect(plus.getAttribute("data-tip")).toBe("New mission in gamma");
   await act(async () => plus.click());
   expect(at("button[aria-label='New mission']").getAttribute("data-opened")).toBe("yes");
-  await expect.poll(() => at("button[aria-label='New mission']").getAttribute("data-for")).toBe("gamma");
+  await expect
+    .poll(() => at("button[aria-label='New mission']").getAttribute("data-for"))
+    .toBe("gamma");
   // a key on the + does not move its project
-  await act(async () => plus.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, shiftKey: true, bubbles: true })));
+  await act(async () =>
+    plus.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, shiftKey: true, bubbles: true }),
+    ),
+  );
   expect(projects()).toEqual(["alpha", "gamma"]);
 
   // each head starts its area in primary (menu-tint): its name, a faint band, an edge on the left; light and dark
@@ -162,7 +200,9 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   const animated: string[] = [];
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (this: Element, ...args: Parameters<Element["animate"]>) {
-    animated.push(this.getAttribute("data-mission")?.split("/")[1] ?? this.getAttribute("data-group-of") ?? "");
+    animated.push(
+      this.getAttribute("data-mission")?.split("/")[1] ?? this.getAttribute("data-group-of") ?? "",
+    );
     return animate.apply(this, args);
   };
 
@@ -187,4 +227,68 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   await expect.poll(projects).toEqual(["alpha", "gamma"]);
 
   await close();
+});
+
+test("a project's head folds its group: a chevron, a click or Enter, aria-expanded, its count; the tab keeps it; the open mission stays", async () => {
+  localStorage.removeItem("mission.folded");
+  const first = await open();
+  const toggle = (element: Element, project: string) =>
+    element.querySelector<HTMLButtonElement>(
+      `[data-group-of='${project}'] [data-project-head] [data-group-toggle]`,
+    );
+  const shown = (element: Element, project: string) =>
+    [...element.querySelectorAll<HTMLElement>(`[data-group-of='${project}'] [data-mission]`)]
+      .filter((one) => one.checkVisibility())
+      .map((one) => one.getAttribute("data-mission")?.split("/")[1]);
+  const count = (element: Element, project: string) =>
+    element.querySelector(`[data-group-of='${project}'] [data-group-count]`)?.textContent ?? null;
+
+  await expect.poll(() => toggle(first.element, "gamma"), { timeout: 5000 }).not.toBeNull();
+  // open: every line, no count, the button says it is open and what it folds
+  expect(toggle(first.element, "gamma")?.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle(first.element, "gamma")?.getAttribute("aria-controls")).toBe(
+    first.element.querySelector("[data-group-of='gamma'] ul")?.id,
+  );
+  expect(shown(first.element, "gamma")).toEqual(["z"]);
+  expect(count(first.element, "gamma")).toBeNull();
+
+  // a click folds gamma: its line hidden, its count shown
+  await act(async () => toggle(first.element, "gamma")?.click());
+  await expect
+    .poll(() => toggle(first.element, "gamma")?.getAttribute("aria-expanded"))
+    .toBe("false");
+  expect(shown(first.element, "gamma")).toEqual([]);
+  expect(count(first.element, "gamma")).toBe("1");
+
+  // Enter on alpha's head folds it too, but the open mission (b) still shows
+  toggle(first.element, "alpha")?.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => toggle(first.element, "alpha")?.getAttribute("aria-expanded"))
+    .toBe("false");
+  expect(shown(first.element, "alpha")).toEqual(["b"]);
+  expect(count(first.element, "alpha")).toBe("2");
+
+  // Alt+Shift+↓ on the focused head still moves the project
+  await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+  await expect
+    .poll(() =>
+      [...first.element.querySelectorAll("[data-group-of]")].map((one) =>
+        one.getAttribute("data-group-of"),
+      ),
+    )
+    .toEqual(["gamma", "alpha"]);
+  await first.close();
+
+  // a new tab keeps what was folded; Space opens gamma again
+  const second = await open();
+  await expect
+    .poll(() => toggle(second.element, "gamma")?.getAttribute("aria-expanded"), { timeout: 5000 })
+    .toBe("false");
+  expect(toggle(second.element, "alpha")?.getAttribute("aria-expanded")).toBe("false");
+  toggle(second.element, "gamma")?.focus();
+  await userEvent.keyboard(" ");
+  await expect.poll(() => shown(second.element, "gamma")).toEqual(["z"]);
+  expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha"]));
+  await second.close();
 });

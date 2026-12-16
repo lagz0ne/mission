@@ -7,10 +7,13 @@ import {
   chat,
   dark,
   flipPalette,
+  foldGroup,
+  folded,
   keepChat,
   keepRecent,
   keptActiveDays,
   keptBrief,
+  keptFolded,
   keptMenu,
   keptPanes,
   keptRecents,
@@ -71,6 +74,9 @@ export const shell = capsule({
     menu,
     setMenu,
     keptMenu,
+    folded,
+    foldGroup,
+    keptFolded,
     briefOpen,
     setBrief,
     keptBrief,
@@ -96,6 +102,7 @@ export const shell = capsule({
       await run(keptActiveDays, {}, { role: "handler", explain: "The kept active days" });
       await run(keptMenu, {}, { role: "handler", explain: "The kept missions menu" });
       await run(keptBrief, {}, { role: "handler", explain: "The kept brief" });
+      await run(keptFolded, {}, { role: "handler", explain: "The kept folded groups" });
       await run(keptPanes, {}, { role: "handler", explain: "The kept widths of the panes" });
       await run(keptRecents, {}, { role: "handler", explain: "The kept recent missions" });
 
