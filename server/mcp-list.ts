@@ -69,6 +69,9 @@ function serverOf(name: string, v: unknown): McpServer | string {
   return { name, host: x.host, reach: { kind: "stdio", command: x.command, args: (x.args as string[] | undefined) ?? [], ...(x.envFile ? { envFile: x.envFile as string } : {}), ...(x.port !== undefined ? { port: x.port as number } : {}) }, missions };
 }
 
+/** A URL's port, with the default port of its scheme when it names none (new URL drops 80 and 443). */
+const urlPort = (url: string): number => { const u = new URL(url); return u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80; };
+
 /** The mcp part of a config (the parsed JSON). */
 export function mcpListOf(raw: unknown): McpList {
   const mcp = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>).mcp : undefined;
@@ -78,7 +81,7 @@ export function mcpListOf(raw: unknown): McpList {
   // the loopback ports each host's servers take: an HTTP server's from its url, a stdio server's bridge port; a bridge
   // on a port another server of that host takes would fail there, so it is left out with the one that holds the port
   const taken = new Map<string, string>();
-  const portOf = (s: McpServer): number => s.reach.kind === "stdio" ? bridgePortOf(s.name, s.reach.port) : Number(new URL(s.reach.url).port);
+  const portOf = (s: McpServer): number => s.reach.kind === "stdio" ? bridgePortOf(s.name, s.reach.port) : urlPort(s.reach.url);
   const all: McpServer[] = [];
   for (const [name, v] of Object.entries(mcp)) {
     const s = serverOf(name, v);

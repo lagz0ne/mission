@@ -255,8 +255,13 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     // the broker hosts only once the rest is up: a failed start leaves no keeper running
     keep();
   } catch (e) {
+    // a failed start leaves no state file, no timer and no keeper
+    closed = true;
     clearInterval(timer);
-    await shutBridges();
+    clearInterval(bridgeTimer);
+    drop();
+    await Promise.all([...[...keepers.values()].map((k) => Promise.resolve().then(() => k.close()).catch(() => {})), shutBridges()]);
+    keepers.clear();
     tunnels.close();
     routes.close();
     await s.close();

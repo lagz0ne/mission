@@ -311,16 +311,14 @@ export async function startHostBridge(rc: any, o: { cwd: string; spec: BridgeSpe
   const id = String(made.terminal.id);
   let endWith: (why: string) => void = () => {};
   const ended = new Promise<string>((ok) => { endWith = ok; });
-  let owned: any, lease: ReturnType<typeof setInterval> | undefined, stopped = false;
-  // from here on, any failure kills the terminal made above
-  const stop = async (): Promise<void> => {
-    if (stopped) return;
-    stopped = true;
+  let owned: any, lease: ReturnType<typeof setInterval> | undefined, stopping: Promise<void> | null = null;
+  // from here on, any failure kills the terminal made above; a second stop waits for the first one's cleanup
+  const stop = (): Promise<void> => (stopping ??= (async () => {
     clearInterval(lease);
     await Promise.resolve().then(() => owned?.release?.()).catch(() => {});
     await Promise.resolve().then(() => rc.killTerminal(id)).catch(() => {});
     endWith("stopped here");
-  };
+  })());
   const onAbort = (): void => { void stop(); };
   o.signal?.addEventListener("abort", onAbort, { once: true });
   try {

@@ -169,13 +169,13 @@ describe("the bridge", () => {
 });
 
 /** a routed client of a host, faked: one terminal of this owner and one of another left from before */
-const fakeRc = (o: { observe?: "throw"; createMs?: number } = {}) => {
+const fakeRc = (o: { observe?: "throw"; createMs?: number; killMs?: number } = {}) => {
   const killed: string[] = [], inputs: string[] = [], made: string[] = [];
   let feed: (s: string) => void = () => {};
   const rc = {
     createWorkspace: async () => ({ workspace: { id: "ws" } }),
     listTerminals: async () => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1") }, { id: "old-other", name: bridgeTerminal("fake", "own2") }] }),
-    killTerminal: async (id: string) => { killed.push(id); },
+    killTerminal: async (id: string) => { await Bun.sleep(o.killMs ?? 0); killed.push(id); },
     createTerminal: async (_cwd: string, name: string) => { await Bun.sleep(o.createMs ?? 0); made.push(name); return { terminal: { id: "new" } }; },
     observeTerminal: (_id: string, cb: (e: any) => void) => { if (o.observe === "throw") throw new Error("no stream"); feed = (s) => cb({ type: "output", data: s }); return { ready: Promise.resolve({}), subscribe: () => {}, release: () => {} }; },
     sendTerminalInput: async (_id: string, x: { data: string }) => { inputs.push(x.data); },
@@ -200,6 +200,16 @@ describe("a bridge in a terminal on a host (startHostBridge, a fake host)", () =
     const n = f.inputs.length;
     await Bun.sleep(150);
     expect(f.inputs.length).toBe(n);
+  });
+  test("a second stop waits for the first one's kill", async () => {
+    const f = fakeRc({ killMs: 100 });
+    const p = startHostBridge(f.rc, { cwd: "/r", spec: spec({ port: 47999 }), owner: "own3" });
+    for (let i = 0; i < 100 && f.made.length === 0; i++) await Bun.sleep(10);
+    f.say("mission-bridge-ok 47999" + String.fromCharCode(13, 10));
+    const b = await p;
+    void b.stop();
+    await b.stop();
+    expect(f.killed).toEqual(["new"]);
   });
   test("a stream that fails after the terminal is made: the terminal is killed", async () => {
     const f = fakeRc({ observe: "throw" });
