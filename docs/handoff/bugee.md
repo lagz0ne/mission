@@ -4,6 +4,8 @@ Written 2026-12-14 by paseo-6f70285. Repo: this repo. Mission page: `docs/missio
 Leads so far: paseo-6f70285 (generation 1), then the daemon lead of 12-15 18:22 (generation 2). Do not resume either.
 
 ## Goal
+A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
+heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC) wakes the lead to hunt when nothing is in flight.
 Kill Mission's bugs round after round: a failing test first, a fix by a subagent in its own worktree, the lead's
 check and a cross-review, one commit per bug. The human picks the order and says what is a bug.
 
@@ -122,8 +124,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    12-15, a full check on vibea loads its disks past the limit; plain test runs stay unpinned), a fresh Fable cross-review, commit the graph, push, move app/dist to the old-dists folder,
    rename dist-new to dist, restart, read the build stamp.
 2. Next round: run the baseline again and read the hosted app's log.
-3. Moving to Mission's daemon (the human's yes, 12-15, via mission/embed): this lead stops here; no heartbeat or cron.
-   The next lead starts in its own worktree from origin/main.
+3. Round 5 (r5, the human 12-16 02:15): Paseo and Mission health: memory, leaks, disk. See its legs and notes.
+   Split with mission/no-more-bugs (12-16): they take speed budgets, the unexpected, UX by real tasks.
+4. Each hunt per the page's "Each round": `bun scripts/health.ts` (exit 1 = a trip), the live sweep after an app
+   ship, a soak, the checks on main.
 
 ## Waiting on the human
 - none (ask-r4 answered: A). Small pick, the human may overrule: the sub-agent tap jumps, no glide.

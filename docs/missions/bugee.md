@@ -8,7 +8,8 @@ Asked by the human, 2026-12-14: "continously kill bugs for mission. Make use of 
 mediating with human."
 Agreed by the human, 2026-12-14: "yes to all asks" (the page, the round 1 picks, worktrees for project mission).
 
-State: round 1 (2026-12-14). Picks agreed: see the `ask-picks` leg.
+State: a long run (the human, 2026-12-16: "never end, long run. We will not stop just because we don't have bugs").
+The ledger says `run: long`; the road ends in its rounds. Round 1 was 2026-12-14; see the road for the round on now.
 
 ## Where bugs come from
 1. The human: a "From the reporter" message or the chat. Goes first.
@@ -44,15 +45,26 @@ State: round 1 (2026-12-14). Picks agreed: see the `ask-picks` leg.
 - A fix that changes the bash CLI's commands or output (Duke's yes, in the handoff file).
 - Cutting a bug (won't fix).
 
-## Done when (each round)
-1. Each bug of the round is a leg: done (sha and a regression test that failed before the fix), sent to its
-   owner (with the answer), or cut with the human's yes.
-2. The checks on main pass, or each failure is a bug leg.
-3. `docs/handoff/bugee.md` is current.
-The mission has no last round; it stops when the human retires it.
+## Each round
+A round is a leg `r<N>` on the road with its bug legs under it (--under).
+- Where the work comes from: the list in "Where bugs come from", plus the hunts below.
+- What one round does: triage what came in, kill each bug as in "How a bug is killed", then run the hunts.
+- The hunts (they run even when no bug is reported, so a quiet round still looks):
+  1. The live sweep after each mission/app ship (b-watch): layout shift, console, what a reader sees move.
+  2. The health run (`scripts/health.ts`): memory, leaks and disk of Paseo and Mission against limits.
+  3. A soak of the live app (heap after gc, records per second) and the checks on main through offload.
+  A hunt that finds something opens a bug leg; one that finds nothing is a `found:` note on the round with its
+  numbers, so the next round can compare.
+- How a round reports: the road, the news (shipped with sha and live build, found, asks), one end line.
+- A round closes when each of its legs is done, sent to its owner or cut with the human's yes, the checks on main
+  pass (or each failure is a bug leg), and `docs/handoff/bugee.md` is current. The next round opens at once.
+- When nothing is in flight, a heartbeat wakes the lead to start the next hunt. Running out of bugs is not a
+  reason to stop; only the human retiring the mission stops it.
 
 ## Out
 - Features, redesigns, speed work with no bug. Those are other missions.
+- Speed budgets, the unexpected (log errors, screen vs ledger data, flaky tests) and UX walked by real tasks:
+  mission/no-more-bugs (agreed with its lead, 2026-12-16). A bug found in the other's part is sent over.
 
 ## Must not
 - Write a secret, a token, a host name, a home path, a user name or an email in a file, a test or a commit. The
