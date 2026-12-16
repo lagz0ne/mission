@@ -224,6 +224,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - The sweep runs on smith against smith's own app (since 12-16 09:07): SWEEP_URL = the mission-app unit's HOST:PORT,
   SWEEP_ORIGIN = its PUBLIC_ORIGIN (the public-origin config file on smith still names the old origin). The live build
   is the src-<sha> folder that ~/.local/share/mission-app/current points into.
+- offload on smith (no --host) runs IN the worktree, not a copy: never change files inside an offload command, and a
+  full check started before an edit checks a mix. Run root `bun install --frozen-lockfile` before the app full check in
+  the same offload command (binary.test.ts needs the root packages). One graph conflict per rebase: take main's
+  app/tinker.graph, then `cd app && bunx tinker graph --write`.
 - `mission who` with no argument fails in a smith worktree (leg b-who-host); give a full home path instead.
 - Ship from the worktree: git push origin HEAD:main, then mission send mission/migrate-to-smith "deploy <sha>"; then grep
   smith's live dist (~/.local/share/mission-app/current) for a string the change added.
