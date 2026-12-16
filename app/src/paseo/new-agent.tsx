@@ -54,7 +54,8 @@ function ModelField({ form }: { form: string }) {
             return typeof value === "string" ? value.trim() : "";
           });
 
-          open.run({ input: { for: form, provider, cwd } });
+          // no provider yet (the list still loads): no models to list
+          if (provider) open.run({ input: { for: form, provider, cwd } });
         }}
       >
         <Picked form={form} />
@@ -98,12 +99,18 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const begin = useRun(start);
   const undraft = useRun(undraftModel);
   const sheet = `new-${place}`;
+  // the model picked goes only with the provider it was picked for
+  const drafted = useData(drafts, (all) => all[sheet]?.provider);
 
   return (
     <details
       className="relative"
       onToggle={(event) => {
-        if (event.currentTarget.open) load.run();
+        // a form opened again starts on the default model, as its provider starts on the first
+        if (event.currentTarget.open) {
+          undraft.run({ input: sheet });
+          load.run();
+        }
       }}
     >
       <summary
@@ -128,7 +135,9 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
           ].map((name) => String(form.get(name) ?? "").trim());
           const chat = place === "chats" ? { purpose, place } : {};
 
-          begin.run({ input: { provider, cwd, prompt, ...chat, model, thinking } });
+          // the picked model only with the provider it was picked for (no branch: another provider reads nothing)
+          const own = { [provider]: { model, thinking } }[String(drafted)];
+          begin.run({ input: { provider, cwd, prompt, ...chat, ...own } });
         }}
       >
         <select

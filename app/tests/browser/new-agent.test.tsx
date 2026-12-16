@@ -274,6 +274,73 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
   await live.close();
 });
 
+test("a model picked for one provider never goes with another, also after the form is drawn again", async () => {
+  const calls: string[] = [];
+  const codex = {
+    ...models,
+    provider: "codex",
+    models: [{ provider: "codex", id: "c9", label: "Codex Nine" }],
+  };
+  const fake = fakeLink([entry], false, {
+    call: async (method, args) => {
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "listAvailableProviders") return listed;
+      if (method === "listProviderModels") return args[0] === "codex" ? codex : models;
+      return { id: "a9" };
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const draw = () =>
+    act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <NewAgent key={String(Math.random())} />
+        </ScopeProvider>,
+      ),
+    );
+  await draw();
+
+  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+  await expect.poll(() => provider.options.length).toBe(2);
+  await userEvent.selectOptions(provider, "codex");
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  the(host, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(() => picker()?.querySelectorAll("[data-model] > button").length).toBe(1);
+  const nine = picker()?.querySelector("[data-model] > button");
+  if (!(nine instanceof HTMLButtonElement)) throw new Error("no Codex Nine");
+  nine.click();
+  await expect.poll(picker).toBeNull();
+
+  // the form drawn again starts on the first provider and its default model: the codex model never goes with it
+  await draw();
+  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  const again = the(host, 'select[name="provider"]', HTMLSelectElement);
+  await expect.poll(() => again.options.length).toBe(2);
+  expect(again.value).toBe("claude");
+  await expect
+    .poll(() => the(host, 'button[aria-label="Model"]', HTMLButtonElement).textContent)
+    .toBe("Default model");
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Go";
+  the(host, 'button[type="submit"]', HTMLButtonElement).click();
+  await expect
+    .poll(() => calls.at(-1))
+    .toBe('createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Go"}]');
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
 test("providers that do not come say why", async () => {
   const fake = fakeLink([entry], false, {
     call: async () => {

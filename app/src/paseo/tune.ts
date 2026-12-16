@@ -50,6 +50,9 @@ export const loadModels = operation({
       case "done": {
         const read = listed.parse(answer.value);
         models.set({ ...models.get(), [provider]: read.models ?? [] });
+        // a read that worked ends an earlier failure's line
+        const { [provider]: _gone, ...rest } = unlisted.get();
+        unlisted.set(rest);
         return { kind: "read" } as const;
       }
     }
@@ -192,7 +195,8 @@ export const chooseModel = operation({
       });
       if (thought.kind === "failed") return thought;
     }
-    picker.set(null);
+    // a slow answer shuts only its own picker, not one opened since
+    if (picker.get()?.for === agent) picker.set(null);
     return { kind: "chosen" } as const;
   },
 });
