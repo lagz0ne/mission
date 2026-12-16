@@ -492,7 +492,8 @@ export const hostStart = operation({
         : `You work in the main folder of the clone on this host (${dir}): it has no remote, so no worktree, as for such a project at home.\n`)
         + (shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt);
-      const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { mission: plan.mcp } };
+      // the MCP servers granted to the mission go beside the mission tools, at the controller's door (/s/<name>)
+      const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { ...plan.servers, mission: plan.mcp } };
       made = plan.agentId;
       let id = "";
       try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }

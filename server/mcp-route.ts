@@ -1,0 +1,110 @@
+// The route of a granted MCP call (docs/research/controller.md part 6, b-mcp-route): lead-mcp checked the token and the
+// grant (server/mcp-list.ts); this carries the call to the server's loopback on its host and its answer back, streamed
+// both ways (an SSE answer too). Home's server is dialed here; a server on another host through a Paseo tunnel to that
+// host's loopback (server/tunnel-client.ts), one tunnel per host, kept while it lives. The lead's own token never goes
+// on: lead-mcp takes authorization and cookie off the request before it comes here.
+import { mkdtempSync, rmSync } from "node:fs";
+import { type IncomingMessage, request, type ServerResponse } from "node:http";
+import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Duplex } from "node:stream";
+
+import type { Lead } from "./lead-tokens.ts";
+import type { McpServer } from "./mcp-list.ts";
+import { duplexOf, splice } from "./pool.ts";
+import type { Tunnel } from "./tunnel-client.ts";
+
+/** A stream to port on the loopback of host (a host's name, or "home"); rejects with why it is not reached. */
+export type McpDial = (host: string, port: number) => Promise<Duplex>;
+export type McpRouteFn = (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => Promise<void>;
+
+/** Headers of one hop (RFC 9110 7.6.1), and the ones home keeps. */
+const HOP = new Set(["connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "authorization", "cookie", "x-mission-shim", "content-length"]);
+/** How often a call that goes on (a stream) asks again whether its token and grant hold. */
+const STILL_MS = 5_000;
+
+/** A socket path that leads to wire, for one connection: Bun's http.request does not use createConnection (it dials the
+ *  options' host itself), so the request goes to a socket in a folder of this user only (0700), spliced to the wire. */
+async function socketTo(wire: Duplex): Promise<{ path: string; close: () => void }> {
+  const dir = mkdtempSync(join(tmpdir(), "mission-mcp-")), path = join(dir, "s");
+  const srv = createServer((c) => { srv.close(); splice(c, wire); });
+  await new Promise<void>((ok, fail) => { srv.once("error", fail); srv.listen(path, () => ok()); });
+  return { path, close: () => { srv.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+const send = (res: ServerResponse, code: number, error: string): void => {
+  if (res.headersSent) { res.destroy(); return; }
+  res.writeHead(code, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error }));
+};
+
+/** The route of lead-mcp (LeadMcpOptions.route) over dial. */
+export function mcpRoute(o: { dial: McpDial; stillMs?: number; say?: (line: string) => void }): McpRouteFn {
+  return async (server, lead, req, res, still) => {
+    if (server.reach.kind !== "http") { send(res, 501, `MCP server ${server.name} is a stdio server: its bridge on host ${server.host} is not there yet`); return; }
+    const u = new URL(server.reach.url), port = Number(u.port);
+    let wire: Duplex;
+    try { wire = await o.dial(server.host, port); }
+    catch (e) { send(res, 502, `MCP server ${server.name} on host ${server.host} is not reached: ${e instanceof Error ? e.message : String(e)}`); return; }
+    const headers: Record<string, string | string[]> = {};
+    for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k)) headers[k] = v;
+    headers.host = u.host;
+    // a body of its own length or chunked, as the lead sent it; none when it sent none
+    if (req.headers["content-length"] !== undefined) headers["content-length"] = req.headers["content-length"];
+    else if (req.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
+    let done = false;
+    const timer = setInterval(() => { if (!done && !still()) { o.say?.(`mcp ${server.name}: ${lead.mission} lost its token or grant; its call ends`); end(); } }, o.stillMs ?? STILL_MS);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    let sock: Awaited<ReturnType<typeof socketTo>>;
+    try { sock = await socketTo(wire); }
+    catch (e) { clearInterval(timer); wire.destroy(); send(res, 502, `MCP server ${server.name}: ${e instanceof Error ? e.message : String(e)}`); return; }
+    const up = request({ socketPath: sock.path, method: req.method, path: u.pathname, headers, agent: false });
+    const end = (): void => { if (done) return; done = true; clearInterval(timer); up.destroy(); wire.destroy(); sock.close(); if (!res.writableEnded) res.destroy(); };
+    await new Promise<void>((settle) => {
+      up.on("response", (r) => {
+        const back: Record<string, string | string[]> = {};
+        for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !HOP.has(k) && k !== "set-cookie") back[k] = v;
+        if (r.headers["content-length"] !== undefined) back["content-length"] = r.headers["content-length"];
+        res.writeHead(r.statusCode ?? 502, back);
+        r.pipe(res);
+        r.on("end", () => { done = true; clearInterval(timer); sock.close(); settle(); });
+        r.on("error", () => { end(); settle(); });
+      });
+      up.on("error", (e) => { if (!done) send(res, 502, `MCP server ${server.name} on host ${server.host}: ${e.message}`); end(); settle(); });
+      // the lead went away: the call there ends too
+      res.on("close", () => { if (!res.writableFinished) end(); settle(); });
+      req.pipe(up);
+    });
+  };
+}
+
+/** The dial of the controller: home's loopback here; another host's through a tunnel, one per host (opened at the first
+ *  call, dropped when it closes). serverOf: a host's serverId by its name, or why there is none. */
+export function controllerDial(o: { serverOf: (host: string) => string; open: (serverId: string) => Promise<Tunnel> }): { dial: McpDial; close: () => void } {
+  const tunnels = new Map<string, Promise<Tunnel>>();
+  let closed = false;
+  const tunnelOf = (serverId: string): Promise<Tunnel> => {
+    let t = tunnels.get(serverId);
+    if (!t) {
+      t = o.open(serverId);
+      tunnels.set(serverId, t);
+      const mine = t;
+      t.then((x) => { if (closed) x.close("controller closed"); void x.closed.then(() => { if (tunnels.get(serverId) === mine) tunnels.delete(serverId); }); },
+        () => { if (tunnels.get(serverId) === mine) tunnels.delete(serverId); });
+    }
+    return t;
+  };
+  const dial: McpDial = async (host, port) => {
+    if (closed) throw new Error("the controller is closing");
+    if (host === "home") {
+      const s = connect(port, "127.0.0.1");
+      await new Promise<void>((ok, fail) => { s.once("connect", () => ok()); s.once("error", fail); });
+      s.setNoDelay(true);
+      return s;
+    }
+    const serverId = o.serverOf(host);
+    return duplexOf(await (await tunnelOf(serverId)).open("127.0.0.1", port));
+  };
+  return { dial, close: () => { closed = true; for (const t of tunnels.values()) void t.then((x) => x.close("controller closed"), () => {}); tunnels.clear(); } };
+}

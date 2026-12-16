@@ -12,9 +12,11 @@ import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { keepHost } from "./host-broker.ts";
-import { brokerHosts, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
+import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
+import { controllerDial, mcpRoute } from "./mcp-route.ts";
+import { openTunnel } from "./tunnel-client.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
 import { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -67,6 +69,21 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     if (!old || !take()) throw new Error(`a lead MCP is starting for this ledger dir (${lock}: a lock left by one that died goes after a minute)`);
   }
   let s: LeadMcp;
+  // a granted MCP call goes to its host: home's here, another's through a tunnel to it (server/mcp-route.ts), the host
+  // found by name in Paseo's rows of the last look joined with the config
+  const routes = controllerDial({
+    serverOf: (name) => {
+      const h = findHost(joinHosts(hostWordsOf(o.configFile), paseo ?? []), name, paseo !== undefined);
+      if (!h.listed || !h.online) throw new Error(`host ${h.name} is not linked now`);
+      return h.serverId;
+    },
+    open: async (serverId) => {
+      if (!o.daemon) throw new Error("no Paseo daemon here to reach other hosts");
+      const d = await o.daemon();
+      try { const t = await openTunnel(d.c, serverId); void t.closed.then(() => d.close()); return t; }
+      catch (e) { await d.close(); throw e; }
+    },
+  });
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
@@ -77,7 +94,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
       if (now !== told) { told = now; if (now !== "") o.say?.(`mcp: left out: ${now}`); }
       return l;
     };
-    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, ...(o.scope ? { scope: o.scope } : {}) });
+    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let paseo: PaseoHost[] | undefined;
@@ -161,7 +178,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     port: s.port,
     state: () => ({ pid: process.pid, port: s.port, hosts }),
     look,
-    close: async () => { closed = true; clearInterval(timer); drop(); tunnels.close(); await Promise.all([...keepers.values()].map((k) => k.close())); keepers.clear(); await s.close(); },
+    close: async () => { closed = true; clearInterval(timer); drop(); tunnels.close(); routes.close(); await Promise.all([...keepers.values()].map((k) => k.close())); keepers.clear(); await s.close(); },
   };
 }
 

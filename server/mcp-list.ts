@@ -31,6 +31,7 @@ const KEYS = new Set(["host", "url", "command", "args", "envFile", "missions"]);
 /** One entry of mcp in the config, or the reason it is left out. */
 function serverOf(name: string, v: unknown): McpServer | string {
   if (!MCP_NAME.test(name)) return `a name is small letters, digits, - and _ (it goes in the path /s/<name>)`;
+  if (name === "mission") return "mission is the name of the mission tools in a lead's session: name it otherwise";
   if (v === null || typeof v !== "object" || Array.isArray(v)) return "not an object";
   const x = v as Record<string, unknown>;
   for (const k of Object.keys(x)) {

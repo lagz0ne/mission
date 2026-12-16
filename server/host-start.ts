@@ -28,6 +28,7 @@ export function termOpener(cfg: Config, env: Record<string, string | undefined> 
 import type { Lead } from "./lead-tokens.ts";
 import { findHost, type HostEntry, hostWordsOf, joinHosts } from "./host-list.ts";
 import { hostsOf } from "./lead-tunnel.ts";
+import { grantedTo, mcpServersOf } from "./mcp-list.ts";
 import type { Member } from "./many-port.ts";
 
 /** Where the handoff of $1 is, run in the worktree on the host: the file in it, else origin/main or main of the clone. */
@@ -97,9 +98,13 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
       const t = await term(h.serverId, cwd, workspaceId);
       try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
     } } : {};
+  // each MCP server of the config granted to the mission, at the controller's door with the same token (part 6)
+  const servers: Record<string, HttpMcp> = {};
+  for (const sv of grantedTo(mcpServersOf(o.configFile), o.mission)) servers[sv.name] = { type: "http", url: `http://127.0.0.1:${port}/s/${sv.name}`, headers: { Authorization: `Bearer ${token}` } };
   return {
     name: h.name, serverId: h.serverId, repo, agentId,
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
+    servers,
     ...install,
     ...handoff,
     revoke: () => {
