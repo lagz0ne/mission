@@ -11,6 +11,7 @@ export declare namespace TelemetryWorker {
     logs: string;
     fd: number | null;
     relay: boolean;
+    spans: boolean;
   };
   /** The console mirror's sink: the descriptor, or posts back when the host's sink has none. */
   type Output = { writableNeedDrain: boolean; write(text: string): void };

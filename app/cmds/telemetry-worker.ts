@@ -16,6 +16,7 @@ const root = createScope({
       tracesUrl: new URL(settings.traces),
       logsUrl: new URL(settings.logs),
       console,
+      spans: settings.spans,
     }),
   ],
 });

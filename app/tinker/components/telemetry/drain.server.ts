@@ -4,7 +4,7 @@ import { exportHealth } from "./health";
 import { queue } from "./queue";
 import { encodeValue, quiet, spanBody } from "./records";
 import type { Telemetry } from "./records";
-import { telemetryService } from "./settings";
+import { logSpans, telemetryService } from "./settings";
 
 type SpanLine = Extract<Telemetry.Wire, [tag: "s", ...rest: unknown[]]>;
 type LogLine = Extract<Telemetry.Wire, [tag: "l", ...rest: unknown[]]>;
@@ -20,10 +20,11 @@ export const threadDrain = resource({
     queue,
     service: telemetryService,
     health: exportHealth.controller,
+    spans: logSpans,
     encodeValue,
     spanBody,
   },
-  factory: ({ queue, service, health, encodeValue, spanBody }, ctx) => {
+  factory: ({ queue, service, health, spans, encodeValue, spanBody }, ctx) => {
     let bad = 0;
     let changes = 0;
     let reported = -1;
@@ -98,17 +99,20 @@ export const threadDrain = resource({
           spanBody.run({ input: { span, encoded: encoded === 1 }, ns: quiet }),
         );
 
-        const record: Telemetry.Log = {
-          level: LEVELS.info,
-          time,
-          service,
-          side,
-          traceId,
-          spanId,
-          attributes: undefined,
-          msg: "core.span",
-        };
-        queue.writeConsole(queue.add("log", side, record), record);
+        // As the in-process observer: the span alone, its `core.span` line only with `logSpans`.
+        if (spans) {
+          const record: Telemetry.Log = {
+            level: LEVELS.info,
+            time,
+            service,
+            side,
+            traceId,
+            spanId,
+            attributes: undefined,
+            msg: "core.span",
+          };
+          queue.writeConsole(queue.add("log", side, record), record);
+        }
 
         queue.publishQueued();
       },

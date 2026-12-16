@@ -79,20 +79,22 @@ export const observer = resource({
     export(span) {
       queue.add("trace", side, spanBody.run({ input: { span, encoded: false }, ns: quiet }));
 
-      const record: Telemetry.Log = {
-        level: LEVELS.info,
-        time: ctx.clock.currentTimeMillis(),
-        service,
-        side,
-        traceId: span.traceId,
-        spanId: span.spanId,
-        attributes: undefined,
-        msg: "core.span",
-      };
-      // A tab sends the span alone: its `core.span` line would only repeat it, and doubled each
-      // request a busy tab sends. The server sides keep theirs for their own journal.
-      if (side !== "browser") queue.writeConsole(queue.add("log", side, record), record);
-      else if (spans) show?.info(record);
+      // Every side sends the span alone: its `core.span` line carries no name and only repeats the
+      // trace (a tab's doubled each request; a server's filled the journal). `logSpans` opts in.
+      if (spans) {
+        const record: Telemetry.Log = {
+          level: LEVELS.info,
+          time: ctx.clock.currentTimeMillis(),
+          service,
+          side,
+          traceId: span.traceId,
+          spanId: span.spanId,
+          attributes: undefined,
+          msg: "core.span",
+        };
+        if (side !== "browser") queue.writeConsole(queue.add("log", side, record), record);
+        else show?.info(record);
+      }
       queue.publishQueued();
     },
     log(entry) {

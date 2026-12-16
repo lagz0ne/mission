@@ -8,6 +8,7 @@ import { queueSend, queueSink } from "./observer";
 import { quiet } from "./records";
 import {
   logLevel,
+  logSpans,
   logsUrl,
   spanHistory,
   telemetryService,
@@ -29,7 +30,13 @@ const sends = {
   console: consoleOutput,
 } as const;
 
-const records = { level: logLevel, history: spanHistory, origin: telemetryOrigin } as const;
+/** `spans` writes each span's `core.span` log line too; off by default, as in the tab. */
+const records = {
+  level: logLevel,
+  history: spanHistory,
+  spans: logSpans,
+  origin: telemetryOrigin,
+} as const;
 
 /**
  * The server's telemetry. Each is the sink of its own root: list it first, so it closes last.
@@ -55,7 +62,7 @@ export const telemetry = {
   /** The worker thread's root: it sends what the ring brings, and traces nothing of its own. */
   worker: capsule({
     label: "telemetry",
-    config: sends,
+    config: { ...sends, spans: logSpans },
     tags: [telemetrySide("server")],
     hooks: queueSend,
   }),

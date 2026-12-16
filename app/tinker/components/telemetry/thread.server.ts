@@ -12,6 +12,7 @@ import { encodeValue, quiet } from "./records";
 import type { Telemetry } from "./records";
 import {
   logLevel,
+  logSpans,
   logsUrl,
   spanHistory,
   telemetryService,
@@ -33,6 +34,8 @@ export type ThreadSettings = {
   fd: number | null;
   /** True when the host's sink has no descriptor: the worker posts its console text back. */
   relay: boolean;
+  /** `logSpans`: the worker writes each span's `core.span` log line too. */
+  spans: boolean;
 };
 
 /** What the worker posts back: ready, a health report, a flush answer, console text, or its final health. */
@@ -159,9 +162,10 @@ export const telemetryThread = resource({
     logsUrl: logsUrl.required,
     console: consoleOutput,
     health: exportHealth.controller,
+    spans: logSpans,
   },
   factory: async (
-    { threads, ring, module, service, tracesUrl, logsUrl, console, health },
+    { threads, ring, module, service, tracesUrl, logsUrl, console, health, spans },
     ctx,
   ): Promise<ThreadWorker> => {
     const fd = typeof console?.fd === "number" ? console.fd : null;
@@ -172,6 +176,7 @@ export const telemetryThread = resource({
       logs: logsUrl.href,
       fd,
       relay,
+      spans,
     };
     const worker = new threads.Worker(module, {
       name: "telemetry",
