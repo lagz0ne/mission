@@ -694,8 +694,9 @@ export const dirtyOf = operation({
     const ed: string[] = [], root = `${d.cfg.claudeHome}/projects`;
     for (const id of [...ids, ...bys]) {
       const recs = d.agentRecords.run({ input: { id, exact: false } });
-      // bash: an author with no agent record makes cat fail, and set -e ends retire there, before it writes (a bug, kept)
-      if (recs.length === 0) throw new Die("", 1, true);
+      // a lead with no agent record here (it ran on the home before a move, or its record is gone): its edits cannot be
+      // read here, so retire names it and runs on (the bash CLI ended with exit 1 and no word; the human's yes 12-16)
+      if (recs.length === 0) { h.err(`mission: lead ${id.slice(0, 7)} has no agent record here (a lead of another home?): the files it edited are not listed\n`); continue; }
       const st = t.get(t.get(recs[0], "persistence"), "sessionId");
       if (st == null || st === false || st === "") continue;
       for (const dn of [...(h.list(root) ?? [])].sort(t.collate)) {

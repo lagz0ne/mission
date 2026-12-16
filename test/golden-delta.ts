@@ -1,6 +1,9 @@
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
 import { DONE_HINT, RULES_DEPTH, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Gold } from "./golden-run.ts";
 
 /** The usage line of the bash CLI; the binary adds the commands of road-loop (note). */
@@ -51,7 +54,13 @@ const asRun = (v: string): string => {
     return r.ran === doubled ? JSON.stringify({ ...r, ran: c }) : l;
   }).join("\n");
 };
+/** Cases the human said yes to changing as a whole: their golden file is the binary's own run (checkCase record), not
+ *  bash's. A retire ran on past a lead with no agent record here, where the bash CLI ended with a silent exit 1 (the
+ *  human's yes 12-16, make-mission-works-cross-hosts ask-retire-skip): every step after it sees the retire. */
+const REBASED: Record<string, string> = { "retire with claims and work": "golden-new/retire_with_claims_and_work.json" };
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
+  const rebased = REBASED[name];
+  if (rebased) return JSON.parse(readFileSync(join(import.meta.dir, rebased), "utf8")) as Gold;
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
   const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));

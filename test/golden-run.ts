@@ -13,7 +13,7 @@ export interface Ran { stdout: string; stderr: string; code: number }
 export interface Gold { steps: { argv: string[]; stdout: string; stderr: string; code: number }[]; wrote: Record<string, string>; paseo: any[] }
 
 /** delta: the changes of output from the bash CLI that the human said yes to (golden-delta.ts); dir: the golden files. */
-export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>, o: { dir?: string; delta?: (s: string, argv?: readonly string[]) => string; fix?: (name: string, gold: Gold) => Gold } = {}): Promise<void> {
+export async function checkCase(c: Case, exec: (st: Step, now: number) => Promise<Ran>, o: { dir?: string; delta?: (s: string, argv?: readonly string[]) => string; fix?: (name: string, gold: Gold) => Gold; record?: string } = {}): Promise<void> {
   const delta = o.delta ?? ((s: string) => s), dir = o.dir ?? GOLDEN;
   const file = join(dir, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
@@ -22,6 +22,13 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   c.prep?.();
   if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
   const before = snapshot(ROOT + "/ledgers");
+  // record: what this code does, as a golden file of its own (a case the human said yes to changing as a whole)
+  if (o.record) {
+    const steps: Gold["steps"] = [];
+    for (const st of c.steps) { const r = await exec(st, st.env?.FAKE_EPOCH ? Number(st.env.FAKE_EPOCH) * 1000 : NOW); settle(); steps.push({ argv: [...st.argv], stdout: r.stdout, stderr: r.stderr, code: r.code }); }
+    writeFileSync(o.record, JSON.stringify({ name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: loadState(STATE).calls }, null, 1) + "\n");
+    return;
+  }
   for (let i = 0; i < c.steps.length; i++) {
     const st = c.steps[i], g = gold.steps[i], now = st.env?.FAKE_EPOCH ? Number(st.env.FAKE_EPOCH) * 1000 : NOW;
     const r = await exec(st, now);

@@ -73,8 +73,11 @@ describe("retire after the other daemon stopped", () => {
     expect(r).toMatchObject({ code: 0 });
     expect(r.out).toContain("retired");
   });
-  test("with no past home the old lead has no record: the bash CLI's silent exit 1, as before", async () => {
-    expect(await run(["retire", "gamma/solo"], "none", true)).toEqual({ code: 1, out: "", err: "" });
+  test("with no past home the old lead has no record: retire names it and runs on (the human's yes 12-16; the bash CLI ended with a silent exit 1)", async () => {
+    const r = await run(["retire", "gamma/solo"], "none", true);
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.err).toContain("has no agent record here");
+    expect(r.out).toContain("retired");
   });
 });
 

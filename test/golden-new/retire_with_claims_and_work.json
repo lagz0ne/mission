@@ -1,0 +1,99 @@
+{
+ "name": "retire with claims and work",
+ "steps": [
+  {
+   "argv": [
+    "claim",
+    "alpha/muke-zamur",
+    "a.ts",
+    "docs"
+   ],
+   "stdout": "claimed for alpha/muke-zamur: a.ts docs\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ID          NAME                        CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0001    m: muke-zamur · each night  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nID          NAME                       CADENCE               TARGET                    STATUS        NEXT RUN                \nsch_0004    m: muke-zamur · each week  cron:0 3 * * *        new-agent:claude/a-model  paused                                \nAGENT ID                              STATUS    ARCHIVED AT             \n22222222-2222-4222-8222-222222222222  archived  2026-12-01T04:00:00.000Z\nWORKSPACE ID          STATUS      ARCHIVED AT               \nwks_2222222222222222  archived    2026-12-01T04:00:00.000Z  \nretired alpha/muke-zamur: 0 open streams parked, claims freed: a.ts docs\nuncommitted files its leads edited (still in /tmp/mission-golden/proj/alpha; ship them, or a lead takes them):\n  a.ts\n",
+   "stderr": "mission: lead 289ff80 has no agent record here (a lead of another home?): the files it edited are not listed\nmission: lead 5f85d6a has no agent record here (a lead of another home?): the files it edited are not listed\n",
+   "code": 0
+  },
+  {
+   "argv": [
+    "ledger",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "ledger alpha/muke-zamur, open streams:\n- note (12-01T04:00 by human): retired: 0 open streams parked; claims freed: a.ts docs; uncommitted files its leads edited: 1 (a.ts ). Start again: mission start alpha/muke-zamur\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "alpha/muke-zamur"
+   ],
+   "stdout": "alpha/muke-zamur · road · 12-01 04:00 UTC\n████████  8 of 8 legs done · 0 proven by a run\n\n  ✔  … 5 more done legs (mission road alpha/muke-zamur --all)\n  ✔? bobo           duhug jebahiru 7239-56-70\n  ✔? b7-lafadipo    lafadipo.vo piwic 61c889ma (juwoto dokap; Levuh R himo parize…\n  ✔? b7-tab-nekanes tab-nekanes-ki.vo 1r939cis\n  ◎  end            Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "who"
+   ],
+   "stdout": "",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "all/x"
+   ],
+   "stdout": "retired all/x: 1 open streams parked, claims freed: none\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "retire",
+    "all/none"
+   ],
+   "stdout": "retired all/none: 0 open streams parked, claims freed: none\n",
+   "stderr": "",
+   "code": 0
+  }
+ ],
+ "wrote": {
+  "all/none.jsonl": "{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start all/none\"}\n",
+  "all/x.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"s1\",\"kind\":\"step\",\"text\":\"parked at retire. Last: a stream of a ledger with no checkout \\\\\\\\ here\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 1 open streams parked; claims freed: none; uncommitted files its leads edited: none. Start again: mission start all/x\"}\n",
+  "alpha/muke-zamur.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"claim\",\"files\":[\"a.ts\",\"docs\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"free\",\"files\":[\"a.ts\",\"docs\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"stream\":\"-\",\"kind\":\"step\",\"text\":\"retired: 0 open streams parked; claims freed: a.ts docs; uncommitted files its leads edited: 1 (a.ts ). Start again: mission start alpha/muke-zamur\"}\n"
+ },
+ "paseo": [
+  {
+   "op": "pause",
+   "id": "sch_0001"
+  },
+  {
+   "op": "pause",
+   "id": "sch_0004"
+  },
+  {
+   "op": "archive",
+   "id": "22222222-2222-4222-8222-222222222222"
+  },
+  {
+   "op": "update",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "labels": {
+    "role": "retired"
+   }
+  },
+  {
+   "op": "ws-archive",
+   "id": "wks_2222222222222222"
+  }
+ ]
+}

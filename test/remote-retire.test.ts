@@ -20,14 +20,14 @@ import { fakePort } from "./fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 
-test("retire runs on when a ledger line is a remote lead's", async () => {
+async function retireWith(by: string): Promise<{ code: number; out: string; err: string }> {
   const dir = mkdtempSync(join(tmpdir(), "remote-retire-")), proj = join(dir, "proj");
   try {
     for (const d of [join(proj, "docs", "handoff"), join(dir, "home", ".paseo", "agents"), join(dir, "led", "gamma")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(proj, "docs", "handoff", "solo.md"), "# Handoff: solo\n");
     const git = (...a: string[]) => spawnSync("git", ["-C", proj, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
     git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-q", "-m", "one");
-    writeFileSync(join(dir, "led", "gamma", "solo.jsonl"), `${JSON.stringify({ t: "2026-12-15T09:00:00Z", by: "paseo-remote-@hostb", stream: "s1", kind: "open", text: "from B" })}\n`);
+    writeFileSync(join(dir, "led", "gamma", "solo.jsonl"), `${JSON.stringify({ t: "2026-12-15T09:00:00Z", by, stream: "s1", kind: "open", text: "from B" })}\n`);
     writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { gamma: proj }, ledgerDir: join(dir, "led") }));
     const state = join(dir, "paseo.json");
     writeFileSync(state, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
@@ -40,6 +40,19 @@ test("retire runs on when a ledger line is a remote lead's", async () => {
     const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [app] }).ready;
     const code = await live.run(app.main, { input: { argv: ["retire", "gamma/solo"], agentId: "", taskActor: "", cwd: dir } });
     await live.close();
-    expect({ code, out: said.out, err: said.err }).toMatchObject({ code: 0 });
+    return { code, out: said.out, err: said.err };
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test("retire runs on when a ledger line is a remote lead's", async () => {
+  expect(await retireWith("paseo-remote-@hostb")).toMatchObject({ code: 0 });
+});
+
+// A lead of a home before a move (its ledger line has no @host) has no agent file at the new home: retire skips it with
+// one line that names it, and runs on (the bash CLI ended there with exit 1 and no word; the human's yes 12-16, A)
+test("retire runs on past a lead with no agent record here, and names it", async () => {
+  const r = await retireWith("paseo-oldlead");
+  expect(r.code).toBe(0);
+  expect(r.err).toContain("oldlead");
+  expect(r.out).toContain("retired gamma/solo");
 });
