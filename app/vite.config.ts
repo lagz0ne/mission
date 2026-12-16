@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -68,6 +69,27 @@ const missionBuild: Plugin = {
   transformIndexHtml: { order: "pre", handler: (html) => html.replaceAll("%MISSION_BUILD%", stamp) },
 };
 
+/**
+ * Vitest keeps each project's transformed modules in TMPDIR/<21 random chars>/ssr and removes the folder only when the
+ * run closes. A run stopped by a signal exits first (Vitest's own SIGTERM handler calls process.exit), so the folder
+ * stayed: 4 MB each in a RAM-backed /tmp (h-vitest-ssr, 12-16). This removes each project's folder as the process exits.
+ */
+const swept = new WeakSet<object>();
+
+const vitestTmp: Plugin = {
+  name: "mission:vitest-tmp",
+  configureVitest({ vitest }) {
+    if (swept.has(vitest)) return;
+    swept.add(vitest);
+
+    process.once("exit", () => {
+      for (const project of vitest.projects) {
+        rmSync(project.tmpDir, { recursive: true, force: true });
+      }
+    });
+  },
+};
+
 /** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
 const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
 
@@ -84,6 +106,7 @@ export default defineConfig({
     react(),
     clientMeta(at(".")),
     missionBuild,
+    vitestTmp,
   ],
   resolve: { alias },
   build: {
