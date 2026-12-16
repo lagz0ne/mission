@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { data } from "@tinkered/core";
+import { SessionProvider, useController, useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { SendHorizontal } from "lucide-react";
 import { memo } from "react";
@@ -59,8 +60,18 @@ export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }
   const { project, slug, leg, since } = props.ask;
   // a run of its own for each ask: a caller keys its line by the leg's name alone, so another mission's leg of that
   // name, or the leg asked again (a new since), would show the last answer and its outcome under the new question
-  return <AnswerTo key={[project, slug, leg, since].join("\n")} {...props} />;
+  return (
+    <SessionProvider key={[project, slug, leg, since].join("\n")}>
+      <AnswerTo {...props} />
+    </SessionProvider>
+  );
 }
+
+/**
+ * The last answer an ask kept on its leg, in its Answer's own session: a later one on its way, or one refused, leaves
+ * it in sight (the run shows its latest call only).
+ */
+const kept = data({ label: "board.answer.kept", initial: "" });
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
 function AnswerTo({
@@ -72,11 +83,16 @@ function AnswerTo({
   agent: string;
   answered?: boolean;
 }) {
-  const send = useRun(answer);
-  const kept = send.data !== undefined && send.data.kind !== "refused";
+  const said = useData(kept);
+  const keep = useController(kept);
+  const send = useRun(answer, {
+    onSuccess: (done, call) => {
+      if (done.kind !== "refused") keep.set(call?.input?.text ?? "");
+    },
+  });
   return (
     <>
-      <AnswerSaid text={kept ? (send.variables?.input?.text ?? "") : ""} />
+      <AnswerSaid text={said} />
       {answered ? (
         <p data-answered className="text-xs text-muted-foreground">
           Answered, waits on the lead

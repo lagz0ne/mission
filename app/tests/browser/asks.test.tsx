@@ -297,10 +297,10 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect
     .poll(() => scope().querySelector("button[aria-label='Send']")?.hasAttribute("disabled"))
     .toBe(true);
-  expect(said()).not.toBe("too late");
+  expect(said()).toBe("the wide one");
   await act(async () => letGo());
   await expect.poll(() => scope().textContent).toContain("no leg scope on the road of mission/alone");
-  expect(said()).not.toBe("too late");
+  expect(said()).toBe("the wide one");
 
   page.unmount();
   await tab.close();
