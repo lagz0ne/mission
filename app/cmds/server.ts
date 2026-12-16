@@ -29,6 +29,8 @@ import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
 import { link, pong } from "@/shell/wake";
+import { terms } from "@/terms/contract";
+import { termsServer } from "@/terms/owners.server";
 
 import { pages, shellPage } from "./pages";
 
@@ -114,6 +116,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       inspect.live,
       builds.live,
       link.api,
+      terms.api,
+      terms.live,
     ],
     origin,
   });
@@ -150,6 +154,11 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
   const inspected = inspectServer({ env });
+  // Who owns each terminal: `terminals.jsonl` at the root of the ledgers, as the command line keeps it (src/terms).
+  const owners = termsServer({
+    dir: { ...defaults, ...env }.APP_LEDGER_DIR,
+    host: hostOf({ backend: disk }),
+  });
   const app = createScope({
     signal,
     capsules: [
@@ -211,6 +220,13 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         onStart,
       }),
       bridge.live({ serve: true, onStart }),
+      // The terminals' owners: live for each tab, and the human's lines (own, end, hand).
+      owners,
+      terms.api({
+        implement: { "terms.own": owners.own, "terms.end": owners.end, "terms.hand": owners.hand },
+        onStart,
+      }),
+      terms.live({ serve: true, onStart }),
       // Push: a key pair the server makes at the first start, the devices that subscribed, and the notifications
       // when a mission asks or a lead's turn ends.
       pushed,

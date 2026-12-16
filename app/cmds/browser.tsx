@@ -25,6 +25,7 @@ import { stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
 import { lastChatKey } from "@/shell/state";
 import { link, wake } from "@/shell/wake";
+import { terms } from "@/terms/contract";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -82,6 +83,9 @@ const app = createScope({
       },
     }),
     bridge.api({ remote: ws.client }),
+    // The terminals' owners, live from the server, which follows their file (src/terms).
+    terms.live({ read: ws.client }),
+    terms.api({ remote: ws.client }),
     // The link to Mission, for the frame's connection bar: the browser's online and offline events, the live data's
     // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
     workerProbe(),
