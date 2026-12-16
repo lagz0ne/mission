@@ -184,8 +184,11 @@ test("the bar: offline, Back, Paseo out of reach, reconnecting with Retry now; n
     (one) => one.textContent === "Retry now",
   );
   // aria-disabled while it asks, never disabled: the focus stays on it
-  expect(retry?.hasAttribute("disabled")).toBe(false);
+  // (connection.retry answers at once, so it is never seen pending: aria-disabled reads "false" before and after)
+  const marked = () => [retry?.hasAttribute("disabled"), retry?.getAttribute("aria-disabled")];
+  expect(marked()).toEqual([false, "false"]);
   await act(async () => retry?.click());
+  expect(marked()).toEqual([false, "false"]);
   await expect.poll(says).toBe(said(closed + 2_000 + 15_000));
   expect(tab.controller(asked).get()).toBe(1);
 
