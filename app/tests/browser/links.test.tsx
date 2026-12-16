@@ -401,3 +401,9 @@ test("a link to //host written with a backslash is no link: the browser reads /\
   expect(read.hrefs).toEqual(["/agents"]);
   expect(read.words).toBe("[x](/\\evil.com) and y");
 });
+
+test("a bare address that trims down to its scheme alone stays text", async () => {
+  const read = await linked("see http://... ok, and http://. or https://example.com/a");
+  expect(read.hrefs).toEqual(["https://example.com/a"]);
+  expect(read.words).toBe("see http://... ok, and http://. or https://example.com/a");
+});

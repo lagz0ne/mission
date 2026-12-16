@@ -424,7 +424,9 @@ export const typedLinks = resource({
           const whole = written ? found : href;
 
           pieces.push({ text: text.slice(from, match.index), href: "" });
-          pieces.push(safe.test(href) ? { text: words ?? href, href } : { text: whole, href: "" });
+          // a bare address trimmed down to its scheme alone ("see http://...") is no link
+          const link = safe.test(href) && !/^[a-z]+:\/\/$/i.test(href);
+          pieces.push(link ? { text: words ?? href, href } : { text: whole, href: "" });
           from = match.index + whole.length;
         }
 
