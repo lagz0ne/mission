@@ -8,12 +8,18 @@ import { openDetail } from "./detail-screen";
 
 // The brief keeps its place while a fold's list loads (the lead, live sweep run 36, a phone at 390 px: Road moved down
 // 224 px and Where it works re-laid as the Commits came in, a layout shift of 0.15). An open Commits or Changes list
-// takes its whole box at once, Reading… in it, and its rows fill that box: nothing above or below it moves.
+// takes its whole box at once, Reading… in it, and its rows fill that box: nothing above or below it moves. A long
+// subject truncates and a wide diff line scrolls in its own box: the list never grows wider than the brief.
+
+/** A subject of about a hundred characters, and a diff line far wider than a phone. */
+const long =
+  "a commit whose subject runs on and on, well past the width of any phone held upright, to one hundred";
+const wide = `const line = "${"x".repeat(240)}";`;
 
 const commit = (at: number) => ({
   sha: `c${at}000000000`,
   shortSha: `c${at}`,
-  subject: `commit ${at}`,
+  subject: at === 0 ? long : `commit ${at}`,
   authorName: "Ada",
   authorDate: "2026-12-14T10:00:00Z",
   isOnRemote: true,
@@ -27,7 +33,7 @@ const file = (at: number) => ({
   deletions: 1,
   isNew: false,
   isDeleted: false,
-  hunks: [],
+  hunks: at === 0 ? [{ lines: [{ type: "add", content: wide }] }] : [],
 });
 
 /** Where each part of the brief is, to the pixel: its top and its height. */
@@ -78,4 +84,48 @@ test.each([
   await expect.poll(() => at("[data-facts] details[open]")?.textContent).not.toContain("Reading…");
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   expect(places(screen.element)).toEqual(before);
+});
+
+/** A fold's open list keeps to the brief's width: the open details within its parent, nothing scrolls sideways. */
+const fits = (root: HTMLElement) => {
+  const open = root.querySelector<HTMLElement>("[data-facts] details[open]");
+  const parent = open?.parentElement;
+  const brief = root.querySelector<HTMLElement>("[data-brief]");
+  return {
+    details: (open?.getBoundingClientRect().width ?? 999) <= (parent?.clientWidth ?? 0),
+    brief: (brief?.scrollWidth ?? 999) <= (brief?.clientWidth ?? 0),
+    page: document.documentElement.scrollWidth <= innerWidth,
+  };
+};
+
+test.each([
+  ["Commits", 390],
+  ["Changes", 390],
+  ["Commits", 1440],
+  ["Changes", 1440],
+])("a long %s line keeps the list to the brief's width (%i px)", async (fold, width) => {
+  await browser.viewport(width, 900);
+  const screen = await openDetail("/m/mission/long", {
+    listCheckoutCommits: () => ({ baseRef: "main", commits: [commit(0), commit(1)] }),
+    getCheckoutDiff: () => ({ files: [file(0), file(1)] }),
+  });
+  onTestFinished(async () => {
+    await screen.close();
+    await browser.viewport(414, 896);
+  });
+  await act(() => screen.tab.run(setChat, { input: false }));
+  const at = (sel: string) => screen.element.querySelector<HTMLElement>(sel);
+
+  await expect.poll(() => at("[aria-label='Where it works']"), { timeout: 10_000 }).not.toBeNull();
+  const summary = [...screen.element.querySelectorAll<HTMLElement>("[data-facts] summary")].find(
+    (one) => one.textContent === fold,
+  );
+  await act(async () => summary?.click());
+  await expect.poll(() => at("[data-commit='c0'], [data-file='src/f0.ts']")).not.toBeNull();
+  // the wide diff line open too
+  if (fold === "Changes") await act(async () => at("[data-file='src/f0.ts'] button")?.click());
+  await expect.poll(() => fold === "Commits" || at("[data-line]") !== null).toBe(true);
+
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  expect(fits(screen.element)).toEqual({ details: true, brief: true, page: true });
 });

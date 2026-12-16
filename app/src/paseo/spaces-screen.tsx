@@ -158,7 +158,7 @@ export function MissionSpace({ project, slug, children }: { project: string; slu
           {space ? <SpaceFactList space={space} /> : null}
         </dl>
         {space ? (
-          <div className="flex flex-wrap gap-x-4 [&>[open]]:basis-full">
+          <div className="flex flex-wrap gap-x-4 [&>*]:min-w-0 [&>[open]]:basis-full">
             <ChangesList dir={space.dir} />
             <CommitsList dir={space.dir} />
           </div>
