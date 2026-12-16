@@ -14,16 +14,19 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - The human 12-16: yes to the four picks, and MCP across hosts in this mission (e93ac24).
 - b-tunnel-client (178b8f5): server/tunnel-client.ts `tunnel()` (flow control as Paseo's host side) and
   `openTunnel(origin, serverId)`. Unit tests test/tunnel-client.test.ts; smoke scripts/tunnel-smoke.ts PASS on both hosts.
+- b-broker (c3708b7): server/broker.ts BROKER (CommonJS for the host: lead port + pool port, HMAC challenge with a
+  secret on stdin, LEAD marker, 503 in 2 s, raw stdin on a pty), server/pool.ts (brokerPool, splice, toLocal,
+  duplexOf, dialTunnel). Tests test/broker.test.ts; e2e scripts/broker-smoke.ts PASS (two scratch Paseo daemons).
 - 8cf3966: server/daemon-port.ts gives each connection its own client id (a shared one let one mission command take
   over another's Paseo session and close its host routes).
 
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-broker next.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-controller next.
 
 ## Next steps
-1. b-broker: the shim's broker mode on a host (lead port + pool port, challenge with a secret given on stdin, 503
-   when no pool stream is free in 2 s), the pool at home joined to lead-mcp; routes by service name (mission first).
-   Route opens can fail for a moment: retry with backoff.
+1. b-controller: `mission daemon start|stop|status` also runs the controller: lead-mcp, and per host with a live
+   lead a tunnel (openTunnel), the broker there (started in a Paseo terminal, secret on its input), the pool joined to
+   lead-mcp. Revoke a host's URL and tokens when its broker ends. Named services stay for b-mcp-route.
 2. Then b-controller, b-hosts, b-term, b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc).
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
@@ -38,9 +41,12 @@ In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`.
 - Probe: `bun scripts/tunnel-probe.ts <host label> --ports 1,<port> --http` (no bun install; imports Paseo by path
   from Mission's daemon's server folder).
 - Smoke: `bun scripts/tunnel-smoke.ts <host label> --hold 60` (needs `bun install` in the worktree; read only for the host).
-- Unit: `bun test test/tunnel-client.test.ts`.
+- Unit: `bun test test/tunnel-client.test.ts test/broker.test.ts`.
+- E2E: `bun scripts/broker-smoke.ts` (about 30 s; paseo on PATH; scratch homes under ~/.cache/mission/broker-smoke).
 
 ## Traps
+- In Bun, `unshift` on a flowing stream emits again at once: take the data listener off and pause first.
+- Never destroy the other side of a joined pair on a clean close: a reply still queued for the tunnel is cut.
 - Each connection to a daemon needs its own client id (8cf3966): a shared id resumes one Paseo session, and the
   newer connection closes the older one's routes (seen as `host_offline` on a route open).
 - `mission lead-mcp` is a background job of whoever starts it; it was not running 12-16 03:12.
