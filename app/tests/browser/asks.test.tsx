@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
-import { AsksScreen } from "@/board/asks-screen";
+import { Answer, AsksScreen } from "@/board/asks-screen";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
@@ -301,6 +301,64 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await act(async () => letGo());
   await expect.poll(() => scope().textContent).toContain("no leg scope on the road of mission/alone");
   expect(said()).toBe("the wide one");
+
+  // The same leg's name in another mission, as a lead's chat keys its line by the leg's name alone: a new slug, then a
+  // new project, each shows no answer and no outcome of the last one.
+  const lone = document.createElement("div");
+  document.body.append(lone);
+  const solo = createRoot(lone);
+  const draw = (project: string, slug: string) =>
+    act(async () =>
+      solo.render(
+        <ScopeProvider scope={tab}>
+          <Answer ask={{ project, slug, leg: "scope", since: "2026-12-11T13:00:00Z" }} agent="" />
+        </ScopeProvider>,
+      ),
+    );
+  const soloSaid = () => lone.querySelector("[data-answer-said] dd")?.textContent ?? null;
+  const soloSend = async (text: string) => {
+    const form = lone.querySelector("form");
+    const field = lone.querySelector("textarea");
+    if (!form || !field) throw new Error("no answer box on the lone ask");
+
+    field.value = text;
+    await act(async () => form.requestSubmit());
+  };
+  await draw("mission", "alone");
+  await soloSend("for alone");
+  await expect.poll(soloSaid).toBe("for alone");
+  expect(lone.textContent).toContain("On the leg, for its next lead");
+  await draw("mission", "other");
+  expect(soloSaid()).toBeNull();
+  expect(lone.textContent).not.toContain("On the leg, for its next lead");
+  await soloSend("for other");
+  await expect.poll(soloSaid).toBe("for other");
+  await draw("elsewhere", "other");
+  expect(soloSaid()).toBeNull();
+  expect(lone.textContent).not.toContain("On the leg, for its next lead");
+
+  // an answer that lands after its ask has gone from the line keeps to its own ask: nothing shows, nothing throws
+  const thrown: unknown[] = [];
+  const caught = (event: ErrorEvent) => thrown.push(event.error);
+  window.addEventListener("error", caught);
+  held = new Promise((done) => {
+    letGo = done;
+  });
+  await soloSend("for elsewhere");
+  await draw("elsewhere", "later");
+  await act(async () => letGo());
+  await expect.poll(() => noted.at(-1)).toEqual(["elsewhere/other", "scope", "for elsewhere"]);
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  window.removeEventListener("error", caught);
+  expect(thrown).toEqual([]);
+  expect(soloSaid()).toBeNull();
+  expect(noted.slice(-3)).toEqual([
+    ["mission/alone", "scope", "for alone"],
+    ["mission/other", "scope", "for other"],
+    ["elsewhere/other", "scope", "for elsewhere"],
+  ]);
+  solo.unmount();
+  lone.remove();
 
   page.unmount();
   await tab.close();
