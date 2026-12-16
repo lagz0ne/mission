@@ -1,3 +1,5 @@
 # The app in app/ has its own tests (vitest, its own node_modules): the root's bun test leaves them out.
+# The preload gives each run one temp dir and removes it at the end, so no test leaves temp dirs behind.
 [test]
 pathIgnorePatterns = ["app/**"]
+preload = ["./scripts/test-tmp.preload.ts"]
