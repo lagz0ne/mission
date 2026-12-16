@@ -154,6 +154,8 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
+- ask-ssr-clean (12-16 21:48): delete the old Vitest caches and the old mission-* test folders in /tmp with
+  bash /tmp/bugee-ssr-clean.sh --delete (dry run first without the flag). Pick A, yes.
 - none (ask-r4 answered: A). Small pick, the human may overrule: the sub-agent tap jumps, no glide.
 - none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
 - Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
@@ -250,6 +252,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   (0 free, then a failed install and test imports). Keep worktrees out of /tmp; check with df -i /tmp.
 - A sweep finding can follow which agent is first in /agents, not the build. Pin the agent with --agent <id> before you
   blame a ship (b-agents-move: the busy agent, not b-feed-same).
+- A stream check that greps vitest output: put NO_COLOR=1 before vp test. The mission tool runs checks with no TTY env,
+  and the colour codes split "Tests  1 passed", so the check failed at close though the test passed (b-answer-kept).
+- A test run stopped by a signal used to leave Vitest's /tmp/<21 chars>/ssr (4 MB). App runs remove it now (a303a5a);
+  Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
