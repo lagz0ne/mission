@@ -39,6 +39,9 @@ Agreed by the human, 2026-12-16 03:20: "Yes to the page. Lead types into my term
 - sudo / polkit agents, ssh-askpass: a program that needs a secret asks a trusted prompt the human types in; the
   program gets only the result. `mission term` already works this way.
 
+State: done 2026-12-16 (generation 3). Items 1, 2, 3, 5, 6 proven by a run (ledger dw.1-dw.6); 4 and 7 rest on notes
+(4: gen 1 browser check, live since a955033; 7: one test/worktree.test.ts timeout that fails on origin/main too).
+
 ## Done when
 1. An owner for each terminal: Mission keeps a record, terminal id -> owner (a mission `<project>/<slug>` or a
    project), who made it and when. `mission term` and the app write it when they open one. A terminal with no record

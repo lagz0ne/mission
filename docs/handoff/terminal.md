@@ -32,9 +32,8 @@ sudo password or yes, and never sees the keys.
 - Branch `m-terminal-gen2` is rebased into main; it can be deleted.
 
 ## Next steps
-1. When migrate-to-smith says add17e5 is live: check a lead's send with the keys words in quotes passes, and the hook
-   launcher names the release link.
-2. The end leg: run `mission ledger mission/terminal --verify` on the Done when items; then State: done on the page.
+- None: State done 2026-12-16 11:4x. 41ed86c live on smith 11:36 (launcher names release/bin; quoted words pass the
+  guard). Done when proven in the ledger as dw.1-dw.6; 4 and 7 rest on notes. The human runs: mission retire mission/terminal.
 
 ## Traps
 - Leads on a far host have no `mission term` / `mission terms` (lead-shim READS/WRITES, and no term/terms in the mission
