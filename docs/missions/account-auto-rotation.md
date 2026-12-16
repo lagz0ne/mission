@@ -1,6 +1,7 @@
 # Mission: account-auto-rotation
 
 Lead: 9f79942. Accepted: 2026-12-16, the human: "yes to the mission page, use expiry and reset".
+State: built and on main (dbbaaa9, 182a41b, 1b9212e); not live yet: waits on ask-live.
 
 Asked by the human, 2026-12-16: "auto rotation expired account is needed, either via round robin (check for me, will
 likely to have bad cache), or via expiry and reset (that would support for both subs and tokens". Then: "the account

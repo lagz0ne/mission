@@ -8,28 +8,40 @@ A lead whose account is out (usage window full, or token login failed) moves by 
 room, and Mission's app shows each account's usage. Way: expiry and reset (the human, 2026-12-16), not round robin.
 
 ## Done
-- Mission page accepted 2026-12-16.
-- Probe: the smith daemon's `listProviderUsage` gives used % and reset time per account; the app does not read it.
+- usage-ui: Settings > Profiles shows plan, each window's used % and reset time (dbbaaa9).
+- pick: `mission new`/`start` put a lead on the account with the most room (182a41b; src/mission/accounts.ts).
+- move: the controller (`mission lead-mcp`, server/rotation.ts) moves an out lead after its turn (182a41b), keeping
+  its mode and thinking (1b9212e). Graph counts: a33f827.
+- tokens: a daemon status other than "available" (a token that failed) counts as out; the row shows the error.
 
 ## In flight
-In the ledger: `mission ledger mission/account-auto-rotation --verify`. Take usage-ui first: the human asked for it.
+In the ledger: `mission ledger mission/account-auto-rotation --verify`. First: ask-live (waits on the human).
 
 ## Next steps
-1. usage-ui: profiles.read adds each account's windows from `listProviderUsage`; Settings > Profiles draws them.
-2. pick: `rotation` in the mission config; new/start pick the account with most room.
-3. move: a lead whose account is out: `switchAgentProvider` with `activeTurnBehavior: "queue"`, once.
-4. tokens, proof, ship (see the road).
+1. allout: every account out: say until when on the road too (today: at `mission new`, in the app, in the chat).
+2. After the human's yes on ask-live: deploy bin and app to smith (via mission/migrate-to-smith's way), add
+   `"rotation": { "accounts": ["claude", "<2nd profile id>"], "switchAt": 95 }` to the config.
+3. proof: Settings > Profiles screenshot with 2 accounts; a test lead with switchAt below its used % moves
+   (timeline shows the provider switch, the lead keeps its MCP tools and mode).
+4. ship: cross-review, free claims (server/rotation.ts, src/mission/accounts.ts, tests).
 
 ## Waiting on the human
-- none
+- ask-live: a 2nd Claude account, yes to deploy, yes to the config's rotation. Pick: yes to all.
 
 ## Traps
-- A switch of account starts a new Paseo session with a handoff of the timeline tail: the cache is cold. Never move back.
-- `rg` over the global Paseo install is slow (minutes); search `.../@getpaseo/server/dist/server/server` only.
+- A switch of account is a new Paseo session with a handoff of the timeline tail: the cache is cold. Never move back.
+- Paseo's switch drops mode and thinking unless given (agent-manager.js:466).
+- The bin builds its Config in cmds/mission.ts, not only in server/core/config.ts: a new config word needs both.
+- `tinker check` (root) runs only test/tinker and a few files: put tests of tinker ops in test/tinker/.
+- Tests that use /tmp/mission-golden wait on a lock other runs hold: take it in beforeAll (rotation-start.test.ts).
+- The shared checkout may hold other leads' work: ship from a worktree on origin/main and cherry-pick.
 
 ## How
 - Usage on a daemon (read only): `bun scripts/usage-probe.ts [paseo home]` (default the smith home).
-- App checks: `cd app && bun run check:plain`, then `bun run check:style`, then `bun run check`.
+- Root check: `bunx tinker check --write`. App: `cd app && bun run check:plain`; tests alone: `bun --bun vp test run <file>`.
+- Ship: `git worktree add --detach ~/.cache/acr-ship origin/main`, cherry-pick, link node_modules (root and app),
+  `tinker check --write` in both, push HEAD:main. tests/binary.test.ts fails there (linked node_modules): run it in
+  the main checkout.
 
 ## Start here
 1. Read this file and the mission page.
