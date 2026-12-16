@@ -241,6 +241,15 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - A component that reads board.live.missions.where({}) draws again on every mission change; inside the menu's groups
   that remounted rows (menu-back test). Carry what a group needs in Group (order.ts) instead.
 - A toast or menu that swaps one component for another under focus loses the focus (Alt+Shift+arrow keys then go nowhere).
+- Rebase, then check its exit code before you push. Never pipe a rebase into tail: tail's exit 0 hid a graph conflict once,
+  and main ran 3 minutes without its graph.
+- The full check log keeps only its tail. Under load (about 20) it shows "Failed to import test file" or "iframe did not
+  become ready" for random browser files. Rerun those files alone (OFFLOAD_CPUS=2, bun --bun vp test run <files>). To list
+  every file's result, add --reporter=json --outputFile=<file>.
+- /tmp on the home host is a tmpfs with a fixed inode count. A worktree with node_modules under /tmp filled it on 12-16
+  (0 free, then a failed install and test imports). Keep worktrees out of /tmp; check with df -i /tmp.
+- A sweep finding can follow which agent is first in /agents, not the build. Pin the agent with --agent <id> before you
+  blame a ship (b-agents-move: the busy agent, not b-feed-same).
 
 ## How
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
