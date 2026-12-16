@@ -35,7 +35,7 @@ describe("the hooks in the settings of Claude Code", () => {
     expect(Object.keys(settings)).toEqual(Object.keys(OLD));
     expect(Object.keys(settings.hooks)).toEqual(Object.keys(OLD.hooks));
     expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY]);
-    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
+    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
     expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
     // the road nudge is the plugin's: no Stop hook goes in, so a lead is never told twice
     expect(settings.hooks.Stop).toEqual(OLD.hooks.Stop);

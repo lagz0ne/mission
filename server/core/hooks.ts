@@ -1,6 +1,6 @@
 // The lead hooks: what a lead is told when its turn ends with a report that has no road, and when its context was
 // compacted. The plugin and the hooks of Claude Code both use these, so both say the same.
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { agentRecords } from "./ctx.ts";
@@ -52,6 +52,14 @@ export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: st
 
 /** The first record Paseo keeps of an agent names its mission, as the bash hook read it. */
 const leadByRecord = (cfg: Config, agentId: string): Lead | null => leadOf(agentRecords(cfg, agentId)[0]?.labels);
+
+/** Is this agent a lead: on another host, by the token file its start put there (server/lead-shim.ts, a fixed folder
+ *  under home); at home, by the record Paseo keeps of it. An id that is no agent id, or a record that does not read: no. */
+export function isLeadAgent(cfg: Config, agentId: string, home: string): boolean {
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(agentId)) return false;
+  if (home !== "" && existsSync(join(home, ".local", "state", "mission", "leads", agentId + ".json"))) return true;
+  try { return leadByRecord(cfg, agentId) !== null; } catch { return false; }
+}
 
 /** The Stop hook of Claude Code: gets the event as JSON, gives the answer to print. "" lets the turn end. */
 export function stopHook(cfg: Config, agentId: string, input: string, now: () => number = Date.now): string {
