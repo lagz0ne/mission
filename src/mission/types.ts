@@ -84,6 +84,8 @@ export interface Host {
   /** git -C dir <args> in a process of its own, so calls run side by side, without GIT_DIR, GIT_WORK_TREE or
    *  GIT_INDEX_FILE from outside: stdout; null when git fails or takes 10 s */
   gitAsync(dir: string, args: string[]): Promise<string | null>;
+  /** gitAsync with its exit code: code null when git did not run or took 10 s (git merge-tree exits 1 on a conflict) */
+  gitRun(dir: string, args: string[]): Promise<{ code: number | null; out: string }>;
   /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   /** runs a check on the host of a lead there, in its cwd (server/remote-check.ts); where a check runs is the operation

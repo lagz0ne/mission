@@ -55,6 +55,13 @@ export const disk = resource({
       p.on("error", () => done(null));
       p.on("close", (code) => done(code === 0 ? Buffer.concat(chunks).toString("utf8") : null));
     }),
+    gitRun: (dir, args) => new Promise((done) => {
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GIT_DIR" && k !== "GIT_WORK_TREE" && k !== "GIT_INDEX_FILE"));
+      const p = spawn("git", ["-C", dir, ...args], { stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, env }), chunks: Buffer[] = [];
+      p.stdout.on("data", (b: Buffer) => chunks.push(b));
+      p.on("error", () => done({ code: null, out: "" }));
+      p.on("close", (code) => done({ code, out: Buffer.concat(chunks).toString("utf8") }));
+    }),
     check: (dir, cmd, seconds) => new Promise((done) => {
       const p = spawn("bash", ["-c", 'cd "$1" && timeout "$2" bash -c "$3" 2>&1 </dev/null', "mission", dir, String(seconds), cmd], { stdio: ["ignore", "pipe", "ignore"] });
       const chunks: Buffer[] = [];
