@@ -2,6 +2,7 @@ import { useData, useRun } from "@tinkered/react";
 import { ChevronRight, CircleCheck, CircleDashed, CircleX } from "lucide-react";
 import { memo, type ComponentType } from "react";
 
+import { CopyBlock } from "@/components/copy";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 
@@ -27,12 +28,14 @@ const icons = {
   canceled: CircleX,
 };
 
-/** Text as a tool gave it: kept as written, scrolled when long. */
+/** Text as a tool gave it: kept as written, scrolled when long, to copy whole (what a command printed, a file). */
 function Out({ text }: { text: string }) {
   return text ? (
-    <pre className="max-h-72 overflow-auto rounded-sm bg-terminal p-2 font-mono text-xs whitespace-pre-wrap break-words text-terminal-foreground">
-      {text}
-    </pre>
+    <CopyBlock label="Copy output">
+      <pre className="max-h-72 overflow-auto rounded-sm bg-terminal p-2 font-mono text-xs whitespace-pre-wrap break-words text-terminal-foreground">
+        {text}
+      </pre>
+    </CopyBlock>
   ) : null;
 }
 

@@ -3,7 +3,7 @@ import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { act, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import type { Line } from "@/paseo/feed";
 import { Compaction, Notice, Switch, Todo, Tool } from "@/paseo/timeline";
@@ -149,4 +149,27 @@ test("the todo list, a notice, a compaction and a switch say what happened", asy
       Switch,
     ),
   ).toEqual(["Now on codex · gpt-5, from claude; 42 items carried"]);
+});
+
+test("what a tool printed has a copy button, and copies as it was printed", async () => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={scope}>
+        <Tool line={call("Bash", { type: "shell", command: "ls", output: "a.ts\nb.ts\n" })} />
+      </ScopeProvider>,
+    ),
+  );
+
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const copy = host.querySelector<HTMLButtonElement>("button[aria-label='Copy output']");
+  await act(async () => copy?.click());
+  await expect.poll(() => write.mock.calls).toEqual([["a.ts\nb.ts"]]);
+  write.mockRestore();
+  await act(async () => root.unmount());
+  host.remove();
+  await scope.close();
 });

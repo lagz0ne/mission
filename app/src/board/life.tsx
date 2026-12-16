@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { Archive, Check, ChevronUp, Circle, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
+import { CopyButton } from "@/components/copy";
 import { Tip } from "@/components/tip";
 import {
   AlertDialog,
@@ -685,6 +686,8 @@ export function Worktree({
           {/* A function, not a string: replace reads $' $` $& in a string as patterns, and a branch may hold them. */}
           {worktreeHints[state].replace("{branch}", () => branch)}
         </span>
+        {/* its branch, to check out or push from a terminal */}
+        {state === "none" ? null : <CopyButton label="Copy branch" text={() => branch} />}
       </div>
       {life.data ? <Said ran={life.data} /> : null}
     </section>

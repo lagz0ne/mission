@@ -11,7 +11,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
@@ -429,6 +429,12 @@ test("the brief's end shows a mission's page when it opens, and makes a worktree
     .poll(() => at("busy").textContent)
     .toContain("Made, on m-busy$'x: the next lead starts there.");
   expect(button(at("busy"), "Make a worktree")).toBeUndefined();
+  // its branch, to copy (the human, 12-16: "some other places should be so as well")
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const branch = at("busy").querySelector<HTMLButtonElement>("button[aria-label='Copy branch']");
+  await act(async () => branch?.click());
+  await expect.poll(() => write.mock.calls).toEqual([["m-busy$'x"]]);
+  write.mockRestore();
   expect(at("alone").querySelector("[data-worktree]")).toBeNull();
 
   // The page is folded and not read until it opens; then it shows as the lead wrote it, or says it is not there.

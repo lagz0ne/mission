@@ -5,6 +5,7 @@ import { Fragment, isValidElement, type ReactNode } from "react";
 import { AskText } from "@/board/ask-view";
 import type { LegState } from "@/board/contract";
 import { LegIcon } from "@/board/road";
+import { CopyBlock } from "@/components/copy";
 
 // A lead's report opens with `mission road` in a code fence (the human, 12-14: "given we control the output of
 // mission ascii, are we able to magically convert that onto things that'll be renderered correctly on OUR ui"). Mission
@@ -38,7 +39,7 @@ const marks = new Map<string, { state: LegState | "end"; proof?: string }>([
   ["◎ ", { state: "end" }],
 ]);
 
-/** A reply's code block: a `mission road` (no language named) draws as the road; any other stays code. */
+/** A reply's code block: a `mission road` (no language named) draws as the road; any other stays code, to copy. */
 export function Fence({ children, className }: { children?: ReactNode; className?: string }) {
   const code = isValidElement<{ children?: unknown; className?: string }>(children)
     ? children.props
@@ -47,7 +48,10 @@ export function Fence({ children, className }: { children?: ReactNode; className
   return head.test(text.slice(0, text.indexOf("\n"))) ? (
     <RoadFence text={text} />
   ) : (
-    <pre className={className}>{children}</pre>
+    // past the block's own top margin (markdown.tsx: 0.5rem)
+    <CopyBlock label="Copy code" top="top-3.5">
+      <pre className={className}>{children}</pre>
+    </CopyBlock>
   );
 }
 

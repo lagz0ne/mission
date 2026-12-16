@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { Markdown } from "@/components/markdown";
 
@@ -185,5 +185,32 @@ test("paragraphs and a code block draw as written", async () => {
     "Two.",
   ]);
   expect(page.host.querySelector("pre code")?.textContent).toBe("const b = 2;\n");
+  await page.close();
+});
+
+test("a code block has a copy button: it copies the code, says Copied, and copies without the clipboard API too", async () => {
+  // the human, 12-16: "codeblock and meant to be copyable"
+  const page = await drawn("Run it:\n\n```sh\nbun run check\n```\n\nThe end.");
+  const button = page.host.querySelector<HTMLButtonElement>("button[aria-label='Copy code']");
+  if (!button) throw new Error("no copy button on the code block");
+
+  // the code stays the code: the button is beside it, not in it
+  expect(page.host.querySelector("pre")?.textContent).toBe("bun run check\n");
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await act(async () => button.click());
+  await expect.poll(() => button.querySelector("[role='status']")?.textContent).toBe("Copied");
+  expect(button.hasAttribute("data-copied")).toBe(true);
+  expect(write).toHaveBeenCalledWith("bun run check");
+
+  // a page the clipboard API refuses (plain http, no permission): the copy command
+  write.mockRejectedValue(new Error("not allowed"));
+  const copy = vi.spyOn(document, "execCommand").mockReturnValue(true);
+  await act(async () => button.click());
+  await expect.poll(() => copy.mock.calls.length).toBe(1);
+  expect(copy).toHaveBeenCalledWith("copy");
+  expect(button.querySelector("[role='status']")?.textContent).toBe("Copied");
+
+  write.mockRestore();
+  copy.mockRestore();
   await page.close();
 });
