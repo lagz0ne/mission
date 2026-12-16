@@ -418,7 +418,7 @@ view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
 view src/paseo/permits.tsx#Ask reads{paseo.chat.homes.get} runs{paseo.bridge.api/agent.permit}
 view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get} runs{}
-view src/paseo/permits.tsx#TermWait reads{paseo.agents.get} runs{}
+view src/paseo/permits.tsx#TermWait reads{paseo.agents.get,paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/profiles-screen.tsx#AddProfile reads{} runs{paseo.profiles.add.tab}
 view src/paseo/profiles-screen.tsx#MakeToken reads{} runs{paseo.profiles.signin.tab}
@@ -542,4 +542,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{3020}
-outside tests files{154} lines{28125}
+outside tests files{154} lines{28161}
