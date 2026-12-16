@@ -187,6 +187,22 @@ export const merges = resource({
         const t = m.slice(0, 3).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(" ") + (m.length > 3 ? ` and ${m.length - 3} more` : "");
         return `conflicts with ${whom}${m.length > 0 ? ` at your lines ${t}` : `: ${c.kind}`} (git merge-tree, commits only).${whom === "origin/main" ? " Rebase." : ""}`;
       },
+      /** Lookback (docs/research/lookback.md, the human's yes 12-16): what the record of another mission says of a file:
+       *  its notes and legs whose text names the full path, newest first, 3 at most, each text cut to 160 characters. */
+      lookback: (lines: readonly Line[], file: string, who: string): string[] => {
+        const seen = new Set<string>(), hits: string[] = [];
+        for (let i = lines.length - 1; i >= 0 && hits.length < 3; i--) {
+          const e = lines[i], text = e?.text, kind = e?.kind, leg = e?.leg, t = e?.t;
+          if ((kind !== "note" && kind !== "leg") || typeof text !== "string" || !text.includes(file)) continue;
+          const key = `${kind}\0${String(leg)}\0${text}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const one = text.replace(/\s+/g, " "), cs = [...one], cut = cs.length > 160 ? `${cs.slice(0, 160).join("")}…` : one;
+          const when = typeof t === "string" ? `${t.slice(5, 10)} ${t.slice(11, 16)}` : "";
+          hits.push(`  ${who}, ${when} ${kind === "note" ? `note on ${String(leg)}` : `leg ${String(leg)}`}: ${cut}`);
+        }
+        return hits.length > 0 ? hits : [`  ${who}: no note or leg names ${file}.`];
+      },
     };
   },
 });
@@ -280,7 +296,7 @@ export const cpath = operation({
 /** claim <project/slug> <file or folder>...: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), args = a.slice(1);
     if (args.length === 0) throw new Die("give a file or a folder");
@@ -295,6 +311,16 @@ export const cmdClaim = operation({
       const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
       // the checkout another mission works in: the same as this one's, and a claim there locks
       const where = (k: string): string => { try { return d.split.run({ input: k }).dir; } catch { return m.dir; } };
+      // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
+      const backs = { n: 0, cut: false };
+      const back = (f: { with: string; c: Conflict }): string[] => {
+        if (f.with === "origin/main") return [];
+        if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
+        backs.n++;
+        let lines: readonly Line[] = [];
+        try { lines = d.readLedger.run({ input: `${d.cfg.ledgerDir}/${f.with}.jsonl` }); } catch { /* no ledger: no record */ }
+        return d.merges.lookback(lines, f.c.file, `${f.with} (lead ${L.get(f.with) ?? ""}, live)`);
+      };
       for (const arg of args) {
         const x = d.cpath.run({ input: { dir: m.dir, arg } }); files.push(x);
         for (const [o, y] of d.claimsOf.run({ input: m.p })) {
@@ -305,7 +331,7 @@ export const cmdClaim = operation({
           else told.push(`${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
         }
         for (const [o, ys] of d.changes.changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
-        for (const f of cf.found) if (d.changes.over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`);
+        for (const f of cf.found) if (d.changes.over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`, ...back(f));
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files } } });
@@ -369,7 +395,7 @@ export const worktreeRoot = operation({
  *  is live. No argument: all claims here, then each file a worktree changes that another live mission changes or claims. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, conflictsOf, merges, worktreeOf, cpath, worktreeRoot },
+  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, worktreeOf, cpath, worktreeRoot },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
@@ -415,6 +441,16 @@ export const cmdWho = operation({
     };
     // the conflicts of the mission whose worktree this is (docs/research/conflicts.md); none in the main folder
     const memo: { cf: Promise<Conflicts> | null } = { cf: null };
+    // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
+    const backs = { n: 0, cut: false };
+    const back = (f: { with: string; c: Conflict }): string[] => {
+      if (f.with === "origin/main") return [];
+      if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
+      backs.n++;
+      let lines: readonly Line[] = [];
+      try { lines = d.readLedger.run({ input: `${d.cfg.ledgerDir}/${f.with}.jsonl` }); } catch { /* no ledger: no record */ }
+      return d.merges.lookback(lines, f.c.file, `${f.with} (lead ${L.get(f.with) ?? ""}, live)`);
+    };
     const conflicts = (): Promise<Conflicts> => {
       if (memo.cf) return memo.cf;
       // the caller is where it runs, not a path it names: who <a path in another worktree> says nothing of "your lines"
@@ -441,7 +477,7 @@ export const cmdWho = operation({
         if (who.size > 1) h.say(`${t.padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main).`);
       }
       const cf = await conflicts();
-      for (const f of cf.found) h.say(`${t.padBytes(f.c.file, 48)} ${d.merges.conflictText(f.c, f.with)}`);
+      for (const f of cf.found) { h.say(`${t.padBytes(f.c.file, 48)} ${d.merges.conflictText(f.c, f.with)}`); for (const l of back(f)) h.say(l); }
       for (const o of got.failed) h.err(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown\n`);
       for (const w of cf.failed) h.err(`git merge-tree failed for ${w}: its conflicts with you are unknown\n`);
       return;
@@ -468,7 +504,7 @@ export const cmdWho = operation({
         const k = `${p}/${o}`;
         h.say(k === me ? `${x}: yours (your worktree changes ${d.changes.some(ys)})` : `${x}: ${k} changes ${d.changes.some(ys)} in its worktree (not on origin/main yet).`);
       }
-      if (p === base.p) for (const f of (await conflicts()).found) if (d.changes.over(f.c.file, x)) { hit = true; h.say(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`); }
+      if (p === base.p) for (const f of (await conflicts()).found) if (d.changes.over(f.c.file, x)) { hit = true; h.say(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`); for (const l of back(f)) h.say(l); }
       if (!hit && got.failed.length > 0) h.say(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
       else if (!hit) h.say(`${x}: free (no mission claims it)`);
     }

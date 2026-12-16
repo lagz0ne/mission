@@ -3,7 +3,7 @@
 // worktrees, at the caller's own line numbers. Generated files print nothing; nothing new prints with no conflict.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
@@ -118,6 +118,32 @@ describe("conflicts: who and claim in a worktree name what git would really conf
       const far = await run(env, ["who", `${WT}/src/x.txt`], G);
       expect(far.code).toBe(0);
       expect(far.stdout).not.toContain("conflicts with");
+    });
+
+    test(`${name}: lookback: under a conflict with a mission, its notes and legs that name the file, newest first, 3 at most`, async () => {
+      const env = await two(run, { "src/x.txt": lines(40) });
+      commit(WT, { "src/x.txt": lines(40, (i) => (i === 20 ? "wtm20" : `l${i}`)) });
+      commit(WT2, { "src/x.txt": lines(40, (i) => (i === 20 ? "two20" : `l${i}`)) });
+      appendFileSync(join(ROOT, "ledgers", "gamma", "wtm.jsonl"), [
+        { t: "2026-12-16T03:09:00Z", by: "x", kind: "note", leg: "b-x", text: "found: older, src/x.txt" },
+        { t: "2026-12-16T03:10:00Z", by: "x", kind: "leg", leg: "b-x", state: "next", text: "rename the parts of src/x.txt" },
+        { t: "2026-12-16T03:11:00Z", by: "x", kind: "leg", leg: "b-x", state: "now", text: "rename the parts of src/x.txt" },
+        { t: "2026-12-16T04:48:00Z", by: "x", kind: "note", leg: "b-x", text: "found: src/x.txt line 20 is the new name\nsecond line" },
+        { t: "2026-12-16T05:00:00Z", by: "x", kind: "note", leg: "b-x", text: "found: nothing about that file" },
+        { t: "2026-12-16T05:01:00Z", by: "x", kind: "note", leg: "b-y", text: `${"x".repeat(170)} src/x.txt` },
+      ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+      const w = await run(env, ["who"], WT2);
+      const at = w.stdout.split("\n"), i = at.findIndex((l) => l.startsWith("src/x.txt ") && l.includes("conflicts with gamma/wtm"));
+      expect(i).toBeGreaterThan(-1);
+      expect(at.slice(i + 1, i + 4)).toEqual([
+        expect.stringMatching(new RegExp(`^  gamma/wtm \\(lead \\S+, live\\), 12-16 05:01 note on b-y: x{160}…$`)),
+        expect.stringMatching(/^  gamma\/wtm \(lead \S+, live\), 12-16 04:48 note on b-x: found: src\/x\.txt line 20 is the new name second line$/),
+        expect.stringMatching(/^  gamma\/wtm \(lead \S+, live\), 12-16 03:11 leg b-x: rename the parts of src\/x\.txt$/),
+      ]);
+      expect(at[i + 4] ?? "").not.toMatch(/^  gamma\/wtm/);
+      // the other side: gamma/two's record names nothing
+      const w1 = await run(env, ["who", "src/x.txt"], WT);
+      expect(w1.stdout).toContain("src/x.txt: src/x.txt conflicts with gamma/two at your lines 20 (git merge-tree, commits only).\n  gamma/two (lead twolead, live): no note or leg names src/x.txt.\n");
     });
 
     test(`${name}: a stale branch that conflicts with origin/main is not blamed on the pair; it is told to rebase`, async () => {

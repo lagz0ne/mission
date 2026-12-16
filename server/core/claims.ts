@@ -138,6 +138,22 @@ export function conflictText(c: Conflict, whom: string): string {
   const t = m.slice(0, 3).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(" ") + (m.length > 3 ? ` and ${m.length - 3} more` : "");
   return `conflicts with ${whom}${m.length > 0 ? ` at your lines ${t}` : `: ${c.kind}`} (git merge-tree, commits only).${whom === "origin/main" ? " Rebase." : ""}`;
 }
+/** Lookback (docs/research/lookback.md, the human's yes 12-16): what the record of another mission says of a file:
+ *  its notes and legs whose text names the full path, newest first, 3 at most, each text cut to 160 characters. */
+export function lookback(lines: readonly Line[], file: string, who: string): string[] {
+  const seen = new Set<string>(), hits: string[] = [];
+  for (let i = lines.length - 1; i >= 0 && hits.length < 3; i--) {
+    const e = lines[i], text = e?.text, kind = e?.kind, leg = e?.leg, t = e?.t;
+    if ((kind !== "note" && kind !== "leg") || typeof text !== "string" || !text.includes(file)) continue;
+    const key = `${kind}\0${String(leg)}\0${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const one = text.replace(/\s+/g, " "), cs = [...one], cut = cs.length > 160 ? `${cs.slice(0, 160).join("")}…` : one;
+    const when = typeof t === "string" ? `${t.slice(5, 10)} ${t.slice(11, 16)}` : "";
+    hits.push(`  ${who}, ${when} ${kind === "note" ? `note on ${String(leg)}` : `leg ${String(leg)}`}: ${cut}`);
+  }
+  return hits.length > 0 ? hits : [`  ${who}: no note or leg names ${file}.`];
+}
 /** git -C dir <args>, as changedIn runs it: its exit code (null: it did not run, or took 10 s) and its stdout. */
 function gitRun(dir: string, args: string[]): Promise<{ code: number | null; out: string }> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GIT_DIR" && k !== "GIT_WORK_TREE" && k !== "GIT_INDEX_FILE"));
@@ -231,6 +247,17 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
     const L = liveLeads(c.cfg), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
     // the checkout another mission works in: the same as this one's, and a claim there locks
     const where = (k: string): string => { try { return split(c, k).dir; } catch { return m.dir; } };
+    // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
+    const backs = { n: 0, cut: false };
+    const back = (f: { with: string; c: Conflict }): string[] => {
+      if (f.with === "origin/main") return [];
+      if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
+      backs.n++;
+      const at = f.with.indexOf("/");
+      let lines: Line[] = [];
+      try { lines = parseLedger(readFileSync(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`), "utf8")); } catch { /* no ledger: no record */ }
+      return lookback(lines, f.c.file, `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`);
+    };
     for (const arg of args) {
       const x = cpath(c, m.dir, arg); files.push(x);
       for (const [o, y] of claimsOf(c.cfg, m.p)) {
@@ -241,7 +268,7 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
         else told.push(`${x}: ${k} claims ${y} too (lead ${short(L.get(k)!)}, live), in another checkout.`);
       }
       for (const [o, ys] of changesAt(git.files, x, m.s)) told.push(`${x}: ${m.p}/${o} changes ${some(ys)} in its worktree (not on origin/main yet).`);
-      for (const f of cf.found) if (over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${conflictText(f.c, f.with)}`);
+      for (const f of cf.found) if (over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${conflictText(f.c, f.with)}`, ...back(f));
     }
     if (bad.length > 0) { for (const b of bad) c.e(b); die("not claimed. Do other work until that lead answers."); }
     append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "claim", files });
@@ -329,6 +356,17 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
   const git = (p: string): Promise<Changed> => { const had = gitOf.get(p); if (had) return had; const got = changedIn(c, p, L); gitOf.set(p, got); return got; };
   // the conflicts of the mission whose worktree this is (docs/research/conflicts.md); none in the main folder
   const memo: { cf: Promise<Conflicts> | null } = { cf: null };
+  // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
+  const backs = { n: 0, cut: false };
+  const back = (f: { with: string; c: Conflict }): string[] => {
+    if (f.with === "origin/main") return [];
+    if (backs.n >= 5) { if (backs.cut) return []; backs.cut = true; return ["  (lookback for the first 5 conflicts only)"]; }
+    backs.n++;
+    const at = f.with.indexOf("/");
+    let lines: Line[] = [];
+    try { lines = parseLedger(readFileSync(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`), "utf8")); } catch { /* no ledger: no record */ }
+    return lookback(lines, f.c.file, `${f.with} (lead ${short(L.get(f.with) ?? "")}, live)`);
+  };
   const conflicts = (): Promise<Conflicts> => {
     if (memo.cf) return memo.cf;
     // the caller is where it runs, not a path it names: who <a path in another worktree> says nothing of "your lines"
@@ -355,7 +393,7 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
       if (who.size > 1) c.w(`${padBytes(f, 48)} touched by ${[...who].sort().map((o) => `${base.p}/${o}`).join(" ")} (claims, and worktree changes not on origin/main).`);
     }
     const cf = await conflicts();
-    for (const f of cf.found) c.w(`${padBytes(f.c.file, 48)} ${conflictText(f.c, f.with)}`);
+    for (const f of cf.found) { c.w(`${padBytes(f.c.file, 48)} ${conflictText(f.c, f.with)}`); for (const l of back(f)) c.w(l); }
     for (const o of got.failed) c.e(`git could not read the worktree of ${base.p}/${o}: what it changes is unknown`);
     for (const w of cf.failed) c.e(`git merge-tree failed for ${w}: its conflicts with you are unknown`);
     return;
@@ -382,7 +420,7 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
       const k = `${p}/${o}`;
       c.w(k === me ? `${x}: yours (your worktree changes ${some(ys)})` : `${x}: ${k} changes ${some(ys)} in its worktree (not on origin/main yet).`);
     }
-    if (p === base.p) for (const f of (await conflicts()).found) if (over(f.c.file, x)) { hit = true; c.w(`${x}: ${f.c.file} ${conflictText(f.c, f.with)}`); }
+    if (p === base.p) for (const f of (await conflicts()).found) if (over(f.c.file, x)) { hit = true; c.w(`${x}: ${f.c.file} ${conflictText(f.c, f.with)}`); for (const l of back(f)) c.w(l); }
     if (!hit && got.failed.length > 0) c.w(`${x}: no mission claims it, but git could not read the worktree of ${got.failed.map((o) => `${p}/${o}`).join(" ")}: unknown there`);
     else if (!hit) c.w(`${x}: free (no mission claims it)`);
   }
