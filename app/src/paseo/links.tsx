@@ -385,39 +385,60 @@ const inline =
 /** The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script. */
 const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?!\/))/i;
 
+/** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
+export type Piece = { text: string; href: string };
+
+/** A person's text cut into its words and its links (inline, safe); a resource, so it reads without a page. */
+export const typedLinks = resource({
+  label: "paseo.links.typed",
+  factory: () => {
+    // a bare address gives back each ) at its end that pairs no (
+    const unpaired = (url: string): string =>
+      url.endsWith(")") && url.split(")").length > url.split("(").length
+        ? unpaired(url.slice(0, -1))
+        : url;
+
+    return {
+      pieces: (text: string): Piece[] => {
+        const pieces: Piece[] = [];
+        let from = 0;
+        for (const match of text.matchAll(inline)) {
+          const [found, words, written, bare = ""] = match;
+          const href = written ?? unpaired(bare);
+          const whole = written ? found : href;
+
+          pieces.push({ text: text.slice(from, match.index), href: "" });
+          pieces.push(safe.test(href) ? { text: words ?? href, href } : { text: whole, href: "" });
+          from = match.index + whole.length;
+        }
+
+        pieces.push({ text: text.slice(from), href: "" });
+        return pieces;
+      },
+    };
+  },
+});
+
 /**
  * A person's own text in a chat (the human, 12-16: "user post content sometime goes with link, render it as well"):
  * its links as a reply's (ChatLink), the rest as written, not as markdown. A markdown link to anywhere else (a script)
  * stays its text.
  */
 export function LinkedText({ text }: { text: string }) {
-  // a bare address gives back each ) at its end that pairs no (
-  const unpaired = (url: string): string =>
-    url.endsWith(")") && url.split(")").length > url.split("(").length
-      ? unpaired(url.slice(0, -1))
-      : url;
-  const parts: ReactNode[] = [];
-  let from = 0;
-  for (const match of text.matchAll(inline)) {
-    const [found, words, written, bare = ""] = match;
-    const href = written ?? unpaired(bare);
-    const whole = written ? found : href;
-
-    parts.push(text.slice(from, match.index));
-    parts.push(
-      safe.test(href) ? (
-        <ChatLink key={match.index} href={href}>
-          {words ?? href}
-        </ChatLink>
-      ) : (
-        whole
-      ),
-    );
-    from = match.index + whole.length;
-  }
-
-  parts.push(text.slice(from));
-  return <>{parts}</>;
+  const pieces = useResource(typedLinks).pieces(text);
+  return (
+    <>
+      {pieces.map((one, at) =>
+        one.href ? (
+          <ChatLink key={at} href={one.href}>
+            {one.text}
+          </ChatLink>
+        ) : (
+          one.text
+        ),
+      )}
+    </>
+  );
 }
 
 /** A link Paseo makes or opens, to its place in Mission. */

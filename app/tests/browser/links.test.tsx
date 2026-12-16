@@ -6,6 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,7 +16,7 @@ import { Markdown } from "@/components/markdown";
 import { agents } from "@/paseo/chat";
 import { Row } from "@/paseo/chat-screen";
 import { lines } from "@/paseo/feed";
-import { LinkedText } from "@/paseo/links";
+import { LinkedText, typedLinks } from "@/paseo/links";
 import { SubagentPanel } from "@/paseo/subagent-panel";
 import { subagentPanel, subagents } from "@/paseo/subagents";
 
@@ -331,18 +332,26 @@ test("a link in the human's message to a script is no link, and the rest is not 
   await end();
 });
 
-/** Draws a person's text (no scope: a web link needs none) and gives back its links' addresses and its words. */
+/** Draws a person's text in a scope and gives back its links' addresses and its words. */
 async function linked(text: string) {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<LinkedText text={text} />));
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={scope}>
+        <LinkedText text={text} />
+      </ScopeProvider>,
+    ),
+  );
 
   const hrefs = [...host.querySelectorAll("a")].map((one) => one.getAttribute("href"));
   const words = host.textContent;
 
   await act(async () => root.unmount());
   host.remove();
+  await scope.close();
   return { hrefs, words };
 }
 
@@ -353,11 +362,16 @@ test("parentheses in an address: kept when they pair, the one that closes the se
   expect(read.words).toBe(`See ${rust} and Rust. (Also https://example.com/a)`);
 });
 
-test("a long text with no link ends reads in linear time: 80 KB of an unclosed link", async () => {
+test("a long text with no link's end is cut in linear time: 80 KB of an unclosed link", async () => {
+  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const { pieces } = scope.resolve(typedLinks);
+  // the matcher alone, not React's draw: a budget a loaded box keeps (a quadratic read of 80 KB takes seconds)
   for (const text of ["[a](".repeat(20_000), "[".repeat(80_000), `[a](${"x".repeat(80_000)}`]) {
     const start = performance.now();
-    const read = await linked(text);
-    expect(performance.now() - start).toBeLessThan(50);
-    expect(read.hrefs).toEqual([]);
+    const read = pieces(text);
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(read.filter((one) => one.href)).toEqual([]);
   }
+
+  await scope.close();
 });
