@@ -133,6 +133,8 @@ test("terms lists each live terminal with its owner, unmanaged when it has none;
   expect((await terms([], daemon([]).p)).out).toBe("no terminals\n");
   expect((await terms([], daemon(["t2"]).p, LEAD)).out).toBe("no terminals of alpha/term-x\n");
   expect(d.killed).toEqual([]);
+  // one terminal two members list (the home's link to a host and that host's own daemon) shows once
+  expect((await terms([], daemon(["t3", "t3"]).p)).out).toBe("ID\tOWNER\tAGE\tNAME\nt3\tunmanaged\t3h\tshell t3\n");
 });
 
 test("terms --sweep ends the listed terminals of a gone owner, keeps the record of one not listed, keeps the unmanaged", async () => {

@@ -138,7 +138,9 @@ export const cmdTerms = operation({
     const P = await d.paseo.get().open();
     if (!P.listTerminals) throw new Die("this way to Paseo has no terminals: run the mission bin on the daemon");
     // the owners first: a terminal mission term opens between the two reads is then only not yet listed, not gone
-    const owners = d.readOwners.run(), live = await P.listTerminals().catch((e: unknown) => { throw new PaseoFail(e); });
+    const owners = d.readOwners.run(), listed = await P.listTerminals().catch((e: unknown) => { throw new PaseoFail(e); });
+    // a terminal two members list (the home's link to a host and that host's own daemon) shows once, as agents do (12bc09a)
+    const live = listed.filter((x, i) => listed.findIndex((y) => y.id === x.id) === i);
     // a lead: only what it may use (the human 12-16: a lead types into a terminal of the human only after a hand-over)
     // the human runs it with no agent id; an agent with no mission may use no terminal
     const human = d.caller.agentId === "" && !d.caller.remote;
