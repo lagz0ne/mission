@@ -17,6 +17,9 @@ doctor, dependencies." Not agreed yet.
   sandbox run, 2026-12-16).
 - Docker: the docker CLI is on this machine and on the offload host, but this user is not in the docker group and has
   no sudo, so the docker socket is closed. Rootless podman works on both (6.1.4 here, 5.8.5 on the offload host).
+- unoci (github.com/taeold/unoci, asked by the human 12-16), probed: it boots linux/arm64 images in WebAssembly with
+  no daemon and bind mounts work, but the guest has no outbound network (bun.sh and the npm registry do not resolve),
+  and it is arm64 only with no image build, at 0.1.1 with no license. Not the sandbox; podman stays.
 - Prior art: `flutter doctor` and `brew doctor` (one line per dependency, found or missing, with the fix), `npm
   doctor` (checks node, npm, git, registry, cache). Install tests in a container from the README steps are common
   practice (Homebrew's and rustup's CI run their installers in fresh images); the trade-off is that a container has

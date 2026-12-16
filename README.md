@@ -22,7 +22,8 @@ daemon to daemon through it: see "Mission's own daemon" below.
 ## Set up a new machine
 
 You need a running Paseo daemon (tested with 0.21), git, bash with `timeout` (the checks of a stream run through them),
-and bun.
+and bun (https://bun.sh, to build and for the hooks). With Mission's own daemon (below) you need no Paseo, but Node 22.16
+or later and npm.
 
 1. **Build the command line and add the lead hooks**, from a checkout of this repo that stays where it is.
    ```sh
@@ -61,7 +62,9 @@ and bun.
    }
    ```
    A project is a name and the folder of its repo. Missions live in these folders (or in a git worktree of one).
-3. **Check.** The doctor and the status must run (there is no mission yet).
+3. **Check.** The doctor and the status must run (there is no mission yet). The doctor checks the dependencies first:
+   each one missing (a tool, the config file, a project folder, the daemon) is one `MISSING` line with its fix, and it
+   exits 2.
    ```sh
    mission doctor
    mission status
@@ -159,6 +162,10 @@ bun test             # golden tests against recorded output of the bash tools, o
 bunx tsc --noEmit
 bun run build        # dist/mission
 ```
+
+`bun scripts/sandbox.ts` runs the steps of "Set up a new machine" and "Mission's own daemon" in a clean container (podman,
+or `CONTAINER=docker`; `test/sandbox/Containerfile`): `bare` has no bun or Node, `full` must pass. It needs the
+network and a few minutes.
 
 The golden files in `test/golden/` and `test/golden-hooks.json` are recorded from the bash tools with
 `scripts/golden-record.ts` and `scripts/golden-record-hooks.ts`; those need the bash tools on the machine, the tests
