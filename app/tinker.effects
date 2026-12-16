@@ -104,6 +104,7 @@ paseo.profiles.add added writes{}
 paseo.profiles.add failed writes{}
 paseo.profiles.add refused writes{}
 paseo.profiles.home value writes{}
+paseo.profiles.hosts value writes{}
 paseo.profiles.one value writes{}
 paseo.profiles.place place writes{}
 paseo.profiles.place refused writes{}

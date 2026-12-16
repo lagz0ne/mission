@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { afterAll, expect, test } from "vite-plus/test";
+import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
@@ -142,7 +143,7 @@ test("the link says hello to Mission's daemon on its socket with the home's toke
     path: "/ws",
     hello: {
       type: "hello",
-      clientId: "mission-server",
+      clientId: expect.stringMatching(/^mission-server-[0-9a-f]{8}$/),
       auth: { kind: "localCredential", token: "tok-own" },
     },
   });
@@ -155,7 +156,7 @@ test("the link to Mission's daemon says hello with no token when its home has no
   const own = config("bare", { daemon: "own", daemonHome: home });
 
   const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, daemon);
-  expect(said?.hello).toMatchObject({ type: "hello", clientId: "mission-server" });
+  expect(said?.hello).toMatchObject({ type: "hello", clientId: expect.stringMatching(/^mission-server-/) });
   expect(said?.hello).not.toHaveProperty("auth.kind", "localCredential");
 }, 20_000);
 
@@ -166,9 +167,22 @@ test("without the word the link says hello to the daemon at PASEO_URL", async ()
     { HOME: `${root}/nobody` },
     daemon,
   );
-  expect(said).toMatchObject({ path: "/ws", hello: { type: "hello", clientId: "mission-server" } });
+  expect(said).toMatchObject({ path: "/ws", hello: { type: "hello", clientId: expect.stringMatching(/^mission-server-/) } });
   expect(said?.hello).not.toHaveProperty("auth");
 }, 20_000);
+
+test("each server process says hello with its own client id, so a second copy never joins the live one's session", async () => {
+  // Paseo resumes a session by its client id: a check or a probe with the live app's id took over its session
+  const [one, two] = [fakeDaemon({ port: 0 }), fakeDaemon({ port: 0 })];
+
+  const first = await helloOf(`ws://127.0.0.1:${one.server.port}/ws`, { HOME: `${root}/nobody` }, one);
+  const second = await helloOf(`ws://127.0.0.1:${two.server.port}/ws`, { HOME: `${root}/nobody` }, two);
+
+  const [a, b] = [first, second].map((said) => z.object({ hello: z.object({ clientId: z.string() }) }).parse(said).hello.clientId);
+  expect(a).toMatch(/^mission-server-[0-9a-f]{8}$/);
+  expect(b).toMatch(/^mission-server-[0-9a-f]{8}$/);
+  expect(b).not.toBe(a);
+}, 40_000);
 
 test("while both run, the daemon beside the home one is linked too, when its pid file is there", async () => {
   // home is PASEO_URL's: beside it, Mission's own, from its home's pid file

@@ -244,6 +244,10 @@ export const daemonLinks = resource({
     { url, own, beside, textOf, lib, host, paseo, hosts },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
+    // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
+    // a server never joins the live one's session (all copies said "mission-server" and shared one, 12-16)
+    const clientId = `mission-server-${crypto.randomUUID().slice(0, 8)}`;
+
     // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect;
     // listen "": the daemon at the url
     const [home, other] = [own ?? { listen: "", credential: "" }, beside].map(
@@ -252,7 +256,7 @@ export const daemonLinks = resource({
 
         const client = new lib.DaemonClient({
           url: reach.listen ? "ws://host-connector/ws" : url,
-          clientId: "mission-server",
+          clientId,
           clientType: "browser",
           appVersion: "0.21.0",
           transportFactory: reach.listen
