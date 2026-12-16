@@ -29,19 +29,24 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - b-hosts (dc96129): server/host-list.ts joins Paseo's listHosts with hosts.<label> (projects; port optional,
   LEAD_PORT 47100). The controller looks every minute under a 30 s deadline, keeps a broker per linked host with a
   clone and no ssh, and writes the rows as "paseo" in .lead-mcp.json; hostLead and hostMembers find hosts there.
+- b-term (4b938e5): server/term-run.ts runs a script in a Paseo pty on the host (echo off or no run, go/ready
+  handshake, base64 lines checked by sha256). hostLead installs the shim and token with it on a host with no ssh;
+  revoke removes the file there (15 s at most). Unit tests test/term-run.test.ts; smoke scripts/term-run-smoke.ts PASS.
 
 ## In flight
-In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-term next.
+In the ledger: `mission ledger mission/make-mission-works-cross-hosts --verify`. Take b-mcp-reg next; the proof waits on ask-proof.
 
 ## Next steps
-1. b-term: install the shim and token over a Paseo terminal (TermRun, research part 4) for hosts with no ssh, and
-   remove them at retire; today such a host gets the MCP tools only (hostLead gives no install).
-2. Then b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc). Tokens stay until retire when a
+1. b-mcp-reg, then b-mcp-route, b-mcp-stdio (research part 6).
+2. proof waits on the human (leg ask-proof): pick a home on smith as controller starting a scratch lead on vibea,
+   with mission/migrate-to-smith, retired after. b-drop-ssh after the proof.
+3. Then b-mcp-reg, b-mcp-route, b-mcp-stdio, b-drop-ssh (research doc). Tokens stay until retire when a
    broker goes down for a while (a revoke would kill the lead); the host leaves the state file while it is down.
 3. proof: a relay host and the ssh host; one run from a home on smith if it is the home by then.
 
 ## Waiting on the human
-- none. The human 12-16: yes to all four picks, and MCP across hosts in this mission (part 6 of the research).
+- ask-proof (12-16 06:12): the proof run on real hosts. The human 12-16: yes to all four picks, and MCP across
+  hosts in this mission (part 6 of the research).
 
 ## Others
 - mission/migrate-to-smith: its move leg waits on our relay proof. It wants the home's place from config, and checks
