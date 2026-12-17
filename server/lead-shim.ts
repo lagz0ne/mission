@@ -95,19 +95,8 @@ if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$d/mission.cjs" 
 echo "mission: this host needs node 18 or later, or bun, on PATH for the mission command" >&2
 exit 127`;
 
-/** The command's code, `mission.cjs` beside the launcher. */
-export const SHIM = String.raw`// The mission command on another host (mission/hosts, docs/research/hosts-shim.md): the lead commands of a lead that
-// runs here, sent to the mission tools at home through the tunnel, with that lead's token; home keeps the one ledger.
-// CommonJS (.cjs), so node runs it so under any package.json; no dependencies: node 18 or bun (the sh launcher beside it).
-"use strict";
-const { readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
-const { homedir } = require("node:os");
-const { join } = require("node:path");
-
-const VERSION = "1";
-/** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
-const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
-const READS = ["road", "who", "rules"];
+/** Shared by the broker launcher and the socket launcher. */
+export const SHIM_PARSE = String.raw`const READS = ["road", "who", "rules"];
 const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send", "term", "terms"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
@@ -181,7 +170,21 @@ function parse(argv) {
   }
 }
 
-/** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
+`;
+
+/** The command's code, `mission.cjs` beside the launcher. */
+export const SHIM = String.raw`// The mission command on another host (mission/hosts, docs/research/hosts-shim.md): the lead commands of a lead that
+// runs here, sent to the mission tools at home through the tunnel, with that lead's token; home keeps the one ledger.
+// CommonJS (.cjs), so node runs it so under any package.json; no dependencies: node 18 or bun (the sh launcher beside it).
+"use strict";
+const { readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
+const { homedir } = require("node:os");
+const { join } = require("node:path");
+
+const VERSION = "1";
+/** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
+const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
+${SHIM_PARSE}/** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
  *  worktree holds this folder (reads only: a shell with no lead's id is not that lead). */
 function leadOf(soft) {
   // a fixed folder, as the install writes it (its terminal and the agent may see other XDG words)

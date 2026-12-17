@@ -72,6 +72,15 @@ async function doTools(s, arg) {
 
 function doShim(s, arg) {
   const r = spawnSync("sh", ["-c", "command -v mission; mission road " + arg.mission], { cwd: s.cwd, encoding: "utf8", timeout: 60000 });
+  if (arg.linked) {
+    const call = (...args) => {
+      const p = spawnSync("mission", args, { cwd: s.cwd, encoding: "utf8", timeout: 30000 });
+      return { code: p.status, stdout: p.stdout, stderr: p.stderr };
+    };
+    return { which: onPath("mission"), read: call("leg", "show", arg.mission, "gaps"),
+      write: call("log", arg.mission, "-", "shell note " + arg.nonce), ledger: call("ledger", arg.mission),
+      denied: call("log", "ops/other", "-", "refuse") };
+  }
   const lines = (r.stdout || "").split("\n");
   const where = r.status === 127 || !lines[0].startsWith("/") ? null : lines[0];
   return { which: where, code: r.status, stdout: where ? lines.slice(1).join("\n") : r.stdout, stderr: r.stderr };

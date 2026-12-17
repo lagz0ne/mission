@@ -179,11 +179,12 @@ const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no M
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string): Promise<void> {
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
-  let agent: any;
+  let agent: any, workspaceId: string;
   try {
     const w = await api.workspaces.open(ws);
+    workspaceId = w.id ?? w;
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    agent = await w.agents.create({ config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
@@ -201,7 +202,7 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     for (let i = 0; i < 100 && !readJson(state)?.linked?.includes(agent.id); i++) await Bun.sleep(200);
     if (!readJson(state)?.linked?.includes(agent.id)) throw new Error("controller did not link lead");
   }
-  if (route) {
+  if (route && !linkedHost) {
     const { serveLead } = await import("../server/link-home.ts");
     const { loadConfig } = await import("../server/core/config.ts");
     const close = await serveLead(route, {
@@ -241,6 +242,22 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     }
     if (!calls.mission_leg_show?.text.includes(nonce) || !calls.mission_ledger?.text.includes("s-" + nonce)) throw new Error("missing lead reads");
     if (Object.values(calls).some((r: any) => r.isError !== false)) throw new Error("lead tool failed");
+    const shell = await turn("shim", { mission: MISSION, nonce, linked: true });
+    note("linked shell", shell);
+    const ref = missionAt("ledger", MISSION);
+    if (!shell?.which || shell.read.code !== 0 || !shell.read.stdout.includes(nonce) || shell.write.code !== 0 ||
+        shell.ledger.code !== 0 || shell.ledger.stdout !== ref.stdout || shell.ledger.stderr !== ref.stderr ||
+        !ledgerText(ledgers.home).includes("shell note " + nonce) || ledgerText(ledgers.b).includes(nonce) ||
+        shell.denied.code !== 1 || !shell.denied.stderr) throw new Error("remote shell did not match home");
+    print("plugin PATH: leg show and log passed, ledger matches home, foreign write refused");
+    const { termRunOn } = await import("../server/term-run.ts");
+    const terminal = termRunOn(route, { cwd: ws, workspaceId });
+    const read = await terminal('command -v mission && mission ledger "$1"', [MISSION], "");
+    note("terminal ledger", read);
+    if (read.code !== 0 || !read.out.startsWith(shell.which + "\n") || !read.out.includes("shell note " + nonce)) {
+      throw new Error("workspace terminal did not read home through the plugin");
+    }
+    print("workspace terminal reads home through the same command");
     const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
     tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
     const active = () => readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id);
@@ -378,12 +395,11 @@ run: try {
 
   if (toolsOnly) {
     const route = await routedClient(H.c, sid.b);
-    try {
-      if (await route.c.invokePluginRpc("mission", "mission.tools", {}) !== 1) throw new Error("missing tools capability");
-    } finally { await route.close(); }
+    cleanup.unshift(["close terminal route", route.close]);
+    if (await route.c.invokePluginRpc("mission", "mission.tools", {}) !== 1) throw new Error("missing tools capability");
     const remote = await H.api.hosts.client(sid.b);
     cleanup.unshift(["close the route to B", () => remote.dispose()]);
-    await lead("b", remote, undefined, sid.b);
+    await lead("b", remote, route.c, sid.b);
     if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
     probed = true;
     break run;

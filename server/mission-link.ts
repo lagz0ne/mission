@@ -6,7 +6,10 @@ import { z } from "zod";
 
 export const linkedCommands = new Set(["road", "log", "open", "rules"]);
 const agent = z.string().min(1);
-const result = z.object({ text: z.string(), isError: z.boolean() });
+const result = z.object({
+  text: z.string(), isError: z.boolean(),
+  run: z.object({ out: z.string(), err: z.string(), exit: z.number().nullable() }).optional(),
+});
 export const events = defineSubscription({
   name: "mission.link",
   input: z.object({ agent }),
@@ -78,7 +81,7 @@ export function missionLink(timeoutMs = 120_000) {
     delete pending.check;
     return check(seconds);
   }
-  return { attach, call, reply, run };
+  return { attach, call, reply, run, connected: (agent: string) => sessions.has(agent) };
 }
 
 export function registerLink(server: Pick<PluginServerContext, "handle">) {

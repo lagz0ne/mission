@@ -495,7 +495,7 @@ export const hostStart = operation({
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
       const catchUp = (remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
         : `You work in the main folder of the clone on this host (${dir}): it has no remote, so no worktree, as for such a project at home.\n`)
-        + (shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
+        + (plan.linked ? "Run mission from PATH. The lead commands go home through the plugin.\n" : shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       if (plan.linked) labels.missionLink = "home";
       const source = plan.linked ? ". Use the mission_ tools from Paseo." : '; the mission tools are on the MCP server "mission".';
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt${source}` : prompt);

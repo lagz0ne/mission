@@ -14,6 +14,7 @@ import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
 import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { pluginShim } from "./plugin-shim.ts";
 import { registerLink } from "./mission-link.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
@@ -107,6 +108,15 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
   const linked = registerLink(server);
+  const shim = pluginShim(linked.call, linked.connected);
+  const withCommand = (base: Record<string, string> = {}, dir: string) => ({
+    ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
+  });
+  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { shim.archive(agent.id); });
+  const offTerminal = server.addHook("terminal.create.before", async ({ request }) => {
+    const dir = shim.workspace(request.workspaceId);
+    if (dir) return { ...request, env: withCommand(request.env, dir) };
+  });
   // Only leads explicitly launched for the home link use it. Never fall back to the host ledger.
   const linkedTools = LINK_TOOLS.map(spec => defineAgentTool({
     name: "mission_" + spec.name, description: spec.description,
@@ -116,8 +126,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     }))).strict(),
     async execute(input, { agent }) {
       const cmd = spec.name === "open" ? input.check : undefined;
-      return linked.call(agent.id, "mission_" + spec.name, input, typeof cmd === "string" ? seconds =>
+      const { text, isError } = await linked.call(agent.id, "mission_" + spec.name, input, typeof cmd === "string" ? seconds =>
         runCheckProcess(agent.cwd, cmd, seconds, { ...loginEnv(), PASEO_HOME: env.PASEO_HOME, PASEO_AGENT_ID: agent.id }) : undefined);
+      return { text, isError };
     },
   }));
 
@@ -141,7 +152,14 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const off = server.addHook("agent.open.before", async ({ request }) => {
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
-        return { ...request, tools: [...request.tools, ...linkedTools] };
+        const tools = [...request.tools, ...linkedTools];
+        try {
+          const dir = await shim.open(request.agentId, request.workspaceId);
+          return { ...request, tools, env: withCommand(request.env, dir) };
+        } catch (err) {
+          console.warn("mission: shell command unavailable", err);
+          return { ...request, tools };
+        }
       }
       const cfg = config();
       if (request.purpose !== "interactive" || projectOf(cfg, request.cwd) === null) return;
@@ -192,5 +210,5 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (n === 0) console.warn(`mission: no project in the config file ${configPath(env)}: no agent gets the tools`);
     else console.log(`mission: ${TOOLS.length} tools for the agents of ${n} project${n === 1 ? "" : "s"}`);
   } catch (err) { console.error(`mission: ${(err as Error).message}`); }
-  return () => { gone = true; off(); offTurn(); stopSocket(); drop(); };
+  return () => { gone = true; off(); offTurn(); offTerminal(); offArchive(); shim.close(); stopSocket(); drop(); };
 }

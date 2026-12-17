@@ -42,7 +42,7 @@ export interface LeadMcpOptions {
 }
 export interface LeadMcp {
   port: number;
-  linked(lead: Pick<Lead, "agentId" | "serverId" | "mission">, call: Call): Promise<{ text: string; isError: boolean }>;
+  linked(lead: Pick<Lead, "agentId" | "serverId" | "mission">, call: Call): Promise<{ text: string; isError: boolean; run?: { out: string; err: string; exit: number | null } }>;
   close(): Promise<void>;
 }
 
@@ -514,9 +514,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const req = { id: call.id, method: "tools/call", params: { name: spec.name, arguments: call.input } };
       const response = await answer(lead, lead.agentId + " " + lead.serverId, req,
         () => !!o.tokens.has(l => match(l) && l.at === lead.at), true) as
-        { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } } | null;
+        { result?: { content: { text: string }[]; isError?: boolean; _meta?: { mission: { out: string; err: string; exit: number | null } } }; error?: { message: string } } | null;
       if (!response?.result) return reject(response?.error?.message ?? "mission: no response from home");
-      return { text: response.result.content.map(x => x.text).join("\n"), isError: !!response.result.isError };
+      return { text: response.result.content.map(x => x.text).join("\n"), isError: !!response.result.isError, run: response.result._meta?.mission };
     },
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections?.(); if (!o.scope) void scope.close(); }),
   };

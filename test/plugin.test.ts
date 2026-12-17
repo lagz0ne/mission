@@ -17,13 +17,14 @@ const dir = mkdtempSync(join(tmpdir(), "mission-plugin-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("the plugin", () => {
+  const handlers: Record<string, any> = {};
   const sock = join(dir, "p.sock"), hooks: Record<string, (payload: any, ctx: any) => Promise<any>> = {};
   let stop = (): void => {};
   beforeAll(async () => {
     buildWorld();
     // no daemon of this machine is named here: a command that needs Paseo fails, it reaches nothing real
     const env = { HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: sock };
-    stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => { delete hooks[name]; }; }) as any, handle: (() => {}) as any }, env);
+    stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => { delete hooks[name]; }; }) as any, handle: ((c: { name: string }, f: any) => { handlers[c.name] = f; }) as any }, env);
     for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((ok) => setTimeout(ok, 20));
   });
   test("an agent in a folder of a project gets the tools; another agent, and an open for the history, pass unchanged", async () => {
@@ -41,6 +42,23 @@ describe("the plugin", () => {
     const result = await tool.execute({ mission: "alpha/test", stream: "-", text: "never local" }, { agent });
     expect(result.isError).toBe(true);
     expect(result.text).toContain("home disconnected");
+  });
+  test("only a linked workspace gets the command in new terminals, until archive", async () => {
+    const abort = new AbortController();
+    const agent = { id: "lead-1" };
+    const request = { workspaceId: "ws-1", agentId: agent.id, purpose: "interactive", labels: { role: "lead", missionLink: "home" }, tools: [], env: { PATH: "/bin" } };
+    const lead = await hooks["agent.open.before"]({ request }, {});
+    const path = lead.env.PATH.split(":")[0];
+    expect(existsSync(join(path, "mission"))).toBe(true);
+    const terminal = (workspaceId: string) => hooks["terminal.create.before"]({ request: { workspaceId, env: { PATH: "/usr/bin", OTHER: "keep" } } }, {});
+    expect(await terminal("ws-1")).toBeUndefined();
+    await handlers["mission.link"]({ agent: agent.id }, { signal: abort.signal, push: async () => {} });
+    expect((await terminal("ws-1")).env).toEqual({ PATH: path + ":/usr/bin", OTHER: "keep" });
+    expect(await terminal("other")).toBeUndefined();
+    await hooks["agent.archive.after"]({ agent }, {});
+    expect(existsSync(path)).toBe(false);
+    expect(await terminal("ws-1")).toBeUndefined();
+    abort.abort();
   });
   test("the bin's command runs in the plugin with the same output as the core alone; a check does not run there", async () => {
     const cfg = worldConfig(), key = "alpha/" + fixtures().missions.alpha[0], s = await socketPort(sock);
