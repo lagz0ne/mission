@@ -1157,10 +1157,14 @@ export const deliver = operation({
   },
 });
 
-const parseSlash = (text: string) => {
-  const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text) ?? [];
-  return { name, args };
-};
+const parseSlash = operation({
+  label: "paseo.chat.parseSlash",
+  input: z.string(),
+  run: (_, { input }) => {
+    const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input) ?? [];
+    return { name, args };
+  },
+});
 
 /**
  * Sends the human's message to an agent; its line comes back through the feed. A message that starts with a running
@@ -1174,9 +1178,9 @@ export const say = operation({
     queue: z.optional(z.boolean()),
     composer: z.optional(z.boolean()),
   }),
-  depends: { deliver, running, agents, switchAndSend, next: nextProfiles.controller },
-  run: async ({ deliver, running, agents, switchAndSend, next }, { input }) => {
-    const { name, args } = parseSlash(input.text);
+  depends: { deliver, running, agents, switchAndSend, parseSlash, next: nextProfiles.controller },
+  run: async ({ deliver, running, agents, switchAndSend, parseSlash, next }, { input }) => {
+    const { name, args } = parseSlash.run({ input: input.text });
     const command = Object.values(running)
       .flatMap((one) =>
         one.items.flatMap((item) =>
