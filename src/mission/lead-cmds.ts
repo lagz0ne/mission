@@ -422,14 +422,25 @@ const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
 /** the harnesses that take a system prompt, and so the rules there and the MCP servers of a session (docs/research/embed.md) */
 const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
 
+/** Use the checkout chosen for the new lead in its first message and system rules. */
+const newPrompt = operation({
+  label: "lead.newPrompt",
+  depends: { rules },
+  run: ({ rules }, { input: { m, goal, long } }: Operation.Ctx<{ m: Mission; goal: string; long: boolean }>): string => {
+    return `${m.s}: ${goal}.
+${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
+${rules.run({ input: m })}`;
+  },
+});
+
 /** start on another host (docs/research/hosts.md): the worktree of the project's clone there, made by that host's
  *  daemon through the host link, and the lead there with the mission tools over HTTP through the tunnel (its token in
  *  its session, never printed). A start that fails after the token is minted takes it back, and the lead too when the
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, takeover, mtag, git: worktreeGit, pickAccount, turnLimits },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { prompt: string; long: boolean; main: boolean } }>): Promise<number> => {
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits },
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
     if (!TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "")) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
@@ -495,9 +506,13 @@ export const hostStart = operation({
       const g0 = await d.nextGen.run({ input: m }), gen = String(Math.max(Number(g0.gen), d.hostNote.run({ input: m }).gen + 1)), prev = g0.prev;
       const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
       if (prev !== "") labels.prev = prev.slice(0, 7);
-      const rulesText = d.rules.run({ input: m }), prompt = input.fresh?.prompt ?? d.takeover.run({ input: m });
+      const checkout: Mission = { p: m.p, s: m.s, dir, hd: dir, ...(inMain ? {} : { wt: dir, br: branch }) };
+      const rulesText = d.rules.run({ input: checkout });
+      const prompt = input.fresh
+        ? d.newPrompt.run({ input: { m: checkout, goal: input.fresh.goal, long: input.fresh.long } })
+        : d.takeover.run({ input: checkout });
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
-      const catchUp = (input.fresh?.main ? `Work in the main checkout on this host (${dir}).\n` : remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
+      const catchUp = (inMain && remote ? `Work in the main checkout on this host (${dir}).\n` : remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
         : `You work in the main folder of the clone on this host (${dir}): it has no remote, so no worktree, as for such a project at home.\n`)
         + (plan.linked ? "Run mission from PATH. The lead commands go home through the plugin.\n" : shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
       if (plan.linked) labels.missionLink = "home";
@@ -641,7 +656,7 @@ const LONG_WORDS = "This is a long run: it goes on round after round, with no en
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, hostStart, rules, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, hostStart, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const args = a.slice(1), idx = args.indexOf("--host");
@@ -654,12 +669,9 @@ export const cmdNew = operation({
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long and --host)`);
       if (!rest[0]) throw new Die("give the goal");
-      const prompt = `${m.s}: ${rest[0]}.
-${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
-${d.rules.run({ input: m })}`;
       if (target !== "here") {
         const useMain = main || (d.cfg.mainOnly ?? []).includes(m.p);
-        return await d.hostStart.run({ input: { m, name: target, fresh: { prompt, long, main: useMain } } });
+        return await d.hostStart.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain } } });
       }
       const h = d.host.get(), file = d.lfile.run({ input: m }), w = d.cfg.worktrees?.[m.p] ?? null, at = h.exists(file) ? d.checkoutOf.run({ input: m }) : null;
       if (at === "worktree" && main) throw new Die(`${m.p}/${m.s} works in a worktree, its ledger says; --main does not move it`);
@@ -674,6 +686,7 @@ ${d.rules.run({ input: m })}`;
       if (where === "worktree") m = await d.worktree.run({ input: at === "worktree" ? m : { ...m, given: w ?? { setup: "" } } });
       if (long && !(h.read(file) ?? "").includes('"text":"run: long"')) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "run: long" } } });
       const { gen, prev } = await d.nextGen.run({ input: m });
+      const prompt = d.newPrompt.run({ input: { m, goal: rest[0], long } });
       await d.spawnLead.run({ input: { m, gen, prev, prompt } });
       return 0;
     } finally { await free(); }

@@ -263,6 +263,12 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- New mission on a linked server needs the app's matching CLI. In the release worktree root run
+  `bun install --frozen-lockfile --linker hoisted && bun run build`, then
+  `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
+  The mission-app service needs the optional environment file from current/mission-cli.env. Verify the running
+  process uses the new path after restart, plus health and the page build. Keep the previous release for rollback.
+  Leave the separate release link, installed command and hooks alone.
 - Baseline: `offload -- bun test`, `offload -- bunx tsc --noEmit`,
   `offload -- bash -c "cd app && bun run check:plain"` (run with run_in_background).
 - Hosted app log: `journalctl --user -u mission-app --since -48h`.

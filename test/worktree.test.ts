@@ -615,6 +615,8 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       expect(r.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/main`);
       expect(r.stderr).not.toContain("Setup (");
       expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT} on m-wtm"`);
+      const first = JSON.parse(readFileSync(STATE, "utf8")).calls.find((x: any) => x.op === "run");
+      expect(first.prompt).toContain(`own worktree: ${WT} on branch m-wtm.`);
       expect(lead().cwd).toBe(WT);
     });
 
@@ -702,7 +704,8 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       const env = { MISSION_CONFIG: f };
       const odd = await run(env, ["new", "delta/inner", "--lnog", "a goal"]);
       expect(odd.code).toBe(1);
-      expect(odd.stderr).toContain("unknown flag: --lnog (new takes --main, --long and --host)");
+      const flags = name === "the binary" ? "--main, --long and --host" : "--main and --long";
+      expect(odd.stderr).toContain(`unknown flag: --lnog (new takes ${flags})`);
       const r = await run(env, ["new", "delta/inner", "a goal"]);
       expect(r.code).toBe(0);
       expect(r.stderr).not.toContain("Made worktree");
