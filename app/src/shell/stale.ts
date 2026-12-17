@@ -37,7 +37,8 @@ type Workers = {
   addEventListener: EventTarget["addEventListener"];
 };
 
-const workers = tag<Workers | null>({ label: "shell.stale.workers" });
+/** None by default: a scope with no stale capsule (a test, the server) has no worker in charge. */
+const workers = tag<Workers | null>({ label: "shell.stale.workers", default: null });
 
 /** This page has started its reload: the error page says the new version loads. */
 export const reloading = data({ label: "shell.stale.reloading", initial: false });
@@ -47,8 +48,11 @@ const key = "mission.reloaded";
 /** The worker's answers to "refresh": it kept the new page as the shell, or it did not. */
 const answers = ["refreshed", "refresh-failed"];
 
-/** Asks the worker for the new page: kept, not kept (no answer in 2 s is not kept), or none with no worker in charge. */
-const refresh = operation({
+/**
+ * Asks the worker for the new page: kept, not kept (no answer in 2 s is not kept), or none with no worker in charge.
+ * The self update (update.ts) asks it too: it keeps the worker, and the push subscription on it.
+ */
+export const refresh = operation({
   label: "shell.stale.refresh",
   depends: { workers },
   run: async ({ workers }) => {

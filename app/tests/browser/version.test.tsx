@@ -22,6 +22,7 @@ import { shell } from "@/shell";
 import { build, buildServer, builds, ownBuild, stampBuild } from "@/shell/build";
 import { connection } from "@/shell/connection";
 import { Frame } from "@/shell/frame";
+import { stale } from "@/shell/stale";
 import { forceUpdate, selfPage, selfUpdate, selfUpdateWithin } from "@/shell/update";
 import { UpdateBanner } from "@/shell/update-banner";
 
@@ -111,31 +112,54 @@ test("a newer build on the server: a line over the screen offers the update; the
   await server.close();
 });
 
-/** The session's store, kept across the pages of one tab; `refuse`: it refuses each write, as a full store does. */
-const session = (refuse = false) => {
+/** The session's store, kept across the pages of one tab; `refuse`: it refuses each read and write (blocked), or each write (full). */
+const session = (refuse: "none" | "read" | "write" = "none") => {
   const kept = new Map<string, string>();
   return {
     kept,
-    getItem: (name: string) => kept.get(name) ?? null,
+    getItem: (name: string) => {
+      if (refuse === "read") throw new Error("the store is blocked");
+      return kept.get(name) ?? null;
+    },
     setItem: (name: string, value: string) => {
-      if (refuse) throw new Error("the store is full");
+      if (refuse !== "none") throw new Error("the store is full");
       kept.set(name, value);
     },
   };
 };
 
+/** A service worker in charge that answers "refresh" with `answer`, or never (null); none: no worker. */
+const workerOf = (answer: string | null) => {
+  const target = new EventTarget();
+  const seen = { asked: 0 };
+  const controller = {
+    postMessage: (message: string) => {
+      seen.asked += message === "refresh" ? 1 : 0;
+      if (answer) setTimeout(() => target.dispatchEvent(new MessageEvent("message", { data: answer })), 20);
+    },
+  };
+  const workers = answer === "none" ? null : { controller, addEventListener: target.addEventListener.bind(target) };
+  return { seen, workers };
+};
+
 /**
- * One page of the tab on build `own`, `at` ms after its start, the server on `served`: the banner drawn, the device's
- * drop and the page's reload counted instead of done.
+ * One page of the tab on build `own`, `at` ms after its start, the server on `served`, its service worker `worker`:
+ * the banner drawn; the worker's asks, the device's drop and the page's reload counted instead of done.
  */
-async function freshPage(own: string, served: string, at: number, store: ReturnType<typeof session>) {
+async function freshPage(
+  own: string,
+  served: string,
+  at: number,
+  store: ReturnType<typeof session>,
+  worker = workerOf("refreshed"),
+) {
   for (const left of document.head.querySelectorAll('meta[name="mission-build"]')) left.remove();
   const meta = document.createElement("meta");
   meta.name = "mission-build";
   meta.content = own;
   document.head.append(meta);
 
-  const seen = { reloads: 0, drops: 0 };
+  const seen = { reloads: 0, drops: 0, asked: () => worker.seen.asked };
   const server = await createScope({
     capsules: [
       builds.live({ serve: true }),
@@ -155,6 +179,14 @@ async function freshPage(own: string, served: string, at: number, store: ReturnT
       exits({ store: localStorage }),
       memory.client({ peer: server }),
       builds.live({ read: memory.client }),
+      // the tab's worker, as the app installs it (cmds/browser.tsx): the self update asks it for the new page
+      stale({
+        page: new EventTarget(),
+        store: session(),
+        tab: { reload: () => undefined },
+        online: { onLine: true },
+        workers: worker.workers,
+      }),
     ],
     presets: [
       preset(forceUpdate, async () => {
@@ -184,58 +216,72 @@ async function freshPage(own: string, served: string, at: number, store: ReturnT
   return { tab, seen, line, close };
 }
 
-test("a newer build in the page's first seconds updates by itself, once per stamp; past the limit the banner waits for the click", async () => {
+test("a newer build in the page's first seconds updates by itself, once per stamp, keeping the worker; past the limit the banner waits for the click", async () => {
   const store = session();
+  const stamp = "2026.12.17-1000";
+  const choice = (page: Awaited<ReturnType<typeof freshPage>>) => page.tab.resolve(selfUpdate({ served: stamp })).get();
 
-  // a fresh page, early: the newer build drops the device's copy and reloads, with no click; the line says so
-  const early = await freshPage("2026.12.17-0900", "2026.12.17-1000", selfUpdateWithin - 2_000, store);
+  // a fresh page, early: the worker takes the new page (it is kept, with its push subscription), then the page
+  // reloads, with no click; the line says so
+  const early = await freshPage("2026.12.17-0900", stamp, selfUpdateWithin - 2_000, store);
   await expect.poll(() => early.line()?.textContent).toBe("Updating to 2026.12.17-1000…");
   expect(early.line()?.getAttribute("role")).toBe("status");
   expect(early.line()?.querySelector("button")).toBeNull();
   await expect.poll(() => early.seen.reloads).toBe(1);
-  expect(early.seen.drops).toBe(1);
-  expect(early.tab.resolve(selfUpdate({ served: "2026.12.17-1000" })).get()).toEqual({
-    kind: "go",
-    stamp: "2026.12.17-1000",
-  });
+  expect([early.seen.asked(), early.seen.drops]).toEqual([1, 0]);
+  expect(choice(early)).toEqual({ kind: "go", stamp });
   await early.close();
 
   // the page came back still old: no second try for the same stamp, the banner and its click
-  const again = await freshPage("2026.12.17-0900", "2026.12.17-1000", selfUpdateWithin - 2_000, store);
+  const again = await freshPage("2026.12.17-0900", stamp, selfUpdateWithin - 2_000, store);
   await expect.poll(() => again.line()?.textContent).toBe("A new version is ready 2026.12.17-1000Update");
-  expect(again.tab.resolve(selfUpdate({ served: "2026.12.17-1000" })).get()).toEqual({
-    kind: "tried",
-    stamp: "2026.12.17-1000",
-  });
-  expect([again.seen.reloads, again.seen.drops]).toEqual([0, 0]);
+  expect(choice(again)).toEqual({ kind: "tried", stamp });
+  expect([again.seen.reloads, again.seen.asked(), again.seen.drops]).toEqual([0, 0, 0]);
   await again.close();
 
+  // no worker in charge (a first load): a plain reload
+  const bare = await freshPage("2026.12.17-0900", stamp, 0, session(), workerOf("none"));
+  await expect.poll(() => bare.seen.reloads).toBe(1);
+  expect(choice(bare)).toEqual({ kind: "go", stamp });
+  await bare.close();
+
+  // a worker that never answers: the page reloads all the same, once, after the refresh's 2 s
+  const hung = await freshPage("2026.12.17-0900", stamp, 0, session(), workerOf(null));
+  await expect.poll(() => hung.line()?.textContent).toBe("Updating to 2026.12.17-1000…");
+  expect(hung.seen.reloads).toBe(0);
+  await expect.poll(() => hung.seen.reloads, { timeout: 5_000 }).toBe(1);
+  await new Promise((done) => setTimeout(done, 100));
+  expect([hung.seen.reloads, hung.seen.asked(), hung.seen.drops]).toEqual([1, 1, 0]);
+  await hung.close();
+
   // past the limit: the person may be typing, the banner waits for the click
-  const late = await freshPage("2026.12.17-0900", "2026.12.17-1000", selfUpdateWithin + 2_000, session());
+  const late = await freshPage("2026.12.17-0900", stamp, selfUpdateWithin + 2_000, session());
   await expect.poll(() => late.line()?.textContent).toBe("A new version is ready 2026.12.17-1000Update");
-  expect(late.tab.resolve(selfUpdate({ served: "2026.12.17-1000" })).get()).toEqual({
-    kind: "late",
-    stamp: "2026.12.17-1000",
-  });
-  expect([late.seen.reloads, late.seen.drops]).toEqual([0, 0]);
+  expect(choice(late)).toEqual({ kind: "late", stamp });
+  expect([late.seen.reloads, late.seen.asked()]).toEqual([0, 0]);
   await late.close();
 
-  // a store that refuses the stamp: no reload, as none could be counted (no loop)
-  const unkept = await freshPage("2026.12.17-0900", "2026.12.17-1000", 0, session(true));
-  await expect.poll(() => unkept.line()?.textContent).toBe("A new version is ready 2026.12.17-1000Update");
-  expect(unkept.tab.resolve(selfUpdate({ served: "2026.12.17-1000" })).get()).toEqual({
-    kind: "unkept",
-    stamp: "2026.12.17-1000",
-  });
-  expect([unkept.seen.reloads, unkept.seen.drops]).toEqual([0, 0]);
-  await unkept.close();
+  // a store that refuses the stamp, or any read: no reload, as none could be counted (no loop)
+  for (const refuse of ["write", "read"] as const) {
+    const unkept = await freshPage("2026.12.17-0900", stamp, 0, session(refuse));
+    await expect.poll(() => unkept.line()?.textContent).toBe("A new version is ready 2026.12.17-1000Update");
+    expect(choice(unkept)).toEqual({ kind: "unkept", stamp });
+    expect([unkept.seen.reloads, unkept.seen.asked()]).toEqual([0, 0]);
+    await unkept.close();
+  }
 
-  // dev: no stamps, nothing
+  // dev: no stamps, nothing; a dev page on a built server: nothing too
   const dev = await freshPage("", "%MISSION_BUILD%", 0, session());
   expect(dev.tab.resolve(selfUpdate({ served: "" })).get()).toEqual({ kind: "same" });
   expect(dev.line()).toBeNull();
-  expect([dev.seen.reloads, dev.seen.drops]).toEqual([0, 0]);
   await dev.close();
+
+  const devOnBuilt = await freshPage("", stamp, 0, session());
+  await expect.poll(() => devOnBuilt.tab.resolve(builds.live.build).get()).toBe(stamp);
+  expect(choice(devOnBuilt)).toEqual({ kind: "same" });
+  expect(devOnBuilt.line()).toBeNull();
+  expect([devOnBuilt.seen.reloads, devOnBuilt.seen.asked()]).toEqual([0, 0]);
+  await devOnBuilt.close();
 });
 
 const daemon: Daemon = {

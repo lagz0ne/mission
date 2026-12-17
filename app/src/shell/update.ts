@@ -2,6 +2,7 @@ import { operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { ownBuild } from "./build";
+import { refresh } from "./stale";
 
 // Update now, from Settings: this device drops what it keeps of the app (the service worker and its cache), so the
 // next load comes from the network on the newest build. The screen reloads after.
@@ -60,8 +61,9 @@ export const chooseUpdate = operation({
   run: ({ page, own }, { input }) => {
     if (!input || !own || input === own) return { kind: "same" } as const;
     if (!page || page.performance.now() > selfUpdateWithin) return { kind: "late", stamp: input } as const;
-    if (page.sessionStorage.getItem(key) === input) return { kind: "tried", stamp: input } as const;
+    // a store that refuses the read or the write (blocked, or full): no reload, as none could be counted
     try {
+      if (page.sessionStorage.getItem(key) === input) return { kind: "tried", stamp: input } as const;
       page.sessionStorage.setItem(key, input);
     } catch {
       return { kind: "unkept", stamp: input } as const;
@@ -71,17 +73,20 @@ export const chooseUpdate = operation({
 });
 
 /**
- * The choice for one served stamp, made once as it arrives (update-banner.tsx reads it). On go, the device drops its
- * copy of the app and the page reloads, with no click; a failed drop reloads too, as the stamp is kept.
+ * The choice for one served stamp, made once as it arrives (update-banner.tsx reads it). On go, the service worker
+ * takes the new page (stale.ts, refresh: an answer in 2 s at most), then the page reloads, with no click. It keeps the
+ * worker, so the push subscription on it lives on (forceUpdate, which drops the worker, is only for a click). No
+ * worker in charge (a first load, dev): a plain reload. A worker that fails or does not answer: a reload all the same,
+ * as the stamp is kept.
  */
 export const selfUpdate = resource({
   label: "shell.update.self",
   config: { served: served.required },
-  depends: { page: selfPage, choose: chooseUpdate, update: forceUpdate },
-  factory: ({ page, choose, update }, { config }) => {
+  depends: { page: selfPage, choose: chooseUpdate, refresh },
+  factory: ({ page, choose, refresh }, { config }) => {
     const chosen = choose.run({ input: config.served });
     if (chosen.kind === "go" && page) {
-      void update.settle().then(() => page.location.reload());
+      void refresh.settle().then(() => page.location.reload());
     }
     return chosen;
   },
