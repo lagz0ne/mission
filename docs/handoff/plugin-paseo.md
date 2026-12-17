@@ -31,7 +31,10 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 
 ## In flight
 The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
-See ship-checks.push for the push result. No live deploy.
+Checks and rotation reached main at b513cc0. No live deploy.
+The local b-mcp discovery call returns only the names granted to the registered mission.
+Run `bun test test/linked-mcp.test.ts test/linked-tools.test.ts test/mcp-list.test.ts`.
+The plugin still needs to consume the names and carry calls to home with per-call grant checks.
 During the refresh the phone scroll assertion in chat-scroll-shift.test.tsx failed once.
 Browser group 4 passed unchanged on retry. Its fixture uses a fixed header and omits Road.
 Home watches the lead records it owns. The plugin offers the 13 lead tools and two reads, ledger and leg_show.

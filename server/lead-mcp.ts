@@ -18,7 +18,7 @@ import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
-import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
+import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
 import { controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
 import { openTunnel } from "./tunnel-client.ts";
@@ -518,6 +518,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         l.serverId === binding.serverId && l.mission === binding.mission;
       const lead = o.tokens.has(match);
       if (!lead) return reject("mission: lead is no longer active");
+      if (call.tool === "mcp.list") {
+        if (Object.keys(call.input).length) return reject("mission: mcp.list takes no arguments");
+        const servers = o.mcp ? grantedTo(o.mcp(), lead.mission) : [];
+        return { text: JSON.stringify(servers.map(server => server.name)), isError: false };
+      }
       const spec = LINK_TOOLS.find(t => "mission_" + t.name === call.tool);
       if (!spec || (spec.name !== "send" && "mission" in call.input && call.input.mission !== lead.mission)) {
         return reject("mission: tool or mission outside this link");
