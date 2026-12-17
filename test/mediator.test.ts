@@ -155,6 +155,21 @@ test("a lead on a host: the batch names the host and goes there; with the host n
   expect(x.sent.map((s) => [s.to, s.via])).toEqual([["lead-far", "srv-b"], ["lead-far", "srv-b"]]);
 });
 
+test("first in, first out: while a delivery does not go, no newer one is made or sent to that lead; then both go in order", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  x.note("b", 16);
+  x.w.min = 40; expect(await k.look()).toBe(0);
+  // one try a look, of the first delivery only
+  expect(x.sent.map((s) => s.how.messageId)).toEqual(Array(2).fill(x.lines().find((l) => l.kind === "batch")?.id));
+  expect(x.lines().filter((l) => l.kind === "batch")).toHaveLength(1);
+  x.w.fail = false;
+  x.w.min = 41; expect(await k.look()).toBe(2);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["a"], ["b"]]);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a", "b"]);
+});
+
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {
   const x = world(), k = x.keeper();
   const line = JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "split" });

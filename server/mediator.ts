@@ -120,15 +120,16 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       const h = P.hosts.find((x) => (x.serverId ?? x.name) === d.daemon);
       return h ? { port: h.port, id: d.agent } : `host ${d.daemon} is not reached`;
     };
-    // one send of a batch; the delivered lines of its notes when Paseo took it
-    const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<void> => {
+    // one send of a batch; the delivered lines of its notes when Paseo took it; false when it did not go
+    const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<boolean> => {
       const to = await destOf(key, b);
-      if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} to ${key} waits`); return; }
+      if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} to ${key} waits`); return false; }
       try {
         const r = await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id });
         for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(r.messageId ? { paseo: r.messageId } : {}) });
         sent++;
-      } catch (e) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); }
+        return true;
+      } catch (e) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); return false; }
     };
     try {
       for (const { key, file } of ledgers()) {
@@ -137,8 +138,10 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         const st = await live.run(mediator.state, { input: lines });
         const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
         const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
-        for (const b of resend) await deliver(file, key, b, done);
-        if (members.length === 0) continue;
+        // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
+        let held = false;
+        for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
+        if (held || members.length === 0) continue;
         // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
         const lead = await leadOf(key);
         if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
