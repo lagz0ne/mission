@@ -681,16 +681,18 @@ export const cmdNew = operation({
   },
 });
 
-/** send <project/slug> "<text>" [--ask] */
+/** send <project/slug> "<text>" [--ask] [--fyi|--now]. --fyi: a note that needs no turn of the receiver; --now: one that
+ *  is worth its turn now (docs/missions/mission-mediator.md). Both go at once today, as every send. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, m = d.split.run({ input: a[0] });
-    let own = false; const rest: string[] = [];
-    for (const x of a.slice(1)) { if (x === "--ask") own = true; else rest.push(x); }
+    let own = false, fyi = false, now = false; const rest: string[] = [];
+    for (const x of a.slice(1)) { if (x === "--ask") own = true; else if (x === "--fyi") fyi = true; else if (x === "--now") now = true; else rest.push(x); }
     const txt = rest[0];
     if (!txt) throw new Die("give the text");
+    if (fyi && now) throw new Die("give --fyi or --now, not both");
     const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
     let me = "";
     const remote = d.caller.remote;
@@ -698,7 +700,8 @@ export const cmdSend = operation({
     if (remote) me = remote.mission;
     else if (agentId) {
       const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
-      if (r) { const l = t.get(r, "labels"); me = `${t.txt(t.get(l, "project"))}/${t.txt(t.get(l, "mission"))}`; }
+      // an agent with no mission (a worker, a chat) is no lead: its message goes as it is
+      if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (p !== "" && s !== "") me = `${p}/${s}`; }
     }
     let msg = txt;
     // this daemon does not know an agent of another host, so the message says whose it is
@@ -706,6 +709,8 @@ export const cmdSend = operation({
       if (me.endsWith("/reporter")) throw new Die("a reporter on another host sends no message");
       msg = `(from the lead of ${me}, on another host) ${txt}`;
     }
+    // Paseo's timeline keeps no sender: a lead here says whose it is too, as a far lead does (mission-mediator, design 7)
+    else if (me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
     if (me.endsWith("/reporter")) {
       const mp = me.slice(0, -"/reporter".length);
       if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
@@ -715,7 +720,18 @@ export const cmdSend = operation({
     // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
     // for its end (queue: server/daemon-port.ts)
     const human = !agentId && !d.caller.sender;
+    // shadow (the config word mediator): the receiver's ledger keeps each message before it goes, and its delivery after;
+    // it still goes at once. cls: what the mediator would do with it: the human's word and --now go at once, --fyi waits
+    // for the next delivery, the rest folds into one delivery a window
+    const shadow = d.cfg.mediator === "shadow", file = d.lfile.run({ input: m }), id = shadow ? crypto.randomUUID() : "";
+    if (shadow) {
+      const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
+      const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
+      d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, shadow: true } } });
+    }
     const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
+    // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
+    if (shadow) d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "delivered", id, ...(r.messageId ? { paseo: r.messageId } : {}) } } });
     // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
     // turn now): that one is sent, as the bash CLI said
     const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
