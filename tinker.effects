@@ -87,6 +87,7 @@ lead.leadsOrNone value writes{}
 lead.lock value writes{}
 lead.meta value writes{}
 lead.mtag value writes{}
+lead.newPrompt value writes{}
 lead.nextGen value writes{}
 lead.noHandoff value writes{}
 lead.one value writes{}
