@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import { expect } from "vite-plus/test";
 
 import { board } from "@/board";
+import { AsksScreen } from "@/board/asks-screen";
 import { boardApi, missions, type Leg, type Mission } from "@/board/contract";
 import { menus } from "@/board/order";
 import { MissionChat } from "@/chats/mission-chat";
@@ -117,6 +118,8 @@ export async function openMission(
     onHosts?: Record<string, object>;
     /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
     farLeads?: Record<string, string>;
+    /** The permissions a far lead waits on, by slug, as its host's daemon lists them (none: it waits on none). */
+    farAsks?: Record<string, readonly object[]>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
@@ -156,6 +159,8 @@ export async function openMission(
   const stopped: string[] = [];
   // each daemon call as `<method> <server>`: the host its route went to, "home" for none
   const routed: string[] = [];
+  // each message as `<agent> <server>: <text>`, "home" for none
+  const sends: string[] = [];
   const answers: string[] = [];
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
@@ -189,15 +194,21 @@ export async function openMission(
         stopped.push(String(args[0]));
         return true;
       },
+      // as fakeLink's own send (a text that ends "unsent" fails, as a lead out of reach), and kept with its host
+      send: async (agent, text, server) => {
+        if (text.endsWith("unsent")) throw new Error("Paseo is down");
+        sends.push(`${agent} ${server ?? "home"}: ${text}`);
+      },
       observe: (_method, _args, listener) => {
         setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
         return () => undefined;
       },
       hosts: async () => (given.farLeads ? farHosts : { self: { label: "home" }, hosts: [] }),
       watchHost: (_server, listener) => {
-        const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) =>
-          lead(`far-${slug}`, slug, status),
-        );
+        const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
+          const one = lead(`far-${slug}`, slug, status);
+          return { ...one, agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] } };
+        });
         const told = setTimeout(() => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }), 0);
         return () => clearTimeout(told);
       },
@@ -327,6 +338,7 @@ export async function openMission(
   const router = createRouter({
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/asks", component: () => <AsksScreen /> }),
       screen,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -356,6 +368,7 @@ export async function openMission(
     asked,
     stopped,
     routed,
+    sends,
     answers,
     /** How many answers on the workspaces came late, and how many reads of them were refused. */
     told: slow.told,

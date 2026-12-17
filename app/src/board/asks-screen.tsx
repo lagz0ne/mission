@@ -5,6 +5,7 @@ import { SendHorizontal } from "lucide-react";
 import { memo } from "react";
 
 import { Button } from "@/components/ui/button";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
@@ -181,8 +182,9 @@ const MissionAsks = memo(function MissionAsks({
   slug: string;
 }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  // its lead in Paseo: the agent labelled as this mission's lead, the newest one, awake or asleep
-  const lead = useData(
+  // its lead in Paseo: the agent labelled as this mission's lead, the newest one, awake or asleep; here, else on a
+  // linked host (its answer goes there, through homes)
+  const here = useData(
     agents,
     (list) =>
       list.find(
@@ -193,6 +195,14 @@ const MissionAsks = memo(function MissionAsks({
       )?.id ?? "",
   );
 
+  const far = [...useData(bridge.live.farLeads.where({}))].find(
+    (one) =>
+      one.agent.labels.role === "lead" &&
+      one.agent.labels.project === project &&
+      one.agent.labels.mission === slug,
+  );
+  const lead = here || (far?.agent.id ?? "");
+
   return (mission?.legs ?? [])
     .filter((leg) => leg.state === "ask")
     .map((leg) => <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />);
@@ -200,16 +210,22 @@ const MissionAsks = memo(function MissionAsks({
 
 /** An agent that waits on a permission: its name, to its chat, and each permission with its answers. */
 const AgentAsks = memo(function AgentAsks({ agent }: { agent: string }) {
-  const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  const here = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  // a far lead: its chat is through its host
+  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  const title = here || far?.agent.title || agent;
+  const link = "truncate text-sm font-medium hover:underline";
   return (
     <li data-agent-ask={agent} className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4">
-      <Link
-        to="/agents/$agent"
-        params={{ agent }}
-        className="truncate text-sm font-medium hover:underline"
-      >
-        {title || agent}
-      </Link>
+      {far ? (
+        <Link to="/hosts/$server/a/$agent" params={{ server: far.server, agent }} className={link}>
+          {title}
+        </Link>
+      ) : (
+        <Link to="/agents/$agent" params={{ agent }} className={link}>
+          {title}
+        </Link>
+      )}
       <Permits agent={agent} />
     </li>
   );
@@ -217,12 +233,19 @@ const AgentAsks = memo(function AgentAsks({ agent }: { agent: string }) {
 
 /** The agents that wait on a permission, the newest first; nothing when none waits. */
 function Permissions() {
-  const waiting = useData(agents, (list) =>
+  const here = useData(agents, (list) =>
     list
       .filter((one) => one.asks?.length)
       .map((one) => one.id)
       .join(" "),
   );
+
+  // the far leads that wait, as their hosts' watches keep them
+  const far = [...useData(bridge.live.farLeads.where({}))]
+    .filter((one) => one.agent.asks?.length)
+    .map((one) => one.agent.id)
+    .join(" ");
+  const waiting = [here, far].filter(Boolean).join(" ");
   return waiting ? (
     <ul aria-label="Permissions">
       {waiting.split(" ").map((agent) => (

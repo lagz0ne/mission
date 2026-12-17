@@ -3,6 +3,7 @@ import { resource } from "@tinkered/core";
 import { useResource, useRun } from "@tinkered/react";
 import { createContext, use, type ReactNode } from "react";
 
+import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { openFile } from "./files";
 import { homes } from "./homes";
@@ -150,13 +151,14 @@ export const paseoLinks = resource({
   label: "paseo.links",
   depends: {
     agents: agents.controller,
+    leads: bridge.live.farLeads.where({}),
     homes: homes.controller,
     hosts: hostList.controller,
     subs: subagents.controller,
     text: linkText,
     views: hostViews.controller,
   },
-  factory: ({ agents, homes, hosts, subs, text, views }) => {
+  factory: ({ agents, homes, hosts, leads, subs, text, views }) => {
     const enc = encodeURIComponent;
 
     /** A server that is another host of the daemon's (one this daemon is not). */
@@ -309,10 +311,14 @@ export const paseoLinks = resource({
       return null;
     };
 
-    /** An agent here, or on its host: in the host's view, not this daemon's list (an own key only). */
+    /**
+     * An agent here, or on its host: a far lead's live row (src/paseo/far.ts), else the host's view, not this daemon's
+     * list (an own key only).
+     */
     const agentOf = (id: string, host: string) => {
+      const away = [...leads.get()].map((one) => one.agent);
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
-      return [...agents.get(), ...theirs].find((agent) => agent.id === id);
+      return [...agents.get(), ...away, ...theirs].find((agent) => agent.id === id);
     };
 
     /**

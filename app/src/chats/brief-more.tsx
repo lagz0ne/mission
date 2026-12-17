@@ -11,7 +11,8 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { agents } from "@/paseo/chat";
-import { hostList, hostViews } from "@/paseo/hosts";
+import { bridge } from "@/paseo/bridge";
+import { hostList } from "@/paseo/hosts";
 import { linkRounds } from "@/shell/connection";
 import { recents } from "@/shell/state";
 
@@ -110,7 +111,7 @@ function MissionPage(key: Key) {
  * A worktree's own state (none yet, made, in it) is the Worktree row under the road, read with the page: a bare
  * "Worktree" here would say one is there before it is made. Then the host its lead runs on, by Paseo's name for it
  * (the human, 12-16: "show where the service is, use the name from paseo"): this Paseo's own, or another host's label,
- * else its address, as Settings > Hosts names it. Read by the route's loader (readLeadHost); not read yet, or no lead:
+ * else its address, as Settings > Hosts names it. This Paseo's name is read by the route's loader (loadHosts); not read yet, or no lead:
  * no Host.
  */
 export function HowItRuns({ project, slug }: { project: string; slug: string }) {
@@ -148,22 +149,17 @@ function LeadHost({ project, slug }: { project: string; slug: string }) {
     ),
   );
 
-  const away = useData(
-    hostViews,
-    (views) =>
-      Object.keys(views).find((server) =>
-        views[server]?.agents.some(
-          (agent) =>
-            agent.labels.role === "lead" &&
-            agent.labels.project === project &&
-            agent.labels.mission === slug,
-        ),
-      ) ?? "",
-  );
+  // a lead on a linked host: its host's name, as its live row has it (src/paseo/far.ts)
+  const away =
+    [...useData(bridge.live.farLeads.where({}))].find(
+      (one) =>
+        one.agent.labels.role === "lead" &&
+        one.agent.labels.project === project &&
+        one.agent.labels.mission === slug,
+    )?.host ?? "";
 
-  const hosts = useData(hostList);
-  const far = hosts.hosts.find((host) => host.serverId === away);
-  const where = here ? hosts.self : far ? (far.label ?? far.targetDescription) : "";
+  const self = useData(hostList).self;
+  const where = here ? self : away;
 
   return where ? <Fact label="Host">{where}</Fact> : null;
 }

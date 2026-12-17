@@ -3,7 +3,6 @@ import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import { agents } from "./chat";
 import type { Agent, HostSeen, Workspace } from "./contract";
 import { homes } from "./homes";
 
@@ -157,38 +156,6 @@ export const readHost = operation({
       [server]: { ...now, state: "done", read: true, workspaces, agents, error: "" },
     });
     return { kind: "read", workspaces: workspaces.length, agents: agents.length } as const;
-  },
-});
-
-/**
- * Where a mission's lead runs, for the brief's Host (the human, 12-16: "show where the service is, use the name from
- * paseo"): the daemon's hosts, for this Paseo's name and theirs; with no lead here, each online host's agents too, where
- * a lead on another host shows. The mission's route loader runs it, so the fact comes with the brief.
- */
-export const readLeadHost = operation({
-  label: "paseo.hosts.lead",
-  input: z.object({ project: z.string(), slug: z.string() }),
-  depends: { load: loadHosts, read: readHost, list: hostList.controller, agents: agents.controller },
-  run: async ({ load, read, list, agents }, { input: { project, slug } }) => {
-    const listed = await load.run({ input: {} });
-    if (listed.kind === "failed") return listed;
-
-    const here = agents
-      .get()
-      .some(
-        (one) =>
-          one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug,
-      );
-    if (here) return { kind: "here" } as const;
-
-    // a host the daemon has not met yet has no server id: nothing to read there
-    const online = list
-      .get()
-      .hosts.flatMap((one) =>
-        one.enabled && one.status === "online" && one.serverId ? [one.serverId] : [],
-      );
-    await Promise.all(online.map((server) => read.run({ input: { server } })));
-    return { kind: "read", hosts: online.length } as const;
   },
 });
 

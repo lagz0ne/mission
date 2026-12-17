@@ -1,3 +1,4 @@
+import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
 import { stop } from "@/paseo/feed";
@@ -85,5 +86,46 @@ test("a far lead's own calls go to its host: its sub-agents read and its stop, n
   expect(screen.routed).toContain("cancelAgent srv-far");
   expect(screen.routed).not.toContain("listProviderSubagents home");
   expect(screen.routed).not.toContain("cancelAgent home");
+  await screen.close();
+});
+
+/** A permission a far lead waits on, as its host's daemon lists it. */
+const runBuild = {
+  id: "p1",
+  provider: "claude",
+  name: "Bash",
+  kind: "tool",
+  title: "Run a command",
+  detail: { type: "shell", command: "bun run build" },
+};
+
+test("a far lead's permission shows live on its mission page and on /asks; /asks sends a road answer to the far lead, through its host", async () => {
+  // bugee xr2 items 2 and 3: the page read a one-shot view of the host, /asks read this daemon's agents only, and an
+  // answer to a far mission's ask went to no lead
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "ask")])],
+    farLeads: { "zero-issues": "running" },
+    farAsks: { "zero-issues": [runBuild] },
+  });
+
+  const pane = () => document.querySelector("[data-chat-pane]")?.textContent ?? "";
+  await expect.poll(pane).toContain("Run a command");
+
+  await act(() => screen.router.navigate({ to: "/asks" }));
+  const permit = () => document.querySelector("[data-agent-ask='far-zero-issues']");
+  await expect.poll(() => permit()?.textContent ?? "").toContain("Run a command");
+  expect(permit()?.querySelector("a")?.getAttribute("href")).toBe("/hosts/srv-far/a/far-zero-issues");
+
+  const ask = () => document.querySelector("[data-ask='mission/zero-issues build']");
+  await expect.poll(() => ask()?.querySelector("textarea")).not.toBeNull();
+  const form = ask()?.querySelector("form");
+  const field = ask()?.querySelector("textarea");
+  if (!form || !field) throw new Error("no answer box on the far mission's ask");
+
+  field.value = "Yes, go.";
+  await act(async () => form.requestSubmit());
+  await expect
+    .poll(() => screen.sends)
+    .toEqual(["far-zero-issues srv-far: Answer to ask build (on the leg as a human: note): Yes, go."]);
   await screen.close();
 });
