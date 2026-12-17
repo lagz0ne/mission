@@ -38,6 +38,7 @@ cmd.card value writes{}
 cmd.claim value writes{}
 cmd.doctor value writes{}
 cmd.free value writes{}
+cmd.inbox value writes{}
 cmd.ledger value writes{}
 cmd.leg value writes{}
 cmd.legShow value writes{}
@@ -115,6 +116,7 @@ ledger.missionPage value writes{}
 ledger.pkind value writes{}
 ledger.proven value writes{}
 ledger.read value writes{}
+ledger.readLines value writes{}
 ledger.road value writes{}
 ledger.roadShort value writes{}
 ledger.runCheck value writes{}

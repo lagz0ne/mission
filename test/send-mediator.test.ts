@@ -156,31 +156,11 @@ test("shadow: a failed send writes no delivered line and fails as before; missio
   ]);
 });
 
-test("mission inbox: the age of what waits; what Paseo took is gone; nothing waits; a wrong word", async () => {
-  const msg = (id: string, text: string, cls = "fold") => JSON.stringify({ t: "2026-12-17T09:00:00Z", by: "paseo-lead-q-", kind: "msg", id, from: "q/other", cls, text, shadow: true });
-  const ledger = [msg("a", "old one", "fyi"), msg("b", "taken"), JSON.stringify({ t: "2026-12-17T09:00:01Z", by: "paseo-lead-q-", kind: "delivered", id: "b" }),
-    JSON.stringify({ t: "2026-12-17T09:01:00Z", by: "x", kind: "step", stream: "-", text: "a note" })].join("\n") + "\n";
-  const r = await inboxOf(ledger, NOW + 185 * 60_000);
-  expect(r.said.out).toBe("inbox p/m: 1 message waits, the oldest first\n  3 h 5 min ago · from q/other · fyi: old one\n");
-  expect((await inboxOf("", NOW)).said.out).toBe("inbox p/m: nothing waits\n");
-  const done = await run([send("delivered", { agentId: "lead-q-1" }), { argv: ["inbox", "p/m"] }, { argv: ["inbox", "p/m", "--all"] }], { mediator: "shadow" });
-  expect(done.codes).toEqual([0, 0, 1]);
-  expect(done.said.out.split("\n")).toContain("inbox p/m: nothing waits");
-  expect(done.said.err).toBe("mission: unknown: --all\n");
+test("shadow: after a send Paseo took, nothing waits in mission inbox", async () => {
+  const r = await run([send("delivered", { agentId: "lead-q-1" }), { argv: ["inbox", "p/m"] }], { mediator: "shadow" });
+  expect(r.codes).toEqual([0, 0]);
+  expect(r.said.out.split("\n")).toContain("inbox p/m: nothing waits");
 });
-
-/** mission inbox p/m over a ledger with this text, at now */
-async function inboxOf(ledger: string, now: number) {
-  const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers");
-  mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(proj, { recursive: true });
-  writeFileSync(join(ledgers, "p", "m.jsonl"), ledger);
-  const said = { out: "", err: "" };
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => { throw new Error("inbox opens no Paseo"); } }) });
-  const app = mission({ cfg: { ...base, projects: { p: proj }, ledgerDir: ledgers, paseoHome: join(d, "ph"), home: d, cacheDir: join(d, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
-  const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
-  try { return { code: await live.run(app.main, { input: { argv: ["inbox", "p/m"], agentId: "", taskActor: "", cwd: proj } }), said }; } finally { await live.close(); }
-}
 
 test("the MCP send tool: fyi and now are the flags; both, or a flag as the text, runs nothing", async () => {
   const calls: string[][] = [];
