@@ -28,6 +28,8 @@ for (const dir of readdirSync(join(paseo, "agents"))) {
 export function classOf(text: string): { kind: string; from: string } {
   let m: RegExpMatchArray | null;
   if ((m = text.match(/^\(from the lead of ([^,]+), on another host\)/))) return { kind: "far-lead", from: m[1] };
+  // a lead on this host, marked since mission-mediator inbox.1 (src/mission/lead-cmds.ts cmdSend)
+  if ((m = text.match(/^\(from the lead of ([^,)]+)\) /))) return { kind: "near-lead", from: m[1] };
   if ((m = text.match(/^From the reporter of (\S+?) \(the human's word\)/))) return { kind: "reporter-word", from: m[1] + "/reporter" };
   if ((m = text.match(/^Question from the reporter of (\S+?) /))) return { kind: "reporter-ask", from: m[1] + "/reporter" };
   if ((m = text.match(/^From (\S+) on host /))) return { kind: "sender", from: m[1] };
