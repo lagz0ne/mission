@@ -72,6 +72,7 @@ paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
 paseo.chat.models.load failed writes{paseo.chat.unlisted}
+paseo.chat.parseSlash value writes{}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
