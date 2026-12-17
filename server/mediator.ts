@@ -150,8 +150,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       };
       try { return took((await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id })).messageId); }
       catch (e) {
-        // a retry Paseo has taken before: taken
-        if (/\bduplicate\b/i.test(why(e))) return took();
+        // only a send that returns takes a block: Paseo 0.21 answers a retry of an id it took with success, so an error
+        // is never taken as proof (astra's review); it goes again, same id, at the next look
         o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); return false;
       }
     };

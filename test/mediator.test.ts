@@ -286,16 +286,17 @@ test("a host whose last lead retired: no token, no route; with another lead now,
   expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent])).toEqual([[["a"], "lead-far"], [["a"], "lead-new"]]);
 });
 
-test("a retry Paseo answers as a duplicate is taken: its delivered lines are written and it is not sent again", async () => {
+test("an error that names a duplicate is no proof: the block goes again with the same id, and only a send that returns takes it", async () => {
   const x = world(), k = x.keeper();
-  x.note("a", 0); x.note("b", 1); x.w.fail = true;
+  x.note("a", 0); x.note("b", 1); x.w.dup = true;
   x.w.min = 15; expect(await k.look()).toBe(0);
-  x.w.fail = false; x.w.dup = true;
+  expect(x.lines().filter((l) => l.kind === "delivered")).toEqual([]);
+  x.w.dup = false;
   x.w.min = 16; expect(await k.look()).toBe(1);
   const b = x.lines().find((l) => l.kind === "batch");
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id], ["b", b?.id]]);
   x.w.min = 60; expect(await k.look()).toBe(0);
-  expect(x.sent).toHaveLength(2);
+  expect(x.sent.map((s) => s.how.messageId)).toEqual([b?.id, b?.id]);
 });
 
 test("no answer is no proof: a listing that fails, or a daemon not reached, voids nothing", async () => {
