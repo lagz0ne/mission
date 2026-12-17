@@ -57,6 +57,9 @@ Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credent
 and personal settings untouched. The live isolation decision is separate from ask-switch.
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
+With isolation enabled, a local lead whose checkout does not match its project raises
+an error in the hook. Confirm how each real provider handles a rejected hook before
+enabling the feature. The unit test covers the hook boundary only.
 
 The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
 Checks and rotation reached main at b513cc0. No live deploy.
@@ -122,9 +125,9 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The human approved shipping b-skill and starting b-views on 12-17. Keep b-views local.
-  Coordinate with mission/bugee before pushing. The composer release landed and
-  the graph claims were released. Refresh the graphs after any newer changes.
+- The human approved shipping b-skill and starting b-views on 12-17. Keep the combined
+  file views and scratch isolation changes local pending ship-views. The composer
+  release and live sweep finished. Refresh the graphs after any newer changes.
 - Keep live changes for ask-switch.
 
 ## Traps

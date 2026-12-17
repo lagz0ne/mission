@@ -177,7 +177,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       }
       const cfg = config();
       const lead = leadHere(cfg, request.labels, request.cwd);
-      if (!lead) return;
+      if (!lead) throw new Error("Mission isolation could not verify the lead's project for this checkout");
       // Reading history can resume a provider process, even without a turn.
       if (request.purpose === "history") return isolatedOpen(request, root);
       return { ...isolatedOpen(request, root), tools, appendSystemPrompt: [leadPrompt(cfg, lead)] };

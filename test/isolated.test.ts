@@ -83,6 +83,13 @@ test("regular chats retain their context", async () => {
   expect(chat.wrap).toBeUndefined();
 });
 
+test("an isolated lead cannot fall through to personal settings on a mismatched checkout", async () => {
+  const labels = { role: "lead", project: "other", mission: "probe" };
+  for (const purpose of ["interactive", "history"]) {
+    await expect(open("codex", "resume", { labels, purpose })).rejects.toThrow("verify the lead's project");
+  }
+});
+
 test("an existing wrapper cannot silently bypass the clean launch", async () => {
   await expect(open("custom", "create", { wrap: ["another-wrapper"] })).rejects.toThrow("cannot replace");
 });
