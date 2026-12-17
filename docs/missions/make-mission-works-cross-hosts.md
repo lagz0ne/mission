@@ -9,7 +9,7 @@ Asked by the human, 2026-12-16: "now we are able to control paseo and connect to
 the work happened via single mission controller."
 Agreed by the human, 2026-12-16: "Yes to the mission page as written."
 The human, 2026-12-16 (ask-picks): "Yes to the picks, and put MCP across hosts in this mission too."
-State: build.
+State: done 2026-12-17.
 
 ## What is there today (checked 2026-12-16)
 - Mission's daemon is connected to four Paseo hosts, all online (`hosts.json` in its home): one by ssh, three by the

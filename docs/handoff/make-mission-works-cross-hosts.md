@@ -85,8 +85,7 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 2. The end leg: check each Done when line on the mission page against the proof notes.
 
 ## Waiting on the human
-- ask-done (12-17 04:05): Done when 2 and 4 rest on notes. Pick: accept, write State: done on the page, the human
-  runs mission retire. Else: run the proof again with a new far lead.
+- none. The human said ok to ask-done 12-17 04:08: the mission is done; the human runs mission retire.
 
 ## Decisions
 - The human 12-16 14:2x on ask-ssh-host: "Whatever things back to be working as designed". Done: the same proof ran on
