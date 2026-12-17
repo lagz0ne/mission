@@ -14,15 +14,16 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 - Read Paseo 0.21.3's plugin SDK: `agent.open.before` sets tools, appendSystemPrompt, env, mcpServers;
   `terminal.create.before` sets env; subscriptions can push; `invokePluginRpc`/`observePluginRpc` on the client;
   no skill hook. Facts with paths on leg research (`mission leg show mission/plugin-paseo research`).
+- Leg gaps done: `scripts/ops-matrix.ts` (`bun run smoke:ops`), a scripted ACP lead `test/ops/probe-agent.cjs`, no
+  model. 12-17: pass 1, 10; FAIL 2-6, 9 (the plugin does not install), 8 known; skip 7. Codex review fixed (a575844).
 
 ## In flight
-In the ledger: `mission ledger mission/plugin-paseo --verify`. Take `gaps.matrix` first: the operations test shows
-what fails today, and every build leg waits on it.
+In the ledger: `mission ledger mission/plugin-paseo --verify`. Take `b-pack.install` first: the plugin must install
+(`bun run smoke:ops -- install`) before rows 2-6 and 9 show their real gaps.
 
 ## Next steps
-1. Leg gaps: write `scripts/ops-matrix.ts` (rows 1-10 of the page, home and a second Paseo). Scratch daemons as in
-   `scripts/hosts-smoke.ts` (`mission daemon start` with homes of their own). `--allow-fail` exits 0 when each row
-   ran and named its cause.
+1. Leg b-pack: reach src/mission from server/ by a bare package name; change only import lines in
+   server/{daemon-port,rotation}.ts (bugee and account-auto-rotation own them; both told 12-17).
 2. Leg research: check the same SDK parts in Paseo 0.21.0 (the ssh host). Check whether a plugin can add a test
    provider (`registerProvider`) so the test needs no model.
 3. Then the build legs in road order: `mission road mission/plugin-paseo`.
@@ -35,6 +36,8 @@ what fails today, and every build leg waits on it.
   the chat until row 8 is fixed. Cause: genui `client/web.ts:201-202` vs `app/src/routes.tsx:207`.
 - Do not `find /`: it ran 10 min. The Paseo packages are under the global `@getpaseo/cli` node_modules.
 - The worktree has no node_modules: `bun install` before a test.
+- The ops test takes 80-110 s; a check's run limit is 90 s. Close its streams with
+  `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 - How: ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 
 ## Start here
