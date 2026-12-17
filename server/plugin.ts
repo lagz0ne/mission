@@ -152,14 +152,17 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // isolated open must never retry with the original personal context.
   const off = server.addHook("agent.open.before", async ({ request }) => {
     const root = env.MISSION_ISOLATED_ROOT;
-    if (root && request.purpose === "interactive" && request.labels.role === "lead") {
+    if (root && request.labels.role === "lead") {
       if (request.labels.missionLink === "home") {
+        if (request.purpose === "history") return isolatedOpen(request, root);
         const dir = await shim.open(request.agentId, request.workspaceId);
         return { ...isolatedOpen(request, root, dir), tools: linkedTools };
       }
       const cfg = config();
       const lead = leadHere(cfg, request.labels, request.cwd);
       if (!lead) return;
+      // Reading history can resume a provider process, even without a turn.
+      if (request.purpose === "history") return isolatedOpen(request, root);
       return { ...isolatedOpen(request, root), tools, appendSystemPrompt: [leadPrompt(cfg, lead)] };
     }
     try {

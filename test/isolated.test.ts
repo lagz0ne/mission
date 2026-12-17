@@ -19,17 +19,18 @@ beforeAll(() => {
 });
 afterAll(() => { stop(); rmSync(root, { recursive: true, force: true }); });
 
-const personal = { HOME: "/personal", BASH_ENV: "personal", CODEX_HOME: "personal", PERSONAL: "personal" };
+const personal = { HOME: "/personal", BASH_ENV: "personal", CODEX_HOME: "personal", PI_CODING_AGENT_DIR: "personal", PERSONAL: "personal" };
 async function open(provider: string, reason: string, extra = {}) {
   const labels = { role: "lead", project: "alpha", mission: "probe" };
   return hooks["agent.open.before"]({ request: {
     agentId: "probe", provider, reason, labels, cwd: root, purpose: "interactive",
-    env: personal, tools: [{ name: "personal" }], mcpServers: { personal: {} }, appendSystemPrompt: ["personal"], ...extra,
+    // Paseo supplies empty tool and server lists to each plugin, then merges their outputs.
+    env: personal, tools: [], mcpServers: {}, appendSystemPrompt: ["personal"], ...extra,
   } }, {});
 }
 
 for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "custom/acp"]) {
-  test(`${provider} open filters plugin context and the launched process environment`, async () => {
+  test(`${provider} open filters the incoming prompt and the launched process environment`, async () => {
     const first = await open(provider, "create");
     expect(first.appendSystemPrompt).toHaveLength(1);
     expect(first.appendSystemPrompt[0]).toContain("Your mission rules");
@@ -37,6 +38,8 @@ for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "
     expect(first.mcpServers).toEqual({});
     expect(first.env.HOME.startsWith(root + "/")).toBe(true);
     expect(existsSync(first.env.HOME)).toBe(true);
+    const piDir = join(first.env.HOME, ".pi", "agent");
+    expect(first.env.PI_CODING_AGENT_DIR).toBe(piDir);
     for (const reason of ["resume", "refresh", "import"]) {
       const again = await open(provider, reason);
       expect(again.env).toEqual(first.env);
@@ -47,6 +50,21 @@ for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "
     expect(run.status).toBe(0);
     expect(run.stdout).not.toContain("personal");
     expect(run.stdout).toContain("HOME=" + first.env.HOME + "\n");
+    expect(run.stdout).toContain("PI_CODING_AGENT_DIR=" + piDir + "\n");
+  });
+}
+
+for (const linked of [false, true]) {
+  test(`history resumes the ${linked ? "linked" : "local"} lead's provider home without interactive tools`, async () => {
+    const extra = linked ? { labels: { role: "lead", missionLink: "home" }, workspaceId: "history-ws" } : {};
+    const lead = await open("codex", "create", extra);
+    const history = await open("codex", "resume", { ...extra, purpose: "history" });
+    expect(history.env.HOME).toBe(lead.env.HOME);
+    expect(history.wrap).toContain("HOME=" + lead.env.HOME);
+    expect(history.tools).toEqual([]);
+    expect(history.appendSystemPrompt).toEqual([]);
+    expect(history.mcpServers).toEqual({});
+    if (linked) expect(history.env.PATH).not.toContain(lead.env.PATH.split(":")[0]);
   });
 }
 

@@ -17,6 +17,8 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
     XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"),
     XDG_CACHE_HOME: join(home, ".cache"), XDG_STATE_HOME: join(home, ".local/state"),
     CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
+    // Paseo's Pi adapter reads global MCP settings before launching the child.
+    PI_CODING_AGENT_DIR: join(home, ".pi", "agent"),
   };
   // Providers can merge the daemon environment back in after agent.open.before.
   // Repeat the allowlist at exec. Never put credentials in wrapper arguments.
