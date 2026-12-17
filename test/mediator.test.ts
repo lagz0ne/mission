@@ -215,6 +215,23 @@ test("a lead whose daemon is not known: no batch, its notes wait; never a guess"
   expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ agent: "lead-m", daemon: "local" });
 });
 
+test("a retire voids a delivery whose lead is gone with its host's route: its notes go to the next lead, and nothing waits behind it", async () => {
+  const x = world({ leads: [], far: [lead("lead-far", "p", "m")] }), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  const old = x.lines().find((l) => l.kind === "batch");
+  // the last lead on host b is retired: no route there, and a new lead here
+  x.w.hostUp = false; x.w.far = []; x.w.fail = false; x.w.leads = [lead("lead-new", "p", "m")];
+  x.note("b", 16);
+  x.w.min = 31; expect(await k.look()).toBe(0);
+  appendFileSync(x.w.file, JSON.stringify({ t: iso(32), by: "human", kind: "void", id: old?.id }) + "\n");
+  x.w.min = 33; expect(await k.look()).toBe(1);
+  // a in its own window, as before; b in the next
+  x.w.min = 34; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent, l.daemon])).toEqual([[["a"], "lead-far", "srv-b"], [["a"], "lead-new", "local"], [["b"], "lead-new", "local"]]);
+  expect(x.sent.slice(-2).map((s) => [s.to, s.via])).toEqual([["lead-new", "local"], ["lead-new", "local"]]);
+});
+
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {
   const x = world(), k = x.keeper();
   const line = JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "split" });

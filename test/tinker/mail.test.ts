@@ -70,6 +70,15 @@ test("off (the kill switch): every held fold note goes at the next look, whateve
   expect(await look([msg("f", 1, "fyi")], 3, "off")).toEqual({ resend: [], members: [] });
 });
 
+test("a void line ends a batch: its notes Paseo did not take wait again, in their order; one it took stays delivered", async () => {
+  const s = await scope();
+  try {
+    const lines = [msg("a", 0), msg("b", 1), msg("c", 2), { t: iso(16), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "x" }, { t: iso(16), by: "mission", kind: "delivered", id: "a", batch: "B1" }, { t: iso(20), by: "human", kind: "void", id: "B1" }] as Line[];
+    const st = await s.run(probe.mailOf, { input: lines });
+    expect([st.open, st.pending.map((n) => n.id)]).toEqual([[], ["b", "c"]]);
+  } finally { await s.close(); }
+});
+
 test("the block: the count by class, then each note first in first out, with its age, class and how to answer a lead", async () => {
   const s = await scope();
   try {

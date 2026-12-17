@@ -17,13 +17,15 @@ export interface Batch { id: string; to: string; members: string[]; text: string
 export interface MailState { pending: Note[]; open: Batch[] }
 export interface Window { open: number; close: number }
 
-/** The notes and batches of a ledger's lines, in file order. */
+/** The notes and batches of a ledger's lines, in file order. A void line ends a batch that went to a lead that is gone
+ *  (mission retire): its notes Paseo did not take wait again, in their order, for the next lead. */
 export const mailOf = operation({
   label: "mail.of",
   depends: { text },
   run: ({ text: t }, { input: lines }: { input: readonly Line[] }): MailState => {
     const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
-    const batches = lines.filter((l) => l.kind === "batch").map((l): Batch => ({ id: t.S(l.id), to: t.S(l.to), members: Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [], text: t.S(l.text),
+    const voided = new Set(lines.filter((l) => l.kind === "void").map((l) => t.S(l.id)));
+    const batches = lines.filter((l) => l.kind === "batch" && !voided.has(t.S(l.id))).map((l): Batch => ({ id: t.S(l.id), to: t.S(l.to), members: Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [], text: t.S(l.text),
       ...(typeof l.agent === "string" ? { agent: l.agent } : {}), ...(typeof l.daemon === "string" ? { daemon: l.daemon } : {}) }));
     const inBatch = new Set(batches.flatMap((b) => b.members));
     const pending = lines.filter((l) => l.kind === "msg" && l.shadow !== true && !done.has(t.S(l.id)) && !inBatch.has(t.S(l.id)))

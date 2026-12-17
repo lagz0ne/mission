@@ -26,7 +26,7 @@ export const MAIL_MS = 30_000;
 /** The daemon of a batch whose lead is on this machine (the home's daemon or the one beside it). */
 const LOCAL = "local";
 /** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
-const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"'];
+const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"', '"kind":"void"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
 
