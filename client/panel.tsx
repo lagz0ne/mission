@@ -111,6 +111,10 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
       {data.projects.length === 0 ? <Text style={s.muted}>No project in the config file of the mission tools.</Text> : null}
       {data.note !== "" ? <Text style={s.warn}>{data.note.trimEnd()}</Text> : null}
       {block(data.board)}
+      {data.hosts?.length ? <>
+        <Text style={s.head}>Mission links</Text>
+        {data.hosts.map((line, i) => <Text key={i} selectable style={line.includes(": not ready:") ? s.warn : s.muted}>{line}</Text>)}
+      </> : null}
       <View style={s.row}>
         <Text style={s.head}>Road</Text>
         {row.map((key) => chip(`m:${key}`, name(key), key === data.mission, () => setPick({ project, mission: key })))}

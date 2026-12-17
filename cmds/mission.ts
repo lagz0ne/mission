@@ -268,5 +268,9 @@ else {
     try { await live.run(t.record, { input: { argv, code, ms, reader, via: env.MISSION_VIA ?? "" } }); } catch (e) { if (env.MISSION_DEBUG) process.stderr.write(`mission: telemetry: ${String(e)}\n`); }
   }
   await live.close();
+  if (argv[0] === "doctor" && code !== 2) {
+    const { readinessAt } = await import("../server/host-ready.ts");
+    for (const line of await readinessAt({ ...cfg, socket: "" }, env)) process.stdout.write(line + "\n");
+  }
 }
 process.exit(code);

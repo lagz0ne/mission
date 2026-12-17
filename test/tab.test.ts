@@ -111,6 +111,7 @@ describe("the plugin", () => {
       expect(rest(got.road)).toBe(rest((await cli(["road", key])).stdout));
       expect(got.board).toContain("alpha · board ·");
       expect(got.note).toContain("Error: ");
+      expect(got.hosts).toEqual(["home: not ready: cannot reach Paseo"]);
     } finally { stop(); }
   }, 30_000);
   test("the contract refuses what is no text", () => {
@@ -140,7 +141,7 @@ describe("the panel", () => {
         calls.push(input);
         if (hold !== null) await hold(input);
         if (fail !== null) throw new Error(fail);
-        return contract.output.parse(await view(contract.input.parse(input), deps()));
+        return contract.output.parse({ ...await view(contract.input.parse(input), deps()), hosts: ["B: not ready: plugins off"] });
       },
       useWorkspace: (_id: string, pick: (w: { directory: string }) => unknown) => pick({ directory: folder("alpha") }),
       // as the SDK does it: the state is what the tab holds, checked at each read; a write goes to the tab, and the
@@ -180,6 +181,7 @@ describe("the panel", () => {
     const r = await draw(), t = texts(r), key = keys("alpha")[0];
     expect(calls).toEqual([{ cwd: folder("alpha") }]);
     expect(t).toContain((await cli(["board", "alpha"])).stdout.trimEnd());
+    expect(t).toContain("B: not ready: plugins off");
     expect(t).toContain((await cli(["road", key])).stdout.trimEnd());
     // a chip for each project, for all, and for each mission (its slug)
     for (const label of [...Object.keys(worldConfig().projects), "all", "Refresh", ...fixtures().missions.alpha.slice(0, FIRST)]) expect(t).toContain(label);

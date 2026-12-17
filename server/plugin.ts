@@ -13,6 +13,7 @@ import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { linkedCommands, registerLink } from "./mission-link.ts";
+import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
@@ -119,7 +120,12 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     async execute(input, { agent }) {
       // a check is a command of the user: it gets the environment of the login shell, and the id of the agent as in its own shell
       const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...loginEnv(), PASEO_HOME: config().paseoHome, PASEO_AGENT_ID: agent.id });
-      try { return await runTool(spec, input, agent.id, { cfg: config(), check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo }); }
+      try {
+        const cfg = config();
+        const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo });
+        if (spec.command === "doctor") result.text += (await readinessAt(cfg, env)).join("\n") + "\n";
+        return result;
+      }
       catch (err) { return { isError: true, text: `mission: ${(err as Error).message}\n` }; }
     },
   }));
@@ -157,7 +163,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   }));
 
   // The tab asks for the board and a road. It reads only, with the config as it is now.
-  server.handle(missionView, (input) => view(input, { cfg: config(), paseo }));
+  server.handle(missionView, async (input) => {
+    const cfg = config();
+    const [content, hosts] = await Promise.all([view(input, { cfg, paseo }), readinessAt(cfg, env)]);
+    return { ...content, hosts };
+  });
 
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.

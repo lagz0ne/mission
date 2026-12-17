@@ -18,6 +18,7 @@ export const missionView = defineRpc({
     project: z.string().nullable(),
     /** what "mission board" prints */
     board: z.string(),
+    hosts: z.array(z.string()).optional(),
     /** what the board said on stderr (Paseo gave no leads), or "" */
     note: z.string(),
     /** <project>/<slug> of each mission with a ledger, the newest ledger first */

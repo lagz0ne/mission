@@ -9,6 +9,7 @@
 // Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [install] [move]
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
+//   ready: check the link on home and B, missing on C, then disabled on B.
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
@@ -23,6 +24,7 @@ import { delimiter, dirname, join } from "node:path";
 import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
+const readyOnly = args.includes("ready");
 const linkOnly = args.includes("link");
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
@@ -342,6 +344,31 @@ run: try {
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
   if (installOnly) throw new Error("install only");
 
+  if (readyOnly) {
+    const { hostReadiness } = await import("../server/host-ready.ts");
+    const check = async (expected: string) => {
+      const rows = await hostReadiness(H.c, routedClient, 10000);
+      print(rows.join("\n"));
+      if (!["home: link ready (mission)", "b: " + expected, "c: not ready: Mission plugin missing"].every(row => rows.includes(row))) {
+        throw new Error("unexpected host readiness");
+      }
+    };
+    await check("link ready (mission)");
+    const route = await routedClient(H.c, sid.b);
+    try { await route.c.disablePlugin("mission"); } finally { await route.close(); }
+    await check("not ready: mission disabled");
+    const tab = await H.c.invokePluginRpc("mission", "mission.view", {});
+    const doctor = spawnSync(BIN, ["doctor"], { cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: childEnv("home") });
+    note("doctor", doctor.stdout + doctor.stderr);
+    note("tab hosts", tab.hosts);
+    for (const line of ["home: link ready (mission)", "b: not ready: mission disabled", "c: not ready: Mission plugin missing"]) {
+      if (!tab.hosts?.includes(line)) throw new Error("tab missing " + line);
+      if (!doctor.stdout?.includes(line)) throw new Error("doctor missing " + line);
+    }
+    print("doctor and tab agree");
+    probed = true;
+    break run;
+  }
   if (linkOnly) {
     const route = await routedClient(H.c, sid.b);
     cleanup.unshift(["close lead route", route.close]);
@@ -423,7 +450,7 @@ run: try {
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
 
-if (research || linkOnly) {
+if (research || linkOnly || readyOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);
