@@ -154,8 +154,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
-- ask-ssr-clean (12-16 21:48): delete the old Vitest caches and the old mission-* test folders in /tmp with
-  bash /tmp/bugee-ssr-clean.sh --delete (dry run first without the flag). Pick A, yes.
+- Nothing. ask-ssr-clean was answered "Yes" at 12-17 00:01 and is done.
+- Trap (b-term-gone-3): the Paseo client throws DaemonRpcError for an error answer. Its message is
+  "<words> requestType=<type>". Read the daemon's plain words from its userMessage, and fake that shape in tests.
+- Open with mission/app: b-far-chat-shift (a far lead's page shifts, cls 0.31 desktop, 0.13 phone).
 - none (ask-r4 answered: A). Small pick, the human may overrule: the sub-agent tap jumps, no glide.
 - none (09:15). ask-create-line answered: wait until the mission is ready, show the steps (b-create-menu).
 - Small picks taken, the human may overrule: recents only while the menu is folded; the foot says works, waits,
