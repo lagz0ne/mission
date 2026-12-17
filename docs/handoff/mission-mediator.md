@@ -17,7 +17,7 @@ per 15 min window; the human's word and `--now` go direct as today. Pass: lead-m
   The human cut shadow and canary (12-17 ~16:00). Not installed live yet: golive waits on the human at home.
 
 ## In flight
-`mission ledger mission/mission-mediator --verify`. Leg golive (ask): the human installs b84d631 at home, sets "mediator": "on", restarts mission daemon.
+`mission ledger mission/mission-mediator --verify`. Leg golive (ask): the human installs main at b285961 or later (b84d631 plus the Gym remote ledger fix, bundled 12-17) at home with the bash switch (switch.ts to), refreshes the far-host launcher (start --host or mission sender), sets "mediator": "on", restarts mission daemon.
 
 ## Next steps
 1. inbox: sender mark on same-host sends; `msg` ledger lines; `--fyi`, `--now`; direct path for the human and
@@ -26,7 +26,7 @@ per 15 min window; the human's word and `--now` go direct as today. Pass: lead-m
 3. shadow, canary (create/gym, create/codex-backend, create/zero-issues), all: gates on measured numbers.
 
 ## Waiting on the human
-- golive: install b84d631 at home, "mediator": "on", restart mission daemon (pick: now).
+- golive: install main at b285961+ at home (bash switch), refresh the far-host launcher, "mediator": "on", restart mission daemon (pick: now).
 
 ## Traps
 - Paseo's timeline row keeps no sender: same-host lead sends look like the human's. Classify by text mark only.
