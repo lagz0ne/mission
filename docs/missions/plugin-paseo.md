@@ -9,7 +9,8 @@ for controlling mission, and the work need to be reliable and consistent ... ful
 paseos and agent operation like toolcalls and such".
 
 ## Mission
-Mission is the one place that controls all missions on all Paseo hosts. A lead does each operation on any host the
+Mission is the one place that controls the work on all Paseo hosts: the missions, and the shared controls that every
+agent uses (lead or not). A lead does each operation on any host the
 same way as on home: the same result, or a clear "not run: <why>". Nothing is lost on the way.
 
 ## Operations (each one must work on home, an ssh host and a relay host)
@@ -26,6 +27,18 @@ same way as on home: the same result, or a clear "not run: <why>". Nothing is lo
 | 9 | the board, the road, asks and the chat of a lead on a host, live in Mission's app | human |
 | 10 | a host is mission-ready, or Mission says why not | human |
 
+## Shared controls (for every agent on every host, a lead or a plain chat)
+The human, 2026-12-17: "we also have some shared controlled, for example, subscription rotation, api key rotation, mcp
+orchestration, those valuable from the general work".
+| # | Control | Today (checked 2026-12-17) |
+|---|---|---|
+| 11 | subscription rotation: an agent whose account is out moves to the account with room | leads only (`server/rotation.ts`, mission/account-auto-rotation, live lead; it owns that code) |
+| 12 | API key rotation | nothing in the code. What it means: leg ask-keys |
+| 13 | MCP orchestration: Mission's list of MCP servers, each granted to whom, reached from any host | leads only, granted by mission (`server/mcp-list.ts`, lead tokens) |
+- Each control is set once, in Mission. The plugin applies it to each session on its host (`agent.open.before`:
+  env, mcpServers). Mission's app shows its state for each agent.
+- A grant in 13 can name a mission, a project, or a label of a plain chat (mission/non-mission-chat's labels).
+
 ## Success
 - The operations test (`bun scripts/ops-matrix.ts`) runs each operation above for a lead on home and for a lead on
   another Paseo daemon, and prints one row each: pass, or fail with the cause. All rows pass.
@@ -33,6 +46,7 @@ same way as on home: the same result, or a clear "not run: <why>". Nothing is lo
 - Reliable: the link between home and the host drops in the middle of each operation (the test cuts it). Each call
   then ends in its result or in "not run: <why>". No write is lost, and none is made twice.
 - One place: a lead on a host needs no ssh, no token file and no setup on that host but the Mission plugin.
+- The operations test runs 11, 12 and 13 for a lead and for a plain chat, on home and on B. All rows pass.
 - Seen by the human: one real lead on a real other host does 2, 3, 4, 8 and 9 in Mission's app.
 
 ## Not in
@@ -43,6 +57,8 @@ same way as on home: the same result, or a clear "not run: <why>". Nothing is lo
 - Change the ledger format, a command name or a command's output.
 - Touch `~/.local/bin`, `~/.claude/settings.json`, a live lead, a live ledger or a real host without the human's yes.
 - Put a secret, a host name, a home path or a user name in the repo.
+- Write a key or a token in a ledger, a log, a chat, a label or a test output. A key goes only into a session's env.
+- Change mission/account-auto-rotation's code while its lead is live. Build on it after it ships, or ask its lead.
 - Break the leads that run on hosts now (broker path). Both paths work until leg ask-switch.
 
 ## Verify
