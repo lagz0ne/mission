@@ -279,6 +279,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - For reconnect reports, run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/wake.test.tsx tests/browser/connection.test.tsx`
   through offload. Check a quiet link, a network change during a ping, incoming frames, a replaced socket,
   hidden tabs and an outage. The board test in `tests/board.test.ts` also covers unchanged refreshes and account resets.
+- For slow recovery, take a visible chat offline for 14 and 23 seconds. Measure from network return to the
+  first pong, renewed follow and timeline, cleared chat error and cleared banner separately. A cached message
+  can stay visible while updates have stopped. Run the server project in `tests/chat.test.ts` through offload
+  to check simultaneous read and follow failures, recovery during backoff and a quiet successful read.
 - Generative UI defaults on for a new browser. An existing approval list stays authoritative, including an empty
   list. The live sweep holds automatic data and diff requests from widgets and counts them separately. A clean
   sweep does not verify their contents. Run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/genui.test.tsx`
@@ -295,6 +299,9 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   with the time of any deliberate reload. A failed telemetry upload alone does not prove a broken socket.
 - Check Queue and Terminals from the phone menu as well as from a direct URL. Delay the route asset and the
   first data read separately. The title, back control and loading message should stay visible during both.
+  Test a cached tab across a release with a missing route chunk. In the built app run
+  `offload -- env APP_INSPECT_SOCKET="$(mktemp -d)/check.sock" bun scripts/check-sw.ts`.
+  Give the AOT build probe its own temporary inspection socket too.
 - New mission on a linked server needs the app's matching CLI. In the release worktree root run
   `bun install --frozen-lockfile --linker hoisted && bun run build`, then
   `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
