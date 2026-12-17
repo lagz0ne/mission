@@ -10,7 +10,8 @@ The human approved all harnesses, including custom ones. Live rollout needs sepa
 The approved page is in 51af6fb. Live rollout remains off.
 
 ## In flight
-Read `mission ledger mission/isolated --verify`. Start with clean-home.open.
+Read `mission ledger mission/isolated --verify`. The clean-home.open checks passed at b228e86.
+Next test a real provider on a scratch daemon, including the OpenCode bridge configuration.
 Only a scratch plugin should set `MISSION_ISOLATED_ROOT` to a private absolute directory.
 The hook tests use provider names and a child process. Real harnesses remain unverified.
 Check daemon prompts, later plugins and provider switch history separately.
