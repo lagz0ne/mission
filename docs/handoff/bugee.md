@@ -270,6 +270,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- The human confirmed on 12-17 that Tinker rules apply strictly. Workers use `bunx tinker skill list` and
+  `bunx tinker skill load @tinkered/core#core`, then the CLI skill for the area they touch. For operations or
+  test changes, run `offload -- bunx tinker check --write` in each affected package (root and app here).
+  Review the graph and effects diffs and commit deliberate changes. Only a full `tinker check: OK` counts.
+  The precheck with `--no-tests` skips tests, effects and later stages.
 - Generative UI defaults on for a new browser. An existing approval list stays authoritative, including an empty
   list. The live sweep holds automatic data and diff requests from widgets and counts them separately. A clean
   sweep does not verify their contents. Run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/genui.test.tsx`
