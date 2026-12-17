@@ -14,7 +14,13 @@
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
-      "--no-package-lock"
+      "--no-package-lock",
+      "--legacy-peer-deps"
+    ],
+    [
+      "node",
+      "-e",
+      "const fs=require('fs'),to='node_modules/mission-core';fs.rmSync(to,{recursive:true,force:true});fs.cpSync('src/mission',to,{recursive:true})"
     ]
   ]
 }
