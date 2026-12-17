@@ -22,6 +22,8 @@ export interface Ctx {
   cwd: string;
   /** PASEO_AGENT_ID of the caller, or "" for a person at a shell */
   agentId: string;
+  /** Trusted binding from home for a lead whose agent record lives on another host. */
+  linkedMission?: string;
   /** TASK_ACTOR, or "" */
   taskActor: string;
   now(): number;
@@ -152,6 +154,7 @@ export const agentRecord = (cfg: Config, id: string): Record<string, any> | null
 const missionOf = (r: Record<string, any> | null): string => (r ? `${r.labels?.project ?? ""}/${r.labels?.mission ?? ""}` : "");
 /** The mission of the calling agent: its own labels, or those of its parent lead. */
 export function callerMission(c: Ctx): string {
+  if (c.linkedMission !== undefined) return c.linkedMission;
   const all = agentRecords(c.cfg, c.agentId), r = all[0] ?? null;
   // two records for one id: the bash CLI gets two lines and lets no write through. The same here.
   if (all.length > 1) return all.map(missionOf).join("\n");

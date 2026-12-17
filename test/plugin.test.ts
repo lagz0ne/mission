@@ -33,6 +33,15 @@ describe("the plugin", () => {
     expect(await hooks["agent.open.before"]({ request: { ...request, cwd: tmpdir() } }, {})).toBeUndefined();
     expect(await hooks["agent.open.before"]({ request: { ...request, purpose: "history" } }, {})).toBeUndefined();
   });
+  test("a linked lead without home gets an error even in a configured local project", async () => {
+    const agent = { id: "linked", cwd: join(ROOT, "proj", "alpha") };
+    const request = { agentId: agent.id, cwd: agent.cwd, purpose: "interactive", labels: { role: "lead", missionLink: "home" }, tools: [] };
+    const got = await hooks["agent.open.before"]({ request }, {});
+    const tool = got.tools.find((t: any) => t.name === "mission_log");
+    const result = await tool.execute({ mission: "alpha/test", stream: "-", text: "never local" }, { agent });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("home disconnected");
+  });
   test("the bin's command runs in the plugin with the same output as the core alone; a check does not run there", async () => {
     const cfg = worldConfig(), key = "alpha/" + fixtures().missions.alpha[0], s = await socketPort(sock);
     expect(s.sameCode).toBe(true);

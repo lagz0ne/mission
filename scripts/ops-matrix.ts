@@ -9,6 +9,7 @@
 // Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [install] [move]
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
+//   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
 // The plugin is installed as a host gets it from git: the worktree's files in <smoke>/plugin, then the build of
@@ -22,6 +23,7 @@ import { delimiter, dirname, join } from "node:path";
 import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
+const linkOnly = args.includes("link");
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
 const allowFail = args.includes("--allow-fail"), installOnly = args.includes("install");
@@ -171,13 +173,13 @@ const plugin: Record<string, string> = { home: "not installed", B: "not installe
 const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no Mission plugin there (info line)");
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
-async function lead(host: "home" | "b", api: Api): Promise<void> {
+async function lead(host: "home" | "b", api: Api, route?: any): Promise<void> {
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
   let agent: any;
   try {
     const w = await api.workspaces.open(ws);
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1" } });
+    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
@@ -185,6 +187,15 @@ async function lead(host: "home" | "b", api: Api): Promise<void> {
   }
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
+  if (route) {
+    const { serveLead } = await import("../server/link-home.ts");
+    const { loadConfig } = await import("../server/core/config.ts");
+    const close = await serveLead(route, {
+      agent: agent.id, mission: MISSION, plugin: "mission", cfg: loadConfig(childEnv("home")),
+      paseo: async () => { throw new Error("unexpected local Paseo call"); },
+    }, e => print("link error: " + short(String(e))));
+    cleanup.unshift(["release lead link", close]);
+  }
   const out = outOf(host), id = String(agent.id).replace(/[^A-Za-z0-9_-]/g, "_");
   const turn = async (word: string, arg: object): Promise<any> => {
     rmSync(join(out, `${id}-${word}.json`), { force: true });
@@ -202,6 +213,19 @@ async function lead(host: "home" | "b", api: Api): Promise<void> {
     const ping = tools?.servers?.find((s: any) => s.name === GRANTED)?.tools?.includes(PING);
     print(`probe PATH: ${!!session?.probePath}, MCP tools/list: ${!!ping}`);
     if (!session?.probePath || !ping) throw new Error("probe launch failed");
+    return;
+  }
+  if (route) {
+    const calls = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"))?.calls;
+    const central = ledgerText(ledgers.home), local = ledgerText(ledgers.b);
+    const ran = existsSync(checkFile) ? readFileSync(checkFile, "utf8").split("\n") : [];
+    const logged = central.includes("probe note " + nonce) && !local.includes(nonce);
+    const checked = ran[0] === homes.b && ran[1] === ws && central.split("\n").some(line =>
+      line.includes('"s-' + nonce + '"') && line.includes('"baseline":"fail"'));
+    print(`link B: log only at home ${logged}, check on B with result at home ${checked}`);
+    if (!logged || !checked || ["mission_log", "mission_open", "mission_road", "mission_rules"].some(k => calls?.[k]?.isError !== false)) {
+      throw new Error("lead link failed: " + short(JSON.stringify(calls ?? {}), 200));
+    }
     return;
   }
   // row 3 at home's side first, in the same minute as the probe's
@@ -318,6 +342,16 @@ run: try {
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
   if (installOnly) throw new Error("install only");
 
+  if (linkOnly) {
+    const route = await routedClient(H.c, sid.b);
+    cleanup.unshift(["close lead route", route.close]);
+    const remote = await H.api.hosts.client(sid.b);
+    cleanup.unshift(["close the route to B", () => remote.dispose()]);
+    await lead("b", remote, route.c);
+    if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
+    probed = true;
+    break run;
+  }
   if (research) {
     if (plugin.home !== "running" || plugin.B !== "running") throw new Error("probe install failed");
     const route = await routedClient(H.c, sid.b);
@@ -389,7 +423,7 @@ run: try {
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
 
-if (research) {
+if (research || linkOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);

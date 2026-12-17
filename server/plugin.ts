@@ -12,6 +12,7 @@ import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
+import { linkedCommands, registerLink } from "./mission-link.ts";
 import { missionView } from "../shared/contracts.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
@@ -102,6 +103,17 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   };
   const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
+  const linked = registerLink(server);
+  // Only leads explicitly launched for the home link use it. Never fall back to the host ledger.
+  const linkedTools = TOOLS.filter(spec => linkedCommands.has(spec.command)).map(spec => defineAgentTool({
+    name: spec.name, description: spec.description, input: spec.input,
+    async execute(input, { agent }) {
+      const cmd = spec.command === "open" ? input.check : undefined;
+      return linked.call(agent.id, spec.name, input, typeof cmd === "string" ? seconds =>
+        runCheckProcess(agent.cwd, cmd, seconds, { ...loginEnv(), PASEO_HOME: env.PASEO_HOME, PASEO_AGENT_ID: agent.id }) : undefined);
+    },
+  }));
+
   const tools = TOOLS.map((spec) => defineAgentTool({
     name: spec.name, description: spec.description, input: spec.input,
     async execute(input, { agent }) {
@@ -116,6 +128,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // project of the config file passes through unchanged. A lead also gets its rules, in its system prompt.
   const off = server.addHook("agent.open.before", async ({ request }) => {
     try {
+      if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
+        return { ...request, tools: [...request.tools, ...linkedTools] };
+      }
       const cfg = config();
       if (request.purpose !== "interactive" || projectOf(cfg, request.cwd) === null) return;
       // a fault in the rules of a lead must not cost it its tools
