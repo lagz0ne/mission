@@ -9,6 +9,7 @@
 // Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [install] [move]
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
+//   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
 // The plugin is installed as a host gets it from git: the worktree's files in <smoke>/plugin, then the build of
 // paseo-plugin.json there (its copy of src/mission into node_modules: Paseo refuses a symlink into src/).
@@ -21,6 +22,8 @@ import { delimiter, dirname, join } from "node:path";
 import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
+const research = args.includes("research");
+const cliProbe = research && args.includes("--paseo-cli");
 const allowFail = args.includes("--allow-fail"), installOnly = args.includes("install");
 if (args.includes("move")) { console.log("move: FAIL not built"); process.exit(1); }
 
@@ -28,7 +31,7 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "dist", "mission"), PROBE = join(ROOT, "test", "ops", "probe-agent.cjs");
 const env = process.env;
 const realHome = env.HOME || homedir();
-const base = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", "ops-matrix");
+const base = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", cliProbe ? "ops-matrix-cli" : "ops-matrix");
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
 type Name = (typeof names)[number];
@@ -64,7 +67,10 @@ const print = (s: string): void => { console.log(say(s)); keep(s); };
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({ PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n), MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" });
-const daemon = (n: Name, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: childEnv(n) });
+// The Mission binary pins one server version. Also probe the installed Paseo CLI in separate scratch homes.
+const daemon = (n: Name, word: string) => cliProbe
+  ? spawnSync(which("paseo"), ["daemon", word, "--home", homes[n]], { encoding: "utf8", timeout: 120_000, env: childEnv(n) })
+  : spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: childEnv(n) });
 const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "probe", GIT_AUTHOR_EMAIL: "probe@invalid", GIT_COMMITTER_NAME: "probe", GIT_COMMITTER_EMAIL: "probe@invalid" };
 const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
 /** the mission command as home runs it: home's config, nothing of this machine */
@@ -148,6 +154,7 @@ function stagePlugin(): string {
     mkdirSync(dirname(join(PLUGIN, f)), { recursive: true });
     cpSync(join(ROOT, f), join(PLUGIN, f), { verbatimSymlinks: true });
   }
+  if (research) cpSync(join(ROOT, "test/ops/route-plugin.ts"), join(PLUGIN, "index.server.ts"));
   for (const cmd of readJson(join(PLUGIN, "paseo-plugin.json"))?.build ?? []) {
     const r = spawnSync(cmd[0], cmd.slice(1), { cwd: PLUGIN, encoding: "utf8", timeout: 300_000 });
     note(`build ${cmd[0]} ${cmd[1]}`, `exit ${r.status}\n${r.stdout}${r.stderr}`);
@@ -191,6 +198,12 @@ async function lead(host: "home" | "b", api: Api): Promise<void> {
   const check = `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
   const tools = await turn("tools", { mission: MISSION, nonce, check });
   note(`tools on ${H}`, tools ?? "none");
+  if (research) {
+    const ping = tools?.servers?.find((s: any) => s.name === GRANTED)?.tools?.includes(PING);
+    print(`probe PATH: ${!!session?.probePath}, MCP tools/list: ${!!ping}`);
+    if (!session?.probePath || !ping) throw new Error("probe launch failed");
+    return;
+  }
   // row 3 at home's side first, in the same minute as the probe's
   const shim = await turn("shim", { mission: MISSION });
   const ref = missionAt("road", MISSION);
@@ -253,7 +266,8 @@ async function lead(host: "home" | "b", api: Api): Promise<void> {
   }
 }
 
-try {
+let probed = false;
+run: try {
   for (const n of names) {
     const t = Date.now(), r = daemon(n, "start");
     keep(`daemon ${n} start -> ${r.status} in ${Date.now() - t}ms: ${(r.stdout + r.stderr).trim()}`);
@@ -304,6 +318,38 @@ try {
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
   if (installOnly) throw new Error("install only");
 
+  if (research) {
+    if (plugin.home !== "running" || plugin.B !== "running") throw new Error("probe install failed");
+    const route = await routedClient(H.c, sid.b);
+    cleanup.unshift(["close probe route", route.close]);
+    const sub = route.c.observePluginRpc("mission", "probe.events", {});
+    cleanup.unshift(["release probe", () => sub.release()]);
+    const challenge = new Promise<string>((resolve, reject) => {
+      sub.subscribe({
+        snapshot() {},
+        update(m: any) {
+          if (m.type === "plugin.rpc.event") resolve(m.payload.event);
+          if (m.type === "plugin.rpc.closed") reject(new Error(m.payload.error || "probe closed"));
+        },
+        error: reject,
+      });
+    });
+    const [, value] = await Promise.race([
+      Promise.all([sub.ready, challenge]),
+      Bun.sleep(15000).then(() => { throw new Error("no push from B"); }),
+    ]);
+    if (!await route.c.invokePluginRpc("mission", "probe.reply", { challenge: value, port: mcpServer.port })) {
+      throw new Error("wrong challenge or missing registerProvider");
+    }
+    print("probe push, reply and registerProvider present: pass");
+    const remote = await H.api.hosts.client(sid.b);
+    cleanup.unshift(["close the route to B", () => remote.dispose()]);
+    await lead("b", remote);
+    if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
+    probed = true;
+    break run;
+  }
+
   // home's own lead, then B's lead through home's route
   await lead("home", H.api);
   const remote = await H.api.hosts.client(sid.b);
@@ -341,6 +387,13 @@ try {
     if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
   }
   rmSync(join(base, "seed"), { recursive: true, force: true });
+}
+
+if (research) {
+  if (!probed) print("FAIL " + short(broke, 240));
+  if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
+  print(`evidence: ${evidence}`);
+  process.exit(probed && !leftRunning.length ? 0 : 1);
 }
 
 if (installOnly) {

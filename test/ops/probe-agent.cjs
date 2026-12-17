@@ -107,6 +107,7 @@ function onRequest(m) {
     sessions.set(sessionId, { cwd: p.cwd, mcpServers: servers });
     const known = new Set(["cwd", "mcpServers"]);
     put("session", {
+      probePath: (process.env.PATH || "").split(delimiter).includes("/probe-path"),
       missionOnPath: onPath("mission") !== null, mcpServers: servers.map(shapeOf),
       // only whether a system prompt or _meta came, and whether it holds the rules: never their text
       systemPrompt: (p.systemPrompt ?? p._meta?.systemPrompt) == null ? null : { rules: RULES.test(String(p.systemPrompt ?? p._meta?.systemPrompt)) },
