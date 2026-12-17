@@ -283,6 +283,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   list. The live sweep holds automatic data and diff requests from widgets and counts them separately. A clean
   sweep does not verify their contents. Run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/genui.test.tsx`
   through offload to exercise the real plugin bundle, clipped road replies and browser opt-out.
+- GenUI's Changes effect creates a new path filter on every render. Mission reuses one parsed result per
+  mounted widget until the request changes or a refresh replaces it. When checking a new plugin bundle,
+  cap local fixture responses and test success, failure and an interrupted read. Verify that each unchanged
+  Changes block makes a single request, a remount fetches again and a lost link displays a fallback.
 - New mission on a linked server needs the app's matching CLI. In the release worktree root run
   `bun install --frozen-lockfile --linker hoisted && bun run build`, then
   `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
