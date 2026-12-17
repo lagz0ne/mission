@@ -1,0 +1,37 @@
+# Handoff: mission/mission-mediator
+
+Written 2026-12-17 by lead 74d8b557. Repo: this repo, worktree branch `m-mission-mediator`.
+Mission page: `docs/missions/mission-mediator.md` (agreed 2026-12-17). Leads so far: 74d8b557. Do not resume them.
+
+## Goal
+`mission send` between leads goes through a mailbox in the home daemon: fold notes into one queued send per receiver
+per 15 min window; the human's word and `--now` go direct as today. Pass: lead-message turns and overhead -40%.
+
+## Done
+- Baseline script `scripts/interruptions.ts` (72366c8, fixed in 24f0961: one-to-one matching, usage once per API id).
+- Baseline 12-17 00:00-14:52: 165 far-lead msgs, 22.3M units (4.5M first-call overhead), fold15 86 (-48%).
+- Concept agreed by astra and fable (3 rounds). Interests (watch/topics/mute), guards and hook delivery are Out.
+
+## In flight
+`mission ledger mission/mission-mediator --verify`. Take leg `inbox` first: everything else builds on its lines.
+
+## Next steps
+1. inbox: sender mark on same-host sends; `msg` ledger lines; `--fyi`, `--now`; direct path for the human and
+   `--now` (`src/mission/lead-cmds.ts:684-724`); `mission inbox <p/s>`. Shadow: still delivers direct.
+2. deliver: windows, one queued send at close, batch lines, idempotent retry, restart from the ledger.
+3. shadow, canary (create/gym, create/codex-backend, create/zero-issues), all: gates on measured numbers.
+
+## Waiting on the human
+- none
+
+## Traps
+- Paseo's timeline row keeps no sender: same-host lead sends look like the human's. Classify by text mark only.
+- Claude transcripts repeat usage per streamed block: count once per `message.id`.
+- Unknown: whether Paseo's send takes our message id (`server/daemon-port.ts:96`). Check before building retries.
+- The Paseo db is big: read it under `ionice -c3 nice -n19`, one query pass.
+
+## Start here
+1. Read this file and the mission page.
+2. Run `mission ledger mission/mission-mediator --verify`. A FAIL or DO line is your first job.
+3. Run `git log --oneline -10` and `git status --short`.
+4. Baseline again: `bun scripts/interruptions.ts --paseo <paseo home> --claude <claude home> --since <iso> --out <file>`.

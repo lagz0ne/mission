@@ -23,7 +23,7 @@ import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
-import { disk } from "./host.ts";
+import { disk } from "../server/disk.ts";
 import { type Opener, paseoLink } from "./link.ts";
 import { spoolDisk } from "./spool.ts";
 
@@ -77,6 +77,10 @@ const daemonNode = (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).rep
 // daemon it runs on, so new missions start there; without it, PASEO_HOME, else paseoHome names the daemon (as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
 if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
+// "mediator": "off" (left out) or "shadow" (docs/missions/mission-mediator.md): shadow writes the msg and delivered lines
+// of each send; the send still goes at once
+const mediator = raw.mediator ?? "off";
+if (bad === "" && mediator !== "off" && mediator !== "shadow") bad = `config file ${file}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(mediator)}`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
 const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
@@ -98,6 +102,7 @@ const base: Config = {
   self: selfArgv,
   selfWhy,
   configFile: file,
+  mediator: mediator === "shadow" ? "shadow" : "off",
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
 };

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { disk } from "@repo/cmds/host.ts";
+import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";

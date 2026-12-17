@@ -75,7 +75,7 @@ const argv = operation({
       case "free": return ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths))];
       case "who": return ["who", ...list(a.paths)];
       case "rules": return ["rules", str(a.mission)];
-      case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : [])];
+      case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];
       default: return [];
@@ -102,7 +102,7 @@ const wrong = operation({
       // a word the command reads as its flag would free them all
       case "free": return a.all === true && list(a.paths).length > 0 ? "give paths or all, not both" : list(a.paths).some((p) => p.startsWith("--")) ? "a path does not start with --" : "";
       // the command reads this word as its flag
-      case "send": return str(a.text) === "--ask" ? "the text cannot be --ask" : "";
+      case "send": return ["--ask", "--fyi", "--now"].includes(str(a.text)) ? `the text cannot be ${str(a.text)}` : a.fyi === true && a.now === true ? "give fyi or now, not both" : "";
       case "term": return a.wait !== undefined && !(Number(a.wait) > 0 && Number(a.wait) <= 9) ? "wait: minutes, more than 0 and at most 9" : "";
       case "terms": return str(a.read) !== "" && str(a.keys) !== "" ? "give read or keys, not both" : str(a.keys) !== "" && a.text === undefined ? "keys needs text" : "";
       default: return "";

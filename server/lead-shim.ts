@@ -118,7 +118,7 @@ function parse(argv) {
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
   const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
-  const bools = { road: ["--all"], free: ["--all"], send: ["--ask"] }[cmd] || [];
+  const bools = { road: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
   for (let i = 0; i < rest.length; i++) {
@@ -165,7 +165,7 @@ function parse(argv) {
       if (f["--wait"]) a.wait = f["--wait"];
       return a;
     }
-    case "send": n(2, 2, "<project>/<slug> \"<text>\" [--ask]"); return { mission: p[0], text: p[1], ...(f["--ask"] ? { ask: true } : {}) };
+    case "send": n(2, 2, "<project>/<slug> \"<text>\" [--ask] [--fyi|--now]"); return { mission: p[0], text: p[1], ...(f["--ask"] ? { ask: true } : {}), ...(f["--fyi"] ? { fyi: true } : {}), ...(f["--now"] ? { now: true } : {}) };
     default: return stop((cmd === "" ? "a command" : cmd) + " runs at home only. On this host: " + READS.concat(WRITES).join(", "), 1);
   }
 }

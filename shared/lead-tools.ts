@@ -33,7 +33,9 @@ export const TOOLS: Tool[] = [
     props: { mission }, required: ["mission"], writes: false },
   { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once: the message is queued until that lead's turn ends, and its answer comes later as a message. "
       + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
-    props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" } },
+    props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" },
+      fyi: { type: "boolean", description: "a note that needs no turn of that lead: no answer, no hurry" },
+      now: { type: "boolean", description: "worth that lead's turn now: it is about to do harm, or you are blocked with no other work" } },
     required: ["mission", "text"], writes: true },
   { name: "term", description: "Ask the human to type in a terminal: it opens one in your workspace that runs the command (sudo, a sign-in, a yes), tells the human, waits, and gives the screen and the exit code. You never see the keys the human types (a password stays theirs). 124: the human did not come in time.",
     props: { command: { type: "array", items: { type: "string" }, description: "the command and its arguments, such as [\"sudo\", \"dnf\", \"install\", \"-y\", \"jq\"]" }, name: { type: "string", description: "a title for the terminal, what the human sees" }, wait: { type: "string", description: "minutes to wait for the human, at most 9 (the call ends at 10); 9 when left out" } },

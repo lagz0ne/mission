@@ -1,0 +1,47 @@
+// mission_send of the plugin runs the send of the app (src/mission cmdSend), as the bin does: the sender mark, --fyi
+// and --now and the mediator's shadow lines are in one place (codex review 12-17). The plugin's other tools run the core.
+import { join } from "node:path";
+
+import { createScope, resource, type Resource, tag } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+import { hostOf } from "mission-core/deps.ts";
+import { PaseoFail } from "mission-core/fail.ts";
+import { mission } from "mission-core/index.ts";
+import type { Config, Host, PaseoLink, PaseoPort } from "mission-core/types.ts";
+
+import type { Deps, Result } from "./core/cli.ts";
+import { disk } from "./disk.ts";
+
+/** Each call to Paseo that fails comes out as the app's PaseoFail: the app says it as "Error: ...", as the core does. */
+function failing(p: PaseoPort): PaseoPort {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) {
+    out[k] = typeof v !== "function" ? v : async (...a: unknown[]) => { try { return await (v as (...x: unknown[]) => Promise<unknown>).apply(p, a); } catch (e) { throw new PaseoFail(e); } };
+  }
+  return out as unknown as PaseoPort;
+}
+
+/** The way to Paseo the app takes: a resource built with its config, as hostOf (src/mission/deps.ts). */
+const opener = tag<Resource.Handle<PaseoLink>>({ label: "plugin.paseoOpener" });
+const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.required }, depends: (c) => ({ o: c.o }), factory: ({ o }) => o });
+
+/** One command of the app (send), with the plugin's config, Paseo and caller; its output and code as runCli gives them. */
+export async function runOnApp(argv: string[], deps: Deps): Promise<Result> {
+  const said = { out: "", err: "" };
+  const host = resource({ label: "plugin.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk,
+    out: (t) => { said.out += t; deps.onOut?.(t); },
+    say: (l) => { said.out += `${l}\n`; deps.onOut?.(`${l}\n`); },
+    err: (t) => { said.err += t; deps.onErr?.(t); } }) });
+  const link = resource({ label: "plugin.paseo", factory: (): PaseoLink => {
+    let opened: Promise<PaseoPort> | null = null;
+    return { open: () => (opened ??= deps.paseo().then((p) => failing(p as unknown as PaseoPort), (e: unknown) => { throw new PaseoFail(e); })) };
+  } });
+  // the core's config has no cacheDir: the bin's default (cmds/mission.ts)
+  const cfg = { cacheDir: join(process.env.XDG_CACHE_HOME || join(deps.cfg.home, ".cache"), "mission"), ...deps.cfg } as unknown as Config;
+  const app = mission({ cfg, host: hostOf({ backend: host }), paseo: linkOf({ o: link }) });
+  const live = await createScope({ clock: deps.now ? makeTestClock({ now: deps.now() }) : undefined, capsules: [app] }).ready;
+  try {
+    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd() } });
+    return { stdout: said.out, stderr: said.err, code };
+  } finally { await live.close(); }
+}

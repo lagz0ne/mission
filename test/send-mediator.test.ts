@@ -1,0 +1,230 @@
+// mission-mediator, leg inbox (docs/missions/mission-mediator.md): the sender mark on a same-host lead's send, --fyi and
+// --now, the shadow lines (msg before the send, delivered after it) and mission inbox. Delivery stays as it was.
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock, preset } from "@tinkered/core/testing";
+
+import { disk } from "../server/disk.ts";
+import { type Opener, paseoLink } from "../cmds/link.ts";
+import { mcpTool, type Run } from "../cmds/mcp.ts";
+import { portOn } from "../server/daemon-port.ts";
+import { hostOf } from "../src/mission/deps.ts";
+import { mission } from "../src/mission/index.ts";
+import type { Config, Host, PaseoPort, PortAgent } from "../src/mission/types.ts";
+
+type Sent = { id: string; text: string; opts: Record<string, unknown> };
+const NOW = Date.parse("2026-12-17T09:00:00Z");
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
+const target: PortAgent = { id: "tttttttt-1", title: "m: p/m", status: "running", metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-16T00:00:00Z", background: false,
+  labels: { role: "lead", project: "p", mission: "m" } };
+/** the agent records of this machine: a lead of q/other, a worker (no mission), the reporter of p */
+const RECORDS: Record<string, Record<string, string>> = {
+  "lead-q-1": { role: "lead", project: "q", mission: "other" },
+  "worker-1": { "paseo.parent-agent-id": "lead-q-1" },
+  "reporter-p": { role: "lead", project: "p", mission: "reporter" },
+  // a lead that retire set aside, and a worker with its parent's labels: no lead
+  "retired-q": { role: "retired", project: "q", mission: "other" },
+  "retired-rep": { role: "retired", project: "p", mission: "reporter" },
+  "worker-labelled": { project: "q", mission: "other", "paseo.parent-agent-id": "lead-q-1" },
+};
+
+const root = mkdtempSync(join(tmpdir(), "send-mediator-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let n = 0;
+
+type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string };
+/** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
+ *  fail: the client throws on this text. */
+async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: string; now?: number; noWrite?: (text: string) => boolean } = {}) {
+  const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
+  writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
+  writeFileSync(join(ledgers, "p", "m.jsonl"), "");
+  for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify({ id, labels }));
+  const sent: Sent[] = [];
+  const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
+    if (o.fail !== undefined && text.includes(o.fail)) throw new Error("the daemon went away");
+    sent.push({ id, text, opts });
+    return { deliveryStatus: "queued", guidance: "Queued, not delivered yet.", messageId: `pm-${sent.length}` };
+  } };
+  const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }], workspaces: async () => [] } as unknown as PaseoPort;
+  const said = { out: "", err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; },
+    // a disk that refuses a write to the receiver's ledger (full, read-only)
+    append: (p, text) => { if (o.noWrite && p.endsWith("/p/m.jsonl") && o.noWrite(text)) throw new Error("no space left on device"); disk.append(p, text); } }) });
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
+  const app = mission({ cfg: { ...base, projects: { p: proj, q: proj }, ledgerDir: ledgers, paseoHome: ph, home: d, cacheDir: join(d, "cache"), ...(o.mediator ? { mediator: o.mediator } : {}) },
+    host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  const live = await createScope({ clock: makeTestClock({ now: o.now ?? NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  const codes: number[] = [];
+  try {
+    for (const c of calls) codes.push(await live.run(app.main, { input: { argv: c.argv, agentId: c.agentId ?? "", taskActor: "", cwd: proj,
+      ...(c.remote ? { remote: c.remote } : {}), ...(c.sender ? { sender: c.sender } : {}) } }));
+  } finally { await live.close(); }
+  const ledger = readFileSync(join(ledgers, "p", "m.jsonl"), "utf8");
+  return { sent, said, codes, ledger, lines: ledger.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>), d, ledgers, proj };
+}
+const send = (text: string, more: Partial<Call> = {}, flags: string[] = []): Call => ({ argv: ["send", "p/m", text, ...flags], ...more });
+
+test("a lead of this machine says whose message it is, as a far lead does; the human, a sender, a worker and the reporter's forms stay", async () => {
+  const r = await run([
+    send("from a lead here", { agentId: "lead-q-1" }),
+    send("from far", { agentId: "far-1", remote: { mission: "q/far", host: "srv_b", name: "b" } }),
+    send("from the human"),
+    send("From tick on host b: build done", { sender: "tick" }),
+    send("from a worker", { agentId: "worker-1" }),
+    send("go on", { agentId: "reporter-p" }),
+    send("which one?", { agentId: "reporter-p" }, ["--ask"]),
+  ]);
+  expect(r.codes).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(r.said.err).toBe("");
+  expect(r.sent.map((s) => s.text)).toEqual([
+    "(from the lead of q/other) from a lead here",
+    "(from the lead of q/far, on another host) from far",
+    "from the human",
+    "From tick on host b: build done",
+    "from a worker",
+    "From the reporter of p (the human's word): go on",
+    'Question from the reporter of p (its own question, not the human\'s word; answer with: mission send p/reporter "..."): which one?',
+  ]);
+  // delivery as before: only the human at a shell steers
+  expect(r.sent.map((s) => s.opts.activeTurnBehavior)).toEqual(["queue", "queue", "steer", "queue", "queue", "queue", "queue"]);
+});
+
+test("only role lead makes a lead: a retired lead, a retired reporter and a worker with mission labels send as they are", async () => {
+  const r = await run([send("old lead", { agentId: "retired-q" }), send("old reporter", { agentId: "retired-rep" }), send("labelled worker", { agentId: "worker-labelled" })], { mediator: "shadow" });
+  expect(r.codes).toEqual([0, 0, 0]);
+  expect(r.sent.map((s) => s.text)).toEqual(["old lead", "old reporter", "labelled worker"]);
+  // no reporter's sent line, and no lead's name as the sender
+  expect(r.lines.filter((l) => l.kind === "msg").map((l) => [l.from, l.cls])).toEqual([["paseo-retired", "fold"], ["paseo-retired", "fold"], ["paseo-worker-", "fold"]]);
+  expect(existsSync(join(r.ledgers, "p", "reporter.jsonl"))).toBe(false);
+});
+
+test("--fyi and --now go as any send today; both at once is an error that sends nothing", async () => {
+  const r = await run([send("a note", { agentId: "lead-q-1" }, ["--fyi"]), send("stop", { agentId: "lead-q-1" }, ["--now"]), send("both", { agentId: "lead-q-1" }, ["--fyi", "--now"])]);
+  expect(r.codes).toEqual([0, 0, 1]);
+  expect(r.said.err).toBe("mission: give --fyi or --now, not both\n");
+  expect(r.sent.map((s) => [s.text, s.opts.activeTurnBehavior])).toEqual([["(from the lead of q/other) a note", "queue"], ["(from the lead of q/other) stop", "queue"]]);
+});
+
+test("mediator off (the default): the receiver's ledger gets no line", async () => {
+  for (const mediator of [undefined, "off" as const]) {
+    const r = await run([send("hi", { agentId: "lead-q-1" }, ["--fyi"]), send("from the human")], mediator ? { mediator } : {});
+    expect(r.codes).toEqual([0, 0]);
+    expect(r.ledger).toBe("");
+  }
+});
+
+test("shadow: a msg line before each send and a delivered line after it, with Paseo's message id; the class says what the mediator would do", async () => {
+  const r = await run([
+    send("from the human"),
+    send("go on", { agentId: "reporter-p" }),
+    send("which one?", { agentId: "reporter-p" }, ["--ask"]),
+    send("a note", { agentId: "lead-q-1" }, ["--fyi"]),
+    send("stop", { agentId: "lead-q-1" }, ["--now"]),
+    send("plain", { agentId: "lead-q-1" }),
+    send("from far", { agentId: "far-1", remote: { mission: "q/far", host: "srv_b", name: "b" } }),
+    send("build done", { sender: "tick" }),
+    send("from a worker", { agentId: "worker-1" }),
+  ], { mediator: "shadow" });
+  expect(r.codes).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const msgs = r.lines.filter((l) => l.kind === "msg"), dels = r.lines.filter((l) => l.kind === "delivered");
+  expect(msgs.map((l) => [l.from, l.cls, l.text, l.shadow])).toEqual([
+    ["human", "human", "from the human", true], ["p/reporter", "human", "go on", true], ["p/reporter", "fold", "which one?", true],
+    ["q/other", "fyi", "a note", true], ["q/other", "now", "stop", true], ["q/other", "fold", "plain", true],
+    ["q/far", "fold", "from far", true], ["tick", "fold", "build done", true], ["paseo-worker-", "fold", "from a worker", true],
+  ]);
+  // each msg, then its delivered line, in the order of the sends; the ids pair them, and differ
+  expect(r.lines.filter((l) => l.kind === "msg" || l.kind === "delivered").map((l) => l.kind)).toEqual(Array(9).fill(["msg", "delivered"]).flat());
+  expect(dels.map((l) => l.id)).toEqual(msgs.map((l) => l.id));
+  expect(new Set(msgs.map((l) => l.id)).size).toBe(9);
+  expect(dels.map((l) => l.paseo)).toEqual(r.sent.map((_, i) => `pm-${i + 1}`));
+  expect(msgs[0]).toMatchObject({ t: "2026-12-17T09:00:00Z", by: "human" });
+  expect(msgs[3]).toMatchObject({ by: "paseo-lead-q-" });
+  // the reporter's sent line in its own ledger is as before
+  expect(readFileSync(join(r.ledgers, "p", "reporter.jsonl"), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l).kind)).toEqual(["sent", "sent"]);
+  // the text Paseo gets is as with mediator off
+  expect(r.sent[3]?.text).toBe("(from the lead of q/other) a note");
+});
+
+test("shadow: a failed send writes no delivered line and fails as before; mission inbox lists what waits, the oldest first", async () => {
+  const r = await run([
+    send("first, lost", { agentId: "lead-q-1" }),
+    send("went through", { agentId: "lead-q-1" }, ["--now"]),
+    send("second, lost\nwith a second line", {}),
+    { argv: ["inbox", "p/m"] },
+  ], { mediator: "shadow", fail: "lost" });
+  expect(r.codes).toEqual([1, 0, 1, 0]);
+  expect(r.said.err).toContain("the daemon went away");
+  expect(r.lines.map((l) => l.kind)).toEqual(["msg", "msg", "delivered", "msg"]);
+  expect(r.said.out.split("\n").filter((l) => l.startsWith("inbox") || l.startsWith("  "))).toEqual([
+    "inbox p/m: 2 messages wait, the oldest first",
+    "  0 min ago · from q/other · fold: first, lost",
+    "  0 min ago · from human · human: second, lost / with a second line",
+  ]);
+});
+
+test("shadow: a line that cannot be written warns on stderr and the send goes on, with Paseo's own answer", async () => {
+  const all = await run([send("hi", { agentId: "lead-q-1" })], { mediator: "shadow", noWrite: () => true });
+  expect(all.codes).toEqual([0]);
+  expect(all.sent.map((s) => s.text)).toEqual(["(from the lead of q/other) hi"]);
+  expect(all.said.out).toContain("queued");
+  expect(all.said.err).toBe("mission: shadow: the msg line of p/m is not written (no space left on device); the message goes on\n"
+    + "mission: shadow: the delivered line of p/m is not written (no space left on device); the message went\n");
+  expect(all.ledger).toBe("");
+  const late = await run([send("hi", { agentId: "lead-q-1" })], { mediator: "shadow", noWrite: (x) => x.includes('"delivered"') });
+  expect([late.codes, late.sent.length, late.lines.map((l) => l.kind)]).toEqual([[0], 1, ["msg"]]);
+  expect(late.said.err).toBe("mission: shadow: the delivered line of p/m is not written (no space left on device); the message went\n");
+  // a failed send still fails as before, whatever shadow could write
+  const failed = await run([send("lost", { agentId: "lead-q-1" })], { mediator: "shadow", fail: "lost", noWrite: () => true });
+  expect(failed.codes).toEqual([1]);
+  expect(failed.said.err).toContain("the daemon went away");
+});
+
+test("shadow: after a send Paseo took, nothing waits in mission inbox", async () => {
+  const r = await run([send("delivered", { agentId: "lead-q-1" }), { argv: ["inbox", "p/m"] }], { mediator: "shadow" });
+  expect(r.codes).toEqual([0, 0]);
+  expect(r.said.out.split("\n")).toContain("inbox p/m: nothing waits");
+});
+
+test("the MCP send tool: fyi and now are the flags; both, or a flag as the text, runs nothing", async () => {
+  const calls: string[][] = [];
+  const runner: Run = async (argv) => { calls.push(argv); return { code: 0, out: "ok", err: "" }; };
+  const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), mcpTool], presets: [preset(mcpTool.runner, () => runner)] }).ready;
+  try {
+    const argv = (a: Record<string, unknown>) => s.run(mcpTool.argv, { input: { name: "send", a } });
+    expect(await argv({ mission: "p/m", text: "hi", fyi: true })).toEqual(["send", "p/m", "hi", "--fyi"]);
+    expect(await argv({ mission: "p/m", text: "hi", now: true, ask: true })).toEqual(["send", "p/m", "hi", "--ask", "--now"]);
+    expect(await argv({ mission: "p/m", text: "hi", fyi: false, now: false })).toEqual(["send", "p/m", "hi"]);
+    const say = async (a: Record<string, unknown>) => ((await s.run(mcpTool.handle, { input: { m: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send", arguments: a } }, env: { PASEO_AGENT_ID: "a1" } } })) as { result: { content: { text: string }[]; isError: boolean } }).result;
+    expect((await say({ mission: "p/m", text: "hi", fyi: true, now: true })).content[0]?.text).toBe("give fyi or now, not both");
+    expect((await say({ mission: "p/m", text: "--now" })).content[0]?.text).toBe("the text cannot be --now");
+    expect((await say({ mission: "p/m", text: "hi", fyi: "yes" })).content[0]?.text).toBe("fyi must be a boolean");
+    expect(calls).toEqual([]);
+    expect((await say({ mission: "p/m", text: "hi", now: true })).isError).toBe(false);
+    expect(calls).toEqual([["send", "p/m", "hi", "--now"]]);
+  } finally { await s.close(); }
+});
+
+test("the config word mediator: off, shadow or left out; any other is a config error", () => {
+  const d = join(root, "cfg"); mkdirSync(d, { recursive: true });
+  const at = (mediator: unknown) => {
+    writeFileSync(join(d, "config.json"), JSON.stringify({ ledgerDir: join(d, "l"), projects: {}, ...(mediator === undefined ? {} : { mediator }) }));
+    return spawnSync(process.execPath, [join(import.meta.dir, "..", "cmds", "mission.ts"), "inbox", "p/m"], { encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_TELEMETRY: "off", MISSION_SOCKET: "off" } });
+  };
+  for (const bad of ["on", 1, true]) {
+    const r = at(bad);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(`mission: config file ${join(d, "config.json")}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(bad)}\n`);
+  }
+  // a good word: the command runs (p is no project of this config)
+  for (const good of [undefined, "off", "shadow"]) expect(at(good).stderr).toBe("mission: unknown project: p\n");
+});

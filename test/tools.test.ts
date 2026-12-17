@@ -8,7 +8,7 @@ import { COMMANDS, runCli } from "../server/core/cli.ts";
 import { runTool, TOOLS } from "../server/tools.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
-import { noAge, questioned } from "./golden-delta.ts";
+import { markSends, noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, STATE, worldConfig } from "./world.ts";
 
 // the question rule of leg six (the human's yes 12-08), in the output and in the prompts sent to Paseo
@@ -86,7 +86,8 @@ describe("a tool gives the text of the command line", () => {
         expect({ what, isError: r.isError }).toEqual({ what, isError: g.code !== 0 });
       }
       expect(changes(before, snapshot(ROOT + "/ledgers"))).toEqual(deepQ(gold.wrote) as Record<string, string>);
-      expect(loadState(STATE).calls as unknown).toEqual(deepQ(gold.paseo));
+      // send runs on the app (server/send-app.ts): a lead's send carries its mark
+      expect(loadState(STATE).calls as unknown).toEqual(deepQ(markSends(gold.paseo)));
     }, 60_000);
   }
   test("most steps ran through a tool", () => { expect(ran).toBeGreaterThan(250); expect(direct).toBeLessThan(50); });

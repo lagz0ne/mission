@@ -11,7 +11,9 @@ export function parseLedger(text: string): Line[] {
 }
 /** [[ -s file ]] */
 export function hasData(file: string): boolean { try { return statSync(file).size > 0; } catch { return false; } }
-export function readLedger(file: string): Line[] { return hasData(file) ? parseLedger(readFileSync(file, "utf8")) : []; }
+/** The kinds of the mediator's lines (docs/missions/mission-mediator.md): no read of the ledger here takes them. */
+const MAIL_KINDS = ["msg", "delivered"];
+export function readLedger(file: string): Line[] { return hasData(file) ? parseLedger(readFileSync(file, "utf8")).filter((l) => !MAIL_KINDS.includes(l.kind)) : []; }
 
 export type Proof = "none" | "todo" | "behavior" | "fact" | "proxy";
 const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl|go test|cargo test|vp test|vp run test)([^a-z0-9]|$)|(bun|npm|pnpm|yarn)( run)? (test|smoke|e2e|ship|check:tests)|smoke|e2e|design[-:]proof|verify-[a-z0-9-]+\//;

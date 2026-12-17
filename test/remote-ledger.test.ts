@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { disk } from "../cmds/host.ts";
+import { disk } from "../server/disk.ts";
 import { type Opener, paseoLink } from "../cmds/link.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { remoteChecks, type Terminals } from "../server/remote-check.ts";
