@@ -1,6 +1,6 @@
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
-import { DONE_HINT, RULES_DEPTH, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
+import { DONE_HINT, ORCHESTRATION, RULES_DEPTH, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -102,7 +102,9 @@ const recalled = (s: string): string => s
   .replace(/(  The legs its answer moves wait on it: mission leg (\S+) <leg> next [^\n]*ask it again in full\.\n)(?!  The human has been away)/g, (_, line: string, key: string) => line + RECALL(key))
   .replace(new RegExp(FRAME_DECISION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\*\\*Context:)", "g"), () => FRAME_DECISION + FRAME_CONTEXT)
   .split(PUT + REPORTER_CONTEXT).join(PUT).split(PUT).join(PUT + REPORTER_CONTEXT);
-export const questioned = (s: string): string => recalled(sixed(s));
+// The human asked both cores to use orchestration mode on interruption-prone missions (12-17).
+const LEAD_PLAN = "You plan, do the work, check it and report.\n";
+export const questioned = (s: string): string => recalled(sixed(s)).replaceAll(LEAD_PLAN, LEAD_PLAN + ORCHESTRATION);
 const sixed = (s: string): string => {
   if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
   const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";

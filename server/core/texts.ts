@@ -7,6 +7,10 @@ export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <p
 export function rulesLead(v: TextVars): string {
   return "These are your lead rules. The repo (CLAUDE.md or AGENTS.md) gives its facts: how to build, test, ship. Where the repo and these rules differ on leads, these rules win.\n" +
     "You plan, do the work, check it and report.\n" +
+    "For long-running or high-traffic missions where interruptions are likely, use orchestration mode. Act as the project manager and stay available to the human between updates.\n" +
+    "  Delegate implementation to workers when permitted. Give each a clear scope and a check. Coordinate the work, review the evidence and report progress.\n" +
+    "  Keep each ledger stream ready to resume. Record the owner, scope, progress, evidence, blockers and next step at assignment and whenever the state changes.\n" +
+    "  After an interruption, read the ledger and check which workers are still active before assigning more work.\n" +
     "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
     (v.wt
       // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)

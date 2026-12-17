@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { rulesLead } from "../server/core/texts.ts";
 import { loadState } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { buildWorld, NOW, ROOT, STATE, settle } from "./world.ts";
@@ -47,6 +48,25 @@ describe("a lead's session on Mission's daemon", () => {
     expect(b?.session?.systemPrompt).toContain("mission claim gamma/other");
     expect(a?.prompt).toStartWith("fresh: a new goal.");
     expect(a?.prompt).toEndWith(POINTER);
+  });
+  test("orchestration keeps the lead available during long or high-traffic missions in both cores", async () => {
+    owned();
+    expect((await run(["new", "gamma/busy", "keep watch", "--long"])).code).toBe(0);
+    const system = lastRun()?.session?.systemPrompt;
+    const mission = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "" };
+    const main = rulesLead(mission);
+    const branch = rulesLead({ ...mission, wt: ROOT, br: "m-busy" });
+    expect(main).toContain("share one checkout");
+    expect(branch).toContain("on branch m-busy");
+    for (const rules of [system, main, branch]) {
+      expect(rules).toContain("For long-running or high-traffic missions");
+      expect(rules).toContain("orchestration mode");
+      expect(rules).toContain("project manager");
+      expect(rules).toContain("Delegate implementation to workers");
+      expect(rules).toContain("available to the human");
+      expect(rules).toContain("owner, scope, progress, evidence, blockers and next step");
+    }
+    expect((await run(["rules", "gamma/reporter"])).stdout).not.toContain("orchestration mode");
   });
   test("a reporter gets the reporter's rules", async () => {
     owned();
