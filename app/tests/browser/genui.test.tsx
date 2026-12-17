@@ -132,6 +132,58 @@ const open = async (launch: boolean, answers = daemon) => {
 const buttons = (host: HTMLElement) =>
   [...host.querySelectorAll("button, [role=button]")].map((one) => one.textContent?.trim());
 
+test("Changes calls stay bounded across rerenders and retry after remount", async () => {
+  const changes = [fence + "ui", 'Card("Files", [Changes()])', fence].join("\n");
+  const calls: string[] = [];
+  const chat = await open(true, {
+    ...daemon,
+    invoke: async (plugin, method) => {
+      calls.push(plugin + "/" + method);
+      return { ok: false, reason: "unavailable", message: "Changes unavailable" };
+    },
+  });
+
+  try {
+    chat.write(reply("complete", changes));
+    await expect.poll(() => chat.host.innerText).toContain("Changes unavailable");
+    expect(calls).toEqual(["genui/genui.project_changes"]);
+
+    chat.write(reply("complete", "Plain text"));
+    await expect.poll(() => chat.host.innerText).toContain("Plain text");
+    chat.write(reply("complete", changes));
+    await expect.poll(() => chat.host.innerText).toContain("Changes unavailable");
+    expect(calls).toHaveLength(2);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("Changes reports a lost link once and a changed request can still succeed", async () => {
+  const calls: unknown[] = [];
+  const chat = await open(true, {
+    ...daemon,
+    invoke: async (_plugin, _method, input) => {
+      calls.push(input);
+      if (calls.length === 1) throw new Error("link lost");
+      return { ok: true, scope: { kind: "uncommitted" }, files: [], patches: [] };
+    },
+  });
+  const write = (body: string) => chat.write(reply("complete", [fence + "ui", body, fence].join("\n")));
+
+  try {
+    write('Card("Files", [Changes()])');
+    await expect.poll(() => chat.host.innerText).toContain("Could not load changes");
+    expect(calls).toHaveLength(1);
+
+    write('Card("Files", [Changes("uncommitted")])');
+    await expect.poll(() => chat.host.innerText).toContain("0 files");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ target: "uncommitted" });
+  } finally {
+    await chat.close();
+  }
+});
+
 test("the Generative UI plugin draws a reply's ui block, as it streams and once done; the reply keeps its fork", async () => {
   const chat = await open(true);
 

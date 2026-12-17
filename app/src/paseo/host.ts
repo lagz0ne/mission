@@ -1,4 +1,4 @@
-import type { PluginText } from "@getpaseo/plugin";
+import type { PluginRpcContract, PluginText } from "@getpaseo/plugin";
 import type {
   PluginAgentPanelProps,
   PluginButtonContentProps,
@@ -67,6 +67,40 @@ export const host = resource({
     const { z } = rt.libs.zod;
     const cleanups = new Map<string, () => Promise<void>>();
     const hashes = new Map<string, string>();
+
+    /**
+     * Changes builds new paths on every render and sets its state to the RPC result. Give repeated reads
+     * the same parsed answer, even on failure, so a render cannot start another round trip. A new widget
+     * or a changed request starts fresh, and an explicit refresh replaces the last read.
+     */
+    function useGenuiRpc(contract: PluginRpcContract) {
+      const { React, sdkClient, query } = rt.libs;
+      const invoke = sdkClient.useRpc(contract);
+      const last = React.useRef<{ invoke: typeof invoke; key: string; answer: Promise<unknown> } | null>(
+        null,
+      );
+
+      const changes = React.useCallback(
+        (input: unknown) => {
+          if (!input || typeof input !== "object" || !("refresh" in input)) return invoke(input);
+          const { refresh, ...request } = input;
+          const key = query.hashKey([request]);
+          const previous = last.current;
+          if (!refresh && previous?.invoke === invoke && previous.key === key) return previous.answer;
+
+          const answer = invoke(input).catch(() => ({
+            ok: false,
+            reason: "unavailable",
+            message: "Could not load changes. Reopen the chat to retry.",
+          }));
+          last.current = { invoke, key, answer };
+          return answer;
+        },
+        [invoke],
+      );
+
+      return contract.name === "genui.project_changes" ? changes : invoke;
+    }
 
     // One snapshot object, so a plugin's selector sees no change and draws nothing again.
     const empty = { workspaces: [], agents: [], projects: [], terminals: [] };
@@ -275,6 +309,7 @@ export const host = resource({
       }),
       /** What `@getpaseo/plugin/client` leaves to the host (APP/evaluate.ts L972-987). */
       hostHooks: (installation: Installation) => ({
+        ...(installation.plugin === "genui" ? { useRpc: useGenuiRpc } : {}),
         useSettings: rt.useSettings,
         useActionScope: () => undefined,
         useActionHandler: () => undefined,
