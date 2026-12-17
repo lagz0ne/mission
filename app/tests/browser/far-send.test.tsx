@@ -3,13 +3,13 @@ import { expect, test } from "vite-plus/test";
 import { agents } from "@/paseo/chat";
 import { say } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
-import { hostViews } from "@/paseo/hosts";
 
 import { leg, mission, openMission } from "./mission-screen";
 
 // mission/bugee S1: a plain message to a working far lead went with no behaviour, and its host's daemon then
 // interrupts the turn (a sender that is no agent defaults to interrupt). A lead here that works gets steer. A far lead
-// must get the same: its far row says how it is; when nothing says, the message steers, it never interrupts.
+// must never be interrupted: no row read here is sure to be live, so a message to any agent on another host steers
+// (Paseo 0.21 starts a turn when it steers an idle agent), unless the human chose to queue it.
 
 const open = () => {
   // each message that goes through Paseo's own call: its host and its options
@@ -20,7 +20,7 @@ const open = () => {
       mission("idle-one", [leg("build", "now")]),
       mission("home-one", [leg("build", "now")]),
     ],
-    leads: { "home-one": "running" },
+    leads: { "home-one": "running", "home-idle": "idle" },
     farLeads: { "zero-issues": "running", "idle-one": "idle" },
     calls: {
       sendAgentMessage: (args) => {
@@ -56,55 +56,39 @@ test("a message to a working far lead steers its turn on its host, as one to a w
   await screen.close();
 });
 
-test("a message to an idle far lead goes plain, with no behaviour, to its host", async () => {
+test("a message to an idle far lead steers too, on its host: no row read here is sure to be live, and an idle agent starts a turn", async () => {
   const { screen: opening, messages } = open();
   const screen = await opening;
   await expect.poll(() => screen.tab.controller(homes).get()["far-idle-one"]).toBe("srv-far");
+  await expect
+    .poll(() => screen.tab.controller(agents).get().some((one) => one.id === "lead-home-idle"))
+    .toBe(true);
 
   expect(await screen.tab.run(say, { input: { agent: "far-idle-one", text: "Start" } })).toEqual({
     kind: "sent",
   });
-  expect(messages).toEqual([]);
-  expect(screen.routed).not.toContain("sendAgentMessage srv-far");
-  await screen.close();
-});
+  expect(messages).toEqual(['["far-idle-one","Start",{"images":[],"activeTurnBehavior":"steer"}]']);
+  expect(screen.routed).toContain("sendAgentMessage srv-far");
 
-test("an agent on a host's page, not a lead: its host's view says how it is; idle goes plain, working steers", async () => {
-  const { screen: opening, messages } = open();
-  const screen = await opening;
-  await expect
-    .poll(() => screen.tab.controller(agents).get().find((one) => one.id === "lead-home-one"))
-    .toBeDefined();
-  const like = screen.tab.controller(agents).get().find((one) => one.id === "lead-home-one");
-  if (!like) throw new Error("no lead here");
-  const now = screen.tab.controller(homes).get();
-  screen.tab.controller(homes).set({ ...now, "host-idle": "srv-far", "host-busy": "srv-far" });
-  screen.tab.controller(hostViews).set({
-    "srv-far": {
-      state: "done",
-      read: true,
-      out: false,
-      workspaces: [],
-      agents: [
-        { ...like, id: "host-idle", status: "idle" },
-        { ...like, id: "host-busy", status: "running" },
-      ],
-      error: "",
-    },
+  // the human chose to wait for the turn: queue, on its host
+  expect(
+    await screen.tab.run(say, { input: { agent: "far-idle-one", text: "After", queue: true } }),
+  ).toEqual({ kind: "sent" });
+  expect(messages).toContain('["far-idle-one","After",{"images":[],"activeTurnBehavior":"queue"}]');
+
+  // an idle lead here: a plain send, as before (no call of Paseo's own)
+  expect(await screen.tab.run(say, { input: { agent: "lead-home-idle", text: "Hi" } })).toEqual({
+    kind: "sent",
   });
-
-  expect(await screen.tab.run(say, { input: { agent: "host-idle", text: "Go" } })).toEqual({ kind: "sent" });
-  expect(messages).toEqual([]);
-  expect(await screen.tab.run(say, { input: { agent: "host-busy", text: "Wait" } })).toEqual({ kind: "sent" });
-  expect(messages).toEqual(['["host-busy","Wait",{"images":[],"activeTurnBehavior":"steer"}]']);
+  expect(screen.routed).not.toContain("sendAgentMessage home");
+  expect(messages).toHaveLength(2);
   await screen.close();
 });
 
-test("a far lead with no row to say how it is: the message steers, it never interrupts", async () => {
+test("an agent on another host with no lead row (a host page's agent, or a lead its host no longer lists): it steers", async () => {
   const { screen: opening, messages } = open();
   const screen = await opening;
   await expect.poll(() => screen.tab.controller(homes).get()["far-zero-issues"]).toBe("srv-far");
-  // an agent once far stays in homes; its host no longer lists it
   const now = screen.tab.controller(homes).get();
   screen.tab.controller(homes).set({ ...now, "far-gone": "srv-far" });
 
@@ -112,5 +96,6 @@ test("a far lead with no row to say how it is: the message steers, it never inte
     kind: "sent",
   });
   expect(messages).toEqual(['["far-gone","Still there?",{"images":[],"activeTurnBehavior":"steer"}]']);
+  expect(screen.routed).toContain("sendAgentMessage srv-far");
   await screen.close();
 });

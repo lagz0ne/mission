@@ -7,7 +7,6 @@ import { firstItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { finds } from "./find";
 import { agentCall, homes } from "./homes";
-import { hostViews } from "./hosts";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
@@ -1070,34 +1069,26 @@ export const unattach = operation({
 });
 
 /**
- * Where an agent lives (`server`, none: here) and whether its turn may run now. Here: as this daemon lists it. On
- * another host: its lead row (live), else its host's view; a stale row, a host out of reach or an agent no one lists
- * there may work (mission/bugee S1: a plain send to a working agent interrupts it).
+ * Where an agent lives (`server`, none: here) and whether a message to it steers. Here: when this daemon lists it as
+ * running. On another host: always, as no row read here is sure to be live, and a plain send to a working agent
+ * interrupts its turn (mission/bugee S1). Paseo 0.21 starts a turn when it steers an idle agent.
  */
 export const turnOf = operation({
   label: "paseo.chat.turnOf",
   input: z.object({ agent: z.string() }),
-  depends: { agents, homes, far: bridge.live.farLeads.where({}), views: hostViews },
-  run: ({ agents, homes, far, views }, { input: { agent } }) => {
+  depends: { agents, homes },
+  run: ({ agents, homes }, { input: { agent } }) => {
     const server = Object.hasOwn(homes, agent) ? homes[agent] : undefined;
-    if (server === undefined) {
-      return { server, running: agents.some((one) => one.id === agent && one.status === "running") };
-    }
-
-    const row = [...far.get()].find((one) => one.agent.id === agent && one.server === server);
-    if (row) return { server, running: row.stale || row.agent.status === "running" };
-    const view = Object.hasOwn(views, server) ? views[server] : undefined;
-    const idle = view?.out === false && view.agents.some((one) => one.id === agent && one.status !== "running");
-    return { server, running: !idle };
+    if (server !== undefined) return { server, steer: true };
+    return { server, steer: agents.some((one) => one.id === agent && one.status === "running") };
   },
 });
 
 /**
  * A message as it goes: to an idle agent, plain text through Mission's server, as `mission send` sends it. With images,
- * to wait for the agent's turn to end, or to a running agent (it steers the turn), through Paseo's own call. A plain
- * send to a working agent would interrupt its turn (Paseo's default for a sender that is no agent), so an agent on
- * another host steers unless its far row (a lead) or its host's view (another agent) says it is idle: one that nothing
- * says of, or a stale row, may work (mission/bugee S1).
+ * to wait for the agent's turn to end, or to steer (`turnOf`: a running agent here, any agent on another host), through
+ * Paseo's own call. A plain send to a working agent would interrupt its turn (Paseo's default for a sender that is no
+ * agent; mission/bugee S1).
  */
 export const deliver = operation({
   label: "paseo.chat.deliver",
@@ -1109,10 +1100,10 @@ export const deliver = operation({
     turnOf,
   },
   run: async ({ send, call, pictures, turnOf }, { input: { agent, text, queue } }) => {
-    // an agent on another host (`homes`): each way goes to it, routed; its row there says whether it works
-    const { server, running } = turnOf.run({ input: { agent } });
+    // an agent on another host (`homes`): each way goes to it, routed
+    const { server, steer } = turnOf.run({ input: { agent } });
     const images = pictures.get()[agent] ?? [];
-    const behavior = queue ? "queue" : running ? "steer" : undefined;
+    const behavior = queue ? "queue" : steer ? "steer" : undefined;
     if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
 
     const options = { images, activeTurnBehavior: behavior };
