@@ -30,6 +30,10 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 - The lead tools reached main at 9f553b2. The rebase changed 893dd27 to 227015d with the same patch.
 
 ## In flight
+The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
+See ship-checks.push for the push result. No live deploy.
+During the refresh the phone scroll assertion in chat-scroll-shift.test.tsx failed once.
+Browser group 4 passed unchanged on retry. Its fixture uses a fixed header and omits Road.
 Home watches the lead records it owns. The plugin offers the 13 lead tools and two reads, ledger and leg_show.
 The controller checks the lead again before it runs a command. It uses the same permissions and queue as remote MCP.
 On start, the host must report tool version 1. Home must confirm a subscription for the new lead ID.
@@ -55,14 +59,14 @@ in memory by lead and stream. Home sends a digest to match it. A missing check g
 The older terminal path still handles checks outside a linked call, including manual verification.
 
 ## Next steps
-1. Review the account changes with the checks. Regenerate the app graph after the other app changes land.
-   Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
-2. b-mcp puts granted servers in the lead session.
+1. Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
+2. b-mcp puts granted servers in the lead session. The current URLs in server/host-start.ts
+   point to the broker. Test row 6 through the linked plugin with the broker absent.
 3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Ask before pushing the local rotation and check changes. Keep live changes for ask-switch.
+- Keep live changes for ask-switch.
 
 ## Traps
 - A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
