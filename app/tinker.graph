@@ -290,7 +290,7 @@ shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& 
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 shell.update.choose exits{go,late,same,tried,unkept} faults{} reads{} writes{} calls{} uses{shell.build.own} tree{|| if || if if catch} own{6} depth{1} reach{0} weight{6}
-shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{? .then .then .then .then if slot:shell.wake.drop} own{1} depth{1} reach{1} weight{1}
+shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{fn if if ? .then .then fn(.then .then) && if || if slot:shell.wake.drop} own{6} depth{2} reach{1} weight{6}
 shell.wake.pong exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 terms.end.do exits{written} faults{} reads{} writes{} calls{terms.write} uses{} tree{terms.write} own{0} depth{3} reach{8} weight{32}
@@ -541,7 +541,7 @@ capsule terms.api exports{answer=rpc.answer,stream=rpc.stream,terms.end=terms.ap
 capsule terms.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,termOwners=terms.owners} governs{termOwners} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule terms.live.wire exports{answer=remoteData.answer,stream=remoteData.stream,termOwners.ask=terms.live.wire/termOwners.ask,termOwners=terms.live.wire/termOwners} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule terms.server exports{end=terms.end.do,follow=terms.follow,hand=terms.hand.do,own=terms.own.do,read=terms.read,sync=terms.sync} governs{} config{dir,host} hooks{start}
-capsule wake exports{check=shell.wake.check} governs{} config{drop} hooks{start}
+capsule wake exports{check=shell.wake.check} governs{} config{drop,socket} hooks{start}
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
 hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe} wraps{} uses{}
@@ -560,4 +560,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3041}
-outside tests files{158} lines{29304}
+outside tests files{158} lines{29443}
