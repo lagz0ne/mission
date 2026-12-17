@@ -386,12 +386,17 @@ export function TermsScreen() {
         <Heading>Terminals</Heading>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto pb-6" ref={kit.live}>
+        {!list.read && !list.error ? (
+          <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
+            Loading terminals…
+          </p>
+        ) : null}
         {list.error ? (
           <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
             <AlertDescription>{list.error}</AlertDescription>
           </Alert>
         ) : null}
-        {list.read && list.terms.length === 0 ? (
+        {list.read && !list.error && list.terms.length === 0 ? (
           <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No terminals.</p>
         ) : null}
         <ul aria-label="Terminals" className="divide-y border-b bg-card">

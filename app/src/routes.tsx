@@ -13,6 +13,7 @@ import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
+import { TopBar } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
 const SettingsScreen = lazy(() =>
@@ -66,9 +67,7 @@ const TerminalScreen = lazy(() =>
 );
 
 // Every live terminal in one flat list, with its owner (src/terms/terms-screen.tsx): the Rail's Terminals.
-const TermsScreen = lazy(() =>
-  import("@/terms/terms-screen").then((m) => ({ default: m.TermsScreen })),
-);
+const TermsScreen = lazyRouteComponent(() => import("@/terms/terms-screen"), "TermsScreen");
 
 const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
@@ -249,16 +248,36 @@ const spaceFile = createRoute({
 
 const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
 
+/** The phone has no rail. Keep its way back available while a list's code loads. */
+function LoadingPlace({ name }: { name: "Queue" | "Terminals" }) {
+  return (
+    <>
+      <TopBar>
+        <h1 className="flex items-center gap-1.5 text-sm font-medium">{name}</h1>
+      </TopBar>
+      <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
+        Loading {name.toLowerCase()}…
+      </p>
+    </>
+  );
+}
+
 const queue = createRoute({
   getParentRoute: () => root,
   path: "/queue",
   component: QueueScreen,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Queue" />,
 });
 
 const terminals = createRoute({
   getParentRoute: () => root,
   path: "/terminals",
-  component: () => <TermsScreen />,
+  component: TermsScreen,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Terminals" />,
 });
 
 const terminal = createRoute({

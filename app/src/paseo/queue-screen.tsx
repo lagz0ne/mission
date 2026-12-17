@@ -99,7 +99,7 @@ export function QueueScreen() {
           <p role="status" className="text-xs text-muted-foreground">
             Hub requests{" "}
             {list.updated ? "· Updated " + new Date(list.updated).toLocaleTimeString() : ""}
-            {list.loading ? " · Refreshing…" : ""}
+            {list.loading ? (list.updated ? " · Refreshing…" : " · Loading queue…") : ""}
           </p>
           {list.failed ? (
             <p role="alert" className="text-sm text-destructive">

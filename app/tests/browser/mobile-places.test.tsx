@@ -1,0 +1,118 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { queueSource } from "@/paseo/queue.server";
+import { routeTree } from "@/routes";
+
+import "@/style.css";
+
+import { fakeLink, joined } from "./paseo-side";
+
+// Hold the screen and its first read separately. Neither the Hub nor a terminal is contacted.
+const open = async (path: "/queue" | "/terminals") => {
+  const chunk = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>();
+  const link = fakeLink([], false, {
+    call: async (method) => {
+      if (method !== "listTerminals") return null;
+      await read.promise;
+      return { terminals: [] };
+    },
+  });
+  const live = await joined(link.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [board.live({ serve: true }), board.api({ remote: memory.client })],
+    server: [
+      preset(queueSource, async () => async () => {
+        await read.promise;
+        return "[]";
+      }),
+    ],
+  });
+
+  const root = createRootRoute();
+  const screen = routeTree.children?.find(
+    (one) => "path" in one.options && one.options.path === path,
+  );
+  const place = createRoute({
+    getParentRoute: () => root,
+    path,
+    component: screen?.options.component,
+    pendingComponent: screen?.options.pendingComponent,
+    pendingMs: screen?.options.pendingMs,
+    pendingMinMs: screen?.options.pendingMinMs,
+    loader: () => chunk.promise,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([place]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+
+  const host = document.createElement("main");
+  document.body.append(host);
+  const view = createRoot(host);
+  await act(async () =>
+    view.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  return {
+    host,
+    chunk,
+    read,
+    close: async () => {
+      chunk.resolve();
+      read.resolve();
+      await act(async () => view.unmount());
+      host.remove();
+      await live.close();
+    },
+  };
+};
+
+for (const path of ["/queue", "/terminals"] as const) {
+  test(
+    path + " on a phone keeps the title and back link visible while loading the screen and list",
+    async () => {
+      await page.viewport(390, 844);
+      const { host, chunk, read, close } = await open(path);
+      const name = path === "/queue" ? "Queue" : "Terminals";
+      const back = () =>
+        host.querySelector("a[aria-label='Back to the missions']")?.getBoundingClientRect().width;
+
+      try {
+        await expect.poll(() => host.querySelector("h1")?.textContent).toBe(name);
+        expect(back()).toBeGreaterThan(0);
+        expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
+
+        chunk.resolve();
+        const action = path === "/queue" ? "[aria-label='Refresh queue']" : "summary";
+        await expect.poll(() => Boolean(host.querySelector(action))).toBe(true);
+        expect(back()).toBeGreaterThan(0);
+        expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
+
+        read.resolve();
+        const empty = path === "/queue" ? "Nothing waiting." : "No terminals.";
+        await expect.poll(() => host.innerText).toContain(empty);
+        expect(host.innerText).not.toContain("Loading");
+      } finally {
+        await close();
+      }
+    },
+  );
+}
