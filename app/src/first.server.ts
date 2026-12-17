@@ -6,10 +6,12 @@ import { order } from "@/board/order";
 import { signedIn } from "@/gate.server";
 import { timelineOf } from "@/paseo/bridge.server";
 import { agents, daemonReach, firstItems, workspaces } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
 
 /**
  * Each screen's first data goes in its HTML (Done when 10): the missions, the menu's order (its rows draw in their
- * places), the agents, the workspaces (a brief draws its workspace over its road at once) and whether Paseo is in reach,
+ * places), the agents, the leads on linked hosts (a far lead's mission opens on its chat at once, mission/bugee g5d:
+ * it drew its brief alone, then split), the workspaces (a brief draws its workspace over its road at once) and whether Paseo is in reach,
  * plus a chat's newest items. The page draws before its
  * socket opens; the socket brings only the changes (Tinker's remoteData `initial`, Remix's loader data in the document). The built page is read once at start.
  */
@@ -24,6 +26,7 @@ export const firstPage = operation({
     missions: missions.where({}),
     order,
     agents: agents.where({}),
+    far: farLeads.where({}),
     spaces: workspaces.where({}),
     reach: daemonReach,
     timeline: timelineOf,
@@ -31,7 +34,7 @@ export const firstPage = operation({
     signedIn,
   },
   run: async (
-    { shell, missions, order, agents, spaces, reach, timeline, request, signedIn },
+    { shell, missions, order, agents, far, spaces, reach, timeline, request, signedIn },
     { input },
   ) => {
     // No session: the sign-in page first (src/gate.server.ts).
@@ -53,6 +56,7 @@ export const firstPage = operation({
       missions: missions.get(),
       ...orderIn(),
       agents: agents.get(),
+      farLeads: far.get(),
       ...spacesIn(),
       reach,
       chat: agent && page ? { agent, page } : undefined,

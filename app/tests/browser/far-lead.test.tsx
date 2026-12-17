@@ -49,3 +49,24 @@ test("a far lead's mission page: its chat shows in place, read through its host;
   expect(document.querySelector("[data-admin='mission/zero-issues']")?.textContent).not.toContain("Actions");
   await screen.close();
 });
+
+test("from the page's first data, a far lead's mission opens on its chat on its first frame: the brief does not draw alone, then move", async () => {
+  // mission/bugee g5d: the brief drew full width, then the far chat came and the brief went to the side (cls 0.31)
+  // as the brief first draws: is the chat there beside it
+  const drawn: boolean[] = [];
+  const look = new MutationObserver(() => {
+    if (drawn.length === 0 && document.querySelector("[data-brief-pane]")) {
+      drawn.push(document.querySelector("[data-chat-pane]") !== null);
+    }
+  });
+  look.observe(document.body, { childList: true, subtree: true });
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    farLeads: { "zero-issues": "idle" },
+    first: true,
+  });
+
+  await expect.poll(() => drawn).toEqual([true]);
+  look.disconnect();
+  await screen.close();
+});

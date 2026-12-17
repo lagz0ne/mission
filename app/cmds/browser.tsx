@@ -76,6 +76,10 @@ const app = createScope({
         ...(first.agents
           ? { agents: [{ read: "where", part: {}, members: first.agents }], reach: first.reach }
           : {}),
+        // the leads on linked hosts: a far lead's mission opens on its chat on its first frame (src/paseo/far-homes.ts)
+        ...(first.farLeads
+          ? { farLeads: [{ read: "where", part: {}, members: first.farLeads }] }
+          : {}),
         // the workspaces too: a brief draws its workspace over its road on its first frame (src/paseo/spaces.ts)
         ...(first.workspaces
           ? { workspaces: [{ read: "where", part: {}, members: first.workspaces }] }

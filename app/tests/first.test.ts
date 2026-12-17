@@ -113,6 +113,8 @@ test("a chat's page carries the agents, the workspaces, the reach and the chat's
   expect(first).toMatchObject({
     missions: [],
     agents: [{ id: "a1", title: "m: </script><b>" }],
+    // no linked host here: no far lead
+    farLeads: [],
     // the brief draws its workspace with its road, before the socket opens
     workspaces: [{ id: "w1", mission: "mission/system", branch: "m-x$'</script>" }],
     reach: "on",

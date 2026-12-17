@@ -21,6 +21,7 @@ import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
+import { farLeads } from "@/paseo/far";
 import { shell } from "@/shell";
 import { terms } from "@/terms/contract";
 
@@ -434,10 +435,13 @@ async function linkOf<Server extends Scope.Handle>(
     spacesLate?: number;
     spacesRefused?: boolean;
     first?: boolean;
+    farLeads?: Record<string, string>;
   },
 ) {
   const spaces = server.resolve(workspaces.where({}));
   await expect.poll(() => spaces.get().length).toBe(given.spaces?.length ?? 0);
+  const far = server.resolve(farLeads.where({}));
+  await expect.poll(() => far.get().length).toBe(Object.keys(given.farLeads ?? {}).length);
 
   const slow =
     given.spacesLate || given.spacesRefused
@@ -446,6 +450,7 @@ async function linkOf<Server extends Scope.Handle>(
   const first = {
     agents: [{ read: "where", part: {}, members: server.resolve(agents.where({})).get() }] as const,
     workspaces: [{ read: "where", part: {}, members: spaces.get() }] as const,
+    farLeads: [{ read: "where", part: {}, members: far.get() }] as const,
   };
   const paseoTab = given.first
     ? [
