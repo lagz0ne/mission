@@ -15,13 +15,27 @@ const context = z.custom<Awaited<ReturnType<DaemonClient["buildAgentForkContext"
 /** Hands the scratch chat `from` over to the lead of `project`/`slug`: its chat to the lead, then it is archived. */
 export const handOver = operation({
   label: "board.handOver",
-  input: z.object({ project: z.string(), slug: z.string(), from: z.string() }),
-  depends: { call: bridge.api["daemon.call"], agents: agents.controller },
-  run: async ({ call, agents }, { input: { project, slug, from } }) => {
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    from: z.string(),
+    host: z.optional(z.string()),
+  }),
+  depends: {
+    call: bridge.api["daemon.call"],
+    agents: agents.controller,
+    far: bridge.live.farLeads.where({}),
+  },
+  run: async ({ call, agents, far }, { input: { project, slug, from, host } }) => {
     const list = agents.get();
     const source = list.find((one) => one.id === from);
-    const lead = list.find(
-      (one) => one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug,
+    const lead = (
+      host
+        ? [...far.get()].filter((one) => one.server === host && !one.stale).map((one) => one.agent)
+        : list
+    ).find(
+      (one) =>
+        one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug,
     );
     if (!source || !lead) {
       return { kind: "failed", error: "The scratch chat or the new lead is not listed" } as const;
@@ -35,7 +49,15 @@ export const handOver = operation({
 
     const text = `This mission started from a scratch chat, "${source.title}". Its conversation is attached; what it wrote is in ${source.cwd}.`;
     const sent = await call.run({
-      input: { method: "sendAgentMessage", args: [lead.id, text, { attachments: [attachment] }] },
+      input: {
+        method: "sendAgentMessage",
+        server: host,
+        args: [
+          lead.id,
+          text,
+          { attachments: [attachment], ...(host ? { activeTurnBehavior: "queue" } : {}) },
+        ],
+      },
     });
     if (sent.kind === "failed") return sent;
 

@@ -241,6 +241,7 @@ export const boardApi = rpc({
       // new only (new-new): a long run (--long), in the main checkout (--main)
       long: z.optional(z.boolean()),
       main: z.optional(z.boolean()),
+      host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
     }),
     output: ran,
   },

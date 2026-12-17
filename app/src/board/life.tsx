@@ -37,6 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
+import { hostList, loadHosts } from "@/paseo/hosts";
 
 import {
   adminFailed,
@@ -54,6 +55,7 @@ import {
 import { goalMax, type Page, type Ran } from "./contract";
 import { board } from "./index";
 import { order } from "./list";
+import { newFor, newFrom } from "./new-for";
 import {
   making,
   makeSteps,
@@ -66,7 +68,6 @@ import {
   type MakeStep,
   type Making,
 } from "./new-mission";
-import { newFor, newFrom } from "./new-for";
 import { projectList, readProjects } from "./project-list";
 import { retireMission } from "./retire";
 
@@ -752,7 +753,8 @@ function GoalField() {
     <>
       {from ? (
         <p className="text-xs text-muted-foreground">
-          From the scratch chat “{title || from}”: its lead gets the chat, and the scratch chat is archived.
+          From the scratch chat “{title || from}”: its lead gets the chat, and the scratch chat is
+          archived.
         </p>
       ) : null}
       <input type="hidden" name="from" value={from} />
@@ -800,7 +802,13 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
       <div className="flex flex-wrap gap-3 text-sm text-foreground">
         {options.map(([value, words], at) => (
           <label key={value} className="flex items-center gap-1.5">
-            <input type="radio" name={name} value={value} defaultChecked={at === 0} className="accent-primary" />
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              defaultChecked={at === 0}
+              className="accent-primary"
+            />
             {words}
           </label>
         ))}
@@ -971,6 +979,8 @@ function MakingSteps() {
  */
 export function NewMission() {
   const life = useRun(newMission);
+  const servers = useData(hostList);
+  const refresh = useRun(loadHosts);
   const read = useRun(readProjects);
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
@@ -985,6 +995,7 @@ export function NewMission() {
         set.run({ input: next });
         if (!next || busy) return;
         life.reset();
+        refresh.run({ input: {} });
         read.run({ input: {} });
       }}
     >
@@ -1009,17 +1020,56 @@ export function NewMission() {
             event.preventDefault();
             if (busy) return;
             const form = new FormData(event.currentTarget);
-            const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) =>
-              String(form.get(name) ?? "").trim(),
-            );
+            const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) => {
+              const field = form.get(name);
+              return typeof field === "string" ? field.trim() : "";
+            });
 
             const long = form.get("runs") === "long";
             const main = form.get("where") === "main";
-            const from = String(form.get("from") ?? "");
-            life.run({ input: { project, slug, goal, long, main, ...(from ? { from } : {}) } });
+            const [from, host] = ["from", "host"].map((name) => {
+              const field = form.get(name);
+              return typeof field === "string" ? field : "";
+            });
+            life.run({
+              input: {
+                project,
+                slug,
+                goal,
+                long,
+                main,
+                host: host || undefined,
+                ...(from ? { from } : {}),
+              },
+            });
           }}
         >
           <ProjectField />
+          <label className="flex flex-col gap-1 text-sm">
+            Paseo server
+            <select
+              name="host"
+              defaultValue=""
+              className="h-10 w-full rounded-lg border bg-background px-3"
+            >
+              <option value="">Home{servers.self ? " · " + servers.self : ""}</option>
+              {servers.hosts.map((one) => (
+                <option
+                  key={one.registrationId ?? one.serverId}
+                  value={one.serverId ?? ""}
+                  disabled={!one.serverId || one.status !== "online" || one.enabled === false}
+                >
+                  {one.label || one.targetDescription || one.serverId}
+                  {one.status !== "online" ? " · " + one.status : ""}
+                </option>
+              ))}
+            </select>
+            {servers.state === "failed" ? (
+              <span className="text-xs text-destructive">
+                Could not load linked servers. {servers.error}
+              </span>
+            ) : null}
+          </label>
           <div className="flex flex-wrap gap-6">
             {choices.map((one) => (
               <Choice key={one.name} {...one} />

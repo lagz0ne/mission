@@ -1,12 +1,13 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
 
 import { ran, runCapSeconds, type Ran } from "./contract";
-import { board } from "./index";
 import { handOver } from "./hand-over";
+import { board } from "./index";
 import { newFor, newFrom } from "./new-for";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
@@ -91,6 +92,7 @@ const asked = z.object({
   goal: z.string(),
   long: z.optional(z.boolean()),
   main: z.optional(z.boolean()),
+  host: z.optional(z.string()),
   /** The scratch chat it is for: its lead gets that chat once it is up (hand-over.ts). */
   from: z.optional(z.string()),
 });
@@ -137,32 +139,39 @@ export const waitStep = operation({
     slug: z.string(),
     step: z.enum(["lead", "board"]),
     known: z.array(z.string()),
+    host: z.optional(z.string()),
   }),
   depends: {
     agents: agents.controller,
+    far: bridge.live.farLeads.where({}),
     rows: board.live.missions.where({}),
     making: making.controller,
   },
-  run: ({ agents, rows, making }, { input, clock }) => {
+  run: ({ agents, far, rows, making }, { input, clock }) => {
     const { project, slug } = input;
     const late = new AbortController();
     return new Promise<{ kind: "seen" } | { kind: "let go" }>((done) => {
       const stops: (() => void)[] = [];
+      const candidates = () =>
+        input.host
+          ? [...far.get()]
+              .filter((one) => one.server === input.host && !one.stale)
+              .map((one) => one.agent)
+          : agents.get();
+
       const look = () => {
         const now = making.get();
         // still the mission being made, and the step seen
         const mine = now !== null && now.project === project && now.slug === slug;
         const seen =
           input.step === "lead"
-            ? agents
-                .get()
-                .some(
-                  (one) =>
-                    one.labels.role === "lead" &&
-                    one.labels.project === project &&
-                    one.labels.mission === slug &&
-                    !input.known.includes(one.id),
-                )
+            ? candidates().some(
+                (one) =>
+                  one.labels.role === "lead" &&
+                  one.labels.project === project &&
+                  one.labels.mission === slug &&
+                  !input.known.includes(one.id),
+              )
             : rows
                 .get()
                 .some((one) => one.project === project && one.slug === slug && !one.retired);
@@ -178,7 +187,7 @@ export const waitStep = operation({
         done(out);
       };
       // one at a time: a watch that calls its listener at once may end the wait there, and then nothing more is watched
-      for (const source of [agents, rows, making]) {
+      for (const source of [agents, far, rows, making]) {
         const stop = source.watch(look);
         if (late.signal.aborted) {
           stop();
@@ -234,13 +243,18 @@ const runNew = operation({
  */
 const waitReady = operation({
   label: "board.waitReady",
-  input: z.object({ project: z.string(), slug: z.string(), known: z.array(z.string()) }),
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    known: z.array(z.string()),
+    host: z.optional(z.string()),
+  }),
   depends: { open: newOpen.controller, newFor: newFor.controller, stepTo, waitStep, go },
   run: async ({ open, newFor, stepTo, waitStep, go }, { input }) => {
     const { project, slug, known } = input;
     for (const step of ["lead", "board"] as const) {
       stepTo.run({ input: { project, slug, step, failed: false } });
-      const out = await waitStep.run({ input: { project, slug, step, known } });
+      const out = await waitStep.run({ input: { project, slug, step, known, host: input.host } });
       switch (out.kind) {
         case "let go":
           return out;
@@ -294,6 +308,7 @@ export const newMission = operation({
   depends: {
     making: making.controller,
     agents: agents.controller,
+    far: bridge.live.farLeads.where({}),
     runNew,
     stepTo,
     waitReady,
@@ -301,13 +316,19 @@ export const newMission = operation({
     handOver,
     newFrom: newFrom.controller,
   },
-  run: async ({ making, agents, runNew, stepTo, waitReady, failWords, handOver, newFrom }, { input, clock }) => {
+  run: async (
+    { making, agents, far, runNew, stepTo, waitReady, failWords, handOver, newFrom },
+    { input, clock },
+  ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
     const { from, ...asking } = input;
     const { project, slug } = asking;
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
-    const known = agents.get().map((one) => one.id);
+    const known = [
+      ...agents.get().map((one) => one.id),
+      ...[...far.get()].map((one) => one.agent.id),
+    ];
     making.set({
       project,
       slug,
@@ -329,10 +350,10 @@ export const newMission = operation({
       }
 
       made = true;
-      await waitReady.run({ input: { project, slug, known } });
+      await waitReady.run({ input: { project, slug, known, host: asking.host } });
       // from a scratch chat: its lead gets that chat, and the next New mission is for none
       if (from) {
-        await handOver.run({ input: { project, slug, from } });
+        await handOver.run({ input: { project, slug, from, host: asking.host } });
         newFrom.set("");
       }
       return { ...told, project, slug };

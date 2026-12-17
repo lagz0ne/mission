@@ -149,7 +149,10 @@ export const runMission = operation({
     )
       .filter(([, on]) => on === true)
       .map(([flag]) => flag);
-    const words = input.command === "new" ? [input.goal, ...flags] : [];
+    const words =
+      input.command === "new"
+        ? [input.goal, ...flags, ...(input.host ? ["--host", input.host] : [])]
+        : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it
