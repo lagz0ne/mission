@@ -1,0 +1,312 @@
+// The operations test of leg gaps (docs/missions/plugin-paseo.md, "What a lead needs, on every host", rows 1-10). It
+// MEASURES what a lead gets today; it fixes nothing. Three scratch daemons that `mission daemon` starts, each in a home
+// of its own (as scripts/hosts-smoke.ts): "home" adds B and C as hosts by socket and reaches them only with its own
+// hosts.client(serverId) and routes. The lead has no model: a scripted ACP agent (test/ops/probe-agent.cjs), a custom
+// ACP provider "probe" in each daemon's config.json. The Mission plugin of this worktree is installed on home (its own
+// client) and on B (through home's route). Home's plugin uses home's ledger; B's plugin has a config of its own (as on
+// another machine), whose project folder holds the probe's workspace: a clone of a scratch bare origin on m-probe.
+// Rows print "pass", "FAIL <cause>" or "skip <why>", for home's own Paseo and for B where the row applies.
+// Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [move]
+//   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
+//   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
+// What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+
+import { routedClient } from "../server/tunnel-client.ts";
+
+const args = process.argv.slice(2);
+const allowFail = args.includes("--allow-fail");
+if (args.includes("move")) { console.log("move: FAIL not built"); process.exit(1); }
+
+const ROOT = join(import.meta.dir, "..");
+const BIN = join(ROOT, "dist", "mission"), PROBE = join(ROOT, "test", "ops", "probe-agent.cjs");
+const env = process.env;
+const realHome = env.HOME || homedir();
+const base = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", "ops-matrix");
+const fakeHome = join(base, "fake-home");
+const names = ["home", "b", "c"] as const;
+type Name = (typeof names)[number];
+const homes: Record<Name, string> = { home: join(base, "home"), b: join(base, "b"), c: join(base, "c") };
+const xdg = (n: Name) => join(base, "xdg", n);
+const cfgOf = (n: Name) => join(xdg(n), "mission", "config.json");
+const outOf = (n: Name) => join(base, "out", n);
+// mission daemon starts its controller beside each daemon, in that config's ledger folder: B and C have their own
+const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: join(base, "ledgers-c") };
+const origin = join(base, "origin.git"), wsOf = (n: "home" | "b") => join(base, "ws", n);
+const MISSION = "ops/probe", BRANCH = "m-probe", GRANTED = "probe-mcp";
+const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const which = (cmd: string): string => spawnSync("bash", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).stdout.trim();
+const fromPaseo = (): string => { const p = which("paseo"); return p === "" ? "" : dirname(dirname(realpathSync(p))); };
+// the server mission daemon pins (its own install, else the paseo CLI's): only read
+const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).dependencies["@getpaseo/client"];
+const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
+const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
+const NODE = which("node");
+if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
+if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
+if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
+// a host has only Paseo and the Mission plugin: no folder that holds a mission command of this machine is on its PATH
+const hostPath = (env.PATH ?? "").split(delimiter).filter((d) => d !== "" && !existsSync(join(d, "mission"))).join(delimiter);
+
+mkdirSync(join(base, "evidence"), { recursive: true });
+const evidence = join(base, "evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+// what the run prints and keeps names no folder of this machine
+const say = (s: string): string => s.split(base).join("<smoke>").split(realHome).join("<home>");
+const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
+const print = (s: string): void => { console.log(say(s)); keep(s); };
+const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
+
+const childEnv = (n: Name) => ({ PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n), MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" });
+const daemon = (n: Name, word: string) => spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: childEnv(n) });
+const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "probe", GIT_AUTHOR_EMAIL: "probe@invalid", GIT_COMMITTER_NAME: "probe", GIT_COMMITTER_EMAIL: "probe@invalid" };
+const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
+/** the mission command as home runs it: home's config, nothing of this machine */
+const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home") } });
+
+// ---- the scratch world, made anew each run ----
+for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
+for (const d of [fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
+mkdirSync(fakeHome, { recursive: true });
+for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
+const missionCfg = (n: "home" | "b" | "c") => ({
+  projects: n === "c" ? {} : { ops: wsOf(n) }, ledgerDir: ledgers[n], daemon: "own",
+  // row 6: an MCP server granted to the mission's project, on home's loopback (no login in it)
+  mcp: { [GRANTED]: { host: "home", url: "http://127.0.0.1:9/probe-mcp", missions: ["ops/*"] } },
+});
+for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writeFileSync(cfgOf(n), JSON.stringify(missionCfg(n), null, 2)); }
+// each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
+for (const n of names) {
+  mkdirSync(homes[n], { recursive: true, mode: 0o700 });
+  writeFileSync(join(homes[n], ".mission-daemon"), "This folder is the Paseo home of mission daemon.\n");
+  writeFileSync(join(homes[n], "config.json"), JSON.stringify({
+    version: 1,
+    daemon: { listen: `unix://${join(homes[n], "paseo.sock")}`, relay: { enabled: false } },
+    features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
+    agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: { probe: { extends: "acp", label: "Probe", command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) }, models: [{ id: "probe", label: "Probe", isDefault: true }] } } },
+    pluginsEnabled: true,
+  }, null, 2), { mode: 0o600 });
+}
+// the origin and the two clones on the mission branch
+mkdirSync(join(base, "seed"), { recursive: true });
+git(base, "init", "-q", "--bare", origin);
+git(join(base, "seed"), "init", "-q");
+writeFileSync(join(base, "seed", "README"), "ops probe\n");
+git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q", "-m", "seed"); git(join(base, "seed"), "push", "-q", origin, "HEAD:main");
+for (const n of ["home", "b"] as const) { mkdirSync(join(base, "ws"), { recursive: true }); git(join(base, "ws"), "clone", "-q", origin, n); git(wsOf(n), "checkout", "-q", "-b", BRANCH); }
+// the mission in home's ledger: one leg
+const seeded = missionAt("leg", MISSION, "gaps", "now", "measure what fails");
+if (seeded.status !== 0) { print(`FAIL: cannot seed home's ledger: ${seeded.stdout}${seeded.stderr}`); process.exit(1); }
+
+// ---- rows ----
+type Part = { host: string; v: "pass" | "FAIL" | "skip"; why: string };
+const rows: Record<number, { name: string; parts: Part[] }> = {};
+const ROW_NAMES: Record<number, string> = { 1: "start and archive", 2: "mission tool call", 3: "mission command on PATH", 4: "check of a stream", 5: "rules in the session", 6: "granted MCP server", 7: "rotation", 8: "file links in Mission's app", 9: "branch on origin after a turn", 10: "host down seen" };
+const mark = (n: number, host: string, v: Part["v"], why = ""): void => { (rows[n] ??= { name: ROW_NAMES[n], parts: [] }).parts.push({ host, v, why }); };
+
+type Api = any;
+const openOf = async (home: string) => {
+  const { createHostClient } = await import("@getpaseo/client/node");
+  const { createPaseoApi } = await import("@getpaseo/client");
+  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
+  const c: any = createHostClient(listen, { clientId: "mission-ops-matrix", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
+  return { c, api: createPaseoApi(c) as Api, listen };
+};
+const waitFile = async (f: string, ms: number): Promise<any> => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(250)) { const v = readJson(f); if (v !== null) return v; } return null; };
+const ledgerText = (dir: string): string => { try { return readFileSync(join(dir, "ops", "probe.jsonl"), "utf8"); } catch { return ""; } };
+const short = (s: string, n = 160): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
+
+const cleanup: [string, () => Promise<unknown>][] = [];
+const opened: { c: { close(): Promise<void> } }[] = [];
+let broke = "";
+/** the Mission plugin on each host: "running", or why not (the cause of rows that need it) */
+const plugin: Record<string, string> = { home: "not installed", B: "not installed" };
+const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no Mission plugin there (info line)");
+
+/** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
+async function lead(host: "home" | "b", api: Api): Promise<void> {
+  const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
+  let agent: any;
+  try {
+    const w = await api.workspaces.open(ws);
+    cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
+    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1" } });
+  } catch (e) {
+    const why = `no agent: ${short((e as Error).message)}`;
+    mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
+    return;
+  }
+  let archived = false;
+  cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
+  const out = outOf(host), id = String(agent.id).replace(/[^A-Za-z0-9_-]/g, "_");
+  const turn = async (word: string, arg: object): Promise<any> => {
+    rmSync(join(out, `${id}-${word}.json`), { force: true });
+    try { const r = await agent.run(`${word} ${JSON.stringify(arg)}`, { timeoutMs: 120_000 } as never); keep(`turn ${word} on ${H}: ${(r as any)?.status}`); }
+    catch (e) { keep(`turn ${word} on ${H} threw: ${(e as Error).message}`); }
+    return waitFile(join(out, `${id}-${word}.json`), 10_000);
+  };
+  const session = await waitFile(join(out, `${id}-session.json`), 60_000);
+  note(`session on ${H}`, session ?? "none");
+  const checkFile = join(out, `check-${nonce}.txt`);
+  const check = `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
+  const tools = await turn("tools", { mission: MISSION, nonce, check });
+  note(`tools on ${H}`, tools ?? "none");
+  // row 3 at home's side first, in the same minute as the probe's
+  const shim = await turn("shim", { mission: MISSION });
+  const ref = missionAt("road", MISSION);
+  note(`shim on ${H}`, shim ?? "none"); note("mission road at home", ref.stdout + ref.stderr);
+  const commit = await turn("commit", { nonce });
+  note(`commit on ${H}`, commit ?? "none");
+  await Bun.sleep(3000); // agent.turn.after runs after the turn has ended
+
+  // row 1
+  try { const r = await agent.archive(); archived = true; mark(1, H, r?.archivedAt ? "pass" : "FAIL", r?.archivedAt ? "" : "archive gave no archivedAt"); }
+  catch (e) { mark(1, H, "FAIL", `archive: ${short((e as Error).message)}`); }
+  if (session === null) { for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", "the probe's session never opened (no session file)"); return; }
+
+  // row 2
+  const servers: any[] = tools?.servers ?? [];
+  const withTools = servers.find((s) => (s.tools ?? []).includes("mission_log"));
+  const homeLed = ledgerText(ledgers.home), bLed = ledgerText(ledgers.b);
+  if (tools === null) mark(2, H, "FAIL", "the tools turn wrote nothing");
+  else if (!withTools) mark(2, H, "FAIL", `no mission_* tool on the probe's MCP servers [${servers.map((s) => `${s.name}: ${s.error ? short(s.error, 80) : (s.tools ?? []).length + " tools"}`).join(", ") || "none"}]${pluginWhy(H)}`);
+  else if (homeLed.includes(`probe note ${nonce}`)) mark(2, H, "pass");
+  else if (bLed.includes(`probe note ${nonce}`)) mark(2, H, "FAIL", `the tool exists (server "${withTools.name}"), but its write landed in B's own ledger, not home's`);
+  else mark(2, H, "FAIL", `the tool exists, its write is in no ledger: ${short(JSON.stringify(withTools.calls?.mission_log ?? {}))}`);
+
+  // row 3
+  if (shim === null) mark(3, H, "FAIL", "the shim turn wrote nothing");
+  else if (!shim.which) mark(3, H, "FAIL", `mission is not on the probe's PATH (exit ${shim.code})${plugin[H] === "running" ? "; the plugin sets no PATH" : pluginWhy(H)}`);
+  else if (shim.stdout === ref.stdout && shim.code === ref.status) mark(3, H, "pass");
+  else mark(3, H, "FAIL", `output differs from home's: ${short(shim.stdout + shim.stderr, 100)}`);
+
+  // row 4: where the check ran, and whose ledger holds its result
+  const ran = existsSync(checkFile) ? readFileSync(checkFile, "utf8").split("\n") : null;
+  const opened4 = (led: string) => led.split("\n").some((l) => l.includes(`"s-${nonce}"`) && l.includes('"open"'));
+  if (!withTools) mark(4, H, "FAIL", `no mission_open tool to open a stream with a check${pluginWhy(H)}`);
+  else if (ran === null) mark(4, H, "FAIL", `the check did not run: ${short(JSON.stringify(withTools.calls?.mission_open ?? {}))}`);
+  else {
+    const where = ran[0] === homes[host] ? `PASEO_HOME of ${H}` : ran[0] === "" ? "no PASEO_HOME" : `PASEO_HOME ${ran[0]}`;
+    const inWs = ran[1] === ws || ran[1] === realpathSync(ws);
+    if (ran[0] === homes[host] && inWs && opened4(homeLed)) mark(4, H, "pass");
+    else mark(4, H, "FAIL", `the check ran with ${where}${inWs ? " in the lead's folder" : ` in ${ran[1]}`}; its result is ${opened4(homeLed) ? "in home's ledger" : opened4(bLed) ? "in B's own ledger, not home's" : "in no ledger"}`);
+  }
+
+  // row 5
+  const seen = JSON.stringify({ sp: session.systemPrompt, meta: session.meta });
+  const rulesTool = withTools?.calls?.mission_rules;
+  if (/lead of the mission|mission rules/i.test(seen)) mark(5, H, "pass");
+  else mark(5, H, "FAIL", `the probe sees no rules: session/new has no system prompt (${session.systemPrompt === null ? "none" : "one without the rules"}; _meta ${session.meta === null ? "none" : "without the rules"}; other params: ${(session.otherParams ?? []).join(",") || "none"}); Paseo gives an ACP provider no appendSystemPrompt (supportsAppendSystemPrompt false)${rulesTool && !rulesTool.isError && !rulesTool.error ? "; only the mission_rules tool gives them" : ""}${pluginWhy(H)}`);
+
+  // row 6
+  const mcpNames: string[] = (session.mcpServers ?? []).map((s: any) => s.name);
+  if (mcpNames.includes(GRANTED)) mark(6, H, "pass");
+  else mark(6, H, "FAIL", `granted "${GRANTED}" is not in the probe's mcpServers [${mcpNames.join(", ") || "none"}]${plugin[H] === "running" ? "; agent.open.before sets no mcpServers" : pluginWhy(H)}`);
+
+  // row 9
+  if (commit === null || commit.code !== 0) mark(9, H, "FAIL", `the probe could not commit: ${short(JSON.stringify(commit))}`);
+  else {
+    const at = git(base, "--git-dir", origin, "rev-parse", "--verify", "-q", `refs/heads/${BRANCH}`).stdout.trim();
+    if (at === commit.head) mark(9, H, "pass");
+    else mark(9, H, "FAIL", `the commit is only in the workspace: origin has ${at === "" ? `no ${BRANCH}` : `${BRANCH} at another commit`} (no push after the turn)${pluginWhy(H)}`);
+  }
+}
+
+try {
+  for (const n of names) {
+    const t = Date.now(), r = daemon(n, "start");
+    keep(`daemon ${n} start -> ${r.status} in ${Date.now() - t}ms: ${(r.stdout + r.stderr).trim()}`);
+    if (r.status !== 0) throw new Error(`daemon ${n} did not start: ${(r.stdout + r.stderr).trim().split("\n")[0]}`);
+  }
+  const H = await openOf(homes.home); opened.push(H);
+  const B = await openOf(homes.b); opened.push(B);
+  const C = await openOf(homes.c); opened.push(C);
+  const sid = { b: (await B.api.hosts.list()).self.serverId as string, c: (await C.api.hosts.list()).self.serverId as string };
+  // home adds B and C by socket; from here on home reaches them only through its own links
+  const regs: Record<string, string> = {};
+  for (const [n, o] of [["b", B], ["c", C]] as const) {
+    const added = await H.api.hosts.add({ connection: o.listen, label: n });
+    regs[n] = added.registrationId;
+    cleanup.push([`remove host ${n}`, () => H.api.hosts.remove(added.registrationId)]);
+    let row = added;
+    for (let i = 0; i < 60 && row.status !== "online"; i++) { await Bun.sleep(500); row = (await H.api.hosts.list()).hosts.find((h: any) => h.registrationId === added.registrationId) ?? row; }
+    if (row.status !== "online") throw new Error(`home's link to ${n} is ${row.status}`);
+  }
+  // B and C are reached only through home from here
+  await B.c.close().catch(() => {}); await C.c.close().catch(() => {});
+
+  // the Mission plugin: on home with home's own client, on B through home's route (the paseo CLI on B if the route refuses)
+  // Paseo's error names the module it refused; the cause keeps its path inside this worktree only
+  const cause = (e: unknown): string => short((e as Error).message.replace(/^Request failed: /, "").replace(/^Build failed with 1 error:\s*error: /, "").replace(/ requestType=\S+ code=\S+$/, "").split(ROOT + "/").join(""), 140);
+  try { const p = await H.c.installDirectoryPlugin(ROOT); plugin.home = p.status === "running" ? "running" : `status ${p.status}`; }
+  catch (e) { plugin.home = `its install failed: ${cause(e)}`; keep(`plugin on home: ${(e as Error).message}`); }
+  let r: Awaited<ReturnType<typeof routedClient>> | null = null;
+  try { r = await routedClient(H.c, sid.b); }
+  catch (e) { plugin.B = `home's route to B failed: ${cause(e)}`; }
+  if (r !== null) {
+    try { const p = await r.c.installDirectoryPlugin(ROOT); plugin.B = p.status === "running" ? "running" : `status ${p.status}`; }
+    catch (e) {
+      const m = (e as Error).message;
+      keep(`plugin on B through home's route: ${m}`);
+      // B answered (its handler refused): the CLI on B would get the same answer; only a route that refuses the call falls back
+      if (/requestType=plugin\./.test(m)) plugin.B = `its install (through home's route) failed: ${cause(e)}`;
+      else {
+        const cli = spawnSync("paseo", ["plugin", "install", ROOT, "--home", homes.b, "--json"], { encoding: "utf8", timeout: 120_000, env: { PATH: env.PATH ?? "", HOME: fakeHome } });
+        note("paseo plugin install on B", cli.stdout + cli.stderr);
+        plugin.B = cli.status === 0 ? "running" : `the route refused the install (${cause(e)}); the paseo CLI on B: exit ${cli.status}`;
+      }
+    } finally { await r.close(); }
+  }
+  for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
+
+  // home's own lead, then B's lead through home's route
+  await lead("home", H.api);
+  const remote = await H.api.hosts.client(sid.b);
+  cleanup.unshift(["close the route to B", () => remote.dispose()]);
+  await lead("b", remote);
+
+  mark(7, "all", "skip", "needs two provider accounts and a usage limit; the probe has no account");
+  mark(8, "all", "FAIL", "known: human 12-17 'blinks, then not found' (leg b-views)");
+
+  // row 10: C goes down; how long until home's hosts.list() says C is not online
+  const t0 = Date.now(), stopped = daemon("c", "stop");
+  keep(`daemon c stop -> ${stopped.status}: ${(stopped.stdout + stopped.stderr).trim()}`);
+  let status = "online";
+  while (Date.now() - t0 < 150_000) {
+    status = (await H.api.hosts.list()).hosts.find((h: any) => h.registrationId === regs.c)?.status ?? "gone";
+    if (status !== "online") break;
+    await Bun.sleep(500);
+  }
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  if (status === "online") mark(10, "C", "FAIL", `still online after ${secs} s`);
+  else mark(10, "C", Number(secs) <= 120 ? "pass" : "FAIL", `C is ${status} after ${secs} s`);
+} catch (e) {
+  broke = (e as Error).message;
+  keep(`broke: ${(e as Error).stack ?? e}`);
+} finally {
+  for (const [what, f] of cleanup) await f().catch((e: Error) => keep(`cleanup ${what}: ${e.message}`));
+  for (const o of opened) await o.c.close().catch(() => {});
+  for (const n of names) { const r = daemon(n, "stop"); keep(`daemon ${n} stop -> ${r.status}`); }
+  rmSync(join(base, "seed"), { recursive: true, force: true });
+}
+
+// ---- the rows ----
+let allPass = true, allRan = broke === "";
+for (let n = 1; n <= 10; n++) {
+  const r = rows[n];
+  if (!r || r.parts.length === 0) { allPass = false; allRan = false; print(`${n} ${ROW_NAMES[n]}: FAIL not measured${broke ? ` (the run broke: ${short(broke, 120)})` : ""}`); continue; }
+  const v = r.parts.some((p) => p.v === "FAIL") ? "FAIL" : r.parts.every((p) => p.v === "skip") ? "skip" : "pass";
+  if (v !== "pass") allPass = false;
+  if (r.parts.some((p) => p.v !== "pass" && p.why === "")) allRan = false;
+  const detail = r.parts.length === 1 && r.parts[0].host === "all" ? r.parts[0].why
+    : r.parts.map((p) => `${p.host}: ${p.v === "FAIL" ? "" : p.v + (p.why ? " " : "")}${p.why}`).join(" | ");
+  print(`${n} ${r.name}: ${v}${detail ? " " + (v === "pass" && r.parts.every((p) => p.why === "") ? `(${r.parts.map((p) => p.host).join(", ")})` : detail) : ""}`);
+}
+const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
+if (left.length > 0) { allRan = false; print(`FAIL the run wrote to its home folder: ${left.join(", ")}`); }
+if (broke) print(`the run broke: ${short(broke, 200)}`);
+print(`evidence: ${evidence}`);
+process.exit(allowFail ? (allRan ? 0 : 1) : allPass ? 0 : 1);

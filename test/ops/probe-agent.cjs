@@ -1,0 +1,133 @@
+// A scripted ACP agent for scripts/ops-matrix.ts: no model. It speaks ACP JSON-RPC on stdio (one JSON per line).
+// On session/new it writes what the session gave it (cwd, PATH, mission on PATH, MCP servers by name and type, any
+// system prompt or _meta it sees) to OPS_PROBE_OUT/<agent>-session.json. On session/prompt it runs the word the prompt
+// starts with ("tools", "shim", "commit"; JSON after it), writes OPS_PROBE_OUT/<agent>-<word>.json, and ends the turn.
+// CommonJS, node: modules only. It never prints a header value of an MCP server.
+"use strict";
+const { spawnSync } = require("node:child_process");
+const { existsSync, writeFileSync, mkdirSync } = require("node:fs");
+const { join, delimiter } = require("node:path");
+
+const OUT = process.env.OPS_PROBE_OUT || "";
+const who = (process.env.PASEO_AGENT_ID || "noid").replace(/[^A-Za-z0-9_-]/g, "_");
+const put = (name, v) => { if (OUT === "") return; mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, who + "-" + name + ".json"), JSON.stringify(v, null, 2)); };
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+const sessions = new Map();
+let seq = 0;
+
+const onPath = (cmd) => (process.env.PATH || "").split(delimiter).filter(Boolean).map((d) => join(d, cmd)).find((p) => existsSync(p)) || null;
+const shapeOf = (s) => ({ name: s.name, type: s.type || (s.command ? "stdio" : "unknown"), ...(s.url ? { url: s.url } : {}) });
+
+/** One MCP client over Streamable HTTP: a JSON or an SSE answer, the session id from the header. */
+async function mcp(server) {
+  let sid = null, id = 0;
+  const headers = {};
+  for (const h of server.headers || []) headers[h.name] = h.value;
+  const call = async (method, params, note) => {
+    const body = note ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id: ++id, method, params };
+    const r = await fetch(server.url, { method: "POST", headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream", ...(sid ? { "mcp-session-id": sid } : {}) }, body: JSON.stringify(body) });
+    sid = r.headers.get("mcp-session-id") || sid;
+    if (note) return null;
+    const text = await r.text();
+    if (!r.ok) throw new Error(method + ": HTTP " + r.status + " " + text.slice(0, 200));
+    const json = (r.headers.get("content-type") || "").includes("text/event-stream")
+      ? text.split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))).find((m) => m.id === body.id)
+      : JSON.parse(text);
+    if (!json) throw new Error(method + ": no answer");
+    if (json.error) throw new Error(method + ": " + JSON.stringify(json.error).slice(0, 300));
+    return json.result;
+  };
+  await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ops-probe", version: "0" } });
+  await call("notifications/initialized", {}, true);
+  return call;
+}
+
+const textOf = (res) => (res && Array.isArray(res.content) ? res.content.filter((c) => c.type === "text").map((c) => c.text).join("") : JSON.stringify(res));
+
+async function doTools(s, arg) {
+  const out = { servers: [] };
+  for (const server of s.mcpServers.filter((x) => x.type === "http" || x.type === "sse")) {
+    const row = { name: server.name, tools: [], calls: {} };
+    out.servers.push(row);
+    try {
+      const call = await mcp(server);
+      row.tools = ((await call("tools/list", {})).tools || []).map((t) => t.name);
+      const has = (n) => row.tools.includes(n);
+      const tool = async (name, args) => { try { const r = await call("tools/call", { name, arguments: args }); row.calls[name] = { isError: !!r.isError, text: textOf(r) }; } catch (e) { row.calls[name] = { error: e.message }; } };
+      if (has("mission_road")) await tool("mission_road", { mission: arg.mission });
+      if (has("mission_log")) await tool("mission_log", { mission: arg.mission, stream: "-", text: "probe note " + arg.nonce });
+      if (has("mission_open")) await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe check " + arg.nonce, check: arg.check });
+      if (has("mission_rules")) await tool("mission_rules", { mission: arg.mission });
+    } catch (e) { row.error = e.message; }
+  }
+  return out;
+}
+
+function doShim(s, arg) {
+  const r = spawnSync("sh", ["-c", "command -v mission; mission road " + arg.mission], { cwd: s.cwd, encoding: "utf8", timeout: 60000 });
+  const lines = (r.stdout || "").split("\n");
+  const where = r.status === 127 || !lines[0].startsWith("/") ? null : lines[0];
+  return { which: where, code: r.status, stdout: where ? lines.slice(1).join("\n") : r.stdout, stderr: r.stderr };
+}
+
+function doCommit(s, arg) {
+  const git = (...a) => spawnSync("git", ["-c", "user.name=probe", "-c", "user.email=probe@invalid", "-c", "commit.gpgsign=false", ...a], { cwd: s.cwd, encoding: "utf8", timeout: 60000 });
+  writeFileSync(join(s.cwd, "probe-" + arg.nonce + ".txt"), arg.nonce + "\n");
+  const add = git("add", "probe-" + arg.nonce + ".txt"), c = git("commit", "-q", "-m", "probe " + arg.nonce), head = git("rev-parse", "HEAD"), br = git("rev-parse", "--abbrev-ref", "HEAD");
+  return { code: c.status, add: add.status, err: (add.stderr || "") + (c.stderr || ""), head: head.stdout.trim(), branch: br.stdout.trim() };
+}
+
+async function prompt(id, p) {
+  const s = sessions.get(p.sessionId);
+  const text = (p.prompt || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+  const word = text.split(/\s/)[0] || "", rest = text.slice(word.length).trim();
+  let arg = {};
+  try { arg = rest ? JSON.parse(rest) : {}; } catch { arg = {}; }
+  let res;
+  try {
+    if (!s) res = { error: "no such session" };
+    else if (word === "tools") res = await doTools(s, arg);
+    else if (word === "shim") res = doShim(s, arg);
+    else if (word === "commit") res = doCommit(s, arg);
+    else res = { said: text.slice(0, 200) };
+  } catch (e) { res = { error: e.message }; }
+  put(word || "prompt", res);
+  send({ method: "session/update", params: { sessionId: p.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "probe: " + (word || "prompt") + " done" } } } });
+  send({ id, result: { stopReason: "end_turn" } });
+}
+
+function onRequest(m) {
+  const p = m.params || {};
+  if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, mcpCapabilities: { http: true, sse: false }, promptCapabilities: {} }, authMethods: [] } });
+  if (m.method === "session/new") {
+    const sessionId = "probe-" + process.pid + "-" + ++seq;
+    const servers = (p.mcpServers || []).map((x) => ({ ...x, type: x.type || (x.command ? "stdio" : "unknown") }));
+    sessions.set(sessionId, { cwd: p.cwd, mcpServers: servers });
+    const known = new Set(["cwd", "mcpServers"]);
+    put("session", {
+      cwd: p.cwd, PATH: process.env.PATH || "", missionOnPath: onPath("mission"), mcpServers: servers.map(shapeOf),
+      systemPrompt: p.systemPrompt ?? p._meta?.systemPrompt ?? null, meta: p._meta ?? null,
+      otherParams: Object.keys(p).filter((k) => !known.has(k)),
+      env: { PASEO_HOME: process.env.PASEO_HOME ?? null, PASEO_AGENT_ID: process.env.PASEO_AGENT_ID ?? null, MISSION_KEYS: Object.keys(process.env).filter((k) => k.startsWith("MISSION")) },
+    });
+    return send({ id: m.id, result: { sessionId } });
+  }
+  if (m.method === "session/prompt") { void prompt(m.id, p); return; }
+  return send({ id: m.id, result: {} });
+}
+
+let buf = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => {
+  buf += d;
+  for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (line === "") continue;
+    let m;
+    try { m = JSON.parse(line); } catch { continue; }
+    if (m.method && m.id !== undefined) onRequest(m);
+    // notifications (session/cancel) and answers to our own requests need nothing
+  }
+});
+process.stdin.on("end", () => process.exit(0));
