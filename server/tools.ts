@@ -2,6 +2,7 @@
 // the command line takes, runs the same core, and gives back the same text.
 import { z } from "zod";
 import { type Deps, runCli } from "./core/cli.ts";
+import { runOnApp } from "./send-app.ts";
 
 export interface ToolSpec {
   /** the name agents see: mission_<command> */
@@ -55,8 +56,10 @@ export const TOOLS: ToolSpec[] = [
     (i) => [i.mission, i.leg, ...(i.mode ? [`--${i.mode}`] : [])]),
   tool("rules", "The rules of a mission, as a new lead gets them.", { mission: M }, (i) => [i.mission]),
   tool("send", "Send a message to the lead of another mission. This is the only way one lead talks to another.",
-    { mission: M, text: z.string().refine((t) => t !== "--ask", "the text cannot be only --ask: set the field ask").describe("The message"), ask: flag("The reporter's own question, not the human's word") },
-    (i) => [i.mission, i.text, ...on("--ask", i.ask)]),
+    { mission: M, text: z.string().refine((t) => t !== "--ask", "the text cannot be only --ask: set the field ask").refine((t) => t !== "--fyi" && t !== "--now", "the text cannot be only --fyi or --now: set the field fyi or now").describe("The message"),
+      ask: flag("The reporter's own question, not the human's word"), fyi: flag("A note that needs no turn of that lead: no answer, no hurry"),
+      now: flag("Worth that lead's turn now: it is about to do harm, or you are blocked with no other work") },
+    (i) => [i.mission, i.text, ...on("--ask", i.ask), ...on("--fyi", i.fyi), ...on("--now", i.now)]),
   tool("doctor", "Check that each mission has one lead and one workspace. A conflict names the thing to use. fix: write missing metadata and names.",
     { fix: flag("Write the missing metadata and names") }, (i) => on("--fix", i.fix)),
   tool("start", "Start a new lead for a mission from its handoff file. Refused when the mission has a lead.", { mission: M }, (i) => [i.mission]),
@@ -70,6 +73,8 @@ export const TOOLS: ToolSpec[] = [
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
-  const r = await runCli([spec.command, ...spec.argv(input)], { ...deps, agentId });
+  // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
+  const run = spec.command === "send" ? runOnApp : runCli;
+  const r = await run([spec.command, ...spec.argv(input)], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }

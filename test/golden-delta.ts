@@ -59,17 +59,21 @@ const asRun = (v: string): string => {
  *  bash's. A retire ran on past a lead with no agent record here, where the bash CLI ended with a silent exit 1 (the
  *  human's yes 12-16, make-mission-works-cross-hosts ask-retire-skip): every step after it sees the retire. */
 const REBASED: Record<string, string> = { "retire with claims and work": "golden-new/retire_with_claims_and_work.json" };
+/** A lead of this machine says whose message it is (mission-mediator, design 7; the human's yes 12-17): the bash CLI
+ *  sent the text alone. Its mission is the labels of its agent record (role lead), as cmdSend reads them; the reporter's
+ *  forms stay. */
+// biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+export const markSends = (paseo: any[]): any[] => {
+  const leads = new Map(agents(fixtures()).all.map((a): [string, Record<string, string>] => [a.id, a.labels]).filter(([, l]) => l.role === "lead" && l.project && l.mission && l.mission !== "reporter").map(([id, l]) => [id, `${l.project}/${l.mission}`]));
+  return paseo.map((c) => (c.op === "send" && leads.has(c.from) ? { ...c, text: `(from the lead of ${leads.get(c.from)}) ${c.text}` } : c));
+};
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
   const rebased = REBASED[name];
   if (rebased) return JSON.parse(readFileSync(join(import.meta.dir, rebased), "utf8")) as Gold;
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
   const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
-  // a lead of this machine says whose message it is (mission-mediator, design 7; the human's yes 12-17): the bash CLI
-  // sent the text alone. Its mission is the labels of its agent record, as cmdSend reads them; the reporter's forms stay.
-  const leads = new Map(agents(fixtures()).all.map((a): [string, Record<string, string>] => [a.id, a.labels]).filter(([, l]) => l.role === "lead" && l.project && l.mission && l.mission !== "reporter").map(([id, l]) => [id, `${l.project}/${l.mission}`]));
-  // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
-  const marked = gold.paseo.map((c: any) => (c.op === "send" && leads.has(c.from) ? { ...c, text: `(from the lead of ${leads.get(c.from)}) ${c.text}` } : c));
+  const marked = markSends(gold.paseo);
   const key = GEN2[name];
   if (!key) return { ...gold, wrote, paseo: marked };
   const [p = "", s = ""] = key.split("/");
