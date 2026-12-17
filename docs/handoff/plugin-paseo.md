@@ -37,20 +37,32 @@ Only then does start set missionLink=home and omit the mission MCP entry. Older 
 The controller test uses a scripted lead on a scratch server. The remote start test uses a fake Paseo.
 No live activation or upgrade in this round.
 
-b-shim adds mission to PATH for a linked lead and new terminals in its workspace.
+b-shim reached main at 05c423b. It adds mission to PATH for a linked lead and new terminals in its workspace.
 Each lead has a private folder and local socket. Archiving a lead removes both.
 A terminal without a lead ID can read. Writes require the matching lead ID and stay off during checks.
 The scratch test confirmed both shells read home. The lead wrote only at home.
 Create the test lead with `w.agents.create` on the open workspace. Two workspaces can share a folder.
 
+The human transferred account rotation to b-shared on 2026-12-17. The old mission is retired.
+Read `docs/missions/account-auto-rotation.md` for the account rules. Token accounts need no usage feed.
+Host start uses the target host's account list and warns when it must use the configured lead.
+When all accounts are out, the controller publishes the next reset for the road and the app.
+The existing controller saw a real limit at 05:17 UTC and resumed this lead after the 05:50 reset.
+That proves the earlier controller path. The new code has had no live rollout.
+
+b-checks routes linked open and close calls through mission.check. The plugin keeps the command
+in memory by lead and stream. Home sends a digest to match it. A missing check gives no result.
+The older terminal path still handles checks outside a linked call, including manual verification.
+
 ## Next steps
-1. b-checks covers checks on the host through the plugin. Today the controller uses the existing remote check runner.
-   Keep the old launcher for broker checks and older hosts until the switch.
-2. b-cut covers lost links and stored results. The plugin call limit is 120 seconds.
+1. Review the account changes with the checks. Regenerate the app graph after the other app changes land.
+   Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
+2. b-mcp puts granted servers in the lead session.
+3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Ask before pushing b-shim to main. Keep live changes for ask-switch.
+- Ask before pushing the local rotation and check changes. Keep live changes for ask-switch.
 
 ## Traps
 - A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
@@ -64,11 +76,13 @@ Create the test lead with `w.agents.create` on the open workspace. Two workspace
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
-- Run `bun run smoke:ops -- tools` after a build to check controller links, shell and terminal access, reads, writes and retirement.
+- Run `bun run smoke:ops -- tools` after a build to check controller links, shell and terminal access, host checks and retirement.
+- Run `bun scripts/stamp.ts` and `bunx tinker check --write` at the root.
+  In app run `bun scripts/embed-client.ts` then `bunx tinker check --write`. Review the generated changes.
 - Ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-shim`.
+4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-checks`.

@@ -28,7 +28,7 @@ last push.
 | 4 | its checks run where its code is; the result in the central ledger | plugin `execCommand` |
 | 5 | its rules and the mission-lead skill | plugin `agent.open.before` → `appendSystemPrompt` |
 | 6 | the MCP servers granted to it | plugin `agent.open.before` → `mcpServers` |
-| 7 | its account moves when out (rotation) | Paseo usage + `switchAgentProvider` (mission/account-auto-rotation) |
+| 7 | its account moves when out (rotation) | b-shared owns account rotation. Use host usage or a turn limit and `switchAgentProvider` |
 | 8 | its chat, file links, Changes and road in Mission's app | host link; Mission's app routes |
 | 9 | its branch is on origin after each turn, so another host can go on | plugin `agent.turn.after` → `git push` of the mission branch |
 | 10 | Mission sees a host down, and the human sees it on the board | `hosts.list()` / `observe()` status |

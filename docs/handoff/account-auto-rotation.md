@@ -21,18 +21,10 @@ room, and Mission's app shows each account's usage. Way: expiry and reset (the h
   told to go on after the reset (c45f126, 7ed05b7). The keeper keeps what it saw per host id (3d6f620).
 - live: rotation is in the mission config (4 accounts, switchAt 95) since 12-17 00:55, with 7ed05b7 deployed.
 
-## In flight
-In the ledger: `mission ledger mission/account-auto-rotation --verify`. 3d6f620: deploy asked (mission/migrate-to-smith).
-
-## Next steps
-1. proof: wait for a real usage-limit stop; the controller log shows "lead-mcp: accounts: <account> on <host> hit its
-   usage limit", then a move or a "goes on" line. A live switch costs a cold cache, so no forced test.
-2. allout: every account out: say until when on the road too (today: at `mission new`, in the app, in the chat).
-3. ship: free claims (server/rotation.ts, src/mission/accounts.ts, src/mission/types.ts, server/core/port.ts,
-   server/daemon-port.ts, tests).
-
-## Waiting on the human
-- Nothing.
+## Transferred on 2026-12-17
+The human retired this mission. `mission/plugin-paseo` owns rotation under b-shared.
+Read `docs/handoff/plugin-paseo.md` for the current steps, proof and ship gates.
+The test of a real usage limit and resume is on the rotation-proof leg there.
 
 ## Traps
 - Paseo does not read usage for a profile with CLAUDE_CODE_OAUTH_TOKEN (provider-env.js: a foreign login, never probed).
