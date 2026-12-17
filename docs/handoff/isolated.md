@@ -4,6 +4,8 @@ Written 2026-12-17 by the isolated lead. See `docs/missions/isolated.md`.
 
 ## Goal
 Keep personal context out of every Paseo lead on start, resume and switch.
+Compare the same work on two hosts with different personal settings. Check each lead's
+effective instructions, skills, tools and guard behavior against the project and Mission.
 The human approved all harnesses, including custom ones. Live rollout needs separate approval.
 
 ## Done
