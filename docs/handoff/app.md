@@ -443,12 +443,15 @@ In the ledger: `mission ledger mission/app --verify`.
   (bridge.server.ts daemonLinks). Paseo resumes a session by its client id: with one id for all, every check, probe or
   sweep that started a built server joined the live app's session. A slow first connect (14:30) was the report; not
   proven to be this.
-- far-lead (12-16, a07eb0c + d50257c, live 17:41): the server reads the daemon's hosts every 30 s, 2 s after a failed read (link.hosts, listHosts) and
+- far-lead (12-16, a07eb0c + d50257c; ea9ad66 live 12-17 00:22): the server reads the daemon's hosts every 30 s, 2 s after a failed read (link.hosts, listHosts) and
   watches each online host's agents through its route (farMirror); leads go to paseo.live.farLeads (src/paseo/far.ts),
   stale while their host is out of reach. The board's key takes one when home lists none. A route that failed to open
-  is cancelled or closed; a lost one is dropped and opened again at the next call. The mission page's foot (src/chats/admin.tsx
-  FarFoot) says "<state> on <host>" and links "Open its chat" to /hosts/<server>/a/<agent>; the held menu
-  (src/board/life.tsx) offers no Start a lead for it, Retire stays. mission/make-mission-works-cross-hosts checks it.
+  is cancelled or closed; a lost one is dropped and opened again at the next call. The human, 12-17: "i just want to always talk to the chat
+  lead": farHomes (src/paseo/far-homes.ts, loaded in paseo/index.ts) puts each far lead in homes, so MissionChat
+  shows its chat in place, read and sent through its host. The foot (src/chats/admin.tsx FarFoot) is one small line,
+  "<state> on <host>", no link; the held menu (src/board/life.tsx) offers no Start a lead for it, Retire stays. A
+  menu row with a far lead shows the host's name, small and muted (mission-row.tsx Where; the human 12-17: "very
+  subtle"); a lead here shows none. mission/make-mission-works-cross-hosts checks it with its own far lead.
 - The shared checkout's main can hold another lead's commits that are not pushed yet: never pull or rebase there.
   Work in your own worktree from origin/main.
 - Time code with benchctl: `benchctl exec --cwd app --rw /tmp --net -- bun scripts/bench-server.ts --runs 5 a=<server> b=<server>`.
