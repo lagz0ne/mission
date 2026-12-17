@@ -10,27 +10,27 @@ import { brokerHosts, findHost, type HostWords, hostWordsOf, joinHosts, LEAD_POR
 const conf = (hosts: unknown): string => { const f = join(mkdtempSync(join(tmpdir(), "host-list-")), "config.json"); writeFileSync(f, JSON.stringify({ projects: {}, hosts })); return f; };
 
 describe("host list", () => {
-  test("the config's words: projects with full paths, a good port, ssh not an option", () => {
+  test("the config's words: projects with full paths, a good port; an old ssh word is left out", () => {
     const w = hostWordsOf(conf({ b: { projects: { p: "/r/p", q: "rel" }, port: 47200 }, s: { ssh: "-oProxy=x", serverId: "srv_s", port: 0 } }));
     expect(w).toEqual([
-      { key: "b", serverId: "", ssh: "", port: 47200, projects: { p: "/r/p" } },
-      { key: "s", serverId: "srv_s", ssh: "-oProxy=x", port: 0, projects: {} },
+      { key: "b", serverId: "", port: 47200, projects: { p: "/r/p" } },
+      { key: "s", serverId: "srv_s", port: 0, projects: {} },
     ]);
     expect(hostWordsOf("/no/such/file")).toEqual([]);
   });
 
   test("Paseo's rows joined by label, serverId key or serverId word; others named by label; old entries kept unlisted", () => {
     const words: HostWords[] = [
-      { key: "box", serverId: "", ssh: "", port: 0, projects: { p: "/r" } },
-      { key: "srv_2", serverId: "", ssh: "", port: 47300, projects: {} },
-      { key: "old", serverId: "srv_3", ssh: "u@h", port: 0, projects: { p: "/x" } },
-      { key: "gone", serverId: "srv_9", ssh: "", port: 0, projects: {} },
+      { key: "box", serverId: "", port: 0, projects: { p: "/r" } },
+      { key: "srv_2", serverId: "", port: 47300, projects: {} },
+      { key: "old", serverId: "srv_3", port: 0, projects: { p: "/x" } },
+      { key: "gone", serverId: "srv_9", port: 0, projects: {} },
     ];
     const rows = [{ label: "box", serverId: "srv_1", online: true }, { label: "", serverId: "srv_2", online: false }, { label: "laptop", serverId: "srv_3", online: true }, { label: "new", serverId: "srv_4", online: true }];
     const j = joinHosts(words, rows);
     expect(j.map((h) => [h.name, h.serverId, h.listed, h.port])).toEqual([["box", "srv_1", true, LEAD_PORT], ["srv_2", "srv_2", true, 47300], ["old", "srv_3", true, LEAD_PORT], ["new", "srv_4", true, LEAD_PORT], ["gone", "srv_9", false, LEAD_PORT]]);
-    // a broker only where Paseo links it, no ssh, and a clone
-    expect(brokerHosts(j)).toEqual([{ name: "box", serverId: "srv_1", port: LEAD_PORT, cwd: "/r" }]);
+    // a broker only where Paseo links it and the config names a clone
+    expect(brokerHosts(j)).toEqual([{ name: "box", serverId: "srv_1", port: LEAD_PORT, cwd: "/r" }, { name: "old", serverId: "srv_3", port: LEAD_PORT, cwd: "/x" }]);
     expect(findHost(j, "srv_4").name).toBe("new");
     expect(() => findHost(j, "nope")).toThrow("the hosts are box, gone, new, old, srv_2");
     expect(() => findHost([], "nope")).toThrow("Paseo links no host");
@@ -38,7 +38,7 @@ describe("host list", () => {
   });
 
   test("names stay one host each: a serverId word wins over a label, a shared label goes by serverId", () => {
-    const words: HostWords[] = [{ key: "box", serverId: "srv_2", ssh: "", port: 0, projects: { p: "/b" } }];
+    const words: HostWords[] = [{ key: "box", serverId: "srv_2", port: 0, projects: { p: "/b" } }];
     const j = joinHosts(words, [{ label: "box", serverId: "srv_1", online: true }, { label: "other", serverId: "srv_2", online: true }, { label: "ubuntu", serverId: "srv_3", online: true }, { label: "ubuntu", serverId: "srv_4", online: true }]);
     expect(j.map((h) => [h.name, h.serverId, Object.keys(h.projects).length])).toEqual([["srv_1", "srv_1", 0], ["box", "srv_2", 1], ["ubuntu", "srv_3", 0], ["srv_4", "srv_4", 0]]);
     expect(new Set(j.map((h) => h.name)).size).toBe(j.length);
@@ -62,7 +62,7 @@ describe("a start on a host from the list (hostLead)", () => {
     expect(() => go("box")).toThrow("the controller does not run here: mission daemon start");
   });
 
-  test("a broker host by its label: its port in the URL, the MCP tools only (no ssh), the token taken back on revoke", async () => {
+  test("a broker host by its label: its port in the URL, the MCP tools only (no terminal), the token taken back on revoke", async () => {
     state({ box: { serverId: "srv_1", remotePort: LEAD_PORT } });
     const plan = go("box");
     expect([plan.name, plan.serverId, plan.repo, plan.mcp.url, plan.install]).toEqual(["box", "srv_1", "/r/p", `http://127.0.0.1:${LEAD_PORT}/mcp`, undefined]);

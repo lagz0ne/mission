@@ -1,7 +1,7 @@
 // One host list (docs/research/controller.md part 2): the hosts are the ones Paseo links to Mission's daemon, each named
 // by its Paseo label (or serverId). The config keeps only what Paseo cannot know: each project's clone on that host,
-// and, if the default is taken there, the lead port. An entry with ssh is still reached by ssh -R (server/lead-tunnel.ts)
-// until b-drop-ssh. Machine facts: in the config file and Paseo, never in the repo.
+// and, if the default is taken there, the lead port. An old ssh word in an entry is left out: every host goes through
+// Paseo's link (b-drop-ssh). Machine facts: in the config file and Paseo, never in the repo.
 import { readFileSync } from "node:fs";
 
 /** The port the broker on a host takes for its leads when the config names none (the leads' URL holds it). */
@@ -9,10 +9,10 @@ export const LEAD_PORT = 47100;
 
 /** A host as Paseo lists it (listHosts on Mission's daemon). */
 export interface PaseoHost { label: string; serverId: string; online: boolean }
-/** A host entry of the config: hosts.<label or serverId> = { projects, port?, ssh?, serverId? }. */
-export interface HostWords { key: string; serverId: string; ssh: string; port: number; projects: Record<string, string> }
+/** A host entry of the config: hosts.<label or serverId> = { projects, port?, serverId? }. */
+export interface HostWords { key: string; serverId: string; port: number; projects: Record<string, string> }
 /** A host as the commands see it: the Paseo row and the config's words joined. */
-export interface HostEntry { name: string; serverId: string; online: boolean; listed: boolean; ssh: string; port: number; projects: Record<string, string> }
+export interface HostEntry { name: string; serverId: string; online: boolean; listed: boolean; port: number; projects: Record<string, string> }
 
 const goodPort = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 65536;
 
@@ -26,9 +26,7 @@ export function hostWordsOf(configFile: string): HostWords[] {
     if (v === null || typeof v !== "object") continue;
     const projects: Record<string, string> = {};
     if (v.projects !== null && typeof v.projects === "object") for (const [p, dir] of Object.entries(v.projects)) if (typeof dir === "string" && dir.startsWith("/")) projects[p] = dir;
-    // a bad ssh word (one that starts with -) still marks an ssh host: hostsOf refuses it, and it gets no broker
-    const ssh = typeof v.ssh === "string" ? v.ssh : "";
-    out.push({ key, serverId: typeof v.serverId === "string" ? v.serverId : "", ssh, port: goodPort(v.port) ? v.port : 0, projects });
+    out.push({ key, serverId: typeof v.serverId === "string" ? v.serverId : "", port: goodPort(v.port) ? v.port : 0, projects });
   }
   return out;
 }
@@ -59,20 +57,20 @@ export function joinHosts(words: HostWords[], rows: PaseoHost[]): HostEntry[] {
     const w = by.get(r.serverId);
     let name = w?.key ?? (r.label || r.serverId);
     if (!w) { if (names.has(name)) name = r.serverId; names.add(name); }
-    out.push({ name, serverId: r.serverId, online: r.online, listed: true, ssh: w?.ssh ?? "", port: w?.port || LEAD_PORT, projects: w?.projects ?? {} });
+    out.push({ name, serverId: r.serverId, online: r.online, listed: true, port: w?.port || LEAD_PORT, projects: w?.projects ?? {} });
   }
-  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, ssh: w.ssh, port: w.port || LEAD_PORT, projects: w.projects });
+  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, port: w.port || LEAD_PORT, projects: w.projects });
   return out;
 }
 
-/** The hosts home keeps a broker on: linked by Paseo now, no ssh (those keep ssh -R), and one project's clone there (the
- *  broker's workspace folder). */
+/** The hosts home keeps a broker on: linked by Paseo now, with one project's clone there (the broker's workspace
+ *  folder). */
 export interface BrokerHost { name: string; serverId: string; port: number; cwd: string }
 export function brokerHosts(hosts: HostEntry[]): BrokerHost[] {
   const out: BrokerHost[] = [];
   for (const h of hosts) {
     const cwd = Object.values(h.projects)[0];
-    if (h.listed && h.ssh === "" && cwd !== undefined) out.push({ name: h.name, serverId: h.serverId, port: h.port, cwd });
+    if (h.listed && cwd !== undefined) out.push({ name: h.name, serverId: h.serverId, port: h.port, cwd });
   }
   return out;
 }
