@@ -1,6 +1,8 @@
 # Mission: isolated
 
-Lead: `mission status mission/isolated`.
+State: transferred to [mission/plugin-paseo](plugin-paseo.md) on 2026-12-17 at the human's request.
+The original criteria below remain in force. Track progress on the isolation branch of
+`mission road mission/plugin-paseo`. Live rollout still requires separate approval.
 Accepted: 2026-12-17. All Paseo harnesses, including custom ones.
 
 The human, 2026-12-17: "isolated: agent isolation, and misison integrity." Then: "the isolation here meant we want to run

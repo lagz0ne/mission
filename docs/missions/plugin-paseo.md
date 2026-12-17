@@ -14,6 +14,12 @@ A mission runs on any Paseo that Mission links to. When that Paseo goes down, th
 Paseo, and its lead goes on from the central ledger, road, notes and handoff file. It loses at most the work after its
 last push.
 
+On 2026-12-17 the human combined this work with mission/isolated. This mission owns
+lead isolation on every Paseo harness, including custom ones. The same project revision
+and mission input should give the lead the same instructions, skills, tools and guards
+across hosts. Personal context stays out on start, resume, harness switch and handoff.
+The [isolation acceptance criteria](isolated.md) remain part of this mission.
+
 ## Words
 - **Home**: the one Mission (its daemon and service) that keeps every ledger, road, claim, handoff file and the config.
 - **Host**: a Paseo daemon that Mission links to (ssh or relay), home's own Paseo included. A lead runs on one host.
@@ -34,6 +40,8 @@ last push.
 | 10 | Mission sees a host down, and the human sees it on the board | `hosts.list()` / `observe()` status |
 
 ## Success
+- Meet all five [isolation checks](isolated.md#success). Report missing harness or
+  source coverage as untested. The live isolation switch needs separate human approval.
 - The operations test (`bun scripts/ops-matrix.ts`) runs rows 1-10 for a lead on home and on a second Paseo daemon,
   and prints one row each: pass, or fail with the cause. All rows pass.
 - Move test: the test stops daemon B while its lead works. The board shows B down within 2 min.
@@ -49,6 +57,8 @@ last push.
 - New mission commands or a new output, except `--host` on start (it exists). Back with the human's yes.
 
 ## Must not
+- Copy credentials or change personal settings for isolation. Keep existing leads on
+  their current launch path until an approved switch and restart.
 - Change the ledger format, a command name or a command's output.
 - Touch `~/.local/bin`, `~/.claude/settings.json`, a live lead, a live ledger or a real host without the human's yes.
 - Put a secret, a host name, a home path or a user name in the repo.

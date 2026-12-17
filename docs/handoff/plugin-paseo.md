@@ -30,6 +30,17 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 - The lead tools reached main at 9f553b2. The rebase changed 893dd27 to 227015d with the same patch.
 
 ## In flight
+The human combined mission/isolated into this mission on 2026-12-17. The six original
+commits through 94d91a2 are in the merge at 0d4f765. This is the only lead for both.
+Follow [the isolation criteria](../missions/isolated.md) and [original scratch findings](isolated.md).
+The scratch hook tests exercise provider names and a child environment. Actual launches
+still need verification on every harness, including custom providers. Check the session
+after Paseo merges prompts, tools and MCP servers. Include OpenCode bridge settings,
+Pi discovery and history on a harness switch. Compare two hosts against the intended
+project and Mission context as well as each other. Verify every rotation account.
+Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credentials
+and personal settings untouched. The live isolation decision is separate from ask-switch.
+
 The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
 Checks and rotation reached main at b513cc0. No live deploy.
 Linked MCP and the generated newPrompt effect reached main at 0648758. The tab RPC test
@@ -106,6 +117,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 
 ## How
+- Run `bun test --timeout 60000 test/isolated.test.ts test/plugin.test.ts test/plugin-mcp.test.ts test/skill.test.ts`
+  for the combined scratch hook and ordinary launch checks.
 - In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.
   Run `bun --bun vp test run --project server tests/links.test.ts tests/genui-route.test.ts tests/relay.test.ts`
   for changes of host, offline reads and the existing Send behavior.
