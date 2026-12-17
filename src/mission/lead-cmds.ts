@@ -797,7 +797,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, readLines, mailOf },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -838,9 +838,6 @@ export const cmdRetire = operation({
     }
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
-    // a delivery of the mediator that Paseo has not taken names a lead that is gone now (and a host's last lead takes its
-    // route with it): void, so its notes wait again for the next lead and hold no later delivery (codex re-review 12-17)
-    for (const b of d.mailOf.run({ input: d.readLines.run({ input: f }) }).open) d.append.run({ input: { file: f, line: { t: now, by, kind: "void", id: b.id } } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
     // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
     // archives the rest and writes it then.

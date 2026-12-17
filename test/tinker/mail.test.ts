@@ -56,7 +56,7 @@ test("fyi opens no window and rides with the next delivery; shadow notes, direct
 });
 
 test("a batch Paseo has not taken goes again as it was, in any mode; its notes are in no new batch", async () => {
-  const lines = [msg("a", 0), msg("b", 1), { t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "the block" }, { t: iso(15), kind: "delivered", id: "a", batch: "B1" }, msg("c", 16)];
+  const lines = [msg("a", 0), msg("b", 1), { t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "the block" }, msg("c", 16)];
   for (const mode of ["on", "off", "shadow"]) expect((await look(lines, 20, mode)).resend).toEqual(["B1"]);
   expect(await look(lines, 20)).toEqual({ resend: ["B1"], members: [] });
   const s = await scope();
@@ -76,6 +76,15 @@ test("a void line ends a batch: its notes Paseo did not take wait again, in thei
     const lines = [msg("a", 0), msg("b", 1), msg("c", 2), { t: iso(16), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "x" }, { t: iso(16), by: "mission", kind: "delivered", id: "a", batch: "B1" }, { t: iso(20), by: "human", kind: "void", id: "B1" }] as Line[];
     const st = await s.run(probe.mailOf, { input: lines });
     expect([st.open, st.pending.map((n) => n.id)]).toEqual([[], ["b", "c"]]);
+  } finally { await s.close(); }
+});
+
+test("a batch with a delivered line of its own is taken: it is no open delivery, and its other notes are to finish, not to send", async () => {
+  const s = await scope();
+  try {
+    const lines = [msg("a", 0), msg("b", 1), { t: iso(16), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "x" }, { t: iso(16), by: "mission", kind: "delivered", id: "a", batch: "B1" }] as Line[];
+    const st = await s.run(probe.mailOf, { input: lines });
+    expect([st.open, st.finish.map((b) => b.id), st.pending]).toEqual([[], ["B1"], []]);
   } finally { await s.close(); }
 });
 

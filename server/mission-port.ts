@@ -9,10 +9,11 @@ import { hostMembers } from "./host-start.ts";
 import { manyPort, type Member } from "./many-port.ts";
 
 type Cfg = Parameters<typeof hostMembers>[0];
-/** port: all of them; local: the daemons of this machine only; hosts: the hosts in it, each with its serverId; offline: the
- *  hosts with a lead whose link did not open (their leads are not in the reads). owner: where the last read of port's
- *  agents listed an id: "local", or a host's serverId; undefined when not known (never a guess). */
-export interface MissionPort { port: PaseoPort; local: PaseoPort; hosts: Member[]; offline: string[]; owner: (id: string) => string | undefined; close: () => Promise<void> }
+/** port: all of them; hosts: the hosts in it, each with its serverId; offline: the hosts with a lead whose link did not
+ *  open (their leads are not in the reads). owner: the daemon the last read of port's agents listed an id on: "home",
+ *  "beside" (the other daemon of this machine) or a host's serverId; undefined when not known (never a guess). at: that
+ *  daemon alone, when it is in. */
+export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string[]; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; close: () => Promise<void> }
 
 /** argv: the command (a start opens the host it goes to). say: the line when the other daemon runs but does not answer.
  *  refused: why the command may not go on with what answered, and nothing more is opened: a command that makes or ends a
@@ -25,9 +26,10 @@ export async function missionPort(cfg: Cfg, otherHome: string, env: Record<strin
   const half = o.strict && slow ? `the Paseo daemon in ${otherHome} runs but does not answer, so its leads are not seen` : halfWrite(o.argv[0] ?? "", slow ? otherHome : "", d.double);
   if (half !== "") { await d.close(); return { refused: half }; }
   const hm = await hostMembers(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv });
-  // with no host in it, the port reaches only this machine's daemons
-  if (hm.members.length === 0) return { port: d.port, local: d.port, hosts: [], offline: hm.offline, owner: () => "local", close: d.close };
+  const at = (daemon: string): PaseoPort | undefined => daemon === "home" ? d.daemons.home : daemon === "beside" ? d.daemons.beside : hm.members.find((m) => m.serverId === daemon)?.port;
+  if (hm.members.length === 0) return { port: d.port, hosts: [], offline: hm.offline, owner: d.daemons.owner, at, close: d.close };
+  // a host's agent by its serverId; one of this machine by its daemon
   const many = manyPort(d.port, hm.members);
-  return { port: many.port, local: d.port, hosts: hm.members, offline: hm.offline, owner: (id) => { const o = many.owner(id); return o === "home" ? "local" : o; },
+  return { port: many.port, hosts: hm.members, offline: hm.offline, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at,
     close: async () => { await hm.close(); await d.close(); } };
 }

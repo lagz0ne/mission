@@ -12,13 +12,14 @@ export interface Note { id: string; at: number; from: string; cls: string; text:
  *  the lead it goes to and where that lead is (a host's serverId, or "local"); a retry goes there and nowhere else, as
  *  Paseo knows a message id by its agent. */
 export interface Batch { id: string; to: string; members: string[]; text: string; agent?: string; daemon?: string }
-/** pending: the notes that wait (a shadow note never does: it went at once); open: the batches with a member Paseo has
- *  not taken yet. */
-export interface MailState { pending: Note[]; open: Batch[] }
+/** pending: the notes that wait (a shadow note never does: it went at once); open: the batches Paseo has not taken (no
+ *  delivered line names them); finish: the batches Paseo took (a delivered line names one) whose notes lack some of
+ *  their delivered lines (a crash while they were written): the mediator writes them, and never sends those again. */
+export interface MailState { pending: Note[]; open: Batch[]; finish: Batch[] }
 export interface Window { open: number; close: number }
 
-/** The notes and batches of a ledger's lines, in file order. A void line ends a batch that went to a lead that is gone
- *  (mission retire): its notes Paseo did not take wait again, in their order, for the next lead. */
+/** The notes and batches of a ledger's lines, in file order. A void line (the mediator's) ends a batch Paseo did not take
+ *  whose lead is gone: its notes wait again, in their order, for the next lead. */
 export const mailOf = operation({
   label: "mail.of",
   depends: { text },
@@ -30,7 +31,9 @@ export const mailOf = operation({
     const inBatch = new Set(batches.flatMap((b) => b.members));
     const pending = lines.filter((l) => l.kind === "msg" && l.shadow !== true && !done.has(t.S(l.id)) && !inBatch.has(t.S(l.id)))
       .map((l): Note => ({ id: t.S(l.id), at: Date.parse(t.S(l.t)), from: t.S(l.from), cls: t.S(l.cls), text: t.S(l.text) }));
-    return { pending, open: batches.filter((b) => b.members.some((x) => !done.has(x))) };
+    const took = new Set(lines.filter((l) => l.kind === "delivered" && l.batch !== undefined).map((l) => t.S(l.batch)));
+    const unfinished = batches.filter((b) => b.members.some((x) => !done.has(x)));
+    return { pending, open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id)) };
   },
 });
 

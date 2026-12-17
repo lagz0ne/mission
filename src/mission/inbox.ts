@@ -21,9 +21,11 @@ export const cmdInbox = operation({
     if (a.length > 1) throw new Die(`unknown: ${a[1] ?? ""}`);
     const lines = d.readLines.run({ input: d.lfile.run({ input: m }) });
     const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
-    const wait = lines.filter((l) => l.kind === "msg" && !done.has(t.S(l.id)));
-    if (wait.length === 0) { h.say(`inbox ${key}: nothing waits`); return; }
     const st = d.mailOf.run({ input: lines }), sending = new Map(st.open.flatMap((b) => b.members.map((x) => [x, b.id] as const)));
+    // a note of a delivery Paseo took is not waiting: its delivered line comes at the mediator's next look
+    const taken = new Set(st.finish.flatMap((b) => b.members));
+    const wait = lines.filter((l) => l.kind === "msg" && !done.has(t.S(l.id)) && !taken.has(t.S(l.id)));
+    if (wait.length === 0) { h.say(`inbox ${key}: nothing waits`); return; }
     h.say(`inbox ${key}: ${wait.length} ${wait.length === 1 ? "message waits" : "messages wait"}, the oldest first`);
     for (const l of wait) {
       const b = sending.get(t.S(l.id));

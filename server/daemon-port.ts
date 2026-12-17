@@ -4,7 +4,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { bothPort, LEAD_POINTER } from "./both-port.ts";
+import { LEAD_POINTER } from "./both-port.ts";
+import { manyPort } from "./many-port.ts";
 import { type Config, configPath } from "./core/config.ts";
 import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
 import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
@@ -257,10 +258,15 @@ export function noSession(p: PaseoPort): PaseoPort {
  *  does not connect otherwise (a timeout), the home alone, and say (the command line's stderr; the plugin gives none) gets one line: a read that misses its leads could
  *  start a second lead. On each path a lead's run on a daemon Mission does not own drops its session (noSession).
  *  double: the other is in. open: for the tests. */
-export async function bothDaemons(cfg: Config, otherHome: string, env: Record<string, string | undefined> = process.env, open: typeof daemonPort = daemonPort, say: (line: string) => void = () => {}): Promise<Link & { double: boolean }> {
+/** The daemons of this machine by name: home, and beside when it is in; owner: which one the last read of agents listed an id
+ *  on (the mediator keeps it with a delivery, and asks only that daemon about it again). */
+export interface Daemons { home: PaseoPort; beside?: PaseoPort; owner: (id: string) => "home" | "beside" | undefined }
+export async function bothDaemons(cfg: Config, otherHome: string, env: Record<string, string | undefined> = process.env, open: typeof daemonPort = daemonPort, say: (line: string) => void = () => {}): Promise<Link & { double: boolean; daemons: Daemons }> {
   const owned = (h: string, p: PaseoPort): PaseoPort => (existsSync(join(h, ".mission-daemon")) ? p : noSession(p));
   const one = await open(cfg, env);
-  const alone = { ...one, port: owned(cfg.paseoHome, one.port), double: false };
+  const home = owned(cfg.paseoHome, one.port);
+  // alone: the home's reads are all there is, so what they list is the home's
+  const alone = { ...one, port: home, double: false, daemons: { home, owner: (): "home" => "home" } };
   if (env.PASEO_HOST || otherHome === "" || resolve(otherHome) === resolve(cfg.paseoHome) || !existsSync(join(otherHome, "paseo.pid"))) return alone;
   let two: Link;
   try { two = await open({ ...cfg, paseoHome: otherHome }, env, 2000); }
@@ -269,10 +275,13 @@ export async function bothDaemons(cfg: Config, otherHome: string, env: Record<st
     if (!/\b(ECONNREFUSED|ENOENT)\b/.test(err instanceof Error ? err.message : String(err))) say(`mission: the Paseo daemon in ${otherHome} does not answer: its leads are not shown\n`);
     return alone;
   }
+  // as server/both-port.ts bothPort: the other is strict (a read that misses its leads could start a second lead)
+  const beside = owned(otherHome, two.port), many = manyPort(home, [{ name: `the Paseo daemon in ${otherHome}`, port: beside, strict: true }]);
   return {
-    port: bothPort(alone.port, owned(otherHome, two.port), `the Paseo daemon in ${otherHome}`),
+    port: many.port,
     close: async () => { await Promise.all([one.close(), two.close()]); },
     alive: () => one.alive() && two.alive(),
     double: true,
+    daemons: { home, beside, owner: (id) => { const o = many.owner(id); return o === undefined ? undefined : o === "home" ? "home" : "beside"; } },
   };
 }

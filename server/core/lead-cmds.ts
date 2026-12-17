@@ -7,7 +7,7 @@ import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
 import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
-import { hasData, legs, lstate, parseLedger, readLedger } from "./ledger.ts";
+import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
@@ -440,13 +440,6 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }
     c.w(table(ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
     try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
-  }
-  // a delivery of the mediator that Paseo has not taken names a lead that is gone now: void, so its notes wait again for
-  // the next lead (src/mission/mail.ts mailOf)
-  if (hasData(f)) {
-    const L = parseLedger(readFileSync(f, "utf8")), done = new Set(L.filter((l) => l.kind === "delivered").map((l) => S(l.id))), gone = new Set(L.filter((l) => l.kind === "void").map((l) => S(l.id)));
-    for (const b of L.filter((l) => l.kind === "batch" && !gone.has(S(l.id)) && Array.isArray(l.members) && l.members.some((x: unknown) => !done.has(S(x)))))
-      append(f, { t: now, by: actor(c), kind: "void", id: S(b.id) });
   }
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead

@@ -1,6 +1,6 @@
-// mission retire voids the mediator's deliveries Paseo has not taken (codex re-review of leg deliver, 12-17): their lead
-// is gone, and a host's last lead takes its route with it, so they would hold every later delivery. The app's retire and
-// the plugin core's. Over the golden world.
+// mission retire does nothing to the mailbox (codex final review of leg deliver, 12-17): Paseo may have taken a block
+// whose delivered lines are not all written, so only the mediator, which knows, ends a block (server/mediator.ts). The
+// app's retire and the plugin core's. Over the golden world.
 import { expect, test } from "bun:test";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,22 +26,21 @@ const mail = (): void => appendFileSync(file, [
 ].map((l) => JSON.stringify(l) + "\n").join(""));
 const voids = (): unknown[] => readFileSync(file, "utf8").split("\n").filter((l) => l.includes('"kind":"void"')).map((l) => JSON.parse(l).id);
 
-test("mission retire voids each delivery Paseo has not taken, once", async () => {
+test("mission retire writes no mail line: the open delivery stays as it was", async () => {
   buildWorld(); mail();
   const r = await runApp({ argv: ["retire", "alpha/" + a1] }, NOW);
   expect([r.code, r.stderr]).toEqual([0, ""]);
-  expect(voids()).toEqual(["B1"]);
-  // mission inbox: the note B1 did not take waits again, in no delivery
+  expect(voids()).toEqual([]);
+  // mission inbox: B1 has a delivered line (Paseo took it), so its other note is not shown as waiting
   const i = await runApp({ argv: ["inbox", "alpha/" + a1] }, NOW);
-  expect(i.stdout).toContain("from alpha/other · fold: two");
-  expect(i.stdout).not.toContain("in delivery");
+  expect(i.stdout).toContain("nothing waits");
 });
 
-test("the plugin core's retire voids them too", async () => {
+test("the plugin core's retire writes none either", async () => {
   buildWorld(); mail();
   const RETIRE = TOOLS.find((x) => x.command === "retire");
   if (!RETIRE) throw new Error("no retire tool");
   const r = await runTool(RETIRE, { mission: "alpha/" + a1 }, "", { cfg: worldConfig(), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
   expect(r.isError).toBe(false);
-  expect(voids()).toEqual(["B1"]);
+  expect(voids()).toEqual([]);
 });

@@ -23,8 +23,6 @@ const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ 
 const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
 
 export const MAIL_MS = 30_000;
-/** The daemon of a batch whose lead is on this machine (the home's daemon or the one beside it). */
-const LOCAL = "local";
 /** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
 const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"', '"kind":"void"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
@@ -32,7 +30,7 @@ const DEL = "\\" + "u007f";
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; local: PaseoPort; hosts: { name: string; serverId?: string; port: PaseoPort }[]; owner: (id: string) => string | undefined; close: () => Promise<void> }
+export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; close: () => Promise<void> }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
@@ -111,11 +109,18 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     // agent: a new lead would take it again); a batch with none named goes to the lead of now
     const destOf = async (key: string, b: Batch): Promise<{ port: PaseoPort; id: string } | string> => {
       const P = await open();
-      const d = b.agent ? { agent: b.agent, daemon: b.daemon ?? LOCAL } : await leadOf(key);
+      const d = b.agent && b.daemon ? { agent: b.agent, daemon: b.daemon } : await leadOf(key);
       if (typeof d === "string") return d;
-      if (d.daemon === LOCAL) return { port: P.local, id: d.agent };
-      const h = P.hosts.find((x) => (x.serverId ?? x.name) === d.daemon);
-      return h ? { port: h.port, id: d.agent } : `host ${d.daemon} is not reached`;
+      const port = P.at(d.daemon);
+      return port ? { port, id: d.agent } : `${d.daemon === "home" || d.daemon === "beside" ? `the daemon ${d.daemon}` : `host ${d.daemon}`} is not reached`;
+    };
+    // a delivery Paseo did not take whose lead is gone: its own daemon answered a read and lists it no more (Paseo lists no
+    // archived agent). A read that fails, or a daemon not reached, is no answer: nothing is voided on it
+    const gone = async (b: Batch): Promise<boolean> => {
+      if (!b.agent || !b.daemon) return false;
+      const port = (await open()).at(b.daemon);
+      if (!port) return false;
+      try { return !(await port.agents("all")).some((a) => a.id === b.agent); } catch { return false; }
     };
     // one send of a batch; the delivered lines of its notes when Paseo took it; false when it did not go
     const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<boolean> => {
@@ -132,11 +137,22 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       for (const { key, file } of ledgers()) {
         // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
         try {
-          const lines = grow(file);
+          let lines = grow(file);
           if (lines.length === 0) continue;
-          const st = await live.run(mediator.state, { input: lines });
+          let st = await live.run(mediator.state, { input: lines }), changed = false;
+          const doneOf = (ls: readonly Line[]) => new Set(ls.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
+          // Paseo took a block once one of its notes has a delivered line with its id (a crash while they were written):
+          // the rest get theirs now, and it is never sent again
+          for (const b of st.finish) { const done = doneOf(lines); for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id }); changed = true; }
+          // a block Paseo did not take whose lead is gone: void; its notes go into the next block, for the next lead
+          for (const b of st.open) if (await gone(b)) {
+            write(file, { t: iso(now()), by: "mission", kind: "void", id: b.id, agent: b.agent, daemon: b.daemon });
+            o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key}: its lead ${String(b.agent).slice(0, 8)} is no longer on ${b.daemon}; its notes go to the next lead`);
+            changed = true;
+          }
+          if (changed) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
-          const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
+          const done = doneOf(lines);
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
           for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
