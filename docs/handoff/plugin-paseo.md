@@ -43,7 +43,7 @@ settings. Prove the effective session against the intended project and lead kit 
 when the two hosts agree. Existing launches and the broker stay unchanged until approval.
 
 The human combined mission/isolated into this mission on 2026-12-17. The six original
-commits through 94d91a2 are in the merge at 0d4f765. Mission retired the isolated lead
+commits through 94d91a2 are ancestors of this branch. Mission retired the isolated lead
 with no open streams and retained its old worktree because the commits are local.
 This is the only lead for both. Until the merge ships, preserve the merge parents when
 rebasing and verify `git merge-base --is-ancestor 94d91a2 HEAD` before retiring any copy.
@@ -114,8 +114,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost read fails there. The browser fixture runs the real plugin client on a fake
    daemon link, including a diff expanded on each side. The scratch daemon proof for
    row 8 and the screenshot still need a separate run.
-   The three local changes are rebased onto 1b35361 on main, including GenUI Send and
-   the strict checkout capture guard. Only the generated graphs conflicted.
+   The combined branch is based on bad3f58, including GenUI Send, the strict checkout
+   capture guard and the composer fixes. Only the generated graphs conflicted.
 4. Isolation follows the file views. Prove the real provider launch and lead kit, marker
    removal, rotation accounts and two-host behavior before asking for a live switch.
 5. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
@@ -123,8 +123,8 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## Waiting on the human
 - The human approved shipping b-skill and starting b-views on 12-17. Keep b-views local.
-  Coordinate with mission/bugee before pushing. They are using both graphs for the
-  composer fix. Refresh the graphs after syncing any newer changes from main.
+  Coordinate with mission/bugee before pushing. The composer release landed and
+  the graph claims were released. Refresh the graphs after any newer changes.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -152,7 +152,8 @@ The older terminal path still handles checks outside a linked call, including ma
   shell and terminal access, host checks and retirement. Register the lead ID before opening the session.
 - Run `bun scripts/stamp.ts` and `bunx tinker check --write` at the root.
   In app run `bun scripts/embed-client.ts` then `bunx tinker check --write`. Review the generated changes.
-- Ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
+- Before an approved push run `git fetch` and `git rebase --rebase-merges origin/main`
+  to retain the isolation branch. After checks run `git push origin HEAD:main`.
 
 ## Start here
 1. Read this file and the mission page.

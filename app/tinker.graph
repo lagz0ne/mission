@@ -412,7 +412,7 @@ view src/paseo/composer.tsx#Thinking reads{paseo.chat.models.get} runs{paseo.cha
 view src/paseo/composer.tsx#Toggle reads{} runs{paseo.chat.feature}
 view src/paseo/composer.tsx#Unlisted reads{paseo.chat.unlisted.get} runs{}
 view src/paseo/file-panel.tsx#FilePanel reads{paseo.files.panel.get} runs{paseo.files.close}
-view src/paseo/file-panel.tsx#Shown reads{} runs{paseo.files.close}
+view src/paseo/file-panel.tsx#Shown reads{paseo.live.farLeads.of} runs{paseo.files.close}
 view src/paseo/files-screen.tsx#FileBody reads{paseo.files.shown.of} runs{}
 view src/paseo/files-screen.tsx#FileScreen reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
 view src/paseo/files-screen.tsx#FilesScreen reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
@@ -446,6 +446,7 @@ view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
 view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
 view src/paseo/resume-screen.tsx#SessionRow reads{} runs{paseo.import}
+view src/paseo/runtime.tsx#AgentBlock reads{} runs{paseo.files.open}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
 view src/paseo/screens.tsx#NotifyRow reads{push.state.get} runs{push.device.disable,push.device.enable}
@@ -560,4 +561,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3047}
-outside tests files{161} lines{30380}
+outside tests files{163} lines{30646}
