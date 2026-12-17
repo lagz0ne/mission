@@ -11,6 +11,7 @@ import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { installShimVia, removeLeadFilesVia, SHIM_PATH } from "./lead-shim.ts";
 import { type TermRun, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
+import { verifyPeers } from "./host-ready.ts";
 
 /** A terminal run on a host (by serverId) in a workspace there, through Mission's daemon; close ends the link. */
 /** A terminal on a host by its serverId alone, in a workspace that home made there (server/host-sender.ts senderTerm). */
@@ -77,20 +78,44 @@ export interface HttpMcp { type: "http"; url: string; headers: Record<string, st
 
 export type HostLead = HostLeadPlan & { mcp: HttpMcp };
 
+type Verify = (serverId: string) => Promise<string>;
+export function managedVerifier(cfg: Config, env: Record<string, string | undefined>): Verify | undefined {
+  if (!env.MISSION_MANAGED_PEERS) return undefined;
+  return async serverId => {
+    if (env.MISSION_MANAGED_PEERS !== "1") throw new Error("set MISSION_MANAGED_PEERS to 1 or unset it");
+    const home = await daemonClient({ ...cfg, socket: "" }, env, 5000)
+      .catch(() => { throw new Error("home: cannot reach Mission daemon"); });
+    try { return await verifyPeers(home, serverId); }
+    finally { await home.close().catch(() => {}); }
+  };
+}
+
+type StartOptions = { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; term?: TermOpen };
+
+/** Resolve before minting, then pin the verified server even if the label changes hands. */
+export async function managedHostLead(o: StartOptions, verify: Verify): Promise<HostLead> {
+  const { serverId } = findHost(knownHosts(o.ledgerDir, o.configFile), o.host, readLeadState(o.ledgerDir)?.paseo !== undefined);
+  const plugin = await verify(serverId);
+  return hostLead({ ...o, managed: { serverId, plugin, verify } });
+}
+
 /** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
-export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; term?: TermOpen }): HostLead {
+export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
   // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
   const h = findHost(knownHosts(o.ledgerDir, o.configFile), o.host, st.paseo !== undefined);
+  const managed = o.managed;
+  if (managed && h.serverId !== managed.serverId) throw new Error("host changed during Mission peer verification");
+  if (managed && !st.linked) throw new Error("home: controller lacks Mission plugin links");
   const repo = h.projects[o.project];
   if (!repo) throw new Error(`host ${h.name} has no clone of ${o.project} in the config: clone it there once, then add hosts.${h.name}.projects.${o.project} = "<its path there>"`);
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(h.name)) throw new Error(`a host name is letters, digits, . _ - (not ${h.name}): name it so in the config (hosts.<name>.serverId = its serverId)`);
   // the lead's url holds the port: the broker there takes the config's port, else LEAD_PORT
   const port = st.hosts[h.name]?.remotePort ?? 0;
-  if (port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
+  if (!managed && port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
@@ -101,7 +126,21 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   const term = o.term;
   let termAt: { cwd: string; workspaceId: string } | null = null;
   const lead = (cwd: string) => ({ agentId, url, token, mission: o.mission, cwd });
-  const install = term ? { install: async (cwd: string, workspaceId?: string) => {
+  const subscribe = async (plugin: string) => {
+    store.setPlugin(token, plugin);
+    for (let i = 0; i < 50; i++) {
+      if (readLeadState(o.ledgerDir)?.linked?.includes(agentId)) { linked = true; return; }
+      await new Promise(done => setTimeout(done, 100));
+    }
+  };
+  // A checkout can take time. Recheck the pair before subscribing and never
+  // install a broker token or offer broker tools for a managed launch.
+  const install = managed ? { install: async () => {
+    if (await managed.verify(h.serverId) !== managed.plugin) throw new Error("host: Mission plugin changed during start");
+    await subscribe(managed.plugin);
+    if (!linked) throw new Error("home: managed Mission link did not connect");
+    return "";
+  } } : term ? { install: async (cwd: string, workspaceId?: string) => {
     if (!workspaceId) throw new Error("no workspace on the host for its terminal");
     const t = await term(h.serverId, cwd, workspaceId);
     // where, before it runs: a run that fails half-way may have left the token file, and revoke removes it
@@ -116,11 +155,7 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
           timer = setTimeout(() => done(""), 2500);
         })]).finally(() => clearTimeout(timer));
         if (plugin) {
-          store.setPlugin(token, plugin);
-          for (let i = 0; i < 50; i++) {
-            if (readLeadState(o.ledgerDir)?.linked?.includes(agentId)) { linked = true; break; }
-            await new Promise(done => setTimeout(done, 100));
-          }
+          await subscribe(plugin);
           if (!linked) store.setPlugin(token);
         }
       }
@@ -140,7 +175,7 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
     setCheckout: checkout => store.setCheckout(token, checkout),
     get linked() { return linked; },
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
-    servers,
+    servers: managed ? {} : servers,
     ...install,
     ...handoff,
     revoke: () => {
@@ -211,7 +246,7 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
@@ -238,7 +273,10 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       }
       return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
     },
-    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ...(term ? { term } : {}) }),
+    hostLead: (o) => {
+      const options = { ledgerDir, configFile, ...o, ...(term ? { term } : {}) };
+      return verify ? managedHostLead(options, verify) : hostLead(options);
+    },
     ...(reach ? { reachable: reach } : {}),
   };
 }

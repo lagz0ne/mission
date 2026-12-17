@@ -441,7 +441,7 @@ export const hostStart = operation({
       if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `origin/main:docs/handoff/${m.s}.md`])) ?? "").trim() === "") throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
     }
     let plan: HostLeadPlan;
-    try { plan = h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
+    try { plan = await h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
     catch (err) { throw new Die(err instanceof Error ? err.message : String(err)); }
     let made = "";
     const P = await d.paseo.get().open().catch(async (err: unknown) => { await plan.revoke(); throw err; });

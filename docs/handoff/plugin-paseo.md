@@ -37,10 +37,24 @@ integrity. This supersedes the earlier standalone plugin target. Keep the existi
 Paseo transport. The default scratch matrix already starts Mission daemons. The
 `--paseo-cli` probe does not establish readiness for this path.
 
-Two gaps remain. `server/host-ready.ts` probes a plugin subscription without verifying
-who manages the daemon. `cmds/daemon.ts` can carry over the live config and plugin
-settings. Prove the effective session against the intended project and lead kit even
-when the two hosts agree. Existing launches and the broker stay unchanged until approval.
+Managed peer verification is local. A fresh `mission daemon start` records the new
+supervisor's PID and start time. Starting against an existing process never adopts it.
+The plugin compares the record with the daemon lock, socket and disabled skill sync.
+Doctor and the tab require this check, the linked skill, tool names, hook and RPC
+contract, the tools version and an actual link subscription. Each endpoint must match
+the caller's expectations independently. An older running daemon needs a scheduled
+restart with the new CLI and plugin before it can pass. Do not restart live daemons.
+
+For scratch cross-host starts only, set `MISSION_MANAGED_PEERS=1` on the command.
+`new` and `start` verify home and the target before minting a token or creating a
+checkout. They recheck after checkout and require the controller's subscription.
+The managed path never installs the broker shim or hands out broker MCP credentials.
+Leaving the variable unset preserves existing starts. Running leads are unaffected.
+
+This detects configuration mistakes on trusted hosts. It cannot attest a hostile
+machine or prove the final provider context. `cmds/daemon.ts` can still carry over
+live config and plugin settings. Check the effective session against the project
+and Mission requirements even when both hosts agree.
 
 The human combined mission/isolated into this mission on 2026-12-17. The six original
 commits through 94d91a2 are ancestors of main. Mission retired the isolated lead
@@ -120,7 +134,7 @@ The older terminal path still handles checks outside a linked call, including ma
    host for load_data, load_image, project_changes and project_patches at each request.
    A lost read fails there. The real browser proof caught a gap in the simulated
    link test. Clicking File's nested Pressable stops the click before its outer
-   link sees it. The local fix activates the link from the GenUI chat capture
+   link sees it. The shipped fix activates the link from the GenUI chat capture
    handler. Keep both activation paths in the browser test. The full file route
    loads the host workspace itself, even when first entering from a mission page.
 4. Isolation follows the file views. Prove the real provider launch and lead kit, marker
@@ -129,8 +143,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The human requested the scratch proof after the previous push. Keep the additional
-  File click fix and row 8 harness local until approved. No deployment was requested.
+- The File click fix and row 8 harness reached main at 1bc7105. Keep the managed
+  peer changes local pending approval. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -142,6 +156,11 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 
 ## How
+- After `bun run build`, run `bun run smoke:ops -- peers` for two integrated daemons
+  and a standalone Paseo with the same plugin in fresh scratch homes. Home must
+  subscribe to B for a temporary lead ID without a broker. The standalone must
+  pass the old subscription probe and fail the managed CLI preflight. Run
+  `bun run smoke:ops -- ready` separately for doctor, the tab and a disabled plugin.
 - Build the CLI with `bun run build` and the production app with `(cd app && bun run build)`.
   Run `bun run smoke:ops -- views` with Playwright Chromium installed for the app.
   It uses the local GenUI 0.3.3 package or `OPS_GENUI_DIR` pointing to an unpacked

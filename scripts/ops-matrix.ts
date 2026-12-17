@@ -10,6 +10,7 @@
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
 //   ready: check the link on home and B, missing on C, then disabled on B.
+//   peers: managed home and B, standalone C with the same working plugin.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -29,6 +30,7 @@ const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
 const viewsOnly = args.includes("views");
 const readyOnly = args.includes("ready");
+const peersOnly = args.includes("peers");
 const linkOnly = args.includes("link");
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
@@ -56,8 +58,8 @@ const evidenceDir = join(cache, "evidence");
 mkdirSync(evidenceDir, { recursive: true });
 // A reopened workspace can restore an earlier run's lead with the same mission
 // labels. Browser runs need fresh daemon records as well as fresh checkouts.
-const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research);
-const scratch = withViews ? mkdtempSync(join(cache, "run-")) : undefined;
+const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly);
+const scratch = withViews || peersOnly ? mkdtempSync(join(cache, "run-")) : undefined;
 const base = scratch ?? cache;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
@@ -83,7 +85,7 @@ const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v =
 
 const childEnv = (n: Name) => ({ PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n), MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" });
 // The Mission binary pins one server version. Also probe the installed Paseo CLI in separate scratch homes.
-const daemon = (n: Name, word: string) => cliProbe
+const daemon = (n: Name, word: string) => cliProbe || (peersOnly && n === "c")
   ? spawnSync(which("paseo"), ["daemon", word, "--home", homes[n]], { encoding: "utf8", timeout: 120_000, env: childEnv(n) })
   : spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: childEnv(n) });
 const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "probe", GIT_AUTHOR_EMAIL: "probe@invalid", GIT_COMMITTER_NAME: "probe", GIT_COMMITTER_EMAIL: "probe@invalid" };
@@ -504,6 +506,47 @@ run: try {
     probed = true;
     break run;
   }
+  if (peersOnly) {
+    const { hostReadiness, verifyPeers } = await import("../server/host-ready.ts");
+    const c = await routedClient(H.c, sid.c);
+    try {
+      const p = await c.c.installDirectoryPlugin(PLUGIN);
+      if (p.status !== "running" || await c.c.invokePluginRpc("mission", "mission.tools", {}) !== 1)
+        throw new Error("standalone plugin not running");
+      const sub = c.c.observePluginRpc("mission", "mission.link", { agent: "probe-" + crypto.randomUUID() },
+        { signal: AbortSignal.timeout(10000) });
+      try { await sub.ready; } finally { await sub.release(); }
+      print("standalone control passed mission.tools and mission.link");
+    } finally { await c.close(); }
+    const rows = await hostReadiness(H.c, routedClient, 10000);
+    print(rows.join("\n"));
+    // Give the launch planner the scratch clone without configuring a broker
+    // in the controller. Subscribe for a fresh ID without invoking a provider.
+    const { managedHostLead } = await import("../server/host-start.ts");
+    const configFile = join(base, "managed.json");
+    writeFileSync(configFile, JSON.stringify({ hosts: { b: { projects: { ops: wsOf("b") } } } }));
+    const plan = await managedHostLead({ ledgerDir: ledgers.home, configFile, mission: MISSION, project: "ops", host: "b", taken: [] },
+      id => verifyPeers(H.c, id, routedClient, 10000));
+    try {
+      plan.setCheckout?.({ dir: plan.repo, branch: BRANCH });
+      await plan.install?.(plan.repo);
+      if (!plan.linked || plan.serverId !== sid.b) throw new Error("managed pair did not subscribe");
+      print("home controller subscribed on managed B without a broker");
+    } finally { await plan.revoke(); }
+    const rejection = await verifyPeers(H.c, sid.c, routedClient, 10000).then(() => "", e => e.message);
+    if (!rejection.startsWith("host: no matching Mission launch")) throw new Error("unexpected standalone verdict: " + rejection);
+    print("managed pair accepted, standalone refused");
+    // No clone is configured for C. Even a regressed preflight cannot create
+    // a workspace or start a provider. The rejection must precede clone lookup.
+    const cli = spawnSync(BIN, ["new", "ops/refused", "scratch", "--host", "c"], {
+      cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: { ...childEnv("home"), MISSION_MANAGED_PEERS: "1" },
+    });
+    note("managed new", cli.stdout + cli.stderr);
+    if (!cli.status || !(cli.stdout + cli.stderr).includes(rejection)) throw new Error("managed new did not reject standalone C");
+    print("compiled mission new refused C before clone lookup");
+    probed = true;
+    break run;
+  }
   if (readyOnly) {
     const { hostReadiness } = await import("../server/host-ready.ts");
     const check = async (expected: string) => {
@@ -598,7 +641,7 @@ run: try {
 } finally {
   for (const [what, f] of cleanup) await f().catch((e: Error) => {
     keep(`cleanup ${what}: ${e.message}`);
-    if (viewsOnly) { probed = false; broke ||= `cleanup ${what}: ${e.message}`; }
+    if (viewsOnly || peersOnly) { probed = false; broke ||= `cleanup ${what}: ${e.message}`; }
   });
   for (const o of opened) await o.c.close().catch(() => {});
   await mcpServer.stop(true);
@@ -619,7 +662,7 @@ const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
 if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 if (viewsOnly && left.length) print("info scratch HOME entries: " + left.join(", "));
 
-if (research || linkOnly || readyOnly || toolsOnly || viewsOnly) {
+if (research || linkOnly || readyOnly || toolsOnly || viewsOnly || peersOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);
