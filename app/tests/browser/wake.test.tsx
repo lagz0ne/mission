@@ -1,5 +1,5 @@
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope, data, operation } from "@tinkered/core";
+import { capsule, createScope, data, operation, tag } from "@tinkered/core";
 import { makeTestClock, memory } from "@tinkered/core/testing";
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
@@ -10,16 +10,19 @@ import { link, pong, wake } from "@/shell/wake";
 // that died unseen is dropped within 2 s of the tab showing again, of the network coming back, or of a beat while the
 // tab shows; one that answers stays.
 
-const mute = data({ label: "test.wake.mute", initial: false });
+const lag = data({ label: "test.wake.lag", initial: 0 });
+const pings = tag<{ total: number }>({ label: "test.wake.pings" });
+const calls = capsule({ label: "test.wake.calls", config: { pings: pings.required } });
 const drops = data({ label: "test.wake.drops", initial: 0 });
 
 /** The server's ping: the real answer, late while muted (a socket that carries nothing). */
 const answer = operation({
   label: "test.wake.answer",
   input: link.api["link.ping"].input,
-  depends: { mute, pong },
-  run: async ({ mute, pong }) => {
-    if (mute) await new Promise((done) => setTimeout(done, 300));
+  depends: { lag, pong, pings },
+  run: async ({ lag, pong, pings }, { clock, signal }) => {
+    pings.total += 1;
+    if (lag) await clock.sleep(lag, signal);
     return pong.run({ input: {} });
   },
 });
@@ -38,15 +41,21 @@ const socket = capsule({
   },
 });
 
-test("a dead socket is dropped within 2 s of a show, of the network, of a beat; a live one stays", async () => {
+const open = async () => {
   const clock = makeTestClock({ now: 0 });
+  const seen = { total: 0 };
   const server = await createScope({
+    clock,
     capsules: [
       exits({ store: localStorage }),
+      calls({ pings: seen }),
       link.api({ implement: { "link.ping": answer } }),
       memory.server({ services: [link.api] }),
     ],
   }).ready;
+  const wire = { current: new EventTarget() };
+  const network = new EventTarget();
+  Object.defineProperty(navigator, "connection", { configurable: true, value: network });
   const tab = await createScope({
     clock,
     capsules: [
@@ -54,7 +63,7 @@ test("a dead socket is dropped within 2 s of a show, of the network, of a beat; 
       memory.client({ peer: server }),
       link.api({ remote: memory.client }),
       socket(),
-      wake({ drop: socket.drop }),
+      wake({ drop: socket.drop, socket: wire }),
     ],
   }).ready;
   const dropped = () => tab.controller(drops).get();
@@ -66,24 +75,120 @@ test("a dead socket is dropped within 2 s of a show, of the network, of a beat; 
     });
   };
 
-  // the network comes back, the socket answers: it stays
-  window.dispatchEvent(new Event("online"));
-  await pass(2_000);
-  expect(dropped()).toBe(0);
+  const close = async () => {
+    // Let the simulated server finish even a reply the tab no longer waits for.
+    server.controller(lag).set(0);
+    clock.advance(60_000);
+    Reflect.deleteProperty(navigator, "connection");
+    await tab.close();
+    await server.close();
+  };
+  return { server, close, dropped, pass, wire, network, seen };
+};
 
-  // the tab shows again on a socket that carries nothing: dropped once the 2 s are up, not before
-  await act(async () => server.controller(mute).set(true));
-  document.dispatchEvent(new Event("visibilitychange"));
-  await pass(1_900);
-  expect(dropped()).toBe(0);
-  await pass(100);
-  await expect.poll(dropped).toBe(1);
+test("a dead socket is dropped within 2 s of a show, of the network, of a beat; a live one stays", async () => {
+  const { server, close, dropped, pass } = await open();
 
-  // while the tab shows, the beat finds it too
-  await pass(18_000);
-  await pass(2_000);
-  await expect.poll(dropped).toBe(2);
+  try {
+    // the network comes back, the socket answers: it stays
+    window.dispatchEvent(new Event("online"));
+    await pass(2_000);
+    expect(dropped()).toBe(0);
 
-  await tab.close();
-  await server.close();
+    // the tab shows again on a socket that carries nothing: dropped once the 2 s are up, not before
+    await act(async () => server.controller(lag).set(2_001));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(1_900);
+    expect(dropped()).toBe(0);
+    await pass(100);
+    await expect.poll(dropped).toBe(1);
+
+    // while the tab shows, the beat finds it too
+    await pass(1); // finish the late in-memory RPC after its deadline
+    await pass(17_999);
+    await pass(2_000);
+    await expect.poll(dropped).toBe(2);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: noisy network estimates and an overlapping beat keep a slow, answering socket", async () => {
+  const { server, close, dropped, pass, network, seen } = await open();
+  try {
+    server.controller(lag).set(2_600);
+    // Chrome changes its estimates every few seconds. The fourth interval spans the 20 s heartbeat.
+    for (let i = 0; i < 5; i++) {
+      network.dispatchEvent(new Event("change"));
+      await pass(2_000);
+      expect(dropped()).toBe(0);
+      await pass(600);
+      await pass(3_050);
+    }
+    expect(seen.total).toBeGreaterThanOrEqual(5);
+    expect(dropped()).toBe(0);
+
+    // Repeated hints cannot postpone the deadline for a dead socket.
+    server.controller(lag).set(60_000);
+    for (let i = 0; i < 4; i++) {
+      network.dispatchEvent(new Event("change"));
+      await pass(1_000);
+    }
+    expect(dropped()).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: frames in flight buy time for the reply without masking a failed uplink", async () => {
+  const { server, close, dropped, pass, wire } = await open();
+  try {
+    server.controller(lag).set(2_600);
+    window.dispatchEvent(new Event("online"));
+    await pass(1_000);
+    wire.current.dispatchEvent(new Event("message"));
+    await pass(1_000);
+    await pass(600);
+    expect(dropped()).toBe(0);
+
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    for (let i = 0; i < 4; i++) {
+      await pass(1_000);
+      wire.current.dispatchEvent(new Event("message"));
+    }
+    expect(dropped()).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: a stale probe cannot drop a replacement or carry over from a hidden tab", async () => {
+  const { server, close, dropped, pass, wire, seen } = await open();
+  try {
+    server.controller(lag).set(2_001);
+    window.dispatchEvent(new Event("online"));
+    await pass(1_000);
+    wire.current = new EventTarget();
+    await pass(1_000);
+    expect(dropped()).toBe(0);
+
+    await pass(1);
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    await pass(1_000);
+    expect(seen.total).toBe(2);
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(4_000);
+    expect(dropped()).toBe(0);
+
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(2_000);
+    expect(dropped()).toBe(1);
+  } finally {
+    Reflect.deleteProperty(document, "visibilityState");
+    await close();
+  }
 });

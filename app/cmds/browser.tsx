@@ -47,13 +47,22 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
   history.replace(lastChat);
 }
 
+// The heartbeat observes the same socket that carries the app’s calls and watches.
+const wire: { current?: WebSocket } = {};
+
 const app = createScope({
   signal: stop.signal,
   capsules: [
     // First, so it sees every write: the scope's cells for an inspection from the server (src/inspect).
     inspectBook,
     telemetry.browser({ service: "mission-browser", console }),
-    ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc` }),
+    ws.client({
+      url: `${location.origin.replace(/^http/, "ws")}/rpc`,
+      socket: (url) => {
+        wire.current = new WebSocket(url);
+        return wire.current;
+      },
+    }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.
     board.live({
       read: ws.client,
@@ -94,10 +103,9 @@ const app = createScope({
     // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
     workerProbe(),
     connection({ probe: workerProbe.ask }),
-    // The wake check: a ping when the tab shows, the network comes back or changes, and every 20 s while it shows; no
-    // answer in 2 s drops a socket that died unseen, and a new one opens at once (src/shell/wake.ts).
+    // A wake check may reset a silent socket. Its deadline accounts for traffic on that same socket.
     link.api({ remote: ws.client }),
-    wake({ drop: ws.client.reset }),
+    wake({ drop: ws.client.reset, socket: wire }),
     // Push: the server's key, and this device kept or dropped.
     push.api({ remote: ws.client }),
     // Inspection: the server's asks to this tab, and its answers (src/inspect/tab.ts, loaded after the start).

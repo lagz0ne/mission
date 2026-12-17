@@ -5,11 +5,10 @@ import { z } from "zod/mini";
 // and we need it to be very fast"). A phone that slept, or moved from Wi-Fi to the cell network, can keep a socket that
 // says it is open but carries nothing: the browser learns of it only when TCP gives up, tens of seconds to minutes
 // later, and Tinker reopens a socket only once it closes. So the tab pings the server when it shows again, when the
-// network comes back or changes, and every 20 s while it shows; no answer in 2 s drops the socket (`ws.client.reset`),
-// and Tinker's watches open again at once on a new one. Phoenix and Socket.IO do the same with a heartbeat; the wake
-// events make the look come at once, and none run while the tab is hidden, which is kind to a phone's battery.
+// network comes back or changes, and every 20 s while it shows. A silent wake takes 2 s. A network estimate
+// change (Chrome also fires these on ordinary RTT shifts) or data arriving while the ping is in flight earns
+// one more interval. Only the reply clears the check: a busy downlink can mask a broken uplink.
 
-/** No answer in this long: the socket is dead. A false one costs one new socket. */
 const deadline = 2_000;
 
 /** While the tab shows, it looks this often. */
@@ -33,38 +32,48 @@ export const link = capsule({ label: "link", exports: { api: linkApi } });
 /** Drops the socket, so the next call opens a new one: `ws.client.reset` in the tab. */
 const dropper = tag<Operation.Handle<unknown, void>>({ label: "shell.wake.drop" });
 
-/** Pings the server: an answer in time, even a refusal, says the socket is alive; none drops it. */
+/** A check belongs to one socket. Never reset a replacement because of the old one's timeout. */
+const socket = tag<{ current?: EventTarget }>({ label: "shell.wake.socket" });
+
+/** Even a refusal proves the round trip worked. */
 export const check = operation({
   label: "shell.wake.check",
-  depends: { ping: linkApi["link.ping"], drop: dropper },
-  run: async ({ ping, drop }, { clock }) => {
+  input: z.boolean(),
+  depends: { ping: linkApi["link.ping"], drop: dropper, socket },
+  run: async ({ ping, drop, socket }, { clock, input, signal }) => {
     const over = new AbortController();
-    const answered = await Promise.race([
-      ping.run({ input: {}, signal: over.signal }).then(
-        () => true,
-        () => true,
-      ),
-      clock.sleep(deadline, over.signal).then(
+    const stop = AbortSignal.any([signal, over.signal]);
+    const wire = socket.current;
+    let grace = input;
+    const heard = () => {
+      grace = true;
+    };
+    wire?.addEventListener("message", heard, { signal: stop, once: true });
+    wire?.addEventListener("open", heard, { signal: stop, once: true });
+
+    const reply = ping.run({ input: {}, signal: stop }).then(
+      () => true,
+      () => true,
+    );
+    const wait = () =>
+      clock.sleep(deadline, stop).then(
         () => false,
         () => true,
-      ),
-    ]);
+      );
+    let answered = await Promise.race([reply, wait()]);
+    if (!answered && grace) answered = await Promise.race([reply, wait()]);
     over.abort();
-    if (answered) return { kind: "alive" } as const;
+    if (answered || signal.aborted || wire !== socket.current) return { kind: "alive" } as const;
 
     await drop.run();
     return { kind: "dead" } as const;
   },
 });
 
-/**
- * The wake check in the tab: `wake({ drop: ws.client.reset })`. Its start hook looks at a show of the tab, the
- * browser's online and pageshow events, a change of the network (Chrome's `navigator.connection`), and every 20 s
- * while the tab shows; one look at a time. All of it ends with the scope.
- */
+/** One check at a time, and only while visible. */
 export const wake = capsule({
   label: "wake",
-  config: { drop: dropper.required },
+  config: { drop: dropper.required, socket: socket.required },
   exports: { check },
   hooks: {
     async start({ next, run, clock, closing }) {
@@ -73,25 +82,39 @@ export const wake = capsule({
         role: "worker",
         explain: "The tab's socket, looked at when it may have died",
       } as const;
-      let looking = false;
-      const look = () => {
+      let looking: AbortController | undefined;
+      const look = (grace = false) => {
         if (looking || closing.aborted || globalThis.document?.visibilityState === "hidden") return;
 
-        looking = true;
-        void run(check, {}, why)
+        const probe = new AbortController();
+        looking = probe;
+        void run(check, { input: grace, signal: probe.signal }, why)
           .catch(() => undefined)
           .finally(() => {
-            looking = false;
+            if (looking === probe) looking = undefined;
           });
       };
 
-      globalThis.document?.addEventListener("visibilitychange", look, { signal: closing });
+      const visible = () => {
+        if (document.visibilityState !== "hidden") return look();
+        looking?.abort();
+        looking = undefined;
+      };
+      globalThis.document?.addEventListener("visibilitychange", visible, { signal: closing });
       for (const type of ["online", "pageshow"] as const) {
-        globalThis.addEventListener?.(type, look, { signal: closing });
+        globalThis.addEventListener?.(type, () => look(), { signal: closing });
       }
+      let changed = -Infinity;
       const network: unknown = Reflect.get(globalThis.navigator ?? {}, "connection");
       if (network instanceof EventTarget) {
-        network.addEventListener("change", look, { signal: closing });
+        network.addEventListener(
+          "change",
+          () => {
+            changed = clock.currentTimeMillis();
+            look(true);
+          },
+          { signal: closing },
+        );
       }
 
       // The beat runs after the start, until the scope closes.
@@ -99,7 +122,7 @@ export const wake = capsule({
         .then(async () => {
           while (!closing.aborted) {
             await clock.sleep(every, closing).catch(() => undefined);
-            look();
+            look(clock.currentTimeMillis() - changed <= every);
           }
         })
         .catch(() => undefined);
