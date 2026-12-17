@@ -56,7 +56,7 @@ export interface PaseoPort {
   /** starts an agent as the human (no parent, no caller workspace), does not wait for it; gives the new id */
   run(req: RunRequest): Promise<string>;
   /** sends a message and does not wait. steer: the agent gets it inside its running turn. from: the agent that sends, or "". */
-  send(agentId: string, text: string, how: { steer: boolean; from: string }): Promise<{ deliveryStatus?: string; guidance?: string }>;
+  send(agentId: string, text: string, how: { steer: boolean; from: string; messageId?: string }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, any>): Promise<void>;
   /** gives the time of the archive */

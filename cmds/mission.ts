@@ -77,10 +77,11 @@ const daemonNode = (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).rep
 // daemon it runs on, so new missions start there; without it, PASEO_HOME, else paseoHome names the daemon (as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
 if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
-// "mediator": "off" (left out) or "shadow" (docs/missions/mission-mediator.md): shadow writes the msg and delivered lines
-// of each send; the send still goes at once
-const mediator = raw.mediator ?? "off";
-if (bad === "" && mediator !== "off" && mediator !== "shadow") bad = `config file ${file}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(mediator)}`;
+// "mediator": "off" (left out), "shadow" or "on" (docs/missions/mission-mediator.md): shadow writes the msg and delivered
+// lines of each send, which still goes at once; on holds a lead's note for the mediator. "mediatorWindow": its minutes (15)
+const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 15;
+if (bad === "" && mediator !== "off" && mediator !== "shadow" && mediator !== "on") bad = `config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`;
+if (bad === "" && !(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) bad = `config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
 const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
@@ -102,7 +103,8 @@ const base: Config = {
   self: selfArgv,
   selfWhy,
   configFile: file,
-  mediator: mediator === "shadow" ? "shadow" : "off",
+  mediator: mediator === "shadow" || mediator === "on" ? mediator : "off",
+  mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 15,
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
 };
