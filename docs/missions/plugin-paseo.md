@@ -2,84 +2,71 @@
 
 Lead: `mission status mission/plugin-paseo`. State: draft, waits for the human's yes (leg ask-page).
 
-Asked by the human, 2026-12-17: "to communicate, and mark a paseo is mission-ready, the easiest way is to make paseo
-plugin and then those all connect to mission. mission -> paseo via paseo connections, and paseo -> mission via mission
-plugin. Features like orchestrated mcp, and mission mcp (or cli shim) as well as injecting into session skill all goes
-through plugin. Check what's capable."
+Asked by the human, 2026-12-17: "mission -> paseo via paseo connections, and paseo -> mission via mission plugin ...
+orchestrated mcp, mission mcp (or cli shim) as well as injecting into session skill all goes through plugin. Check
+what's capable." Then: "we'd rather get from the view of the final outcome ... the mission to be a centralized place
+for controlling mission, and the work need to be reliable and consistent ... fully overcome what are the gap between
+paseos and agent operation like toolcalls and such".
 
 ## Mission
-A Paseo host is mission-ready when it runs the Mission plugin. Then a lead on that host gets its mission tools, the
-`mission` command, its MCP servers and its rules through the plugin. Home reaches the host through Paseo's host link
-only: no ssh, no broker, no tunnel, no token file.
+Mission is the one place that controls all missions on all Paseo hosts. A lead does each operation on any host the
+same way as on home: the same result, or a clear "not run: <why>". Nothing is lost on the way.
 
-## What Paseo can do (checked 2026-12-17 in Paseo 0.21.3, `@getpaseo/plugin` and `@getpaseo/client`)
-- Home to host: `hosts.client(serverId)` gives the host's whole API over ssh or relay links. Mission uses it now.
-- Plugin RPC: `invokePluginRpc` and `observePluginRpc` (client), `server.handle(contract)` (plugin). A subscription
-  can `push(event)` to its subscriber. So the host plugin can send to home on a channel that home opened.
-- `agent.open.before` may set `tools`, `appendSystemPrompt`, `env` and `mcpServers` for each session. It also
-  says what the provider takes (`capabilities.tools | appendSystemPrompt | mcpServers`).
-- `terminal.create.before` and `command.run.before` may set `env` (PATH for the shim).
-- `execCommand` and `spawnProcess`: the plugin runs a process on its host (checks).
-- `paseo plugin install | update | reload` from a git URL; `listPlugins()` over the link shows what a host runs.
-- No hook loads a skill. The plugin gives a skill as text: `appendSystemPrompt`, or the instructions of an MCP server.
-- Unknown: the same for the ssh host's Paseo 0.21.0. Leg research checks it.
-
-## What does not work across hosts out of the box (leg gaps: check these first)
-The human, 2026-12-17: "the mission will need to also support something that might not work out of the box (check
-that firstly), for example, the link you sent to me docs/missions/plugin-paseo.md then those can't be opened due to
-the mission is on different host".
-- File links in the chat. genui's File chip opens a file only from an absolute path (genui `client/web.ts:201`). It
-  opens the file on the host named in the page's URL (`/h/<serverId>/workspace/<id>`, `client/web.ts:202`). So a
-  relative path does nothing. A file on another host than the one in the URL does not open.
-- Seen by the human 2026-12-17 in Mission's app: the absolute link "blinks, then not found". Mission's app has its own
-  routes (`app/src/routes.tsx`: `/workspaces/$space/file?path=&host=`, line 207) and maps Paseo's own links to them
-  (`app/src/paseo/links.tsx`). genui's File chip skips that map: it needs Paseo web's `/h/...` address. So a genui
-  file link fails in Mission's app on any host. Leg gaps reproduces it with agent-browser and finds the exact step.
-- To check on a scratch pair, for a lead on host B: File, Snippet, Image and Load of genui; Paseo's own file links in
-  the chat; Changes() and Commits(); evidence paths of a check; the handoff file and the mission page. Each gets a row:
-  works, fails (why), fix.
-- genui is a plugin too. A host without it shows no ui blocks. Mission-ready may need it: leg gaps decides.
-
-## The design (the lead's pick)
-```
-home: Mission controller ──hosts.client(B)──▶ host B: Paseo daemon + Mission plugin ──▶ lead on B
-           ▲                                          │
-           └──── subscription "mission.link" ◀────────┘  (B pushes a call, home answers by RPC)
-```
-- Home opens one `mission.link` subscription on each host's plugin. The plugin pushes each lead call to home. Home
-  runs it on the ledger and answers with `mission.answer`. The lead is the agent id that Paseo gives the tool, so a
-  lead needs no token.
-- The plugin gives the leads on its host: the mission agent tools, the `mission` shim on PATH (it talks to the plugin
-  on a local socket), the granted MCP servers as `mcpServers` entries, and the lead rules and skill text.
-- Home asks the plugin to run a check on its host (`mission.check`), in place of a pty terminal.
-- Ready: `mission doctor` and the Mission tab show each host as ready, or the reason (no plugin, an old stamp, no link).
+## Operations (each one must work on home, an ssh host and a relay host)
+| # | Operation | Who does it |
+|---|---|---|
+| 1 | start, retire, park a lead on a host | human, from Mission |
+| 2 | mission tool calls (road, open, log, close, leg, note, claim, send, ...) | lead |
+| 3 | the `mission` command in the lead's shell | lead |
+| 4 | a check: run where the lead's code is, result in the ledger at home, evidence readable | Mission |
+| 5 | an MCP server that the config grants, also one on another host | lead |
+| 6 | rules and the mission-lead skill in the lead's session | Mission |
+| 7 | `mission send` both ways, between leads on any hosts | lead |
+| 8 | a file link, a Snippet, an Image, Changes, Commits that a lead shows: they open in Mission's app | human |
+| 9 | the board, the road, asks and the chat of a lead on a host, live in Mission's app | human |
+| 10 | a host is mission-ready, or Mission says why not | human |
 
 ## Success
-- A lead on host B (Paseo plugin only, no ssh to B) opens, logs and closes a stream through its mission tools.
-  The ledger at home shows `paseo-<id7>@<host>`.
-- The same lead runs `mission road <p>/<s>` in its terminal. The output is the same as at home.
-- A check of that lead runs on B and its result shows at home.
-- A lead on B calls a tool of an MCP server that the config grants to it, also a server on another host.
-- A lead on B has its rules and the mission-lead skill text in its prompt (a quoted line in its answer).
-- Each row of leg gaps works for a lead on host B, or has a fix on this road. A file link that a lead on B sends opens
-  in the human's view.
-- `mission doctor` names each host: ready, or why not. A host without the plugin shows "not ready: no plugin".
+- The operations test (`bun scripts/ops-matrix.ts`) runs each operation above for a lead on home and for a lead on
+  another Paseo daemon, and prints one row each: pass, or fail with the cause. All rows pass.
+- Same: for 2, 3 and 4 the output of a lead on a host is byte for byte the output on home.
+- Reliable: the link between home and the host drops in the middle of each operation (the test cuts it). Each call
+  then ends in its result or in "not run: <why>". No write is lost, and none is made twice.
+- One place: a lead on a host needs no ssh, no token file and no setup on that host but the Mission plugin.
+- Seen by the human: one real lead on a real other host does 2, 3, 4, 8 and 9 in Mission's app.
 
 ## Not in
-- The removal of the broker, the ssh shim, `ssh -R` and lead tokens. Back when the plugin path is proven on the real
-  hosts and the human says yes (leg ask-switch).
-- The install of the plugin on a real host or on the live daemon. Back at leg ask-switch.
 - New mission commands or a new output. Back with the human's yes in the handoff file.
+- A Paseo host on Windows. Back when a host needs it.
 
 ## Must not
 - Change the ledger format, a command name or a command's output.
-- Touch `~/.local/bin`, `~/.claude/settings.json`, a live lead or a live ledger without the human's yes.
+- Touch `~/.local/bin`, `~/.claude/settings.json`, a live lead, a live ledger or a real host without the human's yes.
 - Put a secret, a host name, a home path or a user name in the repo.
-- Break the leads that run on hosts now (broker path). Both paths work until the switch.
+- Break the leads that run on hosts now (broker path). Both paths work until leg ask-switch.
 
 ## Verify
-- `bun test`: unit tests of the channel, the tools, the shim and the MCP entries.
-- `bun scripts/plugin-paseo-smoke.ts`: two scratch Paseo daemons, home and B, linked as hosts. B runs the plugin from
-  this worktree. It prints PASS for: ready, tool call, shim, check, MCP call, rules. A scripted lead makes the calls
-  (a test provider that a plugin adds with `registerProvider`; leg research checks it), so no model is needed.
-- Leg proof: one real lead on a scratch host with a real model: its tool call, its shim call, its quoted rule.
+- `bun test`, then `bun scripts/ops-matrix.ts`: two scratch Paseo daemons (home and B) linked as hosts, the plugin
+  from this worktree. All rows pass, also with the link cut.
+- Mission's app: agent-browser clicks each view of operation 8 and 9 for a lead on B. A screenshot of each is evidence.
+- Leg proof: one real lead with a real model on a real host, after the human's yes.
+
+## What fails today (leg gaps fills this in by running the test first)
+- 8: a genui file link fails in Mission's app on any host. The human saw "blinks, then not found" (2026-12-17).
+  genui's File chip needs Paseo web's `/h/<server>/workspace/<id>` address (genui `client/web.ts:202`). Mission's
+  app uses `/workspaces/<space>/file?path=&host=` (`app/src/routes.tsx:207`, `app/src/paseo/links.tsx`).
+  A relative path never opens (genui `client/web.ts:201`).
+- 1-7 on a relay host: today they go through the broker and a Paseo tunnel (mission/make-mission-works-cross-hosts).
+  How they act on a link cut: unknown; the test measures it.
+- Other rows: unknown until the test runs.
+
+## The means (the lead's pick; it can change when the test shows a better one)
+- Home to host: `hosts.client(serverId)`, Paseo's own host link (ssh or relay).
+- Host to home: the Mission plugin in each host's daemon. Home opens one subscription on it (`observePluginRpc`). The
+  plugin pushes each lead call; home answers by RPC. The lead is the agent id Paseo gives the tool: no token.
+- The plugin gives each session on its host: the mission tools, the `mission` shim on PATH, the granted MCP servers
+  (`mcpServers`), the rules and skill text (`appendSystemPrompt`). It runs checks on its host (`execCommand`).
+- Each call has an id. Home keeps the result of each id, so a call sent again after a cut is answered, not run twice.
+- What Paseo gives a plugin (checked in 0.21.3, `@getpaseo/plugin` dist/server): `agent.open.before` sets tools,
+  appendSystemPrompt, env, mcpServers; `terminal.create.before` sets env; subscriptions can push; no hook loads a
+  skill. The ssh host runs 0.21.0: leg research checks it.
