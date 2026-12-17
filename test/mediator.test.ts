@@ -23,20 +23,24 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
   writeFileSync(join(dir, "p", "x.jsonl"), "");
   const sent: Sent[] = [], said: string[] = [];
-  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true };
-  const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => { if (via === "srv-b" && w.hostFail) throw new Error("host route closed"); return list(); },
+  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
+    // the hosts with a lead's token; the ids a daemon's own listing leaves out (archived there just now); a send Paseo
+    // answers as a duplicate; what each look asked the port to read too
+    tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][] };
+  const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => { if (via === "srv-b" && w.hostFail) throw new Error("host route closed"); return list().filter((a) => !w.hidden.includes(a.id)); },
     send: async (to: string, text: string, how: Sent["how"]) => {
       // what the ledger holds when Paseo is asked: the batch line is there before
       if (via === "srv-b" && w.hostFail) throw new Error("host route closed");
       sent.push({ to, text, how, ledger: readFileSync(file, "utf8"), via });
       if (w.fail) throw new Error("the daemon went away");
+      if (w.dup) throw new Error("send_agent_message: duplicate message");
       return { deliveryStatus: "queued", messageId: how.messageId };
     } }) as unknown as PaseoPort;
   const home = daemon("home", () => w.leads), host = daemon("srv-b", () => w.far);
   // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
   const all = { agents: async () => [...w.leads, ...(w.hostUp && !w.hostFail ? w.far : [])], send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
-    port: async () => ({ port: all, close: async () => {},
+    port: async (also: string[]) => ({ port: all, close: async () => {}, tokened: (sid: string) => w.tokens.includes(sid), ...(w.asked.push(also) ? {} : {}),
       // each daemon alone (server/mission-port.ts at): a host only while it is reached
       at: (d: string) => (d === "home" ? home : d === "srv-b" && w.hostUp ? host : undefined),
       // where the read of all listed an id (server/many-port.ts owner)
@@ -233,7 +237,7 @@ test("a block Paseo took is never sent again: after a crash between its delivere
   expect([x.sent, x.lines().filter((l) => l.kind === "void")]).toEqual([[], []]);
 });
 
-test("a block Paseo did not take, to a lead its daemon no longer lists (archived): void; its notes go to the new lead, in order", async () => {
+test("a block Paseo did not take, to a lead its daemon no longer lists (archived): not sent (Paseo would revive it), void; its notes go to the new lead, in order", async () => {
   const x = world({ leads: [], far: [lead("lead-far", "p", "m")] }), k = x.keeper();
   x.note("a", 0); x.w.fail = true;
   x.w.min = 15; expect(await k.look()).toBe(0);
@@ -241,12 +245,57 @@ test("a block Paseo did not take, to a lead its daemon no longer lists (archived
   // the lead on host b is retired (Paseo lists no archived agent), and a new lead is here; the host still answers
   x.w.far = []; x.w.fail = false; x.w.leads = [lead("lead-new", "p", "m")];
   x.note("b", 16);
-  x.w.min = 31; expect(await k.look()).toBe(1);
+  x.w.min = 31; expect(await k.look()).toBe(0);
   expect(x.lines().filter((l) => l.kind === "void")).toMatchObject([{ id: old?.id, by: "mission", agent: "lead-far", daemon: "srv-b" }]);
   expect(x.said.at(-1)).toBe(`mail: delivery ${String(old?.id).slice(0, 8)} to p/m: its lead lead-far is no longer on srv-b; its notes go to the next lead`);
+  // the archived lead got the first try only (it failed); nothing after its archive
+  expect(x.sent.filter((s) => s.to === "lead-far")).toHaveLength(1);
   x.w.min = 32; expect(await k.look()).toBe(1);
+  x.w.min = 33; expect(await k.look()).toBe(1);
   expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent, l.daemon])).toEqual([[["a"], "lead-far", "srv-b"], [["a"], "lead-new", "home"], [["b"], "lead-new", "home"]]);
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a", "b"]);
+});
+
+test("a new block to a lead archived since the listing that found it: its daemon's own read says so, and nothing is sent", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0);
+  // the port over all still lists lead-m; the home's own read, just before the send, does not
+  x.w.hidden = ["lead-m"];
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect(x.sent).toEqual([]);
+  expect(x.lines().filter((l) => l.kind === "void")).toHaveLength(1);
+  x.w.hidden = []; x.w.leads = [lead("lead-new", "p", "m")];
+  x.w.min = 16; expect(await k.look()).toBe(1);
+  expect(x.sent.map((s) => s.to)).toEqual(["lead-new"]);
+});
+
+test("a host whose last lead retired: no token, no route; with another lead now, its block is void and the notes go to that lead", async () => {
+  const x = world({ leads: [], far: [lead("lead-far", "p", "m")] }), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  // the retire took the token and the route; a new lead is here
+  x.w.hostUp = false; x.w.far = []; x.w.fail = false; x.w.leads = [lead("lead-new", "p", "m")];
+  // while the token is there, an unreached host is no proof: it waits
+  x.w.min = 16; expect(await k.look()).toBe(0);
+  expect(x.lines().filter((l) => l.kind === "void")).toEqual([]);
+  // the mediator asks for the host its unfinished delivery names, though it may have no token
+  expect(x.w.asked.at(-1)).toEqual(["srv-b"]);
+  x.w.tokens = [];
+  x.w.min = 17; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "void")).toHaveLength(1);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent])).toEqual([[["a"], "lead-far"], [["a"], "lead-new"]]);
+});
+
+test("a retry Paseo answers as a duplicate is taken: its delivered lines are written and it is not sent again", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.note("b", 1); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  x.w.fail = false; x.w.dup = true;
+  x.w.min = 16; expect(await k.look()).toBe(1);
+  const b = x.lines().find((l) => l.kind === "batch");
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id], ["b", b?.id]]);
+  x.w.min = 60; expect(await k.look()).toBe(0);
+  expect(x.sent).toHaveLength(2);
 });
 
 test("no answer is no proof: a listing that fails, or a daemon not reached, voids nothing", async () => {

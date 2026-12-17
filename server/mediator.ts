@@ -30,14 +30,14 @@ const DEL = "\\" + "u007f";
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; close: () => Promise<void> }
+export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void> }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
   cfg: () => { mediator?: string; mediatorWindow?: number };
   /** the daemons to find a lead on, opened at each look: the home's, the other of this machine and each host with a lead,
-   *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts) */
-  port: () => Promise<MailPort>;
+   *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts); also: the hosts unfinished deliveries name */
+  port: (also: string[]) => Promise<MailPort>;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -91,7 +91,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     const live = await createScope({ capsules: [mediator] }).ready;
     // the port and the list of agents, once a look: a failure of either is said for each receiver it holds, not tried again
     let opening: Promise<MailPort> | null = null, all: Promise<PortAgent[]> | null = null, sent = 0;
-    const open = (): Promise<MailPort> => (opening ??= o.port());
+    let also: string[] = [];
+    const open = (): Promise<MailPort> => (opening ??= o.port(also));
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
     // more than one, is no lead; why, when there is none. daemon: where the read of all listed it (its host's serverId, or
     // "local"); not known is no lead either: a guess would send its retries to the wrong daemon
@@ -114,27 +115,54 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       const port = P.at(d.daemon);
       return port ? { port, id: d.agent } : `${d.daemon === "home" || d.daemon === "beside" ? `the daemon ${d.daemon}` : `host ${d.daemon}`} is not reached`;
     };
-    // a delivery Paseo did not take whose lead is gone: its own daemon answered a read and lists it no more (Paseo lists no
-    // archived agent). A read that fails, or a daemon not reached, is no answer: nothing is voided on it
-    const gone = async (b: Batch): Promise<boolean> => {
-      if (!b.agent || !b.daemon) return false;
-      const port = (await open()).at(b.daemon);
-      if (!port) return false;
-      try { return !(await port.agents("all")).some((a) => a.id === b.agent); } catch { return false; }
+    // Delivery is exactly once per lead: a retry goes to the same agent with the same id, and Paseo answers a duplicate as
+    // taken. It is at least once per mission across a change of lead: a void gives its notes to the new lead, which may
+    // get a note the retired one also got (a crash after Paseo took it, before the first delivered line); the new one never
+    // saw it.
+    const voidIt = (file: string, key: string, b: Batch, why: string): void => {
+      write(file, { t: iso(now()), by: "mission", kind: "void", id: b.id, agent: b.agent, daemon: b.daemon });
+      o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key}: ${why}; its notes go to the next lead`);
+    };
+    // a host with no lead's token (its last lead retired, so no route to it opens) while the mission's lead is another
+    // agent, or none: a fact, not a failure. The lead's own daemon, when it answers, says it in deliver
+    const gone = async (key: string, b: Batch): Promise<boolean> => {
+      if (!b.agent || !b.daemon || b.daemon === "home" || b.daemon === "beside") return false;
+      const P = await open();
+      if (P.at(b.daemon) || P.tokened(b.daemon)) return false;
+      const l = await leadOf(key);
+      return l === `no lead for ${key}` || (typeof l !== "string" && l.agent !== b.agent);
     };
     // one send of a batch; the delivered lines of its notes when Paseo took it; false when it did not go
     const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<boolean> => {
       const to = await destOf(key, b);
       if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} to ${key} waits`); return false; }
-      try {
-        const r = await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id });
-        for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(r.messageId ? { paseo: r.messageId } : {}) });
+      // Paseo 0.21 revives an archived agent that a queued message reaches (its send request carries no unarchive: false),
+      // so a block goes only to an agent its own daemon lists now (Paseo lists no archived agent). Not listed: void. A
+      // read that fails is no answer: it waits
+      let listed: boolean;
+      try { listed = (await to.port.agents("all")).some((a) => a.id === to.id); }
+      catch (e) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} waits: its daemon does not answer (${why(e)})`); return false; }
+      if (!listed) { voidIt(file, key, b, `its lead ${to.id.slice(0, 8)} is no longer on ${b.daemon ?? "its daemon"}`); return false; }
+      const took = (paseo?: string): true => {
+        for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(paseo ? { paseo } : {}) });
         sent++;
         return true;
-      } catch (e) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); return false; }
+      };
+      try { return took((await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id })).messageId); }
+      catch (e) {
+        // a retry Paseo has taken before: taken
+        if (/\bduplicate\b/i.test(why(e))) return took();
+        o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); return false;
+      }
     };
+    const files = ledgers();
+    // the hosts unfinished deliveries name are read too, though no lead there has a token now
+    for (const { file } of files) {
+      try { for (const b of (await live.run(mediator.state, { input: grow(file) })).open) if (b.daemon && b.daemon !== "home" && b.daemon !== "beside" && !also.includes(b.daemon)) also = [...also, b.daemon]; }
+      catch { /* the look of that receiver says it */ }
+    }
     try {
-      for (const { key, file } of ledgers()) {
+      for (const { key, file } of files) {
         // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
         try {
           let lines = grow(file);
@@ -145,11 +173,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // the rest get theirs now, and it is never sent again
           for (const b of st.finish) { const done = doneOf(lines); for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id }); changed = true; }
           // a block Paseo did not take whose lead is gone: void; its notes go into the next block, for the next lead
-          for (const b of st.open) if (await gone(b)) {
-            write(file, { t: iso(now()), by: "mission", kind: "void", id: b.id, agent: b.agent, daemon: b.daemon });
-            o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key}: its lead ${String(b.agent).slice(0, 8)} is no longer on ${b.daemon}; its notes go to the next lead`);
-            changed = true;
-          }
+          for (const b of st.open) if (await gone(key, b)) { voidIt(file, key, b, `its lead ${String(b.agent).slice(0, 8)} on host ${b.daemon} is gone: no token there, and ${key} has another lead or none`); changed = true; }
           if (changed) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
           const done = doneOf(lines);
