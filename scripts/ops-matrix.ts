@@ -221,7 +221,9 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
   const checkFile = join(out, `check-${nonce}.txt`);
-  const check = `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
+  const check = linkedHost
+    ? `if [ -f '${checkFile}' ]; then echo 'evidence: ${checkFile}'; mission road ${MISSION} >/dev/null; else printf '%s\\n' "$PASEO_HOME" "$PWD" "$MISSION_IN_CHECK" > '${checkFile}'; exit 1; fi`
+    : `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
   const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost });
   note(`tools on ${H}`, tools ?? "none");
   if (research) {
@@ -242,8 +244,18 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     }
     if (!calls.mission_leg_show?.text.includes(nonce) || !calls.mission_ledger?.text.includes("s-" + nonce)) throw new Error("missing lead reads");
     if (Object.values(calls).some((r: any) => r.isError !== false)) throw new Error("lead tool failed");
+    const ran = existsSync(checkFile) ? readFileSync(checkFile, "utf8").split("\n") : [];
+    if (ran[0] !== homes.b || ran[1] !== ws || ran[2] !== "1" || !log.split("\n").some(l => l.includes("s-" + nonce) && l.includes('"baseline":"fail"'))) {
+      throw new Error("linked check did not run on B with failing baseline at home");
+    }
     const shell = await turn("shim", { mission: MISSION, nonce, linked: true });
     note("linked shell", shell);
+    const proof = new Bun.CryptoHasher("sha256").update(readFileSync(checkFile)).digest("hex").slice(0, 16);
+    if (shell?.close?.code !== 0 || !ledgerText(ledgers.home).split("\n").some(l =>
+      l.includes("s-" + nonce) && l.includes('"res":"ok"') && l.includes(proof) && l.includes("b:" + checkFile))) {
+      throw new Error("linked shell close did not bring host evidence home");
+    }
+    print("check on B failed at open, read home and passed at close with host evidence");
     const ref = missionAt("ledger", MISSION);
     if (!shell?.which || shell.read.code !== 0 || !shell.read.stdout.includes(nonce) || shell.write.code !== 0 ||
         shell.ledger.code !== 0 || shell.ledger.stdout !== ref.stdout || shell.ledger.stderr !== ref.stderr ||

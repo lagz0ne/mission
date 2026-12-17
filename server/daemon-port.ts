@@ -43,11 +43,11 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
 
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
  *  closes both. */
-export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<Awaited<ReturnType<typeof hostPort>>> {
   const c = await daemonClient(cfg, env, 5000);
   try {
     const l = await hostPort(c, serverId);
-    return { port: l.port, alive: l.alive, close: async () => { await l.close(); await c.close().catch(() => {}); } };
+    return { ...l, close: async () => { await l.close(); await c.close().catch(() => {}); } };
   } catch (err) { await c.close().catch(() => {}); throw err; }
 }
 
@@ -173,7 +173,7 @@ export function portOn(c: any): PaseoPort {
 /** The port of a host through the daemon of origin (a client of Mission's daemon): a whole DaemonClient over the host's
  *  route, as Paseo's hosts.client opens one (@getpaseo/client dist/hosts/index.js client), so every call of portOn works
  *  there, schedules too. These two imports are the package's internal paths: check them at a Paseo update. */
-export async function hostPort(origin: any, serverId: string): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+export async function hostPort(origin: any, serverId: string): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
   const scopeId = `mission-${crypto.randomUUID()}`;
   let routeId: string;
@@ -188,7 +188,7 @@ export async function hostPort(origin: any, serverId: string): Promise<{ port: P
   } catch (err) { try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
   try { await c.connect(); }
   catch (err) { await c.close().catch(() => {}); try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
-  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return { pluginCheck: (plugin, request) => c.invokePluginRpc(plugin, "mission.check", request), port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };

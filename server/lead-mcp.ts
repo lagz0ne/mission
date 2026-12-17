@@ -427,7 +427,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
     // a sender sees only send; its send runs as asSender says
     if (lead.kind === "sender" && x.method === "tools/list") return { jsonrpc: "2.0", id: x.id, result: { tools: toolList.filter((y) => y.name === "send") } };
-    const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId } };
+    const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId,
+      ...(linked && lead.plugin && (x.params?.name === "open" || x.params?.name === "close")
+        ? { MISSION_CHECK_ID: String(x.id), MISSION_CHECK_PLUGIN: lead.plugin } : {}) } };
     const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
     if (running.has(key)) return { jsonrpc: "2.0", id: x.id, error: { code: -32600, message: `id ${JSON.stringify(x.id)} is pending already` } };
     running.set(key, stop);

@@ -5,6 +5,7 @@
 // ledger names it <host>:<path>. A host that cannot be reached runs nothing: that is no result, neither ok nor fail.
 // Trust: commands from a ledger here then run on that host, as that lead's checks. This machine can already start agents
 // there through Paseo's host link (Settings > Hosts), so this adds no trust that was not there.
+import { createHash } from "node:crypto";
 import type { CheckRun, Host, PaseoPort } from "mission-core/types.ts";
 import { SHIM_BIN } from "./lead-shim.ts";
 
@@ -74,19 +75,32 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
   return { rc: 127, out: text, notRun: `host ${a.host}: the terminal ended before the check did${ended && ended !== "stopped" ? ` (${ended})` : ""}, not run` };
 }
 
-type Link = { port: Terminals; close: () => Promise<void> };
+type Link = { pluginCheck?: (plugin: string, request: unknown) => Promise<unknown>; port: Terminals; close: () => Promise<void> };
 
 /** The host of every command, with checkOn: a check of a lead on another host, run there (ledger.checkRoute says when).
  *  open: a way to that host (a new one for each check, closed after it); one that fails or does not open in time is "host
  *  offline, not run". */
-export function remoteChecks(base: Host, open: (serverId: string) => Promise<Link>): Host {
+export function remoteChecks(base: Host, open: (serverId: string) => Promise<Link>, env: NodeJS.ProcessEnv = {}): Host {
   return {
     ...base,
     checkOn: async (far, cmd, seconds) => {
       const name = far.name || far.serverId.slice(0, 12);
       let link: Link;
       try { link = await open(far.serverId); } catch { return { rc: 127, out: "", notRun: `host ${name} offline, not run` }; }
-      try { return await runRemoteCheck(link.port, { agentId: far.agentId, cmd, seconds, host: name }); }
+      try {
+        const { MISSION_CHECK_ID: id, MISSION_CHECK_PLUGIN: plugin } = env;
+        if (id && plugin) {
+          if (far.agentId !== env.PASEO_AGENT_ID || far.serverId !== env.MISSION_FAR_HOST || !link.pluginCheck) {
+            return { rc: 127, out: "", notRun: "mission: no matching host for the linked check" };
+          }
+          const { checks } = await import("./mission-link.ts");
+          const sha = createHash("sha256").update(cmd).digest("hex");
+          const result = checks.output.parse(await link.pluginCheck(plugin, { agent: far.agentId, id, seconds, sha }));
+          if (result.evidence) result.evidence.path = name + ":" + result.evidence.path;
+          return result;
+        }
+        return await runRemoteCheck(link.port, { agentId: far.agentId, cmd, seconds, host: name });
+      }
       catch (e) { return { rc: 127, out: "", notRun: `host ${name}: ${e instanceof Error ? e.message : String(e)}, not run` }; }
       finally { await link.close(); }
     },

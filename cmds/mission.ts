@@ -226,7 +226,7 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
+    factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {}), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env)),
   });

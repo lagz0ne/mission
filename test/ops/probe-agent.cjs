@@ -61,7 +61,7 @@ async function doTools(s, arg) {
       if (arg.linked && has("mission_note")) {
         await tool("mission_note", { mission: arg.mission, leg: "gaps", text: "found: " + arg.nonce });
         await tool("mission_leg_show", { mission: arg.mission, leg: "gaps" });
-        await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe " + arg.nonce });
+        await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe " + arg.nonce, check: arg.check });
         await tool("mission_ledger", { mission: arg.mission });
       } else if (has("mission_open")) await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe check " + arg.nonce, check: arg.check });
       if (has("mission_rules")) await tool("mission_rules", { mission: arg.mission });
@@ -78,6 +78,7 @@ function doShim(s, arg) {
       return { code: p.status, stdout: p.stdout, stderr: p.stderr };
     };
     return { which: onPath("mission"), read: call("leg", "show", arg.mission, "gaps"),
+      close: call("close", arg.mission, "s-" + arg.nonce, "verified on host"),
       write: call("log", arg.mission, "-", "shell note " + arg.nonce), ledger: call("ledger", arg.mission),
       denied: call("log", "ops/other", "-", "refuse") };
   }

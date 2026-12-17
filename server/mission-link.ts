@@ -26,10 +26,11 @@ export const answers = defineRpc({
 export type Call = z.infer<typeof events.event>;
 export const checks = defineRpc({
   name: "mission.check",
-  input: z.object({ agent, id: z.string(), seconds: z.string().regex(/^\d+(?:\.\d+)?[smhd]?$/) }),
-  output: z.object({ rc: z.number(), out: z.string() }),
+  input: z.object({ agent, id: z.string(), sha: z.string().regex(/^[a-f0-9]{64}$/).optional(), seconds: z.string().regex(/^\d+(?:\.\d+)?[smhd]?$/) }),
+  output: z.object({ rc: z.number(), out: z.string(), notRun: z.string().optional(),
+    evidence: z.object({ path: z.string(), sha256: z.string().nullable() }).optional() }),
 });
-type Check = (seconds: string) => Promise<{ rc: number; out: string }>;
+type Check = (seconds: string, sha?: string) => Promise<z.infer<typeof checks.output>>;
 type Result = z.infer<typeof result>;
 type Push = (call: Call) => Promise<void>;
 type Session = { push: Push; pending: Map<string, { finish(r: Result): void; check?: Check }> };
@@ -74,12 +75,12 @@ export function missionLink(timeoutMs = 120_000) {
     return true;
   }
   // The caller supplies neither a command nor a folder. Run the original lead check at most once.
-  async function run({ agent, id, seconds }: z.infer<typeof checks.input>) {
+  async function run({ agent, id, seconds, sha }: z.infer<typeof checks.input>) {
     const pending = sessions.get(agent)?.pending.get(id);
     if (!pending?.check) throw new Error("mission: no pending check");
     const check = pending.check;
     delete pending.check;
-    return check(seconds);
+    return check(seconds, sha);
   }
   return { attach, call, reply, run, connected: (agent: string) => sessions.has(agent) };
 }

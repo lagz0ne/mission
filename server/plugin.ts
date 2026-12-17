@@ -14,6 +14,7 @@ import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
 import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
 import { registerLink } from "./mission-link.ts";
 import { readinessAt } from "./host-ready.ts";
@@ -108,11 +109,13 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
   const linked = registerLink(server);
-  const shim = pluginShim(linked.call, linked.connected);
+  const local = pluginChecks();
+  const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
+  const shim = pluginShim(call, linked.connected);
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });
-  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { shim.archive(agent.id); });
+  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { local.archive(agent.id); shim.archive(agent.id); });
   const offTerminal = server.addHook("terminal.create.before", async ({ request }) => {
     const dir = shim.workspace(request.workspaceId);
     if (dir) return { ...request, env: withCommand(request.env, dir) };
@@ -125,9 +128,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       return [key, (spec.required.includes(key) ? field : field.optional()).describe(p.description)];
     }))).strict(),
     async execute(input, { agent }) {
-      const cmd = spec.name === "open" ? input.check : undefined;
-      const { text, isError } = await linked.call(agent.id, "mission_" + spec.name, input, typeof cmd === "string" ? seconds =>
-        runCheckProcess(agent.cwd, cmd, seconds, { ...loginEnv(), PASEO_HOME: env.PASEO_HOME, PASEO_AGENT_ID: agent.id }) : undefined);
+      const { text, isError } = await call(agent.id, "mission_" + spec.name, input);
       return { text, isError };
     },
   }));
@@ -155,6 +156,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         const tools = [...request.tools, ...linkedTools];
         try {
           const dir = await shim.open(request.agentId, request.workspaceId);
+          const shell = loginEnv();
+          const path = [dir, request.env?.PATH, env.PATH, shell.PATH].filter(Boolean).join(":");
+          local.bind(request.agentId, request.cwd, { ...shell, PATH: path, PASEO_HOME: env.PASEO_HOME });
           return { ...request, tools, env: withCommand(request.env, dir) };
         } catch (err) {
           console.warn("mission: shell command unavailable", err);
