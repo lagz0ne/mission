@@ -2,6 +2,7 @@ import { data, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 import { agents } from "./chat";
 
 // An agent's jobs in the background (a shell it left running, a monitor), as Paseo's app lists them: the daemon
@@ -164,10 +165,10 @@ const putJobs = operation({
 export const loadJobs = operation({
   label: "paseo.jobs.load",
   input: z.object({ agent: z.string() }),
-  depends: { call: bridge.api["daemon.call"], list: listOf, put: putJobs, numbers: reads },
+  depends: { call: agentCall, list: listOf, put: putJobs, numbers: reads },
   run: async ({ call, list, put, numbers }, { input: { agent } }) => {
     const mine = numbers.start(agent);
-    const answer = await call.run({ input: { method: "listAgentBackgroundWork", args: [agent] } });
+    const answer = await call.run({ input: { agent, method: "listAgentBackgroundWork", args: [agent] } });
     if (!numbers.last(agent, mine)) return { kind: "stale" } as const;
 
     const read = answer.kind === "failed" ? answer : list.run({ input: answer.value });
@@ -181,13 +182,13 @@ export const loadJobs = operation({
 export const stopJob = operation({
   label: "paseo.jobs.stop",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { call: bridge.api["daemon.call"], all: jobs.controller, load: loadJobs },
+  depends: { call: agentCall, all: jobs.controller, load: loadJobs },
   run: async ({ call, all, load }, { input: { agent, id } }) => {
     const one = all.of({ agent, id }).get();
     if (!one?.item.canStop || !one.item.stopToken) return { kind: "unstoppable" } as const;
 
     const answer = await call.run({
-      input: { method: "stopAgentBackgroundWork", args: [agent, one.item] },
+      input: { agent, method: "stopAgentBackgroundWork", args: [agent, one.item] },
     });
     if (answer.kind === "failed") return answer;
 

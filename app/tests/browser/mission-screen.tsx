@@ -154,6 +154,8 @@ export async function openMission(
   const pageFails = { left: given.pageFails ?? 0 };
   const asked: string[] = [];
   const stopped: string[] = [];
+  // each daemon call as `<method> <server>`: the host its route went to, "home" for none
+  const routed: string[] = [];
   const answers: string[] = [];
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
@@ -165,7 +167,8 @@ export async function openMission(
     listed(given.leads ?? {}),
     false,
     {
-      call: async (method, args) => {
+      call: async (method, args, server) => {
+        routed.push(`${method} ${server ?? "home"}`);
         if (method === "listProviderSubagents") {
           return JSON.parse(
             JSON.stringify({
@@ -352,6 +355,7 @@ export async function openMission(
     write,
     asked,
     stopped,
+    routed,
     answers,
     /** How many answers on the workspaces came late, and how many reads of them were refused. */
     told: slow.told,

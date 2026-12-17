@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import { stop } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
 
 import { leg, mission, openMission } from "./mission-screen";
@@ -68,5 +69,21 @@ test("from the page's first data, a far lead's mission opens on its chat on its 
 
   await expect.poll(() => drawn).toEqual([true]);
   look.disconnect();
+  await screen.close();
+});
+
+test("a far lead's own calls go to its host: its sub-agents read and its stop, not to this daemon", async () => {
+  // the human, 12-17: "Agent not found" on a far lead's chat: the page asked this daemon of it
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    farLeads: { "zero-issues": "running" },
+  });
+
+  await expect.poll(() => screen.routed).toContain("listProviderSubagents srv-far");
+
+  await screen.tab.run(stop, { input: { agent: "far-zero-issues" } });
+  expect(screen.routed).toContain("cancelAgent srv-far");
+  expect(screen.routed).not.toContain("listProviderSubagents home");
+  expect(screen.routed).not.toContain("cancelAgent home");
   await screen.close();
 });

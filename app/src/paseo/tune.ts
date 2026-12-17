@@ -3,6 +3,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
 // first opens the controls, once a tab.
@@ -139,10 +140,11 @@ export const feature = operation({
     id: z.string(),
     value: z.union([z.boolean(), z.string()]),
   }),
-  depends: { call: bridge.api["daemon.call"] },
+  depends: { call: agentCall },
   run: ({ call }, { input: { agent, provider, id, value } }) =>
     call.run({
       input: {
+        agent,
         method: "setAgentFeature",
         args: [agent, id, value, { expectedProvider: provider }],
       },
@@ -165,10 +167,10 @@ export const tune = operation({
     what: z.enum(["mode", "model", "thinking"]),
     id: z.string(),
   }),
-  depends: { call: bridge.api["daemon.call"] },
+  depends: { call: agentCall },
   run: ({ call }, { input: { agent, provider, what, id } }) =>
     call.run({
-      input: { method: setters[what], args: [agent, id, { expectedProvider: provider }] },
+      input: { agent, method: setters[what], args: [agent, id, { expectedProvider: provider }] },
     }),
 });
 

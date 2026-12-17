@@ -2,6 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 import { screen } from "./screen";
 
 // Find in a chat, as Paseo's own find does: the daemon searches the agent's whole timeline (its user and agent
@@ -51,7 +52,7 @@ export const toggleFind = operation({
 export const find = operation({
   label: "paseo.chat.find",
   input: z.object({ agent: z.string(), query: z.string().check(z.minLength(1)) }),
-  depends: { call: bridge.api["daemon.call"], finds: finds.controller },
+  depends: { call: agentCall, finds: finds.controller },
   run: async ({ call, finds }, { input: { agent, query } }) => {
     finds.set({ agent, query, hits: [], at: -1, state: "searching", error: "" });
     const hits: number[] = [];
@@ -59,6 +60,7 @@ export const find = operation({
     for (let page = 0; page < pages && cursor !== null; page += 1) {
       const answer = await call.run({
         input: {
+          agent,
           method: "searchAgentTimeline",
           args: [{ agentId: agent, query, ...(cursor === undefined ? {} : { cursor }) }],
         },

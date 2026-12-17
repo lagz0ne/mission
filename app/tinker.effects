@@ -67,6 +67,8 @@ paseo.agent.resume resumed writes{paseo.archived}
 paseo.archived.load failed writes{paseo.archived}
 paseo.archived.load listed writes{paseo.archived}
 paseo.attachment value writes{}
+paseo.chat.agentCall done writes{}
+paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
 paseo.chat.models.load failed writes{paseo.chat.unlisted}
@@ -148,6 +150,7 @@ paseo.server.permit failed writes{}
 paseo.server.permit sent writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
+paseo.server.term.follow value writes{}
 paseo.server.terminal.follow value writes{}
 paseo.server.terminal.input failed writes{}
 paseo.server.terminal.input sent writes{}

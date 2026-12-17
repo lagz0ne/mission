@@ -6,7 +6,7 @@ import { agents } from "./chat";
 import { firstItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { finds } from "./find";
-import { homes } from "./homes";
+import { agentCall, homes } from "./homes";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
@@ -1210,6 +1210,7 @@ export const say = operation({
 export const stop = operation({
   label: "paseo.chat.stop",
   input: z.object({ agent: z.string().check(z.minLength(1)) }),
-  depends: { call: bridge.api["daemon.call"] },
-  run: ({ call }, { input }) => call.run({ input: { method: "cancelAgent", args: [input.agent] } }),
+  depends: { call: agentCall },
+  run: ({ call }, { input }) =>
+    call.run({ input: { agent: input.agent, method: "cancelAgent", args: [input.agent] } }),
 });

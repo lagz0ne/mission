@@ -3,6 +3,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 
 // The agent's own slash commands and skills, as its provider lists them for Paseo's composer. They are read when the
 // human first opens the list, once a tab for each agent.
@@ -33,7 +34,7 @@ export const loadSlashes = operation({
   label: "paseo.chat.slashes.load",
   input: z.object({ agent: z.string() }),
   depends: {
-    call: bridge.api["daemon.call"],
+    call: agentCall,
     slashes: slashes.controller,
     unslashed: unslashed.controller,
   },
@@ -41,7 +42,7 @@ export const loadSlashes = operation({
     if (slashes.get()[agent] !== undefined) return { kind: "kept" } as const;
 
     const answer = await call.run({
-      input: { method: "listCommands", args: [{ agentId: agent }] },
+      input: { agent, method: "listCommands", args: [{ agentId: agent }] },
     });
     switch (answer.kind) {
       case "failed":

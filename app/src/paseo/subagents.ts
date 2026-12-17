@@ -2,6 +2,7 @@ import { data, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 import type { TimelineItem } from "./daemon";
 import type { Line } from "./feed";
 
@@ -191,13 +192,13 @@ export const loadSubagents = operation({
     touched: z.optional(z.custom<ReadonlySet<string>>((one) => one instanceof Set)),
   }),
   depends: {
-    call: bridge.api["daemon.call"],
+    call: agentCall,
     entry: subagentEntry,
     drop: dropSubagent,
     all: subagents.controller,
   },
   run: async ({ call, entry, drop, all }, { input: { agent, touched = new Set<string>() } }) => {
-    const answer = await call.run({ input: { method: "listProviderSubagents", args: [agent] } });
+    const answer = await call.run({ input: { agent, method: "listProviderSubagents", args: [agent] } });
     if (answer.kind === "failed") return answer;
 
     const read = listed.safeParse(answer.value);
@@ -292,10 +293,11 @@ export const takeSubagent = operation({
 const readSubagent = operation({
   label: "paseo.subagents.read",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { call: bridge.api["daemon.call"], toLine: lineOf },
+  depends: { call: agentCall, toLine: lineOf },
   run: async ({ call, toLine }, { input: { agent, id } }) => {
     const answer = await call.run({
       input: {
+        agent,
         method: "fetchProviderSubagentTimeline",
         args: [agent, id, { direction: "tail", limit: newest, timeout: deadline }],
       },

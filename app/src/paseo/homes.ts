@@ -1,4 +1,7 @@
-import { data } from "@tinkered/core";
+import { data, operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { bridge } from "./bridge";
 
 /**
  * The agents that live on another host, by id: the server id of their host. A chat with one reads, follows and sends
@@ -7,4 +10,22 @@ import { data } from "@tinkered/core";
 export const homes = data<Readonly<Record<string, string>>>({
   label: "paseo.chat.homes",
   initial: {},
+});
+
+/**
+ * A daemon call about one agent (`agent`): to the host it lives on (`homes`), through its route; an agent not there is
+ * on this daemon. An agent's own calls go this way, so a far lead's stop, sub-agents, jobs and find reach its host (the
+ * human, 12-17: "Agent not found" on a far lead's chat).
+ */
+export const agentCall = operation({
+  label: "paseo.chat.agentCall",
+  input: z.object({ agent: z.string(), method: z.string(), args: z.array(z.unknown()) }),
+  depends: { call: bridge.api["daemon.call"], homes: homes.controller },
+  run: ({ call, homes }, { input: { agent, method, args } }) => {
+    const now = homes.get();
+
+    // an own key only: "constructor" is no agent's
+    const server = Object.hasOwn(now, agent) ? now[agent] : undefined;
+    return call.run({ input: { method, args, server } });
+  },
 });

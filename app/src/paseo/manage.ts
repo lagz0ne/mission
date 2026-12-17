@@ -3,6 +3,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agentCall } from "./homes";
 import { agents } from "./chat";
 import { go } from "./state";
 
@@ -12,9 +13,9 @@ import { go } from "./state";
 export const rename = operation({
   label: "paseo.agent.rename",
   input: z.object({ agent: z.string(), name: z.string().check(z.minLength(1)) }),
-  depends: { call: bridge.api["daemon.call"] },
+  depends: { call: agentCall },
   run: ({ call }, { input: { agent, name } }) =>
-    call.run({ input: { method: "updateAgent", args: [agent, { name }] } }),
+    call.run({ input: { agent, method: "updateAgent", args: [agent, { name }] } }),
 });
 
 /**
@@ -25,10 +26,10 @@ export const rename = operation({
 export const setPurpose = operation({
   label: "paseo.agent.purpose",
   input: z.object({ agent: z.string(), purpose: z.string().check(z.maxLength(40)) }),
-  depends: { call: bridge.api["daemon.call"] },
+  depends: { call: agentCall },
   run: ({ call }, { input: { agent, purpose } }) =>
     call.run({
-      input: { method: "updateAgent", args: [agent, { labels: { purpose: purpose.trim() } }] },
+      input: { agent, method: "updateAgent", args: [agent, { labels: { purpose: purpose.trim() } }] },
     }),
 });
 
@@ -43,10 +44,10 @@ export const rewind = operation({
     message: z.string(),
     mode: z.enum(["conversation", "files", "both"]),
   }),
-  depends: { call: bridge.api["daemon.call"] },
+  depends: { call: agentCall },
   run: async ({ call }, { input: { agent, message, mode } }) => {
     const answer = await call.run({
-      input: { method: "rewindAgent", args: [agent, message, mode] },
+      input: { agent, method: "rewindAgent", args: [agent, message, mode] },
     });
     switch (answer.kind) {
       case "failed":
@@ -65,9 +66,9 @@ export const rewind = operation({
 export const archive = operation({
   label: "paseo.agent.archive",
   input: z.object({ agent: z.string() }),
-  depends: { call: bridge.api["daemon.call"], go },
+  depends: { call: agentCall, go },
   run: async ({ call, go }, { input: { agent } }) => {
-    const answer = await call.run({ input: { method: "archiveAgent", args: [agent] } });
+    const answer = await call.run({ input: { agent, method: "archiveAgent", args: [agent] } });
     if (answer.kind === "done") go("/agents");
     return answer;
   },
