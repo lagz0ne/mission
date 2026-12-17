@@ -1,4 +1,7 @@
-import { operation } from "@tinkered/core";
+import { operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { ownBuild } from "./build";
 
 // Update now, from Settings: this device drops what it keeps of the app (the service worker and its cache), so the
 // next load comes from the network on the newest build. The screen reloads after.
@@ -14,5 +17,72 @@ export const forceUpdate = operation({
     await Promise.all(workers.map((worker) => worker.unregister()));
 
     return { kind: "cleared", caches: names.length, workers: workers.length } as const;
+  },
+});
+
+// A fresh load on an older build updates by itself (the human, 12-17: "if the app is reloaded and on splash screen we
+// detected there's a newer version (limit the time so the loading doesn't seem to be too long), then we'll want to do
+// auto update instead of awaiting for the click"). Only in the first seconds of the page: later the person may be
+// typing, so the banner waits for the click. Once per stamp, kept in sessionStorage: a page that comes back still old
+// shows the banner, not a loop.
+
+/** How long after the page's start a newer build still updates by itself: 3 s, from navigation start. */
+export const selfUpdateWithin = 3_000;
+
+/** The page the update reads and reloads: its time since start, its session store, its reload. */
+type Page = {
+  readonly performance: Pick<Performance, "now">;
+  readonly sessionStorage: Pick<Storage, "getItem" | "setItem">;
+  readonly location: Pick<Location, "reload">;
+};
+
+/** The page: the window in a built app; none in dev and in tests (a test binds its own), so nothing reloads there. */
+export const selfPage = tag<Page | null>({
+  label: "shell.update.page",
+  default: import.meta.env.PROD ? globalThis : null,
+});
+
+/** The stamp the server serves, as the key of the update's choice. */
+const served = tag<string>({ label: "shell.update.served" });
+
+/** Where the tab keeps the stamp it updated to by itself, across the reload. */
+const key = "mission.updated";
+
+/**
+ * A newer build on the server: update by itself now, or show the banner. Same: no newer build, or dev (no stamps).
+ * Go: early in a fresh page, a stamp not tried yet; the stamp is kept first. Late: past the limit, or no page. Tried:
+ * this tab updated to it once and is still old. Unkept: the store refused the stamp, so no reload could be counted.
+ */
+export const chooseUpdate = operation({
+  label: "shell.update.choose",
+  input: z.string(),
+  depends: { page: selfPage, own: ownBuild },
+  run: ({ page, own }, { input }) => {
+    if (!input || !own || input === own) return { kind: "same" } as const;
+    if (!page || page.performance.now() > selfUpdateWithin) return { kind: "late", stamp: input } as const;
+    if (page.sessionStorage.getItem(key) === input) return { kind: "tried", stamp: input } as const;
+    try {
+      page.sessionStorage.setItem(key, input);
+    } catch {
+      return { kind: "unkept", stamp: input } as const;
+    }
+    return { kind: "go", stamp: input } as const;
+  },
+});
+
+/**
+ * The choice for one served stamp, made once as it arrives (update-banner.tsx reads it). On go, the device drops its
+ * copy of the app and the page reloads, with no click; a failed drop reloads too, as the stamp is kept.
+ */
+export const selfUpdate = resource({
+  label: "shell.update.self",
+  config: { served: served.required },
+  depends: { page: selfPage, choose: chooseUpdate, update: forceUpdate },
+  factory: ({ page, choose, update }, { config }) => {
+    const chosen = choose.run({ input: config.served });
+    if (chosen.kind === "go" && page) {
+      void update.settle().then(() => page.location.reload());
+    }
+    return chosen;
   },
 });

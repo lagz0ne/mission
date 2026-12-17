@@ -24,8 +24,8 @@ export const topStrip =
  * takes the whole screen, as chat apps do: the missions menu is a swipe or a tap away, and every other screen's bar has
  * the way back to it. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
  * keeps the screen below it (env(safe-area-inset-top) is 0 elsewhere). Installed, a hairline under that strip: the
- * window's title over the app has no line of its own, so the bars below looked cut off (the human, 12-14). A newer build on the server: a line over the
- * screen offers it. A link to Mission that is not well: a small toast over the screen says what is wrong, its tip what Mission
+ * window's title over the app has no line of its own, so the bars below looked cut off (the human, 12-14). A newer build on the server: a line on top
+ * of the whole app, over the Rail and the screen, offers it (the human, 12-17: "docked on top"). A link to Mission that is not well: a small toast over the screen says what is wrong, its tip what Mission
  * does (connection-bar.tsx).
  */
 export function Frame({ children }: { children: ReactNode }) {
@@ -34,11 +34,12 @@ export function Frame({ children }: { children: ReactNode }) {
     <Desk>
       <div className="group/frame flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground">
         <div aria-hidden data-top-strip className={topStrip} />
+        {/* the update line, docked on top of the whole app: over the Rail and the screen, under the phone's strip */}
+        <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-            <UpdateBanner />
-            {/* the connection toast's row, of no height, under the update line: the toast lies over the screen's top */}
+            {/* the connection toast's row, of no height, at the screen's top: the toast lies over the screen */}
             <ConnectionBar />
             {children}
           </main>
