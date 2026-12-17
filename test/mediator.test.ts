@@ -1,0 +1,125 @@
+// The mediator in the home daemon (server/mediator.ts) on a made-up clock, over ledgers on disk and a made-up Paseo:
+// windows, the batch line before the send, a crash between them and the retry, a restart, fyi, no lead, the kill switch.
+import { afterAll, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { keepMail } from "../server/mediator.ts";
+import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
+
+const root = mkdtempSync(join(tmpdir(), "mediator-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
+const lead = (id: string, p: string, s: string): PortAgent => ({ id, title: `m: ${p}/${s}`, status: "idle", labels: { role: "lead", project: p, mission: s }, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-17T00:00:00Z", background: false });
+let n = 0;
+
+type Sent = { to: string; text: string; how: { steer: boolean; from: string; messageId?: string }; ledger: string };
+/** a world: ledgers p/m (and p/x), the lead of p/m on home; mode and failing sends can change between looks */
+function world(o: { leads?: PortAgent[] } = {}) {
+  const dir = join(root, String(n++)), file = join(dir, "p", "m.jsonl");
+  mkdirSync(join(dir, "p"), { recursive: true }); mkdirSync(join(dir, "_reporter"), { recursive: true });
+  writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
+  writeFileSync(join(dir, "p", "x.jsonl"), "");
+  const sent: Sent[] = [], said: string[] = [], w = { min: 0, mode: "on", fail: false, file, dir, sent, said };
+  const port = { agents: async () => o.leads ?? [lead("lead-m", "p", "m")],
+    send: async (to: string, text: string, how: Sent["how"]) => {
+      // what the ledger holds when Paseo is asked: the batch line is there before
+      sent.push({ to, text, how, ledger: readFileSync(file, "utf8") });
+      if (w.fail) throw new Error("the daemon went away");
+      return { deliveryStatus: "queued", messageId: how.messageId };
+    } } as unknown as PaseoPort;
+  const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
+    ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+  return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
+    lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered"].includes(String(l.kind))) };
+}
+
+test("on: nothing before the window closes; at its close one queued send with the batch id, the batch line before it, a delivered line per note", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.note("b", 5);
+  x.w.min = 14; expect(await k.look()).toBe(0);
+  expect(x.sent).toEqual([]);
+  x.w.min = 15; expect(await k.look()).toBe(1);
+  const b = x.lines().find((l) => l.kind === "batch");
+  expect(b).toMatchObject({ by: "mission", to: "p/m", members: ["a", "b"], t: iso(15) });
+  expect(x.sent).toHaveLength(1);
+  expect(x.sent[0]).toMatchObject({ to: "lead-m", text: b?.text, how: { steer: false, from: "", messageId: b?.id } });
+  expect(x.sent[0]?.ledger).toContain(`"kind":"batch","id":"${String(b?.id)}"`);
+  expect(b?.text).toBe('Mailbox: 2 notes (2 fold)\nq/other, 15 min ago: note a\n  answer: mission send q/other "..."\nq/other, 10 min ago: note b\n  answer: mission send q/other "..."');
+  const bid = String(b?.id);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch, l.paseo])).toEqual([["a", bid, bid], ["b", bid, bid]]);
+  // nothing more to do
+  x.w.min = 60; expect(await k.look()).toBe(0);
+  expect(x.sent).toHaveLength(1);
+});
+
+test("a note after the close opens the next window; fyi never wakes a lead and rides with the next delivery", async () => {
+  const x = world(), k = x.keeper();
+  x.note("f", 0, "fyi");
+  for (const min of [15, 60, 240]) { x.w.min = min; expect(await k.look()).toBe(0); }
+  x.note("a", 240); x.note("late", 256);
+  x.w.min = 257; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["f", "a"]);
+  x.w.min = 270; expect(await k.look()).toBe(0);
+  x.w.min = 271; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["late"]]);
+  expect(x.sent.map((s) => s.how.steer)).toEqual([false, false]);
+});
+
+test("a crash between the batch line and Paseo: the next look, and a restart, send the same id and text; no new mix", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect(x.said.join("\n")).toContain("goes again at the next look");
+  const b = x.lines().find((l) => l.kind === "batch");
+  expect(x.lines().filter((l) => l.kind === "delivered")).toEqual([]);
+  // a note that comes meanwhile is not mixed into it
+  x.note("b", 16);
+  x.w.min = 17; expect(await k.look()).toBe(0);
+  // the daemon starts again: it reads the ledgers from the start and finds the batch
+  x.w.fail = false;
+  const again = x.keeper();
+  x.w.min = 18; expect(await again.look()).toBe(1);
+  const one = [String(b?.id), String(b?.text)];
+  expect(x.sent.map((s) => [s.how.messageId, s.text])).toEqual([one, one, one]);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id]]);
+  // b goes in its own window
+  x.w.min = 31; expect(await again.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["a"], ["b"]]);
+});
+
+test("the kill switch: going off sends the held fold notes at the next look, one block per receiver; fyi stay", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.note("f", 1, "fyi"); x.note("b", 2);
+  x.w.min = 3; expect(await k.look()).toBe(0);
+  x.w.mode = "off"; x.w.min = 4; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["a", "b"]);
+  x.w.min = 100; expect(await k.look()).toBe(0);
+  expect(x.lines().filter((l) => l.kind === "msg" && l.id === "f")).toHaveLength(1);
+  expect(x.lines().some((l) => l.kind === "delivered" && l.id === "f")).toBe(false);
+});
+
+test("no lead: no batch, the notes stay held and the look says so; a shadow or direct note is never sent", async () => {
+  const x = world({ leads: [] }), k = x.keeper();
+  x.note("a", 0);
+  appendFileSync(x.w.file, JSON.stringify({ t: iso(0), kind: "msg", id: "s", from: "q/other", cls: "fold", text: "shadow", shadow: true }) + "\n");
+  appendFileSync(x.w.file, JSON.stringify({ t: iso(0), kind: "msg", id: "n", from: "q/other", cls: "now", text: "failed direct" }) + "\n");
+  x.w.min = 20; expect(await k.look()).toBe(0);
+  expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
+  expect(x.said).toEqual(["mail: no lead for p/m: 1 held note waits"]);
+  const y = world(), ky = y.keeper();
+  appendFileSync(y.w.file, JSON.stringify({ t: iso(0), kind: "msg", id: "s", from: "q/other", cls: "fold", text: "shadow", shadow: true }) + "\n");
+  y.w.min = 60; expect(await ky.look()).toBe(0);
+  expect(y.sent).toEqual([]);
+});
+
+test("a ledger read in pieces: a line written in two parts is read once whole", async () => {
+  const x = world(), k = x.keeper();
+  const line = JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "split" });
+  appendFileSync(x.w.file, line.slice(0, 20));
+  x.w.min = 1; expect(await k.look()).toBe(0);
+  appendFileSync(x.w.file, line.slice(20) + "\n");
+  x.w.min = 15; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["a"]);
+});

@@ -1,0 +1,147 @@
+// The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
+// daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
+// notes and unfinished deliveries come back after a restart) and, per receiver:
+//  - sends again each batch Paseo has not taken: the same id (Paseo's messageId, so a retry is answered at once) and the
+//    same text, never a new mix;
+//  - with mediator on, when the first window closes (mediatorWindow minutes after its first fold note), writes a batch
+//    line with its notes and block text, then makes one queued send (steer false) with the batch id as its messageId,
+//    then a delivered line for each note; fyi notes ride along and open no window;
+//  - with mediator off or shadow (the kill switch), sends the held fold notes at once, one block per receiver; fyi stay.
+// Shadow notes went at once and are never sent. A send that fails says why; its batch goes again at the next look.
+import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { capsule, createScope, operation } from "@tinkered/core";
+import { lsRows } from "mission-core/agents.ts";
+import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
+import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
+
+const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
+const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) });
+const block = operation({ label: "mediator.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number } }) => mailBlock.run({ input }) });
+const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ lsRows }, { input }: { input: { A: readonly PortAgent[]; want: Record<string, string> } }) => lsRows.run({ input }) });
+const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
+
+export const MAIL_MS = 30_000;
+/** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
+const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"'];
+/** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
+const DEL = "\\" + "u007f";
+
+type Ports = { ports: ({ name: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> };
+export interface KeepMail {
+  ledgerDir: string;
+  /** the config words as they are now (read at each look: off is the kill switch) */
+  cfg: () => { mediator?: string; mediatorWindow?: number };
+  /** the daemons to find a lead on: home first, then each linked host (as the rotation keeper gets them) */
+  ports: () => Promise<Ports>;
+  say?: (line: string) => void;
+  now?: () => number;
+  everyMs?: number;
+}
+
+/** Starts the mediator. look: one look now (the tests call it); it gives the number of sends Paseo took. */
+export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
+  const now = o.now ?? Date.now;
+  // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
+  const read = new Map<string, { off: number; rest: string; lines: Line[] }>();
+  const grow = (f: string): Line[] => {
+    const size = statSync(f, { throwIfNoEntry: false })?.size ?? 0;
+    let r = read.get(f);
+    // a ledger that got shorter was written again: read it from the start
+    if (!r || size < r.off) { r = { off: 0, rest: "", lines: [] }; read.set(f, r); }
+    if (size > r.off) {
+      const fd = openSync(f, "r");
+      try {
+        const n = Math.max(0, Math.min(size, fstatSync(fd).size) - r.off), buf = Buffer.alloc(n);
+        const got = readSync(fd, buf, 0, n, r.off);
+        r.off += got;
+        const parts = (r.rest + buf.subarray(0, got).toString("utf8")).split("\n");
+        r.rest = parts.pop() ?? "";
+        for (const l of parts) {
+          if (!MAIL.some((k) => l.includes(k))) continue;
+          try { const v: unknown = JSON.parse(l); if (v !== null && typeof v === "object" && !Array.isArray(v)) r.lines.push(v as Line); } catch { /* not a line of JSON */ }
+        }
+      } finally { closeSync(fd); }
+    }
+    return r.lines;
+  };
+  const ledgers = (): { key: string; file: string }[] => {
+    const out: { key: string; file: string }[] = [];
+    let ps: string[] = [];
+    try { ps = readdirSync(o.ledgerDir); } catch { return out; }
+    for (const p of ps.filter((x) => !x.startsWith(".") && !x.startsWith("_")).sort()) {
+      let fs: string[] = [];
+      try { if (!statSync(join(o.ledgerDir, p)).isDirectory()) continue; fs = readdirSync(join(o.ledgerDir, p)); } catch { continue; }
+      for (const f of fs.filter((x) => x.endsWith(".jsonl")).sort()) out.push({ key: `${p}/${f.slice(0, -6)}`, file: join(o.ledgerDir, p, f) });
+    }
+    return out;
+  };
+  const write = (file: string, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
+  const iso = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
+  const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+  const lookOnce = async (): Promise<number> => {
+    let words: ReturnType<KeepMail["cfg"]>;
+    try { words = o.cfg(); } catch (e) { o.say?.(`mail: the config: ${why(e)}`); return 0; }
+    const mode = words.mediator ?? "off", windowMs = (words.mediatorWindow ?? 15) * 60_000;
+    const live = await createScope({ capsules: [mediator] }).ready;
+    let opened: Ports | null = null, sent = 0;
+    const agents = new Map<string, PortAgent[]>();
+    // the one lead of a mission on the first daemon that has it, as mission send finds it
+    const leadOf = async (key: string): Promise<{ port: PaseoPort; id: string } | null> => {
+      opened ??= await o.ports();
+      const [p = "", s = ""] = key.split("/");
+      for (const one of opened.ports) {
+        if ("error" in one) continue;
+        if (!agents.has(one.name)) agents.set(one.name, await one.port.agents("ls").catch(() => []));
+        const l = await live.run(mediator.leads, { input: { A: agents.get(one.name) ?? [], want: { project: p, mission: s, role: "lead" } } });
+        if (l.length === 1 && l[0]) return { port: one.port, id: l[0].id };
+        if (l.length > 1) { o.say?.(`mail: more than one lead for ${key}: its notes wait`); return null; }
+      }
+      return null;
+    };
+    // one send of a batch; the delivered lines of its notes when Paseo took it
+    const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<void> => {
+      const to = await leadOf(key);
+      if (!to) { o.say?.(`mail: no lead for ${key}: delivery ${b.id.slice(0, 8)} waits`); return; }
+      try {
+        const r = await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id });
+        for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(r.messageId ? { paseo: r.messageId } : {}) });
+        sent++;
+      } catch (e) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} did not go: ${why(e)}; it goes again at the next look`); }
+    };
+    try {
+      for (const { key, file } of ledgers()) {
+        const lines = grow(file);
+        if (lines.length === 0) continue;
+        const st = await live.run(mediator.state, { input: lines });
+        const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
+        const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
+        for (const b of resend) await deliver(file, key, b, done);
+        if (members.length === 0) continue;
+        // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
+        if (!(await leadOf(key))) { o.say?.(`mail: no lead for ${key}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
+        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now() } }) };
+        // the batch before the send: a crash after it sends this batch again, never a new mix
+        write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text });
+        await deliver(file, key, b, done);
+      }
+    } finally {
+      await live.close();
+      if (opened) await (opened as Ports).close().catch(() => {});
+    }
+    return sent;
+  };
+  let busy: Promise<number> | null = null, timer: ReturnType<typeof setInterval> | undefined;
+  // one look at a time; a failed look says why and the next goes on
+  const look = (): Promise<number> => (busy ??= lookOnce()
+    .catch((e) => { o.say?.(`mail: ${why(e)}`); return 0; })
+    .finally(() => { busy = null; }));
+  if ((o.everyMs ?? MAIL_MS) > 0) {
+    const t: any = setInterval(() => { void look(); }, o.everyMs ?? MAIL_MS);
+    t.unref?.();
+    timer = t;
+  }
+  return { look, close: () => clearInterval(timer) };
+}
