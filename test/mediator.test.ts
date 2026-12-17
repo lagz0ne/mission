@@ -23,7 +23,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
   writeFileSync(join(dir, "p", "x.jsonl"), "");
   const sent: Sent[] = [], said: string[] = [];
-  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true };
+  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, known: true };
   const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => list(),
     send: async (to: string, text: string, how: Sent["how"]) => {
       // what the ledger holds when Paseo is asked: the batch line is there before
@@ -35,7 +35,9 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
   const all = { agents: async () => [...w.leads, ...(w.hostUp ? w.far : [])], send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
-    port: async () => ({ port: all, local, hosts: w.hostUp && w.far.length > 0 ? [{ name: "host b", serverId: "srv-b", port: host }] : [], close: async () => {} }) });
+    port: async () => ({ port: all, local, hosts: w.hostUp && w.far.length > 0 ? [{ name: "host b", serverId: "srv-b", port: host }] : [], close: async () => {},
+      // where the read of all listed an id (server/many-port.ts owner)
+      owner: (id: string) => (!w.known ? undefined : w.leads.some((a) => a.id === id) ? "local" : w.hostUp && w.far.some((a) => a.id === id) ? "srv-b" : undefined) }) });
   return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered"].includes(String(l.kind))) };
 }
@@ -200,6 +202,17 @@ test("going off: a mixed delivery that did not go goes again as it was, fyi and 
   expect(x.sent.at(-2)?.text).toBe(String(first?.text));
   expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["b"]]);
   expect(x.lines().some((l) => l.kind === "delivered" && l.id === "g")).toBe(false);
+});
+
+test("a lead whose daemon is not known: no batch, its notes wait; never a guess", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.w.known = false;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect([x.sent, x.lines().filter((l) => l.kind === "batch")]).toEqual([[], []]);
+  expect(x.said).toEqual(["mail: the daemon of the lead of p/m is not known: 1 held note waits"]);
+  x.w.known = true;
+  x.w.min = 16; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ agent: "lead-m", daemon: "local" });
 });
 
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {

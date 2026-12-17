@@ -32,7 +32,7 @@ const DEL = "\\" + "u007f";
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; local: PaseoPort; hosts: { name: string; serverId?: string; port: PaseoPort }[]; close: () => Promise<void> }
+export interface MailPort { port: PaseoPort; local: PaseoPort; hosts: { name: string; serverId?: string; port: PaseoPort }[]; owner: (id: string) => string | undefined; close: () => Promise<void> }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
@@ -94,9 +94,9 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     // the port and the list of agents, once a look: a failure of either is said for each receiver it holds, not tried again
     let opening: Promise<MailPort> | null = null, all: Promise<PortAgent[]> | null = null, sent = 0;
     const open = (): Promise<MailPort> => (opening ??= o.port());
-    const onHost = new Map<string, PortAgent[]>();
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
-    // more than one, is no lead; why, when there is none. daemon: the host it is on (its serverId), or "local"
+    // more than one, is no lead; why, when there is none. daemon: where the read of all listed it (its host's serverId, or
+    // "local"); not known is no lead either: a guess would send its retries to the wrong daemon
     const leadOf = async (key: string): Promise<{ agent: string; daemon: string } | string> => {
       const P = await open();
       all ??= P.port.agents("ls");
@@ -104,12 +104,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       const l = await live.run(mediator.leads, { input: { A: await all, want: { project: p, mission: s, role: "lead" } } });
       if (l.length > 1) return `more than one lead for ${key}`;
       if (!l[0]) return `no lead for ${key}`;
-      for (const h of P.hosts) {
-        const sid = h.serverId ?? h.name;
-        if (!onHost.has(sid)) onHost.set(sid, await h.port.agents("ls").catch(() => []));
-        if (onHost.get(sid)?.some((a) => a.id === l[0]?.id)) return { agent: l[0].id, daemon: sid };
-      }
-      return { agent: l[0].id, daemon: LOCAL };
+      const daemon = P.owner(l[0].id);
+      return daemon === undefined ? `the daemon of the lead of ${key} is not known` : { agent: l[0].id, daemon };
     };
     // where a batch goes: the agent and the daemon its line names, never another lead (Paseo knows a message id by its
     // agent: a new lead would take it again); a batch with none named goes to the lead of now

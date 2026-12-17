@@ -14,7 +14,9 @@ export const HOST_KEY = "mission.host";
  *  session of a lead does (server/daemon-port.ts). */
 export type HostWorktree = WorktreeRequest & { host?: string };
 
-export interface Many { port: PaseoPort; offline: () => string[] }
+/** owner: the daemon the last read of agents listed an id on: "home", or a member's serverId (else its name); undefined
+ *  when no read listed it (a member that did not answer lists none). */
+export interface Many { port: PaseoPort; offline: () => string[]; owner: (id: string) => string | undefined }
 
 export function manyPort(home: PaseoPort, given: Member[]): Many {
   // a copy: a change of the caller's list after this cannot move an id to another daemon
@@ -100,9 +102,17 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     },
   };
   const offline = (): string[] => [...down];
-  if (!all.some((p) => p.openTerminal)) return { port, offline };
+  const owner = (id: string): string | undefined => {
+    const p = agentsAt.get(id);
+    if (p === undefined) return undefined;
+    if (p === home) return "home";
+    const m = memberOf.get(p);
+    return m ? (m.serverId ?? m.name) : undefined;
+  };
+  if (!all.some((p) => p.openTerminal)) return { port, offline, owner };
   return {
     offline,
+    owner,
     port: {
       ...port,
       // a terminal opens on the daemon of its workspace; following and killing it go to the daemon that opened it

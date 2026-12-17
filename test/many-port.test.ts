@@ -153,3 +153,11 @@ describe("changes over N", () => {
     } finally { t.done(); }
   });
 });
+
+test("owner: where the last read of agents listed an id; a host that did not answer lists none, and an id never listed is not known", async () => {
+  const one = (ids: string[]) => ({ agents: async () => ids.map((id) => agent(id, "2026-12-01T00:00:00Z")) }) as unknown as PaseoPort;
+  const many = manyPort(one(["a-home"]), [{ name: "host b", port: one(["a-b"]), strict: false, serverId: "srv-b" }, { name: "host c", port: down(one(["a-c"])), strict: false, serverId: "srv-c" }]);
+  expect(many.owner("a-home")).toBeUndefined();
+  await many.port.agents("ls");
+  expect(["a-home", "a-b", "a-c", "x"].map((id) => many.owner(id))).toEqual(["home", "srv-b", undefined, undefined]);
+});
