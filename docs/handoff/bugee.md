@@ -287,6 +287,9 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   mounted widget until the request changes or a refresh replaces it. When checking a new plugin bundle,
   cap local fixture responses and test success, failure and an interrupted read. Verify that each unchanged
   Changes block makes a single request, a remount fetches again and a lost link displays a fallback.
+- GenUI replies use the plugin SDK through `src/paseo/relay.ts`. For a linked lead, check the agent's server
+  at send time. Verify with the real button against a fake link in `app/tests/browser/genui.test.tsx` and
+  the SDK calls in `app/tests/relay.test.ts`. The live sweep never sends a message.
 - New mission on a linked server needs the app's matching CLI. In the release worktree root run
   `bun install --frozen-lockfile --linker hoisted && bun run build`, then
   `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
