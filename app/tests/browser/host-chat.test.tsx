@@ -133,6 +133,12 @@ const setUp = async () => {
     call: async (method, args, server) => {
       if (server !== undefined) {
         calls.push(`${method} ${server} ${args.length}`);
+        // a message through Paseo's own call: what it does to a running turn
+        const options = args[2];
+        if (method === "sendAgentMessage" && typeof options === "object" && options !== null) {
+          const behavior = "activeTurnBehavior" in options ? String(options.activeTurnBehavior) : "none";
+          calls.push(`message ${String(args[0])} ${server} ${behavior}: ${String(args[1])}`);
+        }
         return undefined;
       }
 
@@ -234,9 +240,10 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   expect(calls).toContain("timeline ra1 srv-h1");
   await expect.poll(() => calls).toContain("follow ra1 srv-h1");
 
-  // the human's message goes to the host
+  // the human's message goes to the host; the agent runs there, so it steers its turn (a plain send interrupts it)
   expect(await live.run(say, { input: { agent: "ra1", text: "Ship it" } })).toEqual({ kind: "sent" });
-  expect(calls).toContain("send ra1 srv-h1: Ship it");
+  expect(calls).toContain("message ra1 srv-h1 steer: Ship it");
+  expect(calls).not.toContain("send ra1 srv-h1: Ship it");
 
   // with a picture, Paseo's own call takes it: that call goes to the host too
   await live.run(attach, {
