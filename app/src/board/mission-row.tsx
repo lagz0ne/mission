@@ -68,6 +68,21 @@ function Stations({ mission }: { mission: Mission }) {
   );
 }
 
+/** On phones a count leaves space for the mission name and host. */
+function RoadCount({ mission }: { mission: Mission }) {
+  const done = mission.legs.filter((leg) => leg.state === "done").length;
+  const total = mission.legs.filter((leg) => leg.state !== "cut").length;
+  return (
+    <span
+      data-progress
+      aria-label={`${done} of ${total} legs done`}
+      className="block font-mono text-[11px] text-muted-foreground tabular-nums sm:hidden"
+    >
+      {done}/{total}
+    </span>
+  );
+}
+
 /** The road: its stations; on hover, every leg by name. */
 function Road({ mission }: { mission: Mission }) {
   const label = `Road: ${mission.legs.map((leg) => `${leg.leg} ${leg.state}`).join(", ")}`;
@@ -385,8 +400,11 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
     <>
       <Key project={project} slug={slug} state={mission.state} grouped={grouped} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
-      <span className="h-4 max-w-[45vw] min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 md:max-w-20">
-        <Road mission={mission} />
+      <span className="h-4 min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 sm:max-w-[45vw] md:max-w-20">
+        <RoadCount mission={mission} />
+        <span className="hidden h-full sm:block">
+          <Road mission={mission} />
+        </span>
       </span>
       <Focus mission={mission} quiet={quiet} />
       <Age at={mission.last} />

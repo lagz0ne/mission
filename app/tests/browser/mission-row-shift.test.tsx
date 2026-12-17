@@ -144,6 +144,9 @@ test.each([
     await frames();
     await frames();
     const menu = element.querySelector("[aria-label='Missions menu']");
+    const compact = menu?.querySelector("[data-mission='mission/m8'] [data-progress]");
+    expect(compact?.textContent).toBe("15/20");
+    expect(compact?.checkVisibility()).toBe(view === "phone");
     const fold = menu?.getAttribute("data-fold");
     await expect.poll(() => [still(menu), rows().length], { timeout: 5_000 }).toEqual([0, 40]);
 

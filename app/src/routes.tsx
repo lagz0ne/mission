@@ -9,7 +9,6 @@ import { lazy } from "react";
 
 import { baseVersion } from "~/components/health";
 
-import { board } from "@/board";
 import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
@@ -248,6 +247,14 @@ const spaceFile = createRoute({
   },
 });
 
+const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
+
+const queue = createRoute({
+  getParentRoute: () => root,
+  path: "/queue",
+  component: QueueScreen,
+});
+
 const terminals = createRoute({
   getParentRoute: () => root,
   path: "/terminals",
@@ -407,6 +414,7 @@ export const routeTree = root.addChildren([
   spaceTerminals,
   spaceFiles,
   spaceFile,
+  queue,
   terminals,
   terminal,
   hostPage,

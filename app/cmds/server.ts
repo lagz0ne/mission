@@ -23,6 +23,7 @@ import { inspectServer } from "@/inspect/inspect.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
+import { queueRead } from "@/paseo/queue.server";
 import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
 import { scratchMake } from "@/chats/scratch.server";
 import { push } from "@/push";
@@ -208,6 +209,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "daemon.observe": daemonSide.observe,
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,
+          "queue.read": queueRead,
           "host.read": daemonSide.hostRead,
           "host.agents": daemonSide.hostAgents,
           "file.read": daemonSide.fileRead,

@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
@@ -7,9 +6,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
-  MessagesSquare,
-  SlidersHorizontal,
-  SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -29,6 +25,7 @@ import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import { homes } from "@/paseo/homes";
 import { marks, toggleFind } from "@/paseo/find";
+import { PhonePlaces } from "@/shell/rail";
 import {
   activeDays,
   briefOpen,
@@ -703,35 +700,7 @@ function Menu({ lead }: { lead: string }) {
       </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
-      {/* the foot: only the settings (the human, 12-13: "the footer of mission list, remove those are not needed"); wide, the Rail has them */}
-      <footer
-        aria-label="Places"
-        className="box-content flex h-12 shrink-0 items-center border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
-      >
-        <Link
-          to="/settings"
-          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <SlidersHorizontal className="size-4" />
-          Settings
-        </Link>
-        {/* the chats on no mission: wide, the Rail has them (src/chats/chats-screen.tsx) */}
-        <Link
-          to="/chats"
-          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <MessagesSquare className="size-4" />
-          Chats
-        </Link>
-        {/* every live terminal and its owner: wide, the Rail has them (src/terms/terms-screen.tsx) */}
-        <Link
-          to="/terminals"
-          className="flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <SquareTerminal className="size-4" />
-          Terminals
-        </Link>
-      </footer>
+      <PhonePlaces />
       <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />
     </nav>
   );

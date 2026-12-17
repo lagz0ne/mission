@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import { queueRead } from "@/paseo/queue.server";
 import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
@@ -191,6 +192,7 @@ export function serverSide(fake: Link) {
           "daemon.observe": side.observe,
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,
+          "queue.read": queueRead,
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,

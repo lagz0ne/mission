@@ -59,6 +59,8 @@ export type SpaceTold =
 
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
+  /** Server-only access to the linked work host for the Hub queue. */
+  via?: (server: string) => Promise<DaemonClient>;
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
   /** Follows the workspaces and their labels: all of them at each connect, then each change. The call it gives stops it. */
@@ -820,6 +822,7 @@ export const link = resource({
         home.file(dir, path, most, server),
       watchHost: (server: string, listener: (told: Told) => void) =>
         home.watchHost(server, listener),
+      via: home.via,
       host: (server: string) => home.host(server),
       hosts: () => home.hosts(),
     };

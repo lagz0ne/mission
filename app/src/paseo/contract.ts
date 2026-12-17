@@ -251,6 +251,18 @@ export const termInput = z.union([
 /** Keys or a new size, as a terminal takes them. */
 export type TermInput = z.infer<typeof termInput>;
 
+/** Only public queue metadata crosses the bridge. */
+export const queueRows = z.array(z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.enum(["open", "in_progress", "blocked"]),
+  priority: z.number(),
+  from: z.string(),
+  created_at: z.string(),
+}));
+
+export type QueueRow = z.infer<typeof queueRows>[number];
+
 /**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
  * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
@@ -304,6 +316,10 @@ export const paseoApi = rpc({
   "file.read": {
     input: z.object({ dir: z.string(), path: z.string(), server: z.optional(z.string()) }),
     output: z.custom<FileRead>(),
+  },
+  "queue.read": {
+    input: z.object({}),
+    output: z.union([z.object({ kind: z.literal("read"), rows: queueRows }), z.object({ kind: z.literal("failed") })]),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.read": { input: z.object({}), output: z.custom<ProfilesRead>() },

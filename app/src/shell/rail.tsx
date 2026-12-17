@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { MessagesSquare, PanelLeft, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { ListOrdered, MessagesSquare, PanelLeft, SlidersHorizontal, SquareTerminal } from "lucide-react";
 
 import { board } from "@/board";
 import { Logo } from "@/brand/logo";
@@ -9,48 +9,48 @@ import { Tip } from "@/components/tip";
 
 import { recents, setMenu, type MissionKey } from "./state";
 
-/** The settings: an icon, its name and key in a tooltip beside it. */
-function SettingsLink() {
+/** Both menus use the same names and order. Settings stays at the foot of the desktop rail. */
+const places = [
+  { to: "/chats", label: "Chats", Icon: MessagesSquare },
+  { to: "/queue", label: "Queue", Icon: ListOrdered },
+  { to: "/terminals", label: "Terminals", Icon: SquareTerminal },
+] as const;
+
+const settings = { to: "/settings", label: "Settings", Icon: SlidersHorizontal } as const;
+
+function RailLink({ place }: { place: (typeof places)[number] | typeof settings }) {
+  const { to, label, Icon } = place;
   return (
-    <Tip label="Settings" keys="settings" side="right">
+    <Tip label={label} keys={to === "/settings" ? "settings" : undefined} side="right">
       <Link
-        to="/settings"
-        aria-label="Settings"
+        to={to}
+        aria-label={label}
         className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
       >
-        <SlidersHorizontal className="size-4" />
+        <Icon className="size-4" />
       </Link>
     </Tip>
   );
 }
 
-/** The chats on no mission (the human, 12-15: "a new item on the sidebar, that'll be for those chats"): their place. */
-function ChatsLink() {
+/** At the foot of the phone menu, each label sits below its icon. */
+export function PhonePlaces() {
   return (
-    <Tip label="Chats" side="right">
-      <Link
-        to="/chats"
-        aria-label="Chats"
-        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
-      >
-        <MessagesSquare className="size-4" />
-      </Link>
-    </Tip>
-  );
-}
-
-/** The terminals, a first-level place (mission/terminal): every live terminal, with its owner (src/terms). */
-function TerminalsLink() {
-  return (
-    <Tip label="Terminals" side="right">
-      <Link
-        to="/terminals"
-        aria-label="Terminals"
-        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
-      >
-        <SquareTerminal className="size-4" />
-      </Link>
-    </Tip>
+    <footer
+      aria-label="Places"
+      className="grid shrink-0 grid-cols-4 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden"
+    >
+      {[...places, settings].map(({ to, label, Icon }) => (
+        <Link
+          key={to}
+          to={to}
+          className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-md text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent"
+        >
+          <Icon className="size-5" />
+          {label}
+        </Link>
+      ))}
+    </footer>
   );
 }
 
@@ -181,11 +181,10 @@ export function Rail() {
         <Logo word={false} />
       </Link>
       <MissionsToggle />
-      <ChatsLink />
-      <TerminalsLink />
+      {places.map((place) => <RailLink key={place.to} place={place} />)}
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
-        <SettingsLink />
+        <RailLink place={settings} />
       </div>
     </nav>
   );

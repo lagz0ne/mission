@@ -479,6 +479,23 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
+test("the four destinations fit on a small phone", async () => {
+  const { element: menu, close } = await open("/m/mission/app");
+  try {
+    await browser.viewport(320, 680);
+    const places = menu.querySelector("footer");
+    if (!places) throw new Error("no places");
+    expect(places.scrollWidth).toBeLessThanOrEqual(places.clientWidth);
+    for (const item of places.querySelectorAll("a")) {
+      expect(item.clientHeight).toBeGreaterThanOrEqual(44);
+      expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
+    }
+  } finally {
+    await close();
+    await browser.viewport(414, 896);
+  }
+});
+
 test("the missions menu: a new mission at its head, the settings and the chats at its foot; the bar's button opens it", async () => {
   const { element, close } = await open("/m/mission/app");
   const menu = element.querySelector("[aria-label='Missions menu']");
@@ -488,7 +505,7 @@ test("the missions menu: a new mission at its head, the settings and the chats a
   const foot = [...menu.querySelectorAll("footer[aria-label='Places'] a")].map((one) =>
     one.getAttribute("href"),
   );
-  expect(foot).toEqual(["/settings", "/chats", "/terminals"]);
+  expect(foot).toEqual(["/chats", "/queue", "/terminals", "/settings"]);
 
   // no Home: the bar's button opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
@@ -732,7 +749,7 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
       .filter((one) => shows(one.closest("[data-rail-mission]") ?? one))
       .map((one) => one.getAttribute("aria-label")),
-  ).toEqual(["Mission", "Missions", "Chats", "Terminals", "mission/app: show the missions", "Settings"]);
+  ).toEqual(["Mission", "Missions", "Chats", "Queue", "Terminals", "mission/app: show the missions", "Settings"]);
 
   // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());

@@ -19,6 +19,8 @@ import { board } from "@/board";
 import { ChatsScreen } from "@/chats/chats-screen";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
+import { QueueScreen } from "@/paseo/queue-screen";
+import { queueSource } from "@/paseo/queue.server";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
@@ -85,7 +87,7 @@ const daemon: Daemon = {
 };
 
 /** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
-const open = async (path: string, daemonLink = link.link) => {
+const open = async (path: string, daemonLink = link.link, queue?: () => Promise<string>) => {
   const paseoSide = serverSide(daemonLink);
   const server = await createScope({
     capsules: [
@@ -93,7 +95,7 @@ const open = async (path: string, daemonLink = link.link) => {
       ...paseoSide.capsules,
       memory.server({ services: [board.live, ...paseoSide.services] }),
     ],
-    presets: paseoSide.presets,
+    presets: [...paseoSide.presets, ...(queue ? [preset(queueSource, async () => queue)] : [])],
   }).ready;
 
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -130,6 +132,7 @@ const open = async (path: string, daemonLink = link.link) => {
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/chats", component: () => <ChatsScreen /> }),
+      createRoute({ getParentRoute: () => root, path: "/queue", component: QueueScreen }),
       one,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -365,4 +368,35 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await expect.poll(() => form.querySelector("[role='alert']")?.textContent ?? "").toContain("Paseo is down");
 
   await close();
+});
+
+test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
+  await browser.viewport(1280, 800);
+  const row = (id: string, status: string, priority: number) => ({
+    id, title: "Build " + id, status, priority, from: "tools", created_at: "2026-12-17T01:00:00Z",
+  });
+  const answers = [
+    JSON.stringify([row("hq-a", "open", 3), row("hq-b", "in_progress", 2), row("hq-c", "open", 1), row("hq-d", "blocked", 2)]),
+    "invalid",
+    "[]",
+  ];
+  const { element, close } = await open("/chats", link.link, async () => answers.shift() ?? "[]");
+  try {
+    await act(async () => element.querySelector<HTMLElement>("a[href='/queue']")?.click());
+    const rows = () => [...element.querySelectorAll("[data-request]")].map((one) => one.getAttribute("data-request"));
+    await expect.poll(rows).toEqual(["hq-b", "hq-c", "hq-a", "hq-d"]);
+    expect(element.textContent).toContain("From tools");
+
+    const refresh = () => element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click();
+    await act(async () => refresh());
+    await expect.poll(() => element.querySelector("[role='alert']")?.textContent).toContain("last");
+    expect(rows()).toHaveLength(4);
+
+    await act(async () => refresh());
+    await expect.poll(rows).toEqual([]);
+    expect(element.textContent).toContain("Nothing running");
+    expect(element.querySelector("[role='alert']")).toBeNull();
+  } finally {
+    await close();
+  }
 });
