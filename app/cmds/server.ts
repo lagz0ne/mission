@@ -1,4 +1,4 @@
-import { disk } from "@repo/cmds/host.ts";
+import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { serve, ws } from "@tinkered/bun";
 import { createScope, operation } from "@tinkered/core";
@@ -133,7 +133,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       ...firstScreens.table,
     },
   });
-  // The ledgers, read by the mission tools on this machine's disk (`cmds/host.ts` of the repo).
+  // The ledgers, read by the mission tools on this machine's disk (`server/disk.ts` of the repo).
   const store = ledgers({
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
