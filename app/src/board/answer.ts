@@ -43,7 +43,8 @@ export const answer = operation({
 
     // the words the lead reads: the leg it answers, and that the ledger has it already
     const text = `Answer to ask ${input.leg} (on the leg as a human: note): ${input.text.trim()}`;
-    const sent = await say.run({ input: { agent, text } });
+    // Pictures beside the chat draft belong to that draft, even when this answer goes to the same lead.
+    const sent = await say.run({ input: { agent, text, images: [] } });
     if (sent.kind === "failed") return sent;
 
     answered.set([...answered.get(), key]);

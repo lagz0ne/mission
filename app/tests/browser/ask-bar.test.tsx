@@ -1,6 +1,8 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
+import { pictures } from "@/paseo/feed";
+
 import { click, leg, mission, openMission } from "./mission-screen";
 
 // The ask in the chat (b-ask-chat: the human could not find an ask from the chat view): over the composer, one line a
@@ -124,4 +126,43 @@ test("one ask open at a time; a send that fails keeps its box and says why; the 
   expect(line("logo").querySelector("textarea")).not.toBeNull();
 
   await close();
+});
+
+test("an answer to a linked lead leaves composer attachments out of the answer and ready for the draft", async () => {
+  const sent: unknown[] = [];
+  const screen = await openMission("/m/mission/app", {
+    missions: [mission("app", [leg("logo", "ask", "Which logo?")])],
+    farLeads: { app: "running" },
+    calls: {
+      sendAgentMessage: (args) => {
+        sent.push(args);
+        return undefined;
+      },
+    },
+  });
+  try {
+    const agent = "far-app";
+    const image = { mimeType: "image/png", data: "iVBORw0KGgo=" };
+    const drafts = screen.tab.controller(pictures);
+    drafts.set({ [agent]: [image] });
+    const pane = screen.element;
+    await expect.poll(() => pane.querySelector("[data-composer] [data-picture]")).not.toBeNull();
+
+    const line = one(pane, "[data-ask-bar] [data-ask='logo']");
+    await click(one(line, "summary"));
+    const box = one<HTMLTextAreaElement>(line, "textarea");
+    box.value = "The round one";
+    await act(async () => box.form?.requestSubmit());
+    await expect.poll(() => line.querySelector("[data-answered]")).not.toBeNull();
+
+    const text = "Answer to ask logo (on the leg as a human: note): The round one";
+    expect(screen.routed).toContain("sendAgentMessage srv-far");
+    expect({ sent, remaining: drafts.get()[agent] }).toEqual({
+      sent: [[agent, text, { images: [], activeTurnBehavior: "steer" }]],
+      remaining: [image],
+    });
+    expect(pane.querySelector("[data-composer] [data-picture]")).not.toBeNull();
+  } finally {
+    await screen.close();
+  }
 });
