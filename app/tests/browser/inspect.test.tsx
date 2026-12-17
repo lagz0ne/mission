@@ -73,7 +73,7 @@ test("each collector reads the tab: storage, worker, scope, React, where, memory
     { depth: 0, name: "Probe", props: {}, hooks: [41] },
   ]);
   expect(await tab.run(reactOf, { input: { filter: "" } })).toEqual([{ depth: 0, name: "Probe" }]);
-  expect(await tab.run(whereOf, { input: { filter: "" } })).toMatchObject({ url: location.href, online: true });
+  expect(await tab.run(whereOf, { input: { filter: "" } })).toMatchObject({ url: location.href, online: navigator.onLine });
 
   // memory: Chromium's heap, the elements and the chat's rows; the measure needs a cross-origin isolated tab
   const rows = document.createElement("div");
