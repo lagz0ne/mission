@@ -31,6 +31,10 @@ the mission is on different host".
 - File links in the chat. genui's File chip opens a file only from an absolute path (genui `client/web.ts:201`). It
   opens the file on the host named in the page's URL (`/h/<serverId>/workspace/<id>`, `client/web.ts:202`). So a
   relative path does nothing. A file on another host than the one in the URL does not open.
+- Seen by the human 2026-12-17 in Mission's app: the absolute link "blinks, then not found". Mission's app has its own
+  routes (`app/src/routes.tsx`: `/workspaces/$space/file?path=&host=`, line 207) and maps Paseo's own links to them
+  (`app/src/paseo/links.tsx`). genui's File chip skips that map: it needs Paseo web's `/h/...` address. So a genui
+  file link fails in Mission's app on any host. Leg gaps reproduces it with agent-browser and finds the exact step.
 - To check on a scratch pair, for a lead on host B: File, Snippet, Image and Load of genui; Paseo's own file links in
   the chat; Changes() and Commits(); evidence paths of a check; the handoff file and the mission page. Each gets a row:
   works, fails (why), fix.
