@@ -322,6 +322,10 @@ export const paseoApi = rpc({
     output: z.union([z.object({ kind: z.literal("read"), rows: queueRows }), z.object({ kind: z.literal("failed") })]),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
+  "profiles.usage": {
+    input: z.object({ server: z.optional(z.string()) }),
+    output: z.custom<{ kind: "read"; byId: Record<string, AccountUsage> } | { kind: "failed"; error: string }>(),
+  },
   "profiles.read": { input: z.object({}), output: z.custom<ProfilesRead>() },
   "profiles.add": {
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),

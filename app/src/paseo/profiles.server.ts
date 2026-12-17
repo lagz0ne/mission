@@ -176,6 +176,7 @@ const usageSaid = z.object({
  */
 export const usageRead = operation({
   label: "paseo.profiles.usage",
+  input: paseoApi["profiles.usage"].input,
   depends: { link },
   run: async ({ link }, { input }: { input: { server?: string } }) => {
     try {

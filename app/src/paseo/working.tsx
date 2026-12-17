@@ -1,10 +1,15 @@
-import { useData } from "@tinkered/react";
+import { useData, useRun } from "@tinkered/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkingRing } from "@/components/working-ring";
 
+import { bridge } from "./bridge";
 import { agents } from "./chat";
+import type { Agent } from "./contract";
+import { homes } from "./homes";
+import { hostViews } from "./hosts";
 import { SubagentList } from "./subagent-list";
+import { RingAccounts } from "./usage";
 
 // What an agent's turn is doing, as Paseo shows it, in Mission's look (the human, 12-13: "The one next to the send
 // button in the original design is the current context metric dialog, not the spinner. The spinner, background,
@@ -82,68 +87,118 @@ function Strip({ since }: { since: string }) {
 
 /** How full the agent's context is: a ring beside the send button; a tap shows it in tokens, and the provider's figures. */
 export function ContextRing({ agent }: { agent: string }) {
-  const context = useData(agents, (list) => list.find((one) => one.id === agent)?.context ?? null);
-  const metrics = useData(agents, (list) => list.find((one) => one.id === agent)?.metrics ?? []);
-  if (!context) return null;
+  const local = useData(agents, (list) => list.find((one) => one.id === agent));
+  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  const server =
+    useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined)) ?? far?.server;
 
-  const share = Math.min(1, context.used / context.max);
-  const percent = Math.round(share * 100);
+  const remote = useData(hostViews, (views) =>
+    server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
+  );
+  const row = server ? (far?.server === server ? far.agent : remote) : local;
+  if (!row) return null;
+
   return (
-    <Popover>
-      <PopoverTrigger
-        aria-label={`Context ${percent}% full`}
-        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted"
+    <AccountRing key={JSON.stringify([server, agent, row.provider])} row={row} server={server} />
+  );
+}
+
+function AccountRing({ row, server }: { row: Agent; server?: string }) {
+  const { context, metrics = [], provider } = row;
+  const read = useRun(bridge.api["profiles.usage"]);
+  const accounts = read.data?.kind === "read" ? read.data.byId : undefined;
+
+  const share = context ? Math.min(1, context.used / context.max) : 0;
+  const percent = Math.round(share * 100);
+
+  return (
+    <Popover
+      onOpenChange={(open) => {
+        if (open) read.run({ input: { server } });
+      }}
+    >
+      <RingButton context={context} provider={provider} percent={percent} />
+      <PopoverContent
+        align="end"
+        side="top"
+        className="max-h-[min(70dvh,var(--available-height))] w-72 max-w-[90vw] gap-2 overflow-y-auto p-3 text-xs"
       >
-        <svg viewBox="0 0 20 20" className="size-5 -rotate-90" aria-hidden>
-          <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" className="stroke-border" />
-          <circle
-            cx="10"
-            cy="10"
-            r="8"
-            fill="none"
-            strokeWidth="2"
-            strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray={`${Math.max(percent, 1)} 100`}
-            className={
-              percent >= 90
-                ? "stroke-signal"
-                : percent >= 70
-                  ? "stroke-foreground"
-                  : "stroke-muted-foreground"
-            }
-          />
-        </svg>
-      </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="w-64 gap-2 p-3 text-xs">
-        <p className="flex items-baseline justify-between">
-          <span className="text-muted-foreground">Context</span>
-          <span className="tabular-nums">
-            {[context.used, context.max]
-              .map((tokens) =>
-                tokens >= 1_000_000
-                  ? `${Math.round(tokens / 100_000) / 10}M`
-                  : `${Math.round(tokens / 1000)}k`,
-              )
-              .join(" of ")}{" "}
-            · {percent}%
-          </span>
-        </p>
-        <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full origin-left rounded-full bg-foreground"
-            style={{ transform: `scaleX(${share})` }}
-          />
-        </div>
+        {context ? (
+          <>
+            <p className="flex items-baseline justify-between">
+              <span className="text-muted-foreground">Context</span>
+              <span className="tabular-nums">
+                {[context.used, context.max]
+                  .map((tokens) =>
+                    tokens >= 1_000_000
+                      ? `${Math.round(tokens / 100_000) / 10}M`
+                      : `${Math.round(tokens / 1000)}k`,
+                  )
+                  .join(" of ")}{" "}
+                · {percent}%
+              </span>
+            </p>
+            <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full origin-left rounded-full bg-foreground"
+                style={{ transform: `scaleX(${share})` }}
+              />
+            </div>
+          </>
+        ) : (
+          <p className="text-muted-foreground">Context unavailable</p>
+        )}
         {metrics.map((one) => (
           <p key={one.label} className="flex items-baseline justify-between gap-3">
             <span className="text-muted-foreground">{one.label}</span>
-            <span className={one.tone === "danger" ? "text-signal-text tabular-nums" : "tabular-nums"}>
+            <span
+              className={one.tone === "danger" ? "text-signal-text tabular-nums" : "tabular-nums"}
+            >
               {one.value}
             </span>
           </p>
         ))}
+        <RingAccounts provider={provider} pending={read.status === "pending"} accounts={accounts} />
       </PopoverContent>
     </Popover>
+  );
+}
+
+function RingButton({
+  context,
+  provider,
+  percent,
+}: {
+  context: Agent["context"];
+  provider: string;
+  percent: number;
+}) {
+  return (
+    <PopoverTrigger
+      aria-label={context ? `Context ${percent}% full` : "Account usage"}
+      title={`Current profile · ${provider}`}
+      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted"
+    >
+      <svg viewBox="0 0 20 20" className="size-5 -rotate-90" aria-hidden>
+        <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" className="stroke-border" />
+        <circle
+          cx="10"
+          cy="10"
+          r="8"
+          fill="none"
+          strokeWidth="2"
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={context ? `${Math.max(percent, 1)} 100` : "3 7"}
+          className={
+            percent >= 90
+              ? "stroke-signal"
+              : percent >= 70
+                ? "stroke-foreground"
+                : "stroke-muted-foreground"
+          }
+        />
+      </svg>
+    </PopoverTrigger>
   );
 }

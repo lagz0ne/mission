@@ -11,6 +11,7 @@ import type { Daemon } from "@/paseo/daemon";
 
 import "@/style.css";
 
+import { leg, mission, openMission } from "./mission-screen";
 import { fakeLink, joined } from "./paseo-side";
 
 // What the agent's turn is doing, as Paseo shows it (the human, 12-13): over the box, a live dot, the turn's time, its
@@ -57,7 +58,27 @@ const daemon: Daemon = {
 
 test("while the agent works the strip over the box counts its time and jobs; the ring by send opens its context", async () => {
   const since = new Date(Date.now() - 75_000).toISOString();
-  const fake = fakeLink([entry("running", since)], false);
+  const calls: string[] = [];
+  const fake = fakeLink([entry("running", since)], false, {
+    call: async (method, _args, server) => {
+      calls.push(method + " " + (server ?? "local"));
+      return {
+        providers: [
+          {
+            providerId: "claude",
+            status: "available",
+            windows: [{ id: "week", label: "Weekly", usedPct: 51 }],
+          },
+          {
+            providerId: "work",
+            status: "available",
+            windows: [{ id: "day", label: "Daily", usedPct: 100 }],
+          },
+          { providerId: "token", status: "unavailable", windows: [] },
+        ],
+      };
+    },
+  });
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
@@ -81,18 +102,23 @@ test("while the agent works the strip over the box counts its time and jobs; the
     .toMatch(/^Working/);
   const strip = host.querySelector("[data-working]");
   expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
-  await expect
-    .poll(() => strip?.textContent ?? "", { timeout: 3_000 })
-    .toMatch(/^Working1m 1\ds$/);
+  await expect.poll(() => strip?.textContent ?? "", { timeout: 3_000 }).toMatch(/^Working1m 1\ds$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
   // beside send: the ring; a tap shows the context in tokens and the provider's own figures
   const ring = host.querySelector('[aria-label="Context 33% full"]');
   if (!(ring instanceof HTMLButtonElement)) throw new Error("no context ring");
+  expect(calls).not.toContain("listProviderUsage local");
   await act(async () => ring.click());
   await expect
     .poll(() => document.body.querySelector("[data-slot=popover-content]")?.textContent ?? "")
-    .toBe("Context331k of 1M · 33%Cache read2.1MCost$4.20");
+    .toContain("Context331k of 1M · 33%Cache read2.1MCost$4.20");
+  const accounts = () => document.querySelector("[data-ring-accounts]")?.textContent;
+  await expect.poll(accounts).toContain("1 at limit");
+  expect(accounts()).toContain("1 unknown");
+  expect(accounts()).toContain("claudeCurrentWeekly 51%");
+  expect(accounts()).toContain("workDaily 100%");
+  expect(calls).toContain("listProviderUsage local");
 
   // the turn ends: the strip goes; the ring stays
   await act(async () => fake.tell({ kind: "all", entries: [entry("idle", since)] }));
@@ -157,9 +183,7 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
   if (!(line instanceof HTMLElement)) throw new Error("no working line");
   const said = () =>
     [...line.querySelectorAll("[data-working], summary")].map((one) => one.textContent).join("");
-  await expect
-    .poll(said, { timeout: 3_000 })
-    .toMatch(/^Working1m 1\ds1 sub-agent running/);
+  await expect.poll(said, { timeout: 3_000 }).toMatch(/^Working1m 1\ds1 sub-agent running/);
   const list = line.querySelector("[data-subagents]");
   const summary = list?.querySelector("summary");
   if (!(list instanceof HTMLDetailsElement) || !summary) throw new Error("no sub-agents facet");
@@ -198,4 +222,38 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
   await act(async () => root.unmount());
   host.remove();
   await live.close();
+});
+
+test("a mission without context still reads the accounts of its own host", async () => {
+  const screen = await openMission("/m/mission/design", {
+    missions: [mission("design", [leg("build", "now")])],
+    farLeads: { design: "idle" },
+    calls: {
+      listProviderUsage: () => ({
+        providers: [
+          {
+            providerId: "work",
+            status: "available",
+            windows: [
+              { id: "week", label: "Weekly", usedPct: 20 },
+              { id: "short", label: "Short", usedPct: null },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+  try {
+    const ring = () => document.querySelector<HTMLButtonElement>('[aria-label="Account usage"]');
+    await expect.poll(ring).toBeTruthy();
+    ring()?.click();
+
+    const text = () => document.querySelector("[data-ring-accounts]")?.textContent;
+    await expect.poll(text).toContain("2 unknown");
+    expect(text()).toContain("claudeCurrentNo limits reported");
+    expect(screen.routed).toContain("listProviderUsage srv-far");
+    expect(screen.routed).not.toContain("listProviderUsage home");
+  } finally {
+    await screen.close();
+  }
 });

@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
-import type { AccountUsage, HostUsage, Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
+import { AccountUse } from "./account-use";
+import { bridge } from "./bridge";
+import type { Agent, HostUsage, Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
+import { hostViews, watchHost } from "./hosts";
 import {
   addProfile,
   profileList,
@@ -17,12 +20,14 @@ import {
   saveToken,
   signInProfile,
 } from "./profiles";
+import { Usage } from "./usage";
 
 // Settings > Profiles: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
 // and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
 
 /** The profiles, read as Settings shows them, and again on a tap. */
 export function ProfilesSection() {
+  const rows = [...useData(bridge.live.agents.where({}))];
   const kit = useResource(profilesKit);
   const list = useData(profileList);
   const read = useRun(readProfiles);
@@ -52,7 +57,7 @@ export function ProfilesSection() {
         ) : null}
         <SettingsCard>
           {list.profiles.map((one) => (
-            <ProfileRow key={one.id} profile={one} />
+            <ProfileRow key={one.id} profile={one} rows={rows} />
           ))}
           <AddProfile />
         </SettingsCard>
@@ -65,7 +70,7 @@ export function ProfilesSection() {
 }
 
 /** One profile: its name; what it is built on, whether it runs here; its sign-in. */
-function ProfileRow({ profile }: { profile: Profile }) {
+function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[] }) {
   const hint = [
     profile.custom ? `on ${profile.base}` : "",
     profile.enabled ? "" : "off",
@@ -86,43 +91,9 @@ function ProfileRow({ profile }: { profile: Profile }) {
         </SettingsRow>
       </div>
       <Usage id={profile.id} usage={profile.usage} />
+      <AccountUse provider={profile.id} rows={rows} />
       <TokenForm profile={profile} />
     </>
-  );
-}
-
-/**
- * How much of its plan an account has used, as the daemon reports it: each window, how full, and when it resets (in
- * this device's time); a full one in red. Or why Mission cannot say. Nothing when the daemon reports nothing.
- */
-function Usage({ id, usage }: { id: string; usage: AccountUsage }) {
-  const { plan, windows, note } = usage;
-  if (windows.length === 0 && !note && !plan) return null;
-
-  return (
-    <p
-      data-usage={id}
-      className="flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground"
-    >
-      {plan ? <span>{plan}</span> : null}
-      {windows.map((window) => (
-        <span
-          key={window.id}
-          data-window={window.id}
-          className={(window.usedPct ?? 0) >= 100 ? "text-destructive" : undefined}
-        >
-          {window.label} {window.usedPct === null ? "—" : `${Math.round(window.usedPct)}%`}
-          {window.resetsAt && Number.isFinite(Date.parse(window.resetsAt))
-            ? ` · resets ${new Date(window.resetsAt).toLocaleString([], {
-                weekday: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}`
-            : ""}
-        </span>
-      ))}
-      {note ? <span className="text-destructive">{note}</span> : null}
-    </p>
   );
 }
 
@@ -131,15 +102,35 @@ function Usage({ id, usage }: { id: string; usage: AccountUsage }) {
  * and their Claude account are on a linked host, not on Mission's own daemon).
  */
 function HostAccounts({ host }: { host: HostUsage }) {
+  void useData(watchHost({ server: host.serverId }));
+  const view = useData(hostViews, (views) => views[host.serverId]);
+  const rows = view?.out ? [] : (view?.agents ?? []);
+
+  const ids = new Set(host.accounts.map((one) => one.id));
+  const extra = [
+    ...new Set(
+      rows
+        .filter(
+          (row) => row.labels["paseo.parent-agent-id"] === undefined && !ids.has(row.provider),
+        )
+        .map((row) => row.provider),
+    ),
+  ];
+
   return (
     <div data-host-accounts={host.serverId} className="contents">
       <p className="px-1 pt-2 text-xs font-medium text-muted-foreground">Accounts on {host.name}</p>
       <SettingsCard>
         {host.note ? <p className="px-3 py-2 text-xs text-destructive">{host.note}</p> : null}
-        {host.accounts.map((one) => (
+        {view?.out ? <p className="px-3 py-2 text-xs text-destructive">Host offline</p> : null}
+        {[
+          ...host.accounts,
+          ...extra.map((id) => ({ id, plan: "", windows: [], note: "Usage unavailable" })),
+        ].map((one) => (
           <div key={one.id} data-host-account={one.id}>
             <SettingsRow label={one.id} />
             <Usage id={`${host.serverId}/${one.id}`} usage={one} />
+            <AccountUse provider={one.id} server={host.serverId} rows={rows} />
           </div>
         ))}
       </SettingsCard>

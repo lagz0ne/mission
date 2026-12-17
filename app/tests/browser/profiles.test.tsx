@@ -85,7 +85,13 @@ const usage = {
       ],
     },
     // a plan with no windows yet, and a window with a reset time that is no date: no "Invalid Date"
-    { providerId: "gemini", displayName: "Gemini", status: "available", planLabel: "Free", windows: [] },
+    {
+      providerId: "gemini",
+      displayName: "Gemini",
+      status: "available",
+      planLabel: "Free",
+      windows: [],
+    },
     {
       providerId: "opencode",
       displayName: "OpenCode",
@@ -106,13 +112,50 @@ const answers: Record<string, unknown> = {
 test("Settings lists the profiles as it shows, says how each signs in, and reads them again on a tap", async () => {
   const asked: string[] = [];
   const down = { now: false };
-  const fake = fakeLink([], false, {
-    call: async (method) => {
-      asked.push(method);
-      if (down.now) throw new Error("Paseo is down");
-      return answers[method] ?? config;
+  const item = (id: string, labels: Record<string, string>) =>
+    JSON.parse(
+      JSON.stringify({
+        agent: {
+          id,
+          title: id,
+          status: "idle",
+          provider: "claude",
+          workspaceId: "w1",
+          cwd: "/repo",
+          createdAt: "2026-12-11T10:00:00Z",
+          updatedAt: "2026-12-11T12:00:00Z",
+          requiresAttention: false,
+          labels,
+          pendingPermissions: [],
+        },
+        project: { projectName: "mission" },
+      }),
+    );
+  const fake = fakeLink(
+    [
+      item("chat1", {}),
+      item("child", { "paseo.parent-agent-id": "chat1" }),
+      item("lead", { role: "lead", project: "mission", mission: "app" }),
+    ],
+    false,
+    {
+      watchHost: (_server, listener) => {
+        listener({
+          kind: "all",
+          entries: [
+            item("there", {}),
+            item("remote", { role: "lead", project: "mission", mission: "far" }),
+          ],
+        });
+        return () => undefined;
+      },
+      call: async (method) => {
+        asked.push(method);
+        if (down.now) throw new Error("Paseo is down");
+        return answers[method] ?? config;
+      },
     },
-  });
+  );
   const run = async (
     _name: string,
     _args: readonly string[],
@@ -141,6 +184,14 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
 
   const row = (id: string) => host.querySelector(`[data-profile='${id}']`)?.textContent;
   await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth_token");
+  const links = (key: string) =>
+    [...host.querySelectorAll(`[data-account-use="${key}"] a`)]
+      .map((a) => a.getAttribute("href"))
+      .sort((a, b) => (a ?? "").localeCompare(b ?? ""));
+  await expect.poll(() => links("claude")).toEqual(["/chats/chat1", "/m/mission/app"]);
+  await expect
+    .poll(() => links("srv_box/claude"))
+    .toEqual(["/hosts/srv_box/a/there", "/m/mission/far"]);
   expect(row("work")).toBe("Claude (work)on claudesigned out");
   expect(row("gemini")).toBe("Geminiunavailable—");
   expect(row("opencode")).toBe("OpenCodeoff—");

@@ -6,7 +6,7 @@ import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 import { queueRead } from "@/paseo/queue.server";
-import { profileAdd, profileSignIn, profilesRead, profileToken } from "@/paseo/profiles.server";
+import { profileAdd, profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
@@ -196,6 +196,7 @@ export function serverSide(fake: Link) {
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,
+          "profiles.usage": usageRead,
           "profiles.read": profilesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
