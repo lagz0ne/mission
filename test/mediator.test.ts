@@ -188,6 +188,20 @@ test("a ledger that cannot be read holds only its own receiver; the others go on
   expect([opens, y.said]).toEqual([1, ["mail: p/m: the daemon does not answer; the other receivers go on", "mail: p/x: the daemon does not answer; the other receivers go on"]]);
 });
 
+test("going off: a mixed delivery that did not go goes again as it was, fyi and all; a new flush leaves fyi out", async () => {
+  const x = world(), k = x.keeper();
+  x.note("f", 0, "fyi"); x.note("a", 1); x.w.fail = true;
+  x.w.min = 16; expect(await k.look()).toBe(0);
+  const first = x.lines().find((l) => l.kind === "batch");
+  expect(first?.members).toEqual(["f", "a"]);
+  x.w.mode = "off"; x.note("g", 17, "fyi"); x.note("b", 18); x.w.fail = false;
+  x.w.min = 19; expect(await k.look()).toBe(2);
+  expect(x.sent.slice(-2).map((s) => s.how.messageId)).toEqual([String(first?.id), String(x.lines().filter((l) => l.kind === "batch")[1]?.id)]);
+  expect(x.sent.at(-2)?.text).toBe(String(first?.text));
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["b"]]);
+  expect(x.lines().some((l) => l.kind === "delivered" && l.id === "g")).toBe(false);
+});
+
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {
   const x = world(), k = x.keeper();
   const line = JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "split" });
