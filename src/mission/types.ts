@@ -38,6 +38,9 @@ export interface Config {
    *  stopped): its agent records still count, as the authors of old ledger lines, gens and retired leads
    *  (src/mission/ctx.ts agentFiles); "" or left out: none */
   pastHome?: string;
+  /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) sends at once, as before;
+   *  "shadow" sends at once too, and writes each send's msg and delivered lines in the receiver's ledger */
+  mediator?: "off" | "shadow";
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -174,7 +177,7 @@ export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
   run(req: RunRequest): Promise<string>;
-  send(agentId: string, text: string, how: { steer: boolean; from: string }): Promise<{ deliveryStatus?: string; guidance?: string }>;
+  send(agentId: string, text: string, how: { steer: boolean; from: string }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, unknown>): Promise<void>;
   archiveAgent(agentId: string): Promise<string>;
