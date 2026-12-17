@@ -18,7 +18,8 @@ Mission page: `docs/missions/hosts.md`
 - b-ident: `mission lead-mcp [port]` serves it; a remote lead's words (MISSION_FAR_MISSION, MISSION_FAR_HOST; MISSION_LEAD
   and MISSION_LEAD_HOST before r-fix) count only when
   the tokens file has them; its ledger lines say `paseo-<id7>@<host name>`; who and liveness know remote leads.
-- b-tunnel: server/lead-tunnel.ts, an ssh -R per host under `hosts` in the config file
+- b-tunnel (removed by b-drop-ssh in mission/make-mission-works-cross-hosts; the Paseo link and a broker per host
+  replaced it): server/lead-tunnel.ts, an ssh -R per host under `hosts` in the config file
   (`{"<name>": {"ssh": "<dest>", "serverId": "<id>", "port"?: N}}`), reopened with backoff and the old port; the ports
   go to `.lead-mcp.json` (0600) in the ledger dir; read it with readLeadState (null when its process is gone).
 - b-checks: a mission whose lead holds a token for another host has its checks run there, whoever asks (ledger.checkRoute

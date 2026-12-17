@@ -1,5 +1,5 @@
 // A script run on a host in a Paseo terminal, with input that must not show (docs/research/controller.md part 4): the
-// way start puts the mission command and a lead's token on a host that has no ssh. A Paseo terminal is a pty behind a
+// way start puts the mission command and a lead's token on a host. A Paseo terminal is a pty behind a
 // headless xterm, so: the input goes only after the script has turned echo off and said so (no secret in the
 // scrollback), as base64 lines of 76 characters (a canonical line over 4095 bytes is cut silently) with an end line,
 // and the script checks a sha256 of the whole before it runs. Its output lines and exit code come back with a mark of

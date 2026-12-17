@@ -48,8 +48,8 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   /s/<name>: the token's mission must be granted (403/404, no other missions named); the route gets no
   authorization or cookie and a still() that asks token and grant again. Reviews: a Claude agent and codex, fixed.
 - b-host-handoff (8cd9ea2, b355ee0), for mission/migrate-to-smith: start --host with no clone at home (or one with
-  no origin/main) reads docs/handoff/<slug>.md on the host (probe HANDOFF_PROBE in server/host-start.ts, over ssh
-  or a Paseo terminal). A host clone with no origin/main (work on the relay host: master, no remote) works in its main
+  no origin/main) reads docs/handoff/<slug>.md on the host (probe HANDOFF_PROBE in server/host-start.ts, in a
+  Paseo terminal; over ssh too until b-drop-ssh). A host clone with no origin/main (work on the relay host: master, no remote) works in its main
   folder there, its own workspace tagged for the mission, as such a project does at home.
 - b-mcp-route (7081c93): server/mcp-route.ts mcpRoute + controllerDial: home's server dialed here, another host's
   through a Paseo tunnel (one per host); streamed both ways, hop headers off, a stream ends when still() fails.
@@ -129,7 +129,7 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
 - Each connection to a daemon needs its own client id (8cf3966): a shared id resumes one Paseo session, and the
   newer connection closes the older one's routes (seen as `host_offline` on a route open).
 - `mission lead-mcp` is a background job of whoever starts it; it was not running 12-16 03:12.
-- Only the ssh host has a `hosts.<name>` entry in Mission's config; the relay hosts have none.
+- No `hosts.<name>` entry in Mission's config has `ssh` now; b-drop-ssh reads past one left there.
 - Repo is public: no host names other than mission slugs, no home paths, no user names.
 
 ## Start here

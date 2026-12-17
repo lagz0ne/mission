@@ -11,6 +11,7 @@ terminals, files and tickets, and it works the same over both kinds of link. A l
 from home: its mission tools (ledger, road, claims, send), its checks, and its start and retire. Today two of them use
 ssh: the way back is `ssh -R` (server/lead-tunnel.ts), and the shim and token go over ssh (server/lead-shim.ts
 sshRun). Checks already run in a Paseo terminal through the link (server/remote-check.ts).
+Superseded by the Paseo link (b-drop-ssh): both ssh paths are gone; every host uses the broker and a terminal there.
 
 ## 1. The way back from a lead to home
 

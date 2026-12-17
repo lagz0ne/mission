@@ -1,6 +1,6 @@
 // The controller: the one process at home that keeps the work on other hosts going (docs/research/controller.md part 3).
-// It is mission lead-mcp: the mission tools for leads on other hosts, an ssh tunnel to each ssh host, and a broker kept up
-// on each host Paseo links (server/host-broker.ts). mission daemon start starts it beside Mission's daemon, stop ends
+// It is mission lead-mcp: the mission tools for leads on other hosts, and a broker kept up on each host Paseo links
+// (server/host-broker.ts). mission daemon start starts it beside Mission's daemon, stop ends
 // it, status shows it. With a systemd unit word, it runs as a transient user service in the daemon's slice (systemd
 // restarts it when it fails, and a stop of the shell that started it does not end it); without one, as a process of
 // its own with its output in a log file beside the ledgers.

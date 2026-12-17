@@ -86,7 +86,8 @@ The way from B to the home port: Paseo has none. Its network tunnels go from a c
 (`S/network-tunnel/index.js`, `P/messages.js` `network.tunnel.create_ticket`, `workspace.script.tunnel.open`).
 - **A1. `ssh -R` from the home machine** (OpenSSH remote forward, `ssh(1)` `-R`; VS Code Remote does the same): home
   dials B, so B needs no key for home and home exposes nothing. Only for hosts reached by ssh. A port on B's loopback is
-  open to every user of B: the per-lead token is what guards it.
+  open to every user of B: the per-lead token is what guards it. Superseded by the Paseo link (b-drop-ssh in
+  mission/make-mission-works-cross-hosts): home keeps a broker on each host Paseo links, and server/lead-tunnel.ts is gone.
 - A2. B dials home over a private network (Tailscale or WireGuard), as runners dial their server. Simple per call; home
   must listen on that network.
 - A3. A byte pipe through a routed terminal (A opens `mission relay` in a terminal on B and frames MCP over it). Works
