@@ -1,4 +1,4 @@
-import { data, operation, resource } from "@tinkered/core";
+import { data, operation, type Operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
@@ -35,18 +35,22 @@ const made = z.catch(
   { id: "", error: "Paseo made no terminal" },
 );
 
+/** What the daemon said, asked of a terminal: it has none by that id, it has it, or the ask could not know. */
+export type Heard = "gone" | "here" | "unknown";
+
 /**
- * Each workspace's terminals, as last read; the last error of each, "" for none. `gone`: by "<workspace> <terminal>", whether
- * the daemon said it has no such terminal, asked for a lead's wait (`askTerminal`). A list without it is not enough:
- * Paseo answers [] with no error when it has no terminal manager or its list fails.
+ * Each workspace's terminals, as last read; the last error of each, "" for none. `heard`: by "<workspace> <terminal>",
+ * what the daemon said when asked of that terminal for a lead's wait (`askTerminal`); an ask that cannot know does not
+ * undo a "gone". A list without it is not enough: Paseo answers [] with no error when it has no terminal manager or its
+ * list fails.
  */
 export const terminalList = data<{
   terms: Record<string, readonly Term[]>;
   error: string;
-  gone: Record<string, boolean>;
+  heard: Record<string, Heard>;
 }>({
   label: "paseo.terminals",
-  initial: { terms: {}, error: "", gone: {} },
+  initial: { terms: {}, error: "", heard: {} },
 });
 
 /** A workspace by its id and its folder: the daemon lists and makes terminals by both. */
@@ -56,18 +60,20 @@ const space = z.object({ workspace: z.string(), dir: z.string() });
 // stream slot) say nothing of the terminal
 const notFound = /^Terminal (\S+ )?not found$/;
 
+/** How long an ask waits for the daemon's first word: then it cannot know, and lets the terminal go. */
+const askFor = 3_000;
+
 /**
- * Whether the daemon has a terminal, asked once: its stream opens and is let go at its first word. "gone" only when
- * Paseo says it has no terminal by that id; a failed ask, or any other end, cannot know.
+ * A terminal's first word from the daemon, on a follow that ends with the run's signal. "gone" only when Paseo says it
+ * has no terminal by that id; a failed follow, or any other end, cannot know.
  */
-export const askTerminal = operation({
-  label: "paseo.terminals.ask",
+const firstWord = operation({
+  label: "paseo.terminals.first",
   input: z.object({ terminal: z.string() }),
   depends: { follow: bridge.api["terminal.follow"] },
-  run: async ({ follow }, { input }) => {
-    const quit = new AbortController();
+  run: async ({ follow }, { input, signal }) => {
     try {
-      const stream = await follow.run({ input, signal: quit.signal });
+      const stream = await follow.run({ input, signal });
       for await (const seen of stream) {
         if (seen.kind !== "end") return { kind: "here" } as const;
         if (seen.error !== null && notFound.test(seen.error)) return { kind: "gone" } as const;
@@ -79,21 +85,60 @@ export const askTerminal = operation({
         kind: "unknown",
         error: failed instanceof Error ? failed.message : String(failed),
       } as const;
+    }
+  },
+});
+
+/**
+ * Whether the daemon has a terminal, asked once: its stream opens and is let go at its first word, after `askFor`, or
+ * when the run's signal ends (the box that asked went).
+ */
+export const askTerminal = operation({
+  label: "paseo.terminals.ask",
+  input: z.object({ terminal: z.string() }),
+  depends: { firstWord },
+  run: async ({ firstWord }, { input, clock, signal }) => {
+    const quit = new AbortController();
+    const stop = AbortSignal.any([quit.signal, signal]);
+    const late = clock.sleep(askFor, stop).then(
+      () => ({ kind: "unknown", error: "Paseo did not answer in time" }) as const,
+      () => ({ kind: "unknown", error: "the ask was let go" }) as const,
+    );
+    try {
+      return await Promise.race([firstWord.run({ input, signal: stop }), late]);
     } finally {
       quit.abort();
     }
   },
 });
 
+/** What the daemon said of a lead's terminal, by "<workspace> <terminal>": an ask that cannot know does not undo a "gone". */
+const noteHeard = operation({
+  label: "paseo.terminals.heard",
+  depends: { list: terminalList.controller },
+  run: ({ list }, { input: { key, heard } }: Operation.Ctx<{ key: string; heard: Heard }>) => {
+    const now = list.get();
+    const kept = heard === "unknown" && now.heard[key] === "gone" ? "gone" : heard;
+    list.set({ ...now, heard: { ...now.heard, [key]: kept } });
+    return kept;
+  },
+});
+
 /**
- * Reads a workspace's terminals into `terminalList`; with `waiting`, also whether that terminal is gone: when the list
- * does not have it (empty, as when it was the workspace's only one), the daemon is asked about it.
+ * Reads a workspace's terminals into `terminalList`; with `waiting`, also what the daemon says of that terminal: when
+ * the list does not have it (empty, as when it was the workspace's only one), the daemon is asked about it, after the
+ * list is written.
  */
 export const loadTerminals = operation({
   label: "paseo.terminals.load",
   input: z.object({ ...space.shape, waiting: z.optional(z.string()) }),
-  depends: { call: bridge.api["daemon.call"], list: terminalList.controller, askTerminal },
-  run: async ({ call, list, askTerminal }, { input }) => {
+  depends: {
+    call: bridge.api["daemon.call"],
+    list: terminalList.controller,
+    askTerminal,
+    noteHeard,
+  },
+  run: async ({ call, list, askTerminal, noteHeard }, { input, signal }) => {
     const answer = await call.run({
       input: { method: "listTerminals", args: [input.dir, null, { workspaceId: input.workspace }] },
     });
@@ -107,19 +152,17 @@ export const loadTerminals = operation({
     }
 
     const terms = read.data.terminals;
-    const waiting = input.waiting ?? "";
-    const asked =
-      waiting === "" || terms.some((one) => one.id === waiting)
-        ? null
-        : await askTerminal.run({ input: { terminal: waiting } });
-    // not asked (no wait, or the list has it): what was known stays
     const now = list.get();
-    const gone =
-      asked === null
-        ? now.gone
-        : { ...now.gone, [`${input.workspace} ${waiting}`]: asked.kind === "gone" };
-    list.set({ terms: { ...now.terms, [input.workspace]: terms }, error: "", gone });
-    return { kind: "read", count: read.data.terminals.length } as const;
+    list.set({ ...now, terms: { ...now.terms, [input.workspace]: terms }, error: "" });
+    const waiting = input.waiting ?? "";
+    // no wait, or the list has it: what was heard stays
+    if (waiting === "" || terms.some((one) => one.id === waiting)) {
+      return { kind: "read", count: terms.length } as const;
+    }
+
+    const asked = await askTerminal.run({ input: { terminal: waiting }, signal });
+    noteHeard.run({ input: { key: `${input.workspace} ${waiting}`, heard: asked.kind } });
+    return { kind: "read", count: terms.length } as const;
   },
 });
 
@@ -131,18 +174,21 @@ export const listKit = resource({
   label: "paseo.terminals.listKit",
   depends: { loadTerminals },
   factory: ({ loadTerminals }) => {
-    const refs = new Map<string, (box: HTMLElement | null) => undefined>();
+    const refs = new Map<string, (box: HTMLElement | null) => (() => void) | undefined>();
     return {
       list: (workspace: string, dir: string, terminal = "") => {
         const key = `${terminal} ${workspace} ${dir}`;
         const known = refs.get(key);
         if (known) return known;
 
+        // the box goes: its ask stops, and lets the terminal's stream go
         const made = (box: HTMLElement | null) => {
-          if (box && dir !== "") {
-            void loadTerminals.run({ input: { workspace, dir, waiting: terminal || undefined } });
-          }
-          return undefined;
+          if (!box || dir === "") return undefined;
+          const quit = new AbortController();
+          void loadTerminals
+            .run({ input: { workspace, dir, waiting: terminal || undefined }, signal: quit.signal })
+            .catch(() => undefined);
+          return () => quit.abort();
         };
         refs.set(key, made);
         return made;

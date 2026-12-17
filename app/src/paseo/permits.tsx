@@ -226,7 +226,7 @@ function TermWait({ agent }: { agent: string }) {
   const spaces = useData(bridge.live.workspaces.where({}));
   // gone only once the daemon, asked for this terminal, says it has none
   const gone = useData(terminalList, (list) =>
-    term ? list.gone[`${term.workspace} ${term.id}`] === true : false,
+    term ? list.heard[`${term.workspace} ${term.id}`] === "gone" : false,
   );
   if (!term) return null;
 

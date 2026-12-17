@@ -227,6 +227,61 @@ const routeModule = resource({
 });
 
 /**
+ * A terminal followed through a daemon's client, as the wire carries it: its bytes as base64, a replay that begins with
+ * the screen's size and ends when the screen is live, and its end. A terminal that is not there ends with the daemon's
+ * own words ("Terminal not found"): the client throws them as a DaemonRpcError, whose message adds its class and the
+ * request's type, so the page reads its `userMessage`. Gives the call that lets it go.
+ */
+export const followTerm = operation({
+  label: "paseo.server.term.follow",
+  run: (
+    _,
+    {
+      input: { client, terminal, listener },
+    }: Operation.Ctx<{
+      client: Pick<DaemonClient, "observeTerminal">;
+      terminal: string;
+      listener: (seen: TermSeen) => void;
+    }>,
+  ) => {
+    const owned = client.observeTerminal(terminal, (event) => {
+      const replay =
+        event.type === "output" ? { type: "data" as const, data: event.data } : event.replay;
+      if (replay.type === "data") {
+        listener({ kind: "data", data: Buffer.from(replay.data).toString("base64") });
+      } else if (replay.type === "begin") {
+        listener({ kind: "begin", rows: replay.rows ?? null, cols: replay.cols ?? null });
+      } else {
+        listener({ kind: "ready" });
+      }
+    });
+    // a terminal that is not there says so in the first answer; one that exits, in its last
+    owned.ready.then(
+      (first) => {
+        if (first.error !== null) listener({ kind: "end", error: first.error });
+      },
+      (failed: unknown) => {
+        const said =
+          failed instanceof Error && "userMessage" in failed && typeof failed.userMessage === "string"
+            ? failed.userMessage
+            : String(failed);
+        listener({ kind: "end", error: said });
+      },
+    );
+    owned.subscribe({
+      // the first answer is read from `ready` above
+      snapshot: () => void owned.subscriptionId,
+      update: (message) => {
+        if (message.type === "terminal_stream_exit") {
+          listener({ kind: "end", error: message.payload.error ?? null });
+        }
+      },
+    });
+    return () => void owned.release().catch(() => undefined);
+  },
+});
+
+/**
  * The daemons, through `@getpaseo/client` on the server: home, the one the config's daemon word names; other, the one
  * beside it while both run (null: none). Each connects, and again after a loss, by itself; at each connect the agents
  * are read whole again, so a tab never keeps an agent the daemon forgot.
@@ -242,9 +297,10 @@ export const daemonLinks = resource({
     host: hostClientModule,
     paseo: paseoApiModule,
     hosts: routeModule,
+    followTerm,
   },
   factory: async (
-    { url, own, beside, textOf, lib, host, paseo, hosts },
+    { url, own, beside, textOf, lib, host, paseo, hosts, followTerm },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
     // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
@@ -555,38 +611,7 @@ export const daemonLinks = resource({
             if (!closing.aborted) listener(seen);
           },
           term: (terminal: string, listener: (seen: TermSeen) => void) => {
-            // bytes go on the wire as base64; a replay begins with the screen's size and ends when the screen is live
-            const owned = client.observeTerminal(terminal, (event) => {
-              const replay =
-                event.type === "output"
-                  ? { type: "data" as const, data: event.data }
-                  : event.replay;
-              if (replay.type === "data") {
-                listener({ kind: "data", data: Buffer.from(replay.data).toString("base64") });
-              } else if (replay.type === "begin") {
-                listener({ kind: "begin", rows: replay.rows ?? null, cols: replay.cols ?? null });
-              } else {
-                listener({ kind: "ready" });
-              }
-            });
-            // a terminal that is not there says so in the first answer; one that exits, in its last
-            owned.ready.then(
-              (first) => {
-                if (first.error !== null) {
-                  listener({ kind: "end", error: first.error });
-                }
-              },
-              (failed: unknown) => listener({ kind: "end", error: String(failed) }),
-            );
-            owned.subscribe({
-              snapshot: () => undefined,
-              update: (message) => {
-                if (message.type === "terminal_stream_exit") {
-                  listener({ kind: "end", error: message.payload.error ?? null });
-                }
-              },
-            });
-            return () => void owned.release().catch(() => undefined);
+            return followTerm.run({ input: { client, terminal, listener } });
           },
           input: (terminal: string, message: TermInput) =>
             client.sendTerminalInput(terminal, message),

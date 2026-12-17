@@ -1,7 +1,10 @@
+import { DaemonRpcError } from "@getpaseo/client/internal/daemon-client-core";
 import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
+import { followTerm } from "@/paseo/bridge.server";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 
 import { fakeLink, joined } from "./browser/paseo-side";
@@ -147,4 +150,44 @@ test("the terminal calls pass to the daemon", async () => {
   ]);
 
   await live.close();
+});
+
+test("a terminal Paseo does not have: its follow ends with Paseo's own words, not its client's error text", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const released: string[] = [];
+  /** A daemon client whose follow of a terminal fails with this error, as Paseo's client 0.21.0 throws it. */
+  const failing = (error: unknown) => ({
+    observeTerminal: (terminal: string) => ({
+      subscriptionId: null,
+      ready: Promise.reject(error),
+      subscribe: () => () => undefined,
+      release: async () => void released.push(terminal),
+    }),
+  });
+  const ended = async (error: unknown) => {
+    const seen: TermSeen[] = [];
+    const stop = await scope.run(followTerm, {
+      input: { client: failing(error), terminal: "t9", listener: (one) => seen.push(one) },
+    });
+    await expect.poll(() => seen.length).toBe(1);
+    stop();
+    return seen;
+  };
+
+  // the daemon answers "Terminal not found"; the client's error says "Terminal not found requestType=..."
+  const rpc = new DaemonRpcError({
+    requestId: "r1",
+    requestType: "subscribe_terminal_request",
+    error: "Terminal not found",
+  });
+  expect(String(rpc)).toBe("DaemonRpcError: Terminal not found requestType=subscribe_terminal_request");
+  expect(await ended(rpc)).toEqual([{ kind: "end", error: "Terminal not found" }]);
+
+  // any other failure: its text, as it was
+  expect(await ended(new Error("socket closed"))).toEqual([
+    { kind: "end", error: "Error: socket closed" },
+  ]);
+  await expect.poll(() => released).toEqual(["t9", "t9"]);
+
+  await scope.close();
 });

@@ -17,6 +17,7 @@ import { paseo } from "@/paseo";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
+import { terminalList } from "@/paseo/terminals";
 import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -55,8 +56,9 @@ const workspace = JSON.parse(
 /**
  * `fails`: the daemon calls (and "input") that fail, as when Paseo is down. `listed`: the workspace's terminals.
  * `gate.held`: a list answer waits for it. `dead`: the terminals the daemon no longer has: a follow of one answers
- * "Terminal not found", as Paseo's does; "follow" in `fails`: a follow fails. `follows`: each terminal followed, and
- * `screens` holds it until it is let go.
+ * "Terminal not found", as Paseo's does; "follow" in `fails`: a follow fails; "quiet": a follow says nothing.
+ * `follows`: each terminal followed, and `screens` holds it until it is let go. `heard`: what the page heard of each
+ * lead's terminal.
  */
 async function setUp(
   first: string,
@@ -102,6 +104,7 @@ async function setUp(
           return () => undefined;
         }
         screens.set(terminal, listener);
+        if (fails.includes("quiet")) return () => void screens.delete(terminal);
         listener({ kind: "begin", rows: 24, cols: 80 });
         listener({ kind: "data", data: btoa(`hello from ${terminal}\r\n$ `) });
         listener({ kind: "ready" });
@@ -163,6 +166,7 @@ async function setUp(
   return {
     calls,
     follows,
+    heard: () => live.resolve(terminalList).heard,
     terms,
     gate,
     typed,
@@ -446,15 +450,66 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
 
   // the daemon lists none, but t7 lives: the link stays, and the ask lets t7's stream go
   const live = await setUp("/a/a2", [], [lead], []);
-  await expect.poll(() => live.follows).toContain("t7");
-  await expect.poll(() => live.screens.has("t7")).toBe(false);
+  await expect.poll(() => live.heard()["w1 t7"]).toBe("here");
+  expect(live.screens.has("t7")).toBe(false);
   expect(live.follows).toEqual(["t7"]);
   expect(live.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
   await live.close();
 
   // the ask fails: the app cannot know, so the link stays
   const down = await setUp("/a/a2", ["follow"], [lead], []);
-  await expect.poll(() => down.follows).toContain("t7");
+  await expect.poll(() => down.heard()["w1 t7"]).toBe("unknown");
   expect(down.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
   await down.close();
+
+  // the daemon says nothing: past the ask's time limit it cannot know, lets t7's stream go, and the link stays
+  const quiet = await setUp("/a/a2", ["quiet"], [lead], []);
+  await expect.poll(() => quiet.screens.has("t7")).toBe(true);
+  await expect.poll(() => quiet.heard()["w1 t7"], { timeout: 10_000 }).toBe("unknown");
+  expect(quiet.screens.has("t7")).toBe(false);
+  expect(quiet.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+
+  await quiet.close();
+});
+
+test("a lead's chat that goes while its terminal's ask waits stops the ask; an ask that cannot know does not undo a gone", async () => {
+  const lead = {
+    agent: {
+      id: "a2",
+      title: "m: mission/a2",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/mission/w1",
+      createdAt: "2026-12-14T08:00:00Z",
+      updatedAt: "2026-12-14T08:00:00Z",
+      requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: "a2" },
+      pendingPermissions: [],
+      metadata: { terminal: { id: "t7", workspace: "w1", name: "For you: sudo true" } },
+    },
+    project: { projectName: "mission" },
+  };
+
+  // the daemon says nothing, and the chat goes: the ask lets t7's stream go well before its time limit
+  const quiet = await setUp("/a/a2", ["quiet"], [lead], []);
+  await expect.poll(() => quiet.screens.has("t7")).toBe(true);
+  await act(async () => quiet.router.history.push("/a/none"));
+  await expect.poll(() => quiet.screens.has("t7"), { timeout: 1_500 }).toBe(false);
+  await quiet.close();
+
+  // t7 is gone; the chat comes back and this ask fails: it stays gone, with no link
+  const fails: string[] = [];
+  const gone = await setUp("/a/a2", fails, [lead], [], ["t7"]);
+  await expect.poll(() => gone.heard()["w1 t7"]).toBe("gone");
+  const before = gone.heard();
+  await act(async () => gone.router.history.push("/a/none"));
+  fails.push("follow");
+  await act(async () => gone.router.history.push("/a/a2"));
+  await expect.poll(() => gone.follows).toEqual(["t7", "t7"]);
+  // the failed ask writes what it heard: a new record, still gone
+  await expect.poll(() => gone.heard()).not.toBe(before);
+  expect(gone.heard()["w1 t7"]).toBe("gone");
+  expect(gone.host.querySelector("[data-term-wait]")).toBeNull();
+  await gone.close();
 });
