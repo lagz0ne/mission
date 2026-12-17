@@ -231,10 +231,11 @@ paseo.subagents.reuse exits{value} faults{} reads{paseo.subagents.views.of} writ
 paseo.subagents.show exits{value} faults{} reads{paseo.subagents.panel.get} writes{paseo.subagents.panel.set,paseo.subagents.views.delete} calls{} uses{} tree{if && if(?:)} own{5} depth{2} reach{0} weight{5}
 paseo.subagents.shown exits{value} faults{} reads{paseo.subagents.views.of} writes{} calls{paseo.subagents.on} uses{} tree{paseo.subagents.on ?:} own{1} depth{1} reach{1} weight{2}
 paseo.subagents.take exits{other,removed,stale,taken,timeline} faults{} reads{paseo.subagents.of} writes{paseo.subagents.set} calls{paseo.subagents.drop,paseo.subagents.entry,paseo.subagents.newer,paseo.subagents.on} uses{} tree{if ?: if switch(case(paseo.subagents.drop) case(paseo.subagents.on) case(paseo.subagents.newer if paseo.subagents.entry))} own{6} depth{2} reach{4} weight{15}
-paseo.terminals.kill exits{failed,killed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} tree{paseo.bridge.api/daemon.call if paseo.terminals.load} own{1} depth{2} reach{2} weight{7}
-paseo.terminals.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.terminals.get} writes{paseo.terminals.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if(?:) ?? || ?:(.some)} own{6} depth{2} reach{1} weight{6}
+paseo.terminals.ask exits{gone,here,unknown} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.follow} uses{} tree{paseo.bridge.api/terminal.follow for(if && if ??) catch(?:)} own{9} depth{2} reach{1} weight{9}
+paseo.terminals.kill exits{failed,killed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} tree{paseo.bridge.api/daemon.call if paseo.terminals.load} own{1} depth{3} reach{4} weight{24}
+paseo.terminals.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.terminals.get} writes{paseo.terminals.set} calls{paseo.bridge.api/daemon.call,paseo.terminals.ask} uses{} tree{paseo.bridge.api/daemon.call ?: if(?:) ?? ||(.some) ?:(paseo.terminals.ask) ?:} own{7} depth{3} reach{3} weight{23}
 paseo.terminals.mark exits{value} faults{} reads{paseo.terminals.state.get} writes{paseo.terminals.state.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-paseo.terminals.new exits{failed,made} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} tree{paseo.bridge.api/daemon.call if if paseo.terminals.load} own{2} depth{2} reach{2} weight{8}
+paseo.terminals.new exits{failed,made} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} tree{paseo.bridge.api/daemon.call if if paseo.terminals.load} own{2} depth{3} reach{4} weight{25}
 paseo.terminals.type exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.input} uses{} tree{paseo.bridge.api/terminal.input} own{0} depth{0} reach{1} weight{0}
 push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
 push.device.enable exits{away,blocked,failed,on,unsupported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.key,push.api/push.subscribe} uses{push.device} tree{if if push.api/push.key if .from .then .then if push.api/push.subscribe} own{4} depth{1} reach{2} weight{4}
@@ -542,4 +543,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{3020}
-outside tests files{154} lines{28229}
+outside tests files{154} lines{28278}
