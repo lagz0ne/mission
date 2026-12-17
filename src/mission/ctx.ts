@@ -32,7 +32,7 @@ export const hostNote = operation({
     const s = last ? d.text.S(last.text) : "", name = /^host: (\S+)/.exec(s)?.[1] ?? "";
     const gen = Number(/; gen (\d+)\)$/.exec(s)?.[1] ?? "0");
     const where = /^host: \S+ \((worktree|main folder) (.+) there; gen \d+\)$/.exec(s);
-    const checkout = where ? { dir: where[2], branch: where[1] === "worktree" ? "m-" + m.s : "" } : undefined;
+    const checkout = where?.[2] ? { dir: where[2], branch: where[1] === "worktree" ? "m-" + m.s : "" } : undefined;
     return { name: name === "here" ? "" : name, gen, checkout };
   },
 });
