@@ -10,8 +10,9 @@ Use orchestration mode for this long run. The lead stays available to the human,
 reviews the results. Give each worker a separate scope and check. Log the owner, worktree, evidence, blockers
 and next step on each stream as they change. After a restart, check the ledger and active workers before resuming.
 
-The 12-17 restart report is on `ask-restarts`. The internal probe on 0939 saw no service or page restart.
-The external sign-in path and individual agent sessions need the human's symptom to narrow the investigation.
+The human clarified the 12-17 report on `ask-restarts` as the Reconnecting banner during cross-server navigation.
+Ordinary switching did not reproduce it. Delayed replies during a browser network change did, including a change
+after a ping began. The probe saw no service or page restart. Track socket closes separately from service uptime.
 
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
 heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC, id d589a146 on the old host's daemon) wakes the lead to hunt when nothing
@@ -275,6 +276,9 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   test changes, run `offload -- bunx tinker check --write` in each affected package (root and app here).
   Review the graph and effects diffs and commit deliberate changes. Only a full `tinker check: OK` counts.
   The precheck with `--no-tests` skips tests, effects and later stages.
+- For reconnect reports, run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/wake.test.tsx tests/browser/connection.test.tsx`
+  through offload. Check a quiet link, a network change during a ping, incoming frames, a replaced socket,
+  hidden tabs and an outage. The board test in `tests/board.test.ts` also covers unchanged refreshes and account resets.
 - Generative UI defaults on for a new browser. An existing approval list stays authoritative, including an empty
   list. The live sweep holds automatic data and diff requests from widgets and counts them separately. A clean
   sweep does not verify their contents. Run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/genui.test.tsx`
