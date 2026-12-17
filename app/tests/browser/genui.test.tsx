@@ -16,6 +16,7 @@ import { paseo } from "@/paseo";
 import { Row } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 import { lines, type Line } from "@/paseo/feed";
+import { homes } from "@/paseo/homes";
 import { approvalsKey } from "@/paseo/plugins";
 
 import genui from "./genui/client.bundle.txt?raw";
@@ -79,12 +80,16 @@ const clipped = [
   said,
 ].join("\n");
 
-const open = async (launch: boolean, answers = daemon) => {
+const open = async (
+  launch: boolean,
+  answers = daemon,
+  wire?: ReturnType<typeof fakeLink>["link"],
+) => {
   const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fakeLink([]).link, {
+  const live = await joined(wire ?? fakeLink([]).link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
-    presets: [preset(backend.daemon, async () => answers)],
+    presets: wire ? [] : [preset(backend.daemon, async () => answers)],
   });
   if (launch) {
     const started = await live.run(backend.launch, {
@@ -132,6 +137,39 @@ const open = async (launch: boolean, answers = daemon) => {
 const buttons = (host: HTMLElement) =>
   [...host.querySelectorAll("button, [role=button]")].map((one) => one.textContent?.trim());
 
+test("a GenUI Send button targets its own agent on the linked server", async () => {
+  const sent: unknown[] = [];
+  const { link } = fakeLink([], false, {
+    call: async (method, args, server) => {
+      if (method === "sendAgentMessage") sent.push({ server, args });
+      return null;
+    },
+  });
+  const chat = await open(true, daemon, link);
+  try {
+    chat.write(
+      reply(
+        "complete",
+        [fence + "ui", 'Card("Pick", [Button("Go", Send("Proceed"))])', fence].join("\n"),
+      ),
+    );
+    const button = () =>
+      [...chat.host.querySelectorAll<HTMLElement>("button, [role=button]")].find(
+        (one) => one.textContent?.trim() === "Go",
+      );
+    await expect.poll(() => button()?.textContent).toContain("Go");
+
+    // The plugin was installed before the tab learned where the two leads live.
+    chat.live.controller(homes).set({ a1: "srv-far", a2: "srv-other" });
+    await act(async () => button()?.click());
+    await expect
+      .poll(() => sent)
+      .toEqual([{ server: "srv-far", args: ["a1", "Proceed", { activeTurnBehavior: "steer" }] }]);
+  } finally {
+    await chat.close();
+  }
+});
+
 test("Changes calls stay bounded across rerenders and retry after remount", async () => {
   const changes = [fence + "ui", 'Card("Files", [Changes()])', fence].join("\n");
   const calls: string[] = [];
@@ -168,7 +206,8 @@ test("Changes reports a lost link once and a changed request can still succeed",
       return { ok: true, scope: { kind: "uncommitted" }, files: [], patches: [] };
     },
   });
-  const write = (body: string) => chat.write(reply("complete", [fence + "ui", body, fence].join("\n")));
+  const write = (body: string) =>
+    chat.write(reply("complete", [fence + "ui", body, fence].join("\n")));
 
   try {
     write('Card("Files", [Changes()])');

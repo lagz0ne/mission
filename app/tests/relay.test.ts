@@ -6,6 +6,7 @@ import { bridge } from "@/paseo/bridge";
 import type { Link } from "@/paseo/bridge.server";
 import type { Observed } from "@/paseo/contract";
 import { daemon } from "@/paseo/daemon";
+import { homes } from "@/paseo/homes";
 import { relay } from "@/paseo/relay";
 
 import { fakeLink, joined } from "./browser/paseo-side";
@@ -63,6 +64,49 @@ test("a plugin's Paseo calls go through Mission's server, and come back with the
   expect(asked.some((line) => line.startsWith("close"))).toBe(false);
 
   await live.close();
+}, 20_000);
+
+test("plugin sends use the linked server at call time and never retry at home", async () => {
+  const sent: unknown[] = [];
+  const { live, daemon } = await start({
+    call: async (method, args, server) => {
+      if (method !== "sendAgentMessage") return null;
+      sent.push({ server, args });
+      if (args[1] === "offline") throw new Error("linked server offline");
+      return null;
+    },
+  });
+  try {
+    const api = daemon.api(new AbortController().signal);
+    const agent = api.agents.ref("a1");
+    live.controller(homes).set({ a1: "server-one" });
+    await agent.send("first");
+
+    live.controller(homes).set({ a1: "server-two", a2: "server-one" });
+    await agent.send("images", { images: [], sourceAgentId: "other" });
+    await agent.send("later", { activeTurnBehavior: "queue" });
+    await agent.send("now", { activeTurnBehavior: "interrupt", messageId: "m1" });
+
+    await api.agents.ref("local").send("here");
+    await expect(agent.send("offline")).rejects.toThrow("linked server offline");
+
+    expect(sent).toEqual([
+      { server: "server-one", args: ["a1", "first", { activeTurnBehavior: "steer" }] },
+      {
+        server: "server-two",
+        args: ["a1", "images", { images: [], sourceAgentId: "other", activeTurnBehavior: "steer" }],
+      },
+      { server: "server-two", args: ["a1", "later", { activeTurnBehavior: "queue" }] },
+      {
+        server: "server-two",
+        args: ["a1", "now", { activeTurnBehavior: "interrupt", messageId: "m1" }],
+      },
+      { server: undefined, args: ["local", "here"] },
+      { server: "server-two", args: ["a1", "offline", { activeTurnBehavior: "steer" }] },
+    ]);
+  } finally {
+    await live.close();
+  }
 }, 20_000);
 
 test("a plugin's watch streams through Mission's server until the plugin lets it go", async () => {

@@ -4,6 +4,7 @@ import { resource } from "@tinkered/core";
 import { bridge } from "./bridge";
 import type { Observed, Update } from "./contract";
 import type { TimelineMessage } from "./daemon";
+import { homes } from "./homes";
 
 // Paseo's client in the page, with no socket of its own: each call and each watch goes to Mission's
 // server, which makes it on its one daemon link. Paseo's own `createPaseoApi` runs on it for the
@@ -43,14 +44,29 @@ export const relay = resource({
   label: "paseo.relay",
   depends: {
     call: bridge.api["daemon.call"],
+    homes: homes.controller,
     observe: bridge.api["daemon.observe"],
     follow: bridge.api["agent.follow"],
   },
-  factory: async ({ call, observe, follow }, { defer }) => {
+  factory: async ({ call, homes, observe, follow }, { defer }) => {
     const lifetime = new AbortController();
     defer(lifetime.abort.bind(lifetime));
 
     const self = {
+      /** A plugin can outlive the chat that opened it. Route the addressed agent at send time. */
+      route: (method: string, args: unknown[]) => {
+        const [agent, text, raw] = args;
+        if (method !== "sendAgentMessage" || typeof agent !== "string") return { method, args };
+
+        const now = homes.get();
+        if (!Object.hasOwn(now, agent)) return { method, args };
+
+        // A plain GenUI reply must not interrupt a linked lead. Keep an explicit send policy intact.
+        const options = typeof raw === "object" && raw !== null ? raw : {};
+        const behavior = "activeTurnBehavior" in options ? options.activeTurnBehavior : undefined;
+        const sent = [agent, text, { ...options, activeTurnBehavior: behavior ?? "steer" }];
+        return { method, args: sent, server: now[agent] };
+      },
       /** A call by name; an options' `signal` stays in the page. */
       call: async (method: string, args: readonly unknown[]) => {
         const plain = args.map((arg) =>
@@ -59,7 +75,7 @@ export const relay = resource({
         // The wire is JSON: an argument left out would come to the server as null, and Paseo's client fills only a
         // missing one with its default. `agents.ref(id).send(text)` (a genui button) would read null.sourceAgentId.
         const given = plain.slice(0, plain.findLastIndex((arg) => arg !== undefined) + 1);
-        const answer = await call.run({ input: { method, args: given } });
+        const answer = await call.run({ input: self.route(method, given) });
         if (answer.kind === "failed") throw new Error(answer.error);
         return answer.value;
       },
