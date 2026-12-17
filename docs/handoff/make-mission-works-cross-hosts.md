@@ -66,22 +66,23 @@ Paseo host over Paseo's host link, relay included, not only ssh. The ledgers, cl
   not in its list. A killed bridge came back. Removing the entries stopped the bridges. Evidence: the proof leg's notes.
 
 ## In flight
-- No stream open. Proof on the former ssh host PASS 12-16 14:42 (the human 14:2x: "whatever gets it working as designed";
-  that host is now linked to the home by relay): the same steps as on the relay host, MCP home + far 200, the refused
-  grant 403 and not listed. A controller restart with a far lead live: its tools worked after it (14:48).
-- Left on the proof leg: the app view. At 14:49 the staging app showed "Reconnecting" and "no lead" for every mission,
-  live leads too; mission/app is asked. When it shows live leads, start the far lead again and look.
-- b-term-retire DONE 3d22bd0, b-far-term DONE 008affe (a6b5204 fixes test/lead-shim on the new home host): real run
-  16:12 on the former ssh host with the home bin at 008affe: a far lead's term (shell and tool) and terms worked; retire
-  removed its token file there. Older dead token files from before 3d22bd0 stay on both far hosts, harmless (401).
-- Open legs: b-mcp-home; b-drop-ssh after the proof leg is done.
+- No stream open. b-drop-ssh DONE (on main, ..e980b13): the ssh -R path is gone. Far hosts are reached only by Paseo
+  terminals and the host link. Home keeps a broker on a host only when the config names a clone there
+  (hosts.<name>.projects); mission sender says so when there is none (6320c36, from the codex review).
+- Known limit (codex 12-17): mission sender needs a workspace that a lead made on the host (server/host-sender.ts
+  senderTerm). A host with no lead yet cannot get its first sender. Told mission/bugee.
+- test/broker.test.ts "broker and pool" (20 leads, pool refill) can fail in the full suite under load; it passes alone.
+- Proof DONE (the human saw the far lead's page 12-17 00:00). mission/app shipped the far lead's chat in place (ea9ad66).
+  The far lead of mission/far-lead-proof was retired 12-17 03:21.
+- Auto compact (the human asked 12-17): the box timer idle-compact sends /compact to an idle Claude agent 45-56 min
+  after its last call, at 100K tokens or more. It worked on this lead twice; under 100K it skips. Not this repo's code.
+- mission/bugee runs a cross-host review (the human 12-17 03:06). I freed the b-drop-ssh files for its fixes.
 - A far lead's tool `who` with a relative path fails; a full path of the home checkout works.
-- On the new home host, worktree MT2 can time out (5 s); test/lead-shim passes since a6b5204.
 - The new home's config has `hosts.<host>.projects.mission` for both far hosts (the clones there), for `start --host`.
 
 ## Next steps
-1. The app view for the proof leg (above), then mark proof done and do b-drop-ssh.
-4. b-mcp-home: leads at home get the granted MCP servers too. Not in Done when.
+1. b-mcp-home: leads at home get the granted MCP servers too. Not in Done when.
+2. The end leg: check each Done when line on the mission page against the proof notes.
 
 ## Waiting on the human
 - none.
