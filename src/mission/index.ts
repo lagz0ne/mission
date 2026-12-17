@@ -5,6 +5,7 @@ import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { type Caller, caller, cfg, host, paseo } from "./deps.ts";
 import { cmdDoctor } from "./doctor.ts";
+import { cmdInbox } from "./inbox.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
 import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, ladd } from "./ledger-cmds.ts";
@@ -21,7 +22,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}) });
@@ -48,6 +49,7 @@ const main = operation({
         case "worktree": code = await d.cmdWorktree.run({ input: a }); break;
         case "new": code = await d.cmdNew.run({ input: a }); break;
         case "send": code = await d.cmdSend.run({ input: a }); break;
+        case "inbox": d.cmdInbox.run({ input: a }); break;
         case "retire": code = await d.cmdRetire.run({ input: a }); break;
         case "adopt": code = await d.cmdAdopt.run({ input: a }); break;
         case "reporter": code = await d.cmdReporter.run({ input: a }); break;
