@@ -60,18 +60,19 @@ export const planMail = operation({
 
 /** A mission key, as a lead names it: the sender a note can be answered with mission send. */
 const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
-/** The text of one delivery: the count by class, then each note, first in first out, with its sender, its age, its class
- *  when it is not fold, and for a lead the line to answer with. */
+/** The text of one delivery to the lead of to: the count by class, then each note, first in first out, with its sender,
+ *  its age, its class when it is not fold, and for a lead the line to answer with. A reporter answers with --ask: its
+ *  plain send is the human's word (src/mission/lead-cmds.ts cmdSend), its own reply is not. */
 export const mailBlock = operation({
   label: "mail.block",
-  run: (_, { input }: { input: { members: readonly Note[]; now: number } }): string => {
-    const { members, now } = input, n = members.length;
+  run: (_, { input }: { input: { members: readonly Note[]; now: number; to: string } }): string => {
+    const { members, now } = input, n = members.length, ask = input.to.endsWith("/reporter") ? " --ask" : "";
     const by = ["fold", "fyi", "now", "human"].map((c) => [c, members.filter((x) => x.cls === c).length] as const).filter(([, k]) => k > 0).map(([c, k]) => `${k} ${c}`);
     const age = (at: number): string => { const m = Math.max(0, Math.floor((now - at) / 60_000)); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
     const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`];
     for (const x of members) {
       out.push(`${x.from}, ${age(x.at)} ago${x.cls === "fold" ? "" : `, ${x.cls}`}: ${x.text.replace(/\n/g, "\n  ")}`);
-      if (KEY.test(x.from)) out.push(`  answer: mission send ${x.from} "..."`);
+      if (KEY.test(x.from)) out.push(`  answer: mission send ${x.from} "..."${ask}`);
     }
     return out.join("\n");
   },

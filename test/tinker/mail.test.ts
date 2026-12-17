@@ -17,7 +17,7 @@ const probe = capsule({ label: "probe.mail", exports: {
   mailOf: operation({ label: "probe.mail.of", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) }),
   mailWindows: operation({ label: "probe.mail.windows", depends: { mailWindows }, run: ({ mailWindows }, { input }: { input: { notes: readonly Note[]; windowMs: number } }) => mailWindows.run({ input }) }),
   planMail: operation({ label: "probe.mail.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) }),
-  mailBlock: operation({ label: "probe.mail.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number } }) => mailBlock.run({ input }) }),
+  mailBlock: operation({ label: "probe.mail.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number; to: string } }) => mailBlock.run({ input }) }),
 } });
 const scope = async () => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), probe] }).ready;
 const look = async (lines: Line[], min: number, mode = "on") => {
@@ -74,7 +74,7 @@ test("the block: the count by class, then each note first in first out, with its
   const s = await scope();
   try {
     const n = (id: string, min: number, from: string, cls: string, text: string) => ({ id, at: at(min), from, cls, text });
-    const text = await s.run(probe.mailBlock, { input: { now: at(140), members: [n("a", 0, "q/other", "fold", "I touch src/a.ts"), n("b", 125, "tick", "fold", "build done\nall green"), n("c", 139, "q/far", "fyi", "fyi only")] } });
+    const text = await s.run(probe.mailBlock, { input: { to: "p/m", now: at(140), members: [n("a", 0, "q/other", "fold", "I touch src/a.ts"), n("b", 125, "tick", "fold", "build done\nall green"), n("c", 139, "q/far", "fyi", "fyi only")] } });
     expect(text).toBe([
       "Mailbox: 3 notes (2 fold, 1 fyi)",
       "q/other, 2 h 20 min ago: I touch src/a.ts",
@@ -84,6 +84,9 @@ test("the block: the count by class, then each note first in first out, with its
       "q/far, 1 min ago, fyi: fyi only",
       '  answer: mission send q/far "..."',
     ].join("\n"));
-    expect(await s.run(probe.mailBlock, { input: { now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
+    expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
+    // to a reporter: its plain send is the human's word, so the answer it is shown is its own (--ask)
+    expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y")] } }))
+      .toBe('Mailbox: 2 notes (2 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..." --ask\ntick, 1 min ago: y');
   } finally { await s.close(); }
 });

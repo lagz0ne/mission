@@ -18,7 +18,7 @@ import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
 const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) });
-const block = operation({ label: "mediator.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number } }) => mailBlock.run({ input }) });
+const block = operation({ label: "mediator.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number; to: string } }) => mailBlock.run({ input }) });
 const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ lsRows }, { input }: { input: { A: readonly PortAgent[]; want: Record<string, string> } }) => lsRows.run({ input }) });
 const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
 
@@ -122,7 +122,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         if (members.length === 0) continue;
         // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
         if (!(await leadOf(key))) { o.say?.(`mail: no lead for ${key}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
-        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now() } }) };
+        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }) };
         // the batch before the send: a crash after it sends this batch again, never a new mix
         write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text });
         await deliver(file, key, b, done);
