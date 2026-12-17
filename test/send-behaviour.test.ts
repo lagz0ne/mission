@@ -43,7 +43,7 @@ const lead = (id: string, status: string, more: Partial<PortAgent> = {}): PortAg
   createdAt: "2026-12-16T00:00:00Z", background: false, provider: "claude", model: "claude-opus-5-5", mode: "bypassPermissions", thinking: "high",
   labels: { role: "lead", project: "p", mission: "m" }, ...more });
 
-test("the keeper's go-on queues behind a turn", async () => {
+test("the keeper's go-on to a stopped lead names queue, so a turn that starts meanwhile is not cut", async () => {
   const sent: Sent[] = [];
   // the lead stopped on its limit at 06:00 (reset 07:00): its account is back now
   const stopped = lead("ddddddd-1", "idle", { lastError: "You've hit your session limit · resets 7am (UTC)", updatedAt: new Date(NOW - 3 * 3_600_000).toISOString() });
