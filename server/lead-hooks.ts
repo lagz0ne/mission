@@ -18,7 +18,7 @@ export function leadHere(cfg: Config, labels: Record<string, unknown> | null | u
 /** What a lead gets in its system prompt when its session opens. The state of its work is not in it: that changes, and the ledger has it. */
 export function leadPrompt(cfg: Config, L: Lead): string {
   const dir = cfg.projects[L.project], key = `${L.project}/${L.mission}`, rep = L.mission === "reporter";
-  const text = rules({ p: L.project, s: L.mission, dir, hd: rep ? join(cfg.ledgerDir, "_reporter", L.project) : dir });
+  const text = rules({ p: L.project, s: L.mission, dir, hd: rep ? join(cfg.ledgerDir, "_reporter", L.project) : dir }, cfg);
   return rep
     ? `You are the reporter of the project ${L.project}. The ledgers are the source of truth for the work of its leads, not your memory and not a summary of it: mission board ${L.project}.\nYour rules:\n${text}`
     : `You are the lead of the mission ${key}. The ledger is the source of truth for open work and the road, not your memory and not a summary of it: mission road ${key}, mission ledger ${key}.\nYour mission rules:\n${text}`;

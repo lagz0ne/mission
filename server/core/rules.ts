@@ -3,12 +3,13 @@ import { type Ctx, hfile, type Mission, split } from "./ctx.ts";
 import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
-export function rules(m: Mission): string {
-  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br };
+/** The rules of a mission; with the config word mediator "on", a lead's rules have the mailbox lines. */
+export function rules(m: Mission, cfg?: { mediator?: string; mediatorWindow?: number }): string {
+  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg?.mediator === "on" ? { mail: cfg.mediatorWindow ?? 15 } : {}) };
   return m.s === "reporter" ? rulesReporter(v) : rulesLead(v);
 }
 /** rules <project>/<slug>: the rules of this mission, as a new lead gets them */
-export async function cmdRules(c: Ctx, a: string[]): Promise<void> { c.w(rules(split(c, a[0]))); }
+export async function cmdRules(c: Ctx, a: string[]): Promise<void> { c.w(rules(split(c, a[0]), c.cfg)); }
 
 /** The first message of a lead that takes over a mission from its handoff file. */
 export function takeover(c: Ctx, m: Mission): string {
@@ -20,5 +21,5 @@ ${roadLines(c, m, true).join("\n")}
 Open streams in the ledger now (each one is yours until you close it or log it):
 ${open === null ? "(no ledger yet)" : open.join("\n")}
 Your first report to the human starts with: mission road ${m.p}/${m.s}.
-${rules(m)}`;
+${rules(m, c.cfg)}`;
 }
