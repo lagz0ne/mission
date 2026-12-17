@@ -987,10 +987,10 @@ export type Shown =
   | { kind: "plain"; line: Line }
   | { kind: "plugin"; line: Line; blocks: readonly Block[] };
 
-// A history page can start inside a mission road. Only its legend followed by a closing fence, with
-// no earlier fence, identifies that fragment. Keep ordinary fenced examples intact.
+// A history page can start inside a mission road. Match its legend, optional list of unassigned
+// streams and closing fence only if no earlier fence was seen. Keep fenced examples intact.
 const clippedRoad =
-  /^(?:(?! {0,3}(?:`{3}|~{3}))[^\n]*\n)*  ✔ = a run passed · ✔\? = done, no run proves it[^\n]*\n```[ \t]*\r?\n/;
+  /^(?:(?! {0,3}(?:`{3}|~{3}))[^\n]*\n)*  ✔ = a run passed · ✔\? = done, no run proves it[^\n]*\n(?:\r?\nopen, on no leg: [^\n]+\n)?```[ \t]*\r?\n/;
 
 /**
  * One line through the plugins' transformers, as Paseo projects it (APP/plugins/timeline/projection.ts): the first

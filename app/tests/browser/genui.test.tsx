@@ -224,6 +224,17 @@ test("a fresh browser draws the ui after a clipped road without a visit to Setti
   await chat.close();
 });
 
+test("a clipped road with open streams after its legend still renders the next ui block", async () => {
+  const chat = await open(true);
+  const road = clipped.replace(fence, "\nopen, on no leg: docs, review\n" + fence);
+  chat.write(reply("complete", road));
+
+  await expect.poll(() => buttons(chat.host)).toContain("Yes");
+  expect(chat.host.innerText).toContain("open, on no leg: docs, review");
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  await chat.close();
+});
+
 test("an example containing a ui fence stays code and does not ask to enable a running plugin", async () => {
   const chat = await open(true);
   chat.write(reply("complete", [fence + "`md", clipped, fence + "`"].join("\n")));
