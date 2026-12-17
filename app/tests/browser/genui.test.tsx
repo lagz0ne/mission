@@ -300,6 +300,56 @@ test("with the plugin off in this tab, a ui reply shows as text and says where t
   await chat.close();
 });
 
+test("approved startup shows the original reply without an off prompt while the catalog loads", async () => {
+  const ready = Promise.withResolvers<void>();
+  const chat = await open(false, {
+    ...offered,
+    catalog: async () => {
+      await ready.promise;
+      return offered.catalog();
+    },
+  });
+
+  try {
+    chat.write(reply("complete", said));
+    await expect.poll(() => chat.host.querySelector("pre code")?.textContent).toContain("Pick one");
+    expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+
+    ready.resolve();
+    await expect.poll(() => buttons(chat.host)).toContain("Yes");
+    expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  } finally {
+    ready.resolve();
+    await chat.close();
+  }
+});
+
+test("a failed approved startup shows the plugin error and lets the reader retry", async () => {
+  let retry = false;
+  const chat = await open(false, {
+    ...offered,
+    catalog: async () =>
+      retry
+        ? offered.catalog()
+        : [{ id: "genui", clientBundle: "(function(){return {}})", clientBundleHash: "bad" }],
+  });
+
+  try {
+    chat.write(reply("complete", said));
+    await expect
+      .poll(() => chat.host.querySelector("[data-genui-off] [role=alert]")?.textContent)
+      .toContain("default export");
+
+    retry = true;
+    const button = chat.host.querySelector<HTMLButtonElement>("[data-genui-off] button");
+    await act(async () => button?.click());
+    await expect.poll(() => buttons(chat.host)).toContain("Yes");
+    expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  } finally {
+    await chat.close();
+  }
+});
+
 test("a fresh browser draws the ui after a clipped road without a visit to Settings", async () => {
   const chat = await open(false, offered);
   chat.write(reply("complete", clipped));

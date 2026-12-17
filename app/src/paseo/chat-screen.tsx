@@ -33,7 +33,7 @@ import { find, finds, marks, step, toggleFind } from "./find";
 import { FilePanelHere, LinkedText, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { Permits } from "./permits";
-import { approve } from "./plugins";
+import { approve, startingPlugins } from "./plugins";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
@@ -713,13 +713,14 @@ const generative = /^```(?:ui|app)[ \t]*$/m;
  * browser says yes once, as in Settings); else Settings says why.
  */
 function GenuiOff() {
+  const starting = useData(startingPlugins);
   const active = useData(running, (all) => Boolean(all.genui));
   const offered = useData(installed, (all) => all.some((one) => one.id === "genui" && one.client));
   const failed = useData(failures, (all) => all.genui);
   const allow = useRun(approve);
 
   // A literal example or an unsupported fence can still be plain Markdown with the plugin running.
-  if (active) return null;
+  if (active || (starting && !failed)) return null;
 
   return offered ? (
     <div

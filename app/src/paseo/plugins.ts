@@ -1,4 +1,4 @@
-import { operation } from "@tinkered/core";
+import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { daemon } from "./daemon";
@@ -7,6 +7,9 @@ import { approved, failures, installed, reach, store } from "./state";
 
 /** Where this device keeps the plugins it lets run. */
 export const approvalsKey = "mission.plugins.approved";
+
+/** The first sync runs alongside the chat, before the catalog or the plugin runtime is ready. */
+export const startingPlugins = data<boolean>({ label: "paseo.plugins.starting", initial: false });
 
 const ids = z.array(z.string());
 

@@ -4,7 +4,7 @@ import { agents, copyAgents } from "./chat";
 import { daemon } from "./daemon";
 import { farHomes } from "./far-homes";
 import { host } from "./host";
-import { approvalsKey, approve, launch, revoke, sync } from "./plugins";
+import { approvalsKey, approve, launch, revoke, startingPlugins, sync } from "./plugins";
 import { holdSpaces } from "./spaces";
 import { approved, failures, go, installed, reach, running, seed, store } from "./state";
 
@@ -35,7 +35,7 @@ export const paseo = capsule({
     agents,
   },
   hooks: {
-    async start({ next, run, load, config }) {
+    async start({ next, run, load, config, closing }) {
       await next();
 
       // The agents, live from Mission's server; the board, asks and chats read them.
@@ -48,9 +48,14 @@ export const paseo = capsule({
 
       // A new browser starts Generative UI alongside the first screen. An explicit empty list opts out.
       if (config.store.getItem(approvalsKey) === "[]") return;
-      void run(sync, {}, { role: "worker", explain: "Start the approved plugins" }).catch(
-        () => undefined,
-      );
+      const why = { role: "worker", explain: "Start the approved plugins" } as const;
+      const starting = load(startingPlugins, why);
+      starting.set(true);
+      void run(sync, {}, why)
+        .finally(() => {
+          if (!closing.aborted) starting.set(false);
+        })
+        .catch(() => undefined);
     },
   },
 });
