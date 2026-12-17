@@ -52,10 +52,15 @@ test("mission_send with mediator shadow writes the msg and delivered lines; a Pa
 
 test("the plugin's config: mediator off, shadow or left out; any other is an error", () => {
   const d = mkdtempSync(join(tmpdir(), "plugin-send-")), f = join(d, "config.json");
-  for (const [v, want] of [[undefined, "off"], ["off", "off"], ["shadow", "shadow"]] as const) {
+  for (const [v, want] of [[undefined, "off"], ["off", "off"], ["shadow", "shadow"], ["on", "on"]] as const) {
     writeFileSync(f, JSON.stringify(v === undefined ? {} : { mediator: v }));
     expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediator).toBe(want);
   }
-  writeFileSync(f, JSON.stringify({ mediator: "on" }));
-  expect(() => loadConfig({ HOME: d, MISSION_CONFIG: f })).toThrow(`config file ${f}: "mediator" is "off", "shadow" or left out, not "on"`);
+  expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediatorWindow).toBe(15);
+  writeFileSync(f, JSON.stringify({ mediator: "on", mediatorWindow: 5 }));
+  expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediatorWindow).toBe(5);
+  writeFileSync(f, JSON.stringify({ mediator: "yes" }));
+  expect(() => loadConfig({ HOME: d, MISSION_CONFIG: f })).toThrow(`config file ${f}: "mediator" is "off", "shadow", "on" or left out, not "yes"`);
+  writeFileSync(f, JSON.stringify({ mediatorWindow: 0 }));
+  expect(() => loadConfig({ HOME: d, MISSION_CONFIG: f })).toThrow(`config file ${f}: "mediatorWindow" is minutes, more than 0, not 0`);
 });

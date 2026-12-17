@@ -264,8 +264,9 @@ const LINK_MS = 8000;
 /** The hosts a command's Paseo port takes beside the home (server/many-port.ts): those with a lead now (a token), and the
  *  one a start goes to (--host <name>, else the mission's host note). Each a lenient member, by a link of its own; a host
  *  whose link does not open in time is left out and named. A command with none of these opens no route. */
-export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
-  const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
+export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[]; also?: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
+  // also: hosts a caller must read though no lead there has a token now (the mediator: a host its unfinished deliveries name)
+  const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set([...hostsWithLeads(o.ledgerDir), ...(o.also ?? [])]);
   // a retire asks each host again: it is how the human archives a lead on a host that is back
   let fresh = (_sid: string): boolean => o.argv[0] === "retire";
   if ((o.argv[0] === "start" || (o.argv[0] === "new" && o.argv.includes("--host"))) && o.argv[1]) {

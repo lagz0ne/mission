@@ -2,8 +2,11 @@
 // recorder (scripts/golden-record-loop.ts) records them from the Tinker app; each was read by hand. A step with
 // bash: true is a read command the bash CLI has: the recorder also runs it with bash and stops when bash prints
 // something else, so a ledger with notes still reads the same with the bash CLI (the way back).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Case, Step } from "./cases.ts";
-import { agents, type Fx, NOW } from "./world.ts";
+import { agents, type Fx, NOW, ROOT } from "./world.ts";
 
 export interface LoopStep extends Step { bash?: boolean }
 export interface LoopCase extends Case { steps: LoopStep[] }
@@ -150,6 +153,17 @@ export function loopCases(fx: Fx): LoopCase[] {
     // the card names the parent, the legs under it, what it waits on and what it holds; a parent done early hints
     s("leg", "show", W, "docs"), s("leg", W, "p", "next", "a parent"), s("leg", W, "k1", "now", "under p", "--under", "p"), s("leg", W, "k2", "done", "under p", "--under", "p"),
     s("leg", "show", W, "p"), s("leg", "show", W, "k1"), s("leg", W, "p", "done", "the parent, early"),
+  ] });
+  // the mailbox (mission-mediator, leg deliver): with mediator on, a lead's plain or --fyi send is held in the ledger and
+  // Paseo is not called; --now and the human's word go direct; mission inbox shows what is held and when it goes
+  const M = "alpha/" + a0;
+  cases.push({ name: "mailbox", prep: () => {
+    const f = join(ROOT, "config.json");
+    writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), mediator: "on" }, null, 1));
+  }, steps: [
+    as(A.l1.id, "send", M, "the build is green on main"), as(A.l1.id, "send", M, "the cache moved to cfg.cacheDir", "--fyi"),
+    as(A.l1.id, "send", M, "stop the deploy", "--now"), s("send", M, "from the human"), as(A.l1.id, "send", M, "x", "--fyi", "--now"),
+    s("inbox", M), s("inbox", "alpha/" + a1), b("road", M), b("status", M),
   ] });
   return cases;
 }

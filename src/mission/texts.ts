@@ -2,7 +2,8 @@
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 import { operation } from "@tinkered/core";
 
-export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string }
+/** mail: the mediator's window in minutes when the config word mediator is "on"; else none, and the rules are as before. */
+export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string; mail?: number }
 
 /** One line after `leg <leg> done` when the leg has no note since it went now (any note, when it never was now); KEY and
  *  LEG are filled in. A hint: the leg goes done all the same. */
@@ -44,6 +45,13 @@ export const ORCHESTRATION = "For long-running or high-traffic missions where in
   "  Keep each ledger stream ready to resume. Record the owner, scope, progress, evidence, blockers and next step at assignment and whenever the state changes.\n" +
   "  After an interruption, read the ledger and check which workers are still active before assigning more work.\n";
 
+/** The mailbox lines of the lead rules (mission-mediator, Design 5), only with the config word mediator "on". MIN: the
+ *  window in minutes. */
+export const RULES_MAIL = "  Messages to another lead go through the mailbox: mission send <project>/<slug> \"<text>\" waits and goes with that lead's next delivery (one a window, MIN min).\n" +
+  "  --now only when waiting a window costs more than a turn: a stop (the receiver is about to do harm) or a blocker you cannot work around. The answer to a --now ask is --now.\n" +
+  "  --fyi for a note that needs no answer (a status, a thanks): it never wakes a lead.\n" +
+  "  A Mailbox block that reaches you: act on it in that turn. Answer with the line it gives. mission inbox <project>/<slug> lists what waits.\n";
+
 /** The rules of a lead of a mission. */
 export const rulesLead = operation({
   label: "texts.rulesLead",
@@ -52,6 +60,7 @@ export const rulesLead = operation({
     "You plan, do the work, check it and report.\n" +
     ORCHESTRATION +
     "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
+    (v.mail ? RULES_MAIL.replace("MIN", String(v.mail)) : "") +
     (v.wt
       // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)
       // claims are a notice across worktrees, and git shows the overlap (the human's yes 12-11, "Claims in worktrees")

@@ -18,6 +18,8 @@ import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
+import type { MailPort } from "./mediator.ts";
+import type { missionPort } from "./mission-port.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
@@ -310,7 +312,7 @@ export function readLeadState(ledgerDir: string): LeadState | null {
 }
 
 /** mission lead-mcp: serve on loopback, with a broker on each linked host, until a signal; says the port it took. The exit code. */
-export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string): Promise<number> {
+export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string, mail?: MailWhere): Promise<number> {
   // Mission's daemon, for the hosts (a fresh client for each round of a host)
   const daemon = async (): Promise<{ c: any; close: () => Promise<void> }> => {
     const [{ loadConfig }, { daemonClient }] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
@@ -328,7 +330,21 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const [{ keepAccounts }, { keepMail }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const ports = async () => {
+    const d = await daemon();
+    const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
+    // a route that does not open is said by the keeper, by host
+    const far = await Promise.all(rows.filter((h) => h.online).map((h) => hostPort(d.c, h.serverId).then(
+      (l) => ({ name: h.label || h.serverId, id: h.serverId, ...l }),
+      (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
+    )));
+    const linked = far.flatMap((l) => ("port" in l ? [l] : []));
+    return {
+      ports: [{ name: "home", id: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
+      close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
+    };
+  };
   const waitFile = resolve(ledgerDir, ".account-waits.json");
   const accounts = keepAccounts({
     waits(snapshot) {
@@ -340,31 +356,36 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       renameSync(tmp, waitFile);
     },
     cfg: { ...loadConfig(process.env, configFile), cacheDir: "" },
-    ports: async () => {
-      const d = await daemon();
-      const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
-      // a route that does not open is said by the keeper, by host
-      const far = await Promise.all(rows.filter((h) => h.online).map((h) => hostPort(d.c, h.serverId).then(
-        (l) => ({ name: h.label || h.serverId, id: h.serverId, ...l }),
-        (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
-      )));
-      const linked = far.flatMap((l) => ("port" in l ? [l] : []));
-      return {
-        ports: [{ name: "home", id: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
-        close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
-      };
-    },
+    ports,
     // a lead of a mission with no ledger here is another controller's
     ours: (a) => statSync(`${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`, { throwIfNoEntry: false })?.isFile() === true,
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
+  // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
+  // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
+  // the port the mission command gives (server/mission-port.ts); with none given, no mediator
+  const mailer = mail ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: (also) => mailPort(mail, ledgerDir, configFile, also), say: (l) => say("lead-mcp: " + l + "\n") }) : null;
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
   // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
+  mailer?.close();
   await s.close();
   return 0;
+}
+
+/** What the mediator needs to find a lead as mission send does: the mission command's config and the daemon beside the
+ *  home (cmds/mission.ts). */
+export interface MailWhere { cfg: Parameters<typeof missionPort>[0]; besideHome: string; env: Record<string, string | undefined> }
+/** The mediator's port (server/mission-port.ts), opened at each look: a daemon beside the home that started since is in;
+ *  one that runs but does not answer stops the look, as a lead there would not be seen. */
+async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, also: string[]): Promise<MailPort> {
+  const [{ missionPort: open }, { running }] = await Promise.all([import("./mission-port.ts"), import("./daemon-port.ts")]);
+  const other = w.env.PASEO_HOST || !running(w.besideHome) ? "" : w.besideHome;
+  const l = await open(w.cfg, other, w.env, { ledgerDir, configFile, argv: [], strict: true, also });
+  if ("refused" in l) throw new Error(l.refused);
+  return l;
 }
 
 /** The lead on another host that the environment names (MISSION_FAR_MISSION, MISSION_FAR_HOST, PASEO_AGENT_ID), when the

@@ -21,7 +21,7 @@ export const hasData = operation({
 
 /** The kinds of the mediator's lines (docs/missions/mission-mediator.md): a message to the lead of the mission, and its
  *  delivery. They are not the mission's work: every read of the ledger leaves them out, but mission inbox. */
-export const MAIL_KINDS: readonly string[] = ["msg", "delivered"];
+export const MAIL_KINDS: readonly string[] = ["msg", "batch", "delivered", "void"];
 
 /** Every line of a ledger, the mediator's too; none when it has no data. A line that is not JSON throws, as jq fails. */
 export const readLines = operation({

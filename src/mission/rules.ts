@@ -2,16 +2,16 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { hostNote, type Mission, split } from "./ctx.ts";
-import { caller, host } from "./deps.ts";
+import { caller, cfg, host } from "./deps.ts";
 import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
-/** The rules of this mission, as a new lead gets them. */
+/** The rules of this mission, as a new lead gets them; with mediator on, a lead's rules have the mailbox lines. */
 export const rules = operation({
   label: "rules.text",
-  depends: { rulesLead, rulesReporter },
-  run: ({ rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
-    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br };
+  depends: { cfg, rulesLead, rulesReporter },
+  run: ({ cfg, rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
+    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 15 } : {}) };
     return m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
   },
 });

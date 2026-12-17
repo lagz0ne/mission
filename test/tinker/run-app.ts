@@ -2,11 +2,11 @@
 // clock, the disk of the test world and the made-up Paseo. Used by the golden tests and the recorder of new commands.
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
-import { makeTestClock } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
-import { hostOf } from "../../src/mission/deps.ts";
+import { hostOf, ids } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host, PaseoPort } from "../../src/mission/types.ts";
 import type { Step } from "../cases.ts";
@@ -22,7 +22,10 @@ export async function runApp(st: Step, now: number): Promise<Ran> {
   // the bin names itself and its config for a lead's MCP server (cmds/mission.ts); a test says it in MISSION_SELF
   const self = st.env?.MISSION_SELF ? { self: [st.env.MISSION_SELF], configFile: `${ROOT}/config.json` } : st.env?.SELF_WHY ? { self: [], selfWhy: st.env.SELF_WHY } : {};
   const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache`, ...self }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
-  const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  // a note's id from the step itself (its words, its agent, its time, the count in the step): the same each run
+  let k = 0;
+  const seed = [now, st.agent ?? "", ...st.argv].join("\u{0}"), step = (): string => { let h = 0; for (const ch of seed) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0; return `note-${h.toString(16)}-${k++}`; };
+  const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app], presets: [preset(ids, () => ({ next: step }))] }).ready;
   const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT } });
   await live.close();
   return { stdout: said.out, stderr: said.err, code };

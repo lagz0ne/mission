@@ -31,7 +31,9 @@ export interface Config {
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
   rotation?: { accounts: string[]; switchAt: number };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
-  mediator?: "off" | "shadow";
+  mediator?: "off" | "shadow" | "on";
+  /** on: the minutes of a receiver's window (mediatorWindow; 15) */
+  mediatorWindow?: number;
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
@@ -78,8 +80,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const projects: Record<string, string> = {};
   for (const [k, v] of Object.entries((raw.projects as Record<string, string>) ?? {})) if (typeof v === "string") projects[k] = tilde(v, home);
   const paseoHome = tilde(env.PASEO_HOME || str("paseoHome", "~/.paseo"), home);
-  const mediator = raw.mediator ?? "off";
-  if (mediator !== "off" && mediator !== "shadow") throw new Error(`config file ${file}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(mediator)}`);
+  const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 15;
+  if (mediator !== "off" && mediator !== "shadow" && mediator !== "on") throw new Error(`config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`);
+  if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
   return {
     projects,
     ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
@@ -98,5 +101,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mainOnly: mainOnlyOf(raw.worktrees),
     ...rotationOf(raw.rotation),
     mediator,
+    mediatorWindow,
   };
 }

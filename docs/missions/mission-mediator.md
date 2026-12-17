@@ -45,6 +45,9 @@ One box, one day: rough.
    A retry sends the same batch with the same id, never a new mix. Unknown, checked in the deliver leg: whether
    Paseo's send takes our message id; if not, the batch id is in the text and a retry first looks for it in Paseo's
    timeline. Windows are rebuilt from the ledger when the daemon starts. Shadow lines can never be dispatched.
+   Delivery is exactly once per lead (a retry reuses the batch id; Paseo answers "duplicate") and at least once per
+   mission across a lead change: a new lead may get a note the retired one also got. Batch sends never revive an
+   archived lead (`unarchive: false`).
 7. Every send is marked with its sender, same host too ("(from the lead of p/s)").
 8. No holds, no drops: no pair guard, no mute, no ack filter. `--now` is counted per sender; the board shows it.
 9. Kill switch: `mediator: off` in the config file. Sends go direct; what waits goes out once, one block per lead;
@@ -68,12 +71,11 @@ One box, one day: rough.
 2. `mission send`: sender mark, inbox lines, `--fyi` and `--now`, direct path for the human and `--now`.
 3. The mediator: windows, one queued send at the close, the block, idempotent batches, restart; tested on a fake clock (golden cases).
 4. `mission inbox <p/s>` lists what waits.
-5. Rollout gates pass, each on measured numbers (at least one live day each). Savings are counted per original lead
-   message for the same receivers, against the marked shadow traffic, not against the raw far-only baseline (traffic
-   and same-host coverage change). Shadow (send still direct, lines and would-deliver time written; replay meets the
-   turns row; nothing of the human's or `--now` would wait), canary
-   (receivers create/gym, create/codex-backend, create/zero-issues by a list in the config file; their Outcome rows),
-   all leads (every Outcome row).
+5. Rollout (the human, 2026-12-17 ~16:00: "No need to shadow, apply right off, announce to running missions as
+   needed it wait till compact"): mediator "on" for all leads at once, after the deliver leg's cross-review. The lead
+   rule lines reach each lead at its next compaction (the SessionStart hook gives the rules again); only the leads
+   that send most get a `--fyi` note now. Kill switch as Design 9. Proof: one live day, each Outcome row at its Pass
+   value, per message against the 12-17 baseline (no shadow traffic to compare with: rough).
 
 ## Out (a later mission, if the numbers ask for it)
 - Interests: watch, unwatch, topics, path watches, mute (the human's idea, 2026-12-17; both reviewers: later; `--fyi`

@@ -8,14 +8,13 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { halfWrite } from "../server/both-port.ts";
 import { rotationOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
-import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
+import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, hostMembers, linkWithin, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkWithin, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
-import { manyPort } from "../server/many-port.ts";
+import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
@@ -77,10 +76,11 @@ const daemonNode = (env.MISSION_DAEMON_NODE || (words.daemonNode ?? "node")).rep
 // daemon it runs on, so new missions start there; without it, PASEO_HOME, else paseoHome names the daemon (as before)
 const daemonWord = env.MISSION_DAEMON || words.daemon || "";
 if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file ${file}: "daemon" is "own" or left out, not "${daemonWord}"`;
-// "mediator": "off" (left out) or "shadow" (docs/missions/mission-mediator.md): shadow writes the msg and delivered lines
-// of each send; the send still goes at once
-const mediator = raw.mediator ?? "off";
-if (bad === "" && mediator !== "off" && mediator !== "shadow") bad = `config file ${file}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(mediator)}`;
+// "mediator": "off" (left out), "shadow" or "on" (docs/missions/mission-mediator.md): shadow writes the msg and delivered
+// lines of each send, which still goes at once; on holds a lead's note for the mediator. "mediatorWindow": its minutes (15)
+const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 15;
+if (bad === "" && mediator !== "off" && mediator !== "shadow" && mediator !== "on") bad = `config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`;
+if (bad === "" && !(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) bad = `config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
 const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
@@ -102,7 +102,8 @@ const base: Config = {
   self: selfArgv,
   selfWhy,
   configFile: file,
-  mediator: mediator === "shadow" ? "shadow" : "off",
+  mediator: mediator === "shadow" || mediator === "on" ? mediator : "off",
+  mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 15,
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
 };
@@ -167,7 +168,8 @@ if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
 // until a signal; port: a fixed one, else any free one (the line it prints names it)
 if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
   const { runLeadMcp } = await import("../server/lead-mcp.ts");
-  process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome));
+  // the mediator finds a lead as mission send does (server/mission-port.ts): this config, and the daemon beside the home
+  process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome, { cfg, besideHome, env }));
 }
 
 // mission sender: a token on another host that only sends, for a plain process there (server/host-sender.ts)
@@ -193,19 +195,15 @@ const daemon = resource({
   label: "host.daemon",
   factory: (): Opener => ({
     open: async () => {
-      // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons)
-      // a daemon beside it that runs but does not answer: one line, as its leads are not in the reads
-      let slow = false;
-      const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; process.stderr.write(line); });
+      // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons); a daemon
+      // beside it that runs but does not answer: one line, as its leads are not in the reads. Then the hosts with a lead
+      // now (or one a retire could not archive), and the host a start goes to (server/mission-port.ts; the mediator opens
+      // the same port)
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
-      const half = halfWrite(process.argv[2] ?? "", slow ? otherHome : "", d.double);
-      if (half !== "") { await d.close(); process.stderr.write(`mission: ${half}\n`); process.exit(1); }
-      // the hosts with a lead now (or one a retire could not archive), and the host a start goes to, through the home's
-      // host link (server/host-start.ts)
-      const hm = await hostMembers(cfg, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2) });
-      for (const n of hm.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
-      if (hm.members.length === 0) return { port: d.port, close: d.close };
-      return { port: manyPort(d.port, hm.members).port, close: async () => { await hm.close(); await d.close(); } };
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2), say: process.stderr.write.bind(process.stderr) });
+      if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
+      for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
+      return { port: l.port, close: l.close };
     },
   }),
 });

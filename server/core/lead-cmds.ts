@@ -320,7 +320,7 @@ export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
     if (long && !led.includes('"text":"run: long"')) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: "run: long" });
     await spawn(c, P, m, "1", "", `${m.s}: ${rest[0]}.
 ${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
-${rules(m)}`);
+${rules(m, c.cfg)}`);
     return 0;
   } finally { await free(); }
 }
@@ -491,5 +491,5 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
 2. Write your road: one leg for each live mission of ${m.p}, in the order of the board. Ask the human for the right order in your first report.
 3. Create ${m.hd}/docs/handoff/reporter.md from ${m.hd}/docs/handoff/README.md. Keep it current.
 4. Report to the human as the rules say.
-${rules(m)}`);
+${rules(m, c.cfg)}`);
 }

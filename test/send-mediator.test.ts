@@ -42,7 +42,7 @@ let n = 0;
 type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: string; now?: number; noWrite?: (text: string) => boolean } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
@@ -60,7 +60,7 @@ async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: strin
     // a disk that refuses a write to the receiver's ledger (full, read-only)
     append: (p, text) => { if (o.noWrite && p.endsWith("/p/m.jsonl") && o.noWrite(text)) throw new Error("no space left on device"); disk.append(p, text); } }) });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
-  const app = mission({ cfg: { ...base, projects: { p: proj, q: proj }, ledgerDir: ledgers, paseoHome: ph, home: d, cacheDir: join(d, "cache"), ...(o.mediator ? { mediator: o.mediator } : {}) },
+  const app = mission({ cfg: { ...base, projects: { p: proj, q: proj }, ledgerDir: ledgers, paseoHome: ph, home: d, cacheDir: join(d, "cache"), ...(o.mediator ? { mediator: o.mediator } : {}), ...(o.mediatorWindow ? { mediatorWindow: o.mediatorWindow } : {}) },
     host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: o.now ?? NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   const codes: number[] = [];
@@ -194,6 +194,61 @@ test("shadow: after a send Paseo took, nothing waits in mission inbox", async ()
   expect(r.said.out.split("\n")).toContain("inbox p/m: nothing waits");
 });
 
+test("on: a fold or fyi note is held: a msg line, no call to Paseo, the SEND table says held and when it goes", async () => {
+  const r = await run([
+    send("plain", { agentId: "lead-q-1" }),
+    send("a note", { agentId: "lead-q-1" }, ["--fyi"]),
+    send("from far", { agentId: "far-1", remote: { mission: "q/far", host: "srv_b", name: "b" } }),
+    { argv: ["inbox", "p/m"] },
+  ], { mediator: "on", mediatorWindow: 20 });
+  expect(r.codes).toEqual([0, 0, 0, 0]);
+  expect(r.said.err).toBe("");
+  expect(r.sent).toEqual([]);
+  expect(r.lines.map((l) => [l.kind, l.from, l.cls, l.text, l.shadow])).toEqual([
+    ["msg", "q/other", "fold", "plain", undefined], ["msg", "q/other", "fyi", "a note", undefined], ["msg", "q/far", "fold", "from far", undefined],
+  ]);
+  const out = r.said.out.split("\n");
+  expect(out.filter((l) => l.includes("held"))).toHaveLength(3);
+  expect(out.filter((l) => l.includes("goes with the next delivery, by 09:20 UTC"))).toHaveLength(2);
+  expect(out.filter((l) => l.includes("goes with the next delivery, or waits in mission inbox"))).toHaveLength(1);
+  expect(out.filter((l) => l.startsWith("inbox") || l.startsWith("  ") || l.startsWith("next"))).toEqual([
+    "inbox p/m: 3 messages wait, the oldest first",
+    "  0 min ago · from q/other · fold: plain",
+    "  0 min ago · from q/other · fyi: a note",
+    "  0 min ago · from q/far · fold: from far",
+    "next delivery to p/m: when its window closes, 09:20 UTC",
+  ]);
+});
+
+test("on: fyi alone opens no window; mission inbox says it waits for a fold note", async () => {
+  const r = await run([send("just so you know", { agentId: "lead-q-1" }, ["--fyi"]), { argv: ["inbox", "p/m"] }], { mediator: "on" });
+  expect([r.codes, r.sent]).toEqual([[0, 0], []]);
+  expect(r.said.out.split("\n")).toContain("fyi notes only: they go with the next delivery, which a fold note opens");
+});
+
+test("on: the human's word and --now go direct, as today, with a msg and a delivered line; no shadow flag", async () => {
+  const r = await run([
+    send("from the human"),
+    send("go on", { agentId: "reporter-p" }),
+    send("stop", { agentId: "lead-q-1" }, ["--now"]),
+    send("x", { agentId: "lead-q-1" }, ["--fyi", "--now"]),
+  ], { mediator: "on" });
+  expect(r.codes).toEqual([0, 0, 0, 1]);
+  expect(r.sent.map((s) => [s.text, s.opts.activeTurnBehavior])).toEqual([
+    ["from the human", "steer"], ["From the reporter of p (the human's word): go on", "queue"], ["(from the lead of q/other) stop", "queue"],
+  ]);
+  expect(r.lines.map((l) => [l.kind, l.cls ?? l.paseo, l.shadow])).toEqual([
+    ["msg", "human", undefined], ["delivered", "pm-1", undefined], ["msg", "human", undefined], ["delivered", "pm-2", undefined],
+    ["msg", "now", undefined], ["delivered", "pm-3", undefined],
+  ]);
+});
+
+test("on: a note whose msg line cannot be written is not held and not sent: it fails, and says how to send it", async () => {
+  const r = await run([send("lost", { agentId: "lead-q-1" })], { mediator: "on", noWrite: () => true });
+  expect([r.codes, r.sent, r.ledger]).toEqual([[1], [], ""]);
+  expect(r.said.err).toBe("mission: the note to p/m is not held (no space left on device): nothing was sent. Send it again, or with --now\n");
+});
+
 test("the MCP send tool: fyi and now are the flags; both, or a flag as the text, runs nothing", async () => {
   const calls: string[][] = [];
   const runner: Run = async (argv) => { calls.push(argv); return { code: 0, out: "ok", err: "" }; };
@@ -213,18 +268,19 @@ test("the MCP send tool: fyi and now are the flags; both, or a flag as the text,
   } finally { await s.close(); }
 });
 
-test("the config word mediator: off, shadow or left out; any other is a config error", () => {
+test("the config word mediator: off, shadow, on or left out; mediatorWindow minutes above 0; any other is a config error", () => {
   const d = join(root, "cfg"); mkdirSync(d, { recursive: true });
-  const at = (mediator: unknown) => {
-    writeFileSync(join(d, "config.json"), JSON.stringify({ ledgerDir: join(d, "l"), projects: {}, ...(mediator === undefined ? {} : { mediator }) }));
+  const at = (mediator: unknown, more: Record<string, unknown> = {}) => {
+    writeFileSync(join(d, "config.json"), JSON.stringify({ ledgerDir: join(d, "l"), projects: {}, ...(mediator === undefined ? {} : { mediator }), ...more }));
     return spawnSync(process.execPath, [join(import.meta.dir, "..", "cmds", "mission.ts"), "inbox", "p/m"], { encoding: "utf8",
       env: { PATH: process.env.PATH ?? "", HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_TELEMETRY: "off", MISSION_SOCKET: "off" } });
   };
-  for (const bad of ["on", 1, true]) {
+  for (const bad of ["yes", 1, true]) {
     const r = at(bad);
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe(`mission: config file ${join(d, "config.json")}: "mediator" is "off", "shadow" or left out, not ${JSON.stringify(bad)}\n`);
+    expect(r.stderr).toBe(`mission: config file ${join(d, "config.json")}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(bad)}\n`);
   }
+  for (const bad of [0, -5, "15"]) expect(at("on", { mediatorWindow: bad }).stderr).toBe(`mission: config file ${join(d, "config.json")}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(bad)}\n`);
   // a good word: the command runs (p is no project of this config)
-  for (const good of [undefined, "off", "shadow"]) expect(at(good).stderr).toBe("mission: unknown project: p\n");
+  for (const good of [undefined, "off", "shadow", "on"]) expect(at(good).stderr).toBe("mission: unknown project: p\n");
 });
