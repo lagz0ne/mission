@@ -62,6 +62,12 @@ last push.
 - Leg proof: one real mission moved between two real hosts, after the human's yes.
 
 ## What fails today (leg gaps runs the test first and fills this in)
+- Run of 2026-12-17 (`bun scripts/ops-matrix.ts --allow-fail`, e3b811d): rows 1 and 10 pass (C offline in about 2 s on
+  a clean stop; a network cut is not measured). Rows 2-6 and 9 fail first because the plugin does not install:
+  Paseo's plugin build refuses a module outside `client/`, `server/`, `shared/` (five `server/` files import
+  `../src/mission`). Leg b-pack fixes that; the run after it shows the real gaps of rows 2-6 and 9.
+- Row 5 on an ACP provider: Paseo gives ACP no `appendSystemPrompt`. Such a lead reads its rules with `mission_rules`.
+- Plugins run only with `pluginsEnabled: true` in a daemon's config: b-ready shows "not ready: plugins off".
 - Row 8: a genui file link fails in Mission's app on any host: "blinks, then not found" (the human, 2026-12-17).
   genui's File chip needs Paseo web's `/h/<server>/workspace/<id>` address (genui `client/web.ts:202`); Mission's
   app uses `/workspaces/<space>/file?path=&host=` (`app/src/routes.tsx:207`). A relative path never opens
