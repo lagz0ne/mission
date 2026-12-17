@@ -3,11 +3,95 @@
 // or a profile built on it with its own sign-in. "rotation" in the config names them. A new lead goes to the account with
 // the most room; an account is out while a window is at switchAt % or more (until that window resets), or while the daemon
 // says it cannot be used (a token that expired: until a human signs it in again). A window whose reset time has passed
-// counts as empty: the usage the daemon kept is from before the reset.
+// counts as empty: the usage the daemon kept is from before the reset. A sign-in by token shows no usage in Paseo
+// (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
+// progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
+// stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg } from "./deps.ts";
 import type { PortAgent, PortUsage } from "./types.ts";
+
+/** An account a turn found out: it stopped on the usage limit, which resets at until (ms). */
+export interface Limit { id: string; until: number }
+
+/** Claude's usage limit, in an error text. */
+export const LIMIT = /hit your .*limit|usage limit/i;
+const SESSION_MS = 5 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+type Wall = { y: number; mo: number; d: number; h: number; mi: number; s: number };
+
+/** The wall clock of ms in a time zone, as numbers (month from 0). A zone Intl does not know: UTC. */
+export const wallClock = operation({
+  label: "account.wall",
+  depends: {},
+  run: (_d, { input }: Operation.Ctx<{ ms: number; tz: string }>): Wall => {
+    const opts = { hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" } as const;
+    let f: Intl.DateTimeFormat;
+    try { f = new Intl.DateTimeFormat("en-US", { ...opts, timeZone: input.tz }); } catch { f = new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }); }
+    const p = new Map(f.formatToParts(input.ms).map((x) => [x.type, Number(x.value)]));
+    return { y: p.get("year") ?? 1970, mo: (p.get("month") ?? 1) - 1, d: p.get("day") ?? 1, h: p.get("hour") ?? 0, mi: p.get("minute") ?? 0, s: p.get("second") ?? 0 };
+  },
+});
+
+/** The ms of a wall clock time in a time zone (a day past the month's end rolls over). */
+export const zoneTime = operation({
+  label: "account.zone-time",
+  depends: { wallClock },
+  run: (d, { input }: Operation.Ctx<{ y: number; mo: number; d: number; h: number; mi: number; tz: string }>): number => {
+    // how far the zone's clock is ahead of UTC at ms
+    const ahead = (ms: number): number => {
+      const w = d.wallClock.run({ input: { ms, tz: input.tz } });
+      return Date.UTC(w.y, w.mo, w.d, w.h, w.mi, w.s) - Math.floor(ms / 1000) * 1000;
+    };
+    const guess = Date.UTC(input.y, input.mo, input.d, input.h, input.mi);
+    return guess - ahead(guess - ahead(guess));
+  },
+});
+
+/**
+ * When the usage limit in an error text resets (ms; it may have passed). at: about when the turn stopped (the agent's
+ * last change). "resets 3pm (UTC)" (a session limit) is the first 3pm after at - 19 h: the session window is 5 h, so
+ * the reset is in the 24 h around at, also when at came up to 19 h after the error. "resets Nov 21, 12am (UTC)" (a
+ * weekly limit) is the first Nov 21 after at - 358 days. "usage limit reached|<epoch s>": that time. No reset in the text: at + 5 h.
+ */
+export const limitReset = operation({
+  label: "account.limit-reset",
+  depends: { wallClock, zoneTime },
+  run: (d, { input }: Operation.Ctx<{ text: string; at: number }>): number => {
+    const epoch = /\|(\d{9,11})\b/.exec(input.text);
+    if (epoch) return Number(epoch[1]) * 1000;
+    const m = /resets (?:([A-Z][a-z]{2}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?: \(([^)]+)\))?/.exec(input.text);
+    if (!m) return input.at + SESSION_MS;
+
+    const tz = m[6] ?? "UTC", h = (Number(m[3]) % 12) + (m[5] === "pm" ? 12 : 0), mi = Number(m[4] ?? 0);
+    // a wall time on a day (y, mo, day) in the zone
+    const on = (y: number, mo: number, day: number): number => d.zoneTime.run({ input: { y, mo, d: day, h, mi, tz } });
+    const mon = MONTHS.indexOf(m[1] ?? "");
+    // a weekly reset is at most 7 days after the error, and at is the error or later: the first such day after
+    // at - 358 days (so an at that came late does not push a passed reset to the next year)
+    if (mon >= 0) {
+      const y = d.wallClock.run({ input: { ms: input.at, tz } }).y;
+      return [y - 1, y, y + 1].map((n) => on(n, mon, Number(m[2]))).find((r) => r > input.at - 358 * DAY_MS) ?? input.at + SESSION_MS;
+    }
+    const from = input.at - (DAY_MS - SESSION_MS), w = d.wallClock.run({ input: { ms: from, tz } }), r = on(w.y, w.mo, w.d);
+    return r > from ? r : on(w.y, w.mo, w.d + 1);
+  },
+});
+
+/**
+ * The accounts the agents' last turns found out: an agent whose last turn stopped on Claude's usage limit, with the
+ * reset its text says (limitReset; it may have passed). at: the agent's last change; none: now.
+ */
+export const turnLimits = operation({
+  label: "account.limits",
+  depends: { limitReset },
+  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number }>): Limit[] =>
+    input.agents.flatMap((a) => (!a.provider || !LIMIT.test(a.lastError ?? "") ? []
+      : [{ id: a.provider, until: d.limitReset.run({ input: { text: a.lastError ?? "", at: Date.parse(a.updatedAt ?? "") || input.now } }) }])),
+});
 
 /** How one account stands: its room (100 - its fullest live window; null when the daemon said nothing), and when it is
  *  back if it is out ("" for an account that waits on a human). */
@@ -17,11 +101,11 @@ export interface AccountRoom { id: string; out: boolean; room: number | null; ba
 export const accountRooms = operation({
   label: "account.rooms",
   depends: { cfg },
-  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number }>): AccountRoom[] => {
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[] }>): AccountRoom[] => {
     const rot = d.cfg.rotation;
     if (!rot) return [];
 
-    return rot.accounts.map((id) => {
+    const room = (id: string): AccountRoom => {
       const said = input.usage?.find((u) => u.id === id);
       if (!said) return { id, out: false, room: null, back: "", why: "" };
 
@@ -34,6 +118,14 @@ export const accountRooms = operation({
       const full = live.filter((w) => (w.usedPct ?? 0) >= rot.switchAt);
       const back = full.map((w) => w.resetsAt).filter((t) => Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? "";
       return { id, out: full.length > 0, room: known.length === 0 ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
+    };
+    // a turn that stopped on the usage limit: out until its reset, also when the daemon says nothing of the account
+    return rot.accounts.map((id) => {
+      const r = room(id);
+      const hit = Math.max(0, ...(input.limits ?? []).filter((l) => l.id === id && l.until > input.now).map((l) => l.until));
+      if (hit === 0) return r;
+      const back = r.out && r.back && Date.parse(r.back) > hit ? r.back : new Date(hit).toISOString();
+      return { id, out: true, room: 0, back, why: r.out && r.why ? `${r.why}, usage limit` : "usage limit" };
     });
   },
 });
@@ -46,8 +138,8 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms },
-  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number }>): { provider: string; why: string } => {
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now } });
+  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): { provider: string; why: string } => {
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
     if (rooms.length === 0) return { provider: input.lead, why: "" };
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)
@@ -79,29 +171,53 @@ export interface Move { id: string; from: string; to: string; model: string | nu
 
 /**
  * The leads to move now: a lead whose account is out, that runs a turn (it moves when the turn ends) or whose last turn
- * failed (it moves now, and the move's prompt starts it again). An idle lead stays: its next turn fails if the account
+ * failed or stopped on the usage limit (it moves now, and the move's prompt starts it again). An idle lead stays: its next turn fails if the account
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
  * when its first account resets: each move costs a cold cache.
  */
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number }>): Move[] => {
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now } });
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Move[] => {
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
     const out = new Map(rooms.filter((r) => r.out).map((r) => [r.id, r]));
     if (out.size === 0) return [];
 
     return input.leads.flatMap((lead) => {
       const from = out.get(lead.provider ?? "");
-      if (!from || (lead.status !== "running" && lead.status !== "error")) return [];
+      if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? ""))) return [];
 
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now } });
+      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits } });
       if (picked.why !== "" || picked.provider === from.id) return [];
 
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
+    });
+  },
+});
+
+
+/** A lead to tell to go on: it stopped on the usage limit of its account, and that limit has reset. */
+export interface Resume { id: string; account: string; text: string }
+
+/**
+ * The leads to tell to go on where they are: a lead that is not running, whose last turn stopped on the usage limit,
+ * on an account of the rotation that is not out now (the reset passed). A lead whose account is still out waits, or
+ * planMoves moves it.
+ */
+export const planResumes = operation({
+  label: "account.resumes",
+  depends: { accountRooms },
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Resume[] => {
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
+    return input.leads.flatMap((lead) => {
+      const r = rooms.find((x) => x.id === lead.provider);
+      if (!r || r.out || lead.status === "running" || !LIMIT.test(lead.lastError ?? "")) return [];
+      const text = `Mission: account ${r.id} is back (its usage limit reset). Your last turn stopped on that limit: `
+        + "read your road and the ledger, check where you stopped, then go on with your work.";
+      return [{ id: lead.id, account: r.id, text }];
     });
   },
 });

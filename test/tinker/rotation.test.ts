@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { pickAccount, planMoves } from "../../src/mission/accounts.ts";
+import { type Limit, pickAccount, planMoves, planResumes, turnLimits } from "../../src/mission/accounts.ts";
 import { cfg } from "../../src/mission/deps.ts";
 import { keepAccounts } from "../../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
@@ -18,9 +18,14 @@ const pick = operation({
 const moves = operation({
   label: "test.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] } }) => planMoves.run({ input }),
 });
-const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves } });
+const goOn = operation({
+  label: "test.resumes",
+  depends: { planResumes },
+  run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] } }) => planResumes.run({ input }),
+});
+const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn } });
 
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
@@ -219,4 +224,120 @@ test("a host plans with only the accounts it has", async () => {
   const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "box", port: box }], close: async () => {} }), now: () => NOW, everyMs: 0 });
   expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["fffffff-1 claude-c"]);
   expect(switched).toEqual(["fffffff-1 claude-c"]);
+});
+
+
+// A sign-in by token shows no usage in Paseo (the human, 12-17): the keeper reads the usage limit a turn stopped on.
+const z = (s: string): number => Date.parse(s);
+const limitsOf = operation({
+  label: "test.limits",
+  depends: { turnLimits },
+  run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }),
+});
+test("usage limit: when Claude's limit text resets", async () => {
+  const cases: [text: string, at: number, until: number][] = [
+    // a session limit: the first such time after the error, in the zone it names
+    ["You've hit your session limit · resets 3pm (UTC)", z("2026-12-16T14:50:00Z"), z("2026-12-16T15:00:00Z")],
+    ["You've hit your session limit · resets 2:30am (UTC)", z("2026-12-16T23:10:00Z"), z("2026-12-17T02:30:00Z")],
+    ["You've hit your session limit · resets 3pm (Asia/Saigon)", z("2026-12-16T07:00:00Z"), z("2026-12-16T08:00:00Z")],
+    // the agent changed a little after the reset (someone read it): the reset has passed, not tomorrow's
+    ["You've hit your session limit · resets 3pm (UTC)", z("2026-12-16T15:10:00Z"), z("2026-12-16T15:00:00Z")],
+    // a weekly limit names its day; in the next year when the day has passed
+    ["You've hit your weekly limit · resets Dec 21, 12am (UTC)", z("2026-12-16T10:00:00Z"), z("2026-12-21T00:00:00Z")],
+    ["You've hit your weekly limit · resets Jan 2, 5am (UTC)", z("2026-12-30T10:00:00Z"), z("2027-01-02T05:00:00Z")],
+    // the agent changed days after the weekly reset: that reset has passed, not next year's
+    ["You've hit your weekly limit · resets Dec 21, 12am (UTC)", z("2026-12-24T10:00:00Z"), z("2026-12-21T00:00:00Z")],
+    ["You've hit your weekly limit · resets Dec 28, 12am (UTC)", z("2027-01-03T10:00:00Z"), z("2026-12-28T00:00:00Z")],
+    // the older text with an epoch; a limit with no reset: 5 h; a zone no one knows: UTC
+    ["Claude AI usage limit reached|1766000000", NOW, 1766000000_000],
+    ["You've hit your limit", NOW, NOW + 5 * 3_600_000],
+    ["You've hit your session limit · resets 3pm (Mars/Base)", z("2026-12-16T14:50:00Z"), z("2026-12-16T15:00:00Z")],
+  ];
+  const agents = cases.map(([text, at], i) => ({ ...lead(`a${i}`, `claude-${i}`, "idle"), lastError: text, updatedAt: new Date(at).toISOString() }));
+  // not a limit, and no provider: nothing
+  agents.push({ ...lead("x", "claude-x", "error"), lastError: "API Error: 529 overloaded", updatedAt: at(0) });
+  const p = capsule({ label: "probe-limits", exports: { limitsOf } })({});
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const got = await live.run(p.limitsOf, { input: { agents, now: NOW } });
+  await live.close();
+  expect(got.map((l) => [l.id, new Date(l.until).toISOString()])).toEqual(cases.map(([, , until], i) => [`claude-${i}`, new Date(until).toISOString()]));
+});
+
+const hit = (id: string, provider: string, status: string, h = 0): PortAgent =>
+  ({ ...lead(id, provider, status), lastError: "You've hit your session limit · resets 11am (UTC)", updatedAt: at(h) });
+test("usage limit: a lead stopped on it moves now, a running one on that account after its turn; an idle one stays", async () => {
+  const p = probe({ cfg: { ...base, rotation: rot } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const leads = [hit("hit", "claude-b", "idle"), lead("run", "claude-b", "running"), lead("idle", "claude-b", "idle")];
+  const out = await live.run(p.moves, { input: { leads, usage: null, now: NOW, limits: [{ id: "claude-b", until: NOW + 2 * 3_600_000 }] } });
+  await live.close();
+  // no usage for any account: the first one that is not out
+  expect(out.map((m) => `${m.id} ${m.from}>${m.to}`)).toEqual(["hit claude-b>claude", "run claude-b>claude"]);
+  expect(out[0]?.text).toContain(`out: usage limit until ${at(2)}`);
+});
+
+test("usage limit: the keeper keeps the account out after the lead left it, and tells a lead that waits on it to go on after the reset", async () => {
+  let clock = NOW;
+  const said: string[] = [], switched: string[] = [], sent: string[] = [];
+  // claude-b stopped a turn at 09:00, reset 11am; claude and claude-c stopped too, later reset
+  let agents: PortAgent[] = [hit("aaaaaaa-1", "claude-b", "idle")];
+  const port = {
+    usage: async () => [] as PortUsage[],
+    agents: async () => agents,
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+    send: async (id: string, text: string) => { sent.push(`${id} ${text.slice(0, 40)}`); return {}; },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0 });
+  // 1: claude-b is out until 11:00; the lead moves to claude
+  expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["aaaaaaa-1 claude"]);
+  // 2: the lead went; a running lead on claude-b moves too: the keeper still knows claude-b is out
+  clock += 60_000;
+  agents = [{ ...lead("aaaaaaa-1", "claude", "running") }, lead("bbbbbbb-1", "claude-b", "running")];
+  expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["bbbbbbb-1 claude"]);
+  // 3: every account stops on its limit: no move, the leads wait; claude-b resets first (11:00)
+  clock += 60_000;
+  agents = [{ ...hit("aaaaaaa-1", "claude", "idle"), lastError: "You've hit your session limit · resets 1pm (UTC)" },
+    { ...hit("ccccccc-1", "claude-c", "idle"), lastError: "You've hit your session limit · resets 2pm (UTC)" }];
+  expect(await k.look()).toEqual([]);
+  // 4: 11:00 passed: claude-b is back; both leads move there (each once), none is told to go on where it is
+  clock = NOW + 2 * 3_600_000 + 60_000;
+  expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["aaaaaaa-1 claude-b", "ccccccc-1 claude-b"]);
+  // 5: 13:00 passed; a lead that still waits on claude is told to go on there, once in 10 min
+  clock = NOW + 4 * 3_600_000 + 60_000;
+  agents = [{ ...hit("ddddddd-1", "claude", "idle", 3), lastError: "You've hit your session limit · resets 1pm (UTC)" }];
+  await k.look(); await k.look();
+  k.close();
+  expect(switched).toEqual(["aaaaaaa-1 claude", "bbbbbbb-1 claude", "aaaaaaa-1 claude-b", "ccccccc-1 claude-b"]);
+  expect(sent).toEqual(["ddddddd-1 Mission: account claude is back (its usa"]);
+  expect(said.filter((l) => l.includes("usage limit"))).toEqual([
+    `accounts: claude-b on box hit its usage limit: out until ${at(2)}`,
+    `accounts: claude on box hit its usage limit: out until ${at(4)}`,
+    `accounts: claude-c on box hit its usage limit: out until ${at(5)}`,
+  ]);
+});
+
+test("usage limit: a lead that stopped on it goes on where it is once its account is back; not while it runs, nor while the account is out", async () => {
+  const p = probe({ cfg: { ...base, rotation: rot } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const leads = [hit("back", "claude", "idle", -3), hit("runs", "claude", "running", -3), hit("out", "claude-b", "idle"), hit("away", "codex", "idle", -3), lead("fine", "claude", "idle")];
+  const out = await live.run(p.goOn, { input: { leads, usage: null, now: NOW, limits: [{ id: "claude-b", until: NOW + 3_600_000 }] } });
+  await live.close();
+  expect(out.map((r) => `${r.id} ${r.account}`)).toEqual(["back claude"]);
+  expect(out[0]?.text).toBe("Mission: account claude is back (its usage limit reset). Your last turn stopped on that limit: read your road and the ledger, check where you stopped, then go on with your work.");
+});
+
+test("usage limit: the keeper keeps what it saw by host id, so two hosts with one name do not share it", async () => {
+  const switched: string[] = [];
+  const box = (agents: PortAgent[]) => ({
+    usage: async () => [] as PortUsage[], agents: async () => agents,
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort);
+  const k = keepAccounts({
+    cfg: { ...base, rotation: rot },
+    ports: async () => ({ ports: [{ name: "box", id: "s1", port: box([hit("aaaaaaa-1", "claude-b", "idle")]) }, { name: "box", id: "s2", port: box([lead("bbbbbbb-1", "claude-b", "running")]) }], close: async () => {} }),
+    now: () => NOW, everyMs: 0,
+  });
+  expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["aaaaaaa-1 claude"]);
+  k.close();
+  expect(switched).toEqual(["aaaaaaa-1 claude"]);
 });

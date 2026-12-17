@@ -3,28 +3,42 @@
 // (src/mission/accounts.ts planMoves). A move waits for the lead's running turn (Paseo's switchAgentProvider, queued): a
 // lead is never moved inside a turn. A move asked for is not asked again while the lead is still on the account it was
 // asked to leave (the switch waits for the turn's end; a second ask would send its prompt twice), for 6 h at most: a
-// switch that Paseo dropped is asked again then.
+// switch that Paseo dropped is asked again then. A turn that stopped on Claude's usage limit puts its account out until
+// the reset its text says (kept here: the lead moves away and its error goes); when that reset passes, a lead that still
+// waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type Move, planMoves } from "../src/mission/accounts.ts";
+import { type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "../src/mission/accounts.ts";
 import { cfg } from "../src/mission/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[] } }) => planMoves.run({ input }),
 });
-const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves } });
+const resumes = operation({
+  label: "rotation.resumes",
+  depends: { planResumes },
+  run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[] } }) => planResumes.run({ input }),
+});
+const limits = operation({
+  label: "rotation.limits",
+  depends: { turnLimits },
+  run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }),
+});
+const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits } });
 
 export const ROTATION_MS = 60_000;
 const ASKED_MS = 6 * 3600_000;
+const TOLD_MS = 10 * 60_000;
 
 export interface KeepAccounts {
   cfg: Config;
   /** the ports for one look: Mission's daemon and each online host linked to it, by name; close closes them all */
   /** a host whose route did not open has error in place of port: the keeper says it, and the others go on */
-  ports: () => Promise<{ ports: ({ name: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
+  /** id: what the host is, kept across looks (its serverId; none: its name): the limits the keeper saw are kept by it */
+  ports: () => Promise<{ ports: ({ name: string; id?: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** a lead this controller holds (its mission has a ledger here); none: every lead. A lead of another controller on a
    *  linked host is not moved. */
   ours?: (lead: PortAgent) => boolean;
@@ -41,15 +55,34 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const here = (have: string[] | null): Config => (!o.cfg.rotation || !have ? o.cfg
     : { ...o.cfg, rotation: { ...o.cfg.rotation, accounts: o.cfg.rotation.accounts.filter((a) => have.includes(a)) } });
   const asked = new Map<string, { from: string; at: number }>();
+  // per host: the accounts a turn found out, until their reset (ms); told: when a lead was last told to go on
+  const outs = new Map<string, Map<string, number>>();
+  const told = new Map<string, number>();
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] => {
+    const have = outs.get(key) ?? new Map<string, number>();
+    outs.set(key, have);
+    for (const l of found) {
+      if (!accounts.includes(l.id) || l.until <= now() || l.until <= (have.get(l.id) ?? 0)) continue;
+      if (!have.has(l.id)) o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`);
+      have.set(l.id, l.until);
+    }
+    for (const [id, until] of have) if (until <= now()) have.delete(id);
+    return [...have].map(([id, until]) => ({ id, until }));
+  };
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
-  const lookAt = async (name: string, port: PaseoPort): Promise<Move[]> => {
+  const lookAt = async (name: string, key: string, port: PaseoPort): Promise<Move[]> => {
     if (!port.usage || !port.switchProvider) { o.say?.(`accounts: ${name} gives no usage or no switch: no rotation there`); return []; }
     const [usage, agents, have] = await Promise.all([port.usage(), port.agents("all"), port.providers?.() ?? null]);
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
-    const p = rotation({ cfg: here(have) });
+    const c = here(have);
+    const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
-    let planned: Move[];
-    try { planned = await live.run(p.moves, { input: { leads, usage, now: now() } }); } finally { await live.close(); }
+    let planned: Move[], goOn: Resume[];
+    try {
+      const out = outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), c.rotation?.accounts ?? []);
+      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out } });
+      goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
+    } finally { await live.close(); }
     const done: Move[] = [];
     for (const m of planned) {
       const was = asked.get(m.id);
@@ -63,6 +96,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${key}) on ${name} moves from ${m.from} to ${m.to}`);
       } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${key}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
     }
+    for (const r of goOn) {
+      const was = asked.get(r.id);
+      if ((was && now() - was.at < TOLD_MS) || now() - (told.get(r.id) ?? 0) < TOLD_MS) continue;
+      told.set(r.id, now());
+      try {
+        await port.send(r.id, r.text, { steer: false, from: "" });
+        o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} is back`);
+      } catch (e) { o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} was not told to go on: ${e instanceof Error ? e.message : String(e)}`); }
+    }
     return done;
   };
   // each daemon in turn; one that fails says why, and the others go on
@@ -73,7 +115,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const done: Move[] = [];
       for (const one of ports) {
         if ("error" in one) { o.say?.(`accounts: ${one.name}: ${one.error}`); continue; }
-        try { done.push(...await lookAt(one.name, one.port)); }
+        try { done.push(...await lookAt(one.name, one.id ?? one.name, one.port)); }
         catch (e) { o.say?.(`accounts: ${one.name}: ${e instanceof Error ? e.message : String(e)}`); }
       }
       return done;

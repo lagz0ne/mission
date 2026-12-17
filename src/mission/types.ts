@@ -140,6 +140,8 @@ export interface PortAgent {
   mode?: string | null;
   thinking?: string | null;
   lastError?: string;
+  /** its last change, as the daemon says (about when a failed turn stopped) */
+  updatedAt?: string;
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
