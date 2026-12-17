@@ -19,7 +19,7 @@
 // paseo-plugin.json there (its copy of src/mission into node_modules: Paseo refuses a symlink into src/).
 // What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
@@ -39,7 +39,14 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "dist", "mission"), PROBE = join(ROOT, "test", "ops", "probe-agent.cjs");
 const env = process.env;
 const realHome = env.HOME || homedir();
-const base = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", cliProbe ? "ops-matrix-cli" : "ops-matrix");
+const cache = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", cliProbe ? "ops-matrix-cli" : "ops-matrix");
+const evidenceDir = join(cache, "evidence");
+mkdirSync(evidenceDir, { recursive: true });
+// A reopened workspace can restore an earlier run's lead with the same mission
+// labels. Browser runs need fresh daemon records as well as fresh checkouts.
+const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research);
+const scratch = withViews ? mkdtempSync(join(cache, "run-")) : undefined;
+const base = scratch ?? cache;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
 type Name = (typeof names)[number];
@@ -66,10 +73,9 @@ if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
 // a host has only Paseo and the Mission plugin: no folder that holds a mission command of this machine is on its PATH
 const hostPath = (env.PATH ?? "").split(delimiter).filter((d) => d !== "" && !existsSync(join(d, "mission"))).join(delimiter);
 
-mkdirSync(join(base, "evidence"), { recursive: true });
-const evidence = join(base, "evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+const evidence = join(evidenceDir, `run-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
 // what the run prints and keeps names no folder of this machine
-const say = (s: string): string => s.split(base).join("<smoke>").split(realHome).join("<home>");
+const say = (s: string): string => s.split(base).join("<smoke>").split(cache).join("<smoke>").split(realHome).join("<home>");
 const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
@@ -86,7 +92,7 @@ const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), enc
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
-for (const d of [PLUGIN, join(base, "genui"), fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
+for (const d of [PLUGIN, fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
 mkdirSync(fakeHome, { recursive: true });
 for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
 // row 6: a real MCP server, granted to the mission's project; the row passes only when the probe lists its tool
@@ -236,7 +242,7 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
       cpSync(image, join(ws, "badge.png"));
       const reply = await turn("views", {});
       if (!reply || reply.error) throw new Error(reply?.error || "probe did not finish the views turn");
-      const output = env.OPS_VIEWS_OUT || join(base, "evidence", "views");
+      const output = env.OPS_VIEWS_OUT || join(evidenceDir, "views");
       await checkViews({ env: { ...childEnv("home"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
         output, side, marker, image, server: linkedHost ?? "", log: keep });
       mark(8, H, "pass", `chat, road, file, snippet, image and diff: ${output}/${side}.png`);
@@ -600,6 +606,7 @@ run: try {
     if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
   }
   rmSync(join(base, "seed"), { recursive: true, force: true });
+  if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 }
 
 if (research || linkOnly || readyOnly || toolsOnly || viewsOnly) {

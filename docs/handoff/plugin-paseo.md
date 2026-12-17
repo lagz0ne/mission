@@ -149,8 +149,11 @@ The older terminal path still handles checks outside a linked call, including ma
   The default is the matrix's evidence/views directory. When overriding XDG_CACHE_HOME,
   keep PLAYWRIGHT_BROWSERS_PATH pointed at the installed browsers. Allow up to 600
   seconds for a ledger check. Run after the app suite, which rebuilds the client.
-  The agent is a scripted ACP provider. Both Mission
-  daemons run on the same machine, with separate workspaces, homes and ledgers.
+  The agent is a scripted ACP provider. Both Mission daemons run on the same
+  machine, with separate workspaces, homes and ledgers. The browser probe gives
+  each run fresh daemon records. Reusing a workspace restored an older local lead
+  with matching labels and the linked marker check caught it. Include stale
+  local lead records in the move proof. Keyboard activation is still untested.
 - Run `bun test --timeout 60000 test/isolated.test.ts test/plugin.test.ts test/plugin-mcp.test.ts test/skill.test.ts`
   for the combined scratch hook and ordinary launch checks.
 - In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.
