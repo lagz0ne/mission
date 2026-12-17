@@ -69,6 +69,7 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
 
 test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter is a new line; its features are set from the controls", async () => {
   const calls: string[] = [];
+  const first = Promise.withResolvers<void>();
   let down = false;
   const fake = fakeLink([entry], false, {
     call: async (method, args) => {
@@ -77,7 +78,9 @@ test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter i
       if (method === "listProviderSubagents") return { subagents: [] };
       // the jobs list reads its jobs while it shows (p-jobs): not what this test counts
       if (method === "listAgentBackgroundWork") return [];
+
       calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "sendAgentMessage" && args[1] === "Look at the tests too") await first.promise;
       return method === "listProviderModels" ? { provider: "claude", models: [] } : null;
     },
   });
@@ -100,10 +103,36 @@ test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter i
   await expect.poll(() => host.querySelector('[aria-label="Stop"]')).not.toBeNull();
   const text = the(host, "textarea", HTMLTextAreaElement);
 
-  text.value = "Look at the tests too";
-  text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  text.value = "Then ship it";
-  text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  const edit = (value: string) => {
+    text.value = value;
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = (ctrlKey: boolean) =>
+    text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true }));
+  const locked = () => the(host, '[aria-label="Send"]', HTMLButtonElement).disabled;
+
+  // The first send stays in flight while a second message is typed. Ctrl+Enter cannot queue it yet.
+  try {
+    edit("Look at the tests too");
+    enter(false);
+    await expect.poll(locked).toBe(true);
+    await expect.poll(() => calls.length).toBe(1);
+
+    await act(async () => {
+      edit("Then ship it");
+      enter(true);
+    });
+    expect(calls).toHaveLength(1);
+    expect(text.value).toBe("Then ship it");
+  } finally {
+    first.resolve();
+  }
+
+  // Only an explicit Ctrl+Enter after acknowledgement sends the preserved draft.
+  await expect.poll(locked).toBe(false);
+  expect(text.value).toBe("Then ship it");
+  expect(calls).toHaveLength(1);
+  enter(true);
   await expect
     .poll(() => calls)
     .toEqual([
@@ -111,16 +140,19 @@ test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter i
       'sendAgentMessage ["a1","Then ship it",{"images":[],"activeTurnBehavior":"queue"}]',
     ]);
 
+  await expect.poll(locked).toBe(false);
+
   // on a phone (a coarse pointer), Enter is the keyboard's own: a new line; nothing is sent
   const real = window.matchMedia.bind(window);
   window.matchMedia = (query) => real(query === "(pointer: coarse)" ? "(min-width: 0px)" : query);
-  text.value = "One line";
+  edit("One line");
   const typed = text.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
   );
   window.matchMedia = real;
   expect(typed).toBe(true);
-  await new Promise((done) => setTimeout(done, 100));
+  expect(locked()).toBe(false);
+  expect(text.value).toBe("One line");
   expect(calls.filter((one) => one.startsWith("sendAgentMessage"))).toHaveLength(2);
 
   the(host, "[data-controls] > summary", HTMLElement).click();
