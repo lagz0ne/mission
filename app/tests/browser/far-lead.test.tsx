@@ -102,10 +102,17 @@ const runBuild = {
 test("a far lead's permission shows live on its mission page and on /asks; /asks sends a road answer to the far lead, through its host", async () => {
   // bugee xr2 items 2 and 3: the page read a one-shot view of the host, /asks read this daemon's agents only, and an
   // answer to a far mission's ask went to no lead
+  const messages: string[] = [];
   const screen = await openMission("/m/mission/zero-issues", {
     missions: [mission("zero-issues", [leg("build", "ask")])],
     farLeads: { "zero-issues": "running" },
     farAsks: { "zero-issues": [runBuild] },
+    calls: {
+      sendAgentMessage: (args) => {
+        messages.push(JSON.stringify(args));
+        return undefined;
+      },
+    },
   });
 
   const pane = () => document.querySelector("[data-chat-pane]")?.textContent ?? "";
@@ -124,8 +131,13 @@ test("a far lead's permission shows live on its mission page and on /asks; /asks
 
   field.value = "Yes, go.";
   await act(async () => form.requestSubmit());
+  // a message to a far agent steers on its host (mission/bugee S1), never a plain send here
   await expect
-    .poll(() => screen.sends)
-    .toEqual(["far-zero-issues srv-far: Answer to ask build (on the leg as a human: note): Yes, go."]);
+    .poll(() => messages)
+    .toEqual([
+      '["far-zero-issues","Answer to ask build (on the leg as a human: note): Yes, go.",{"images":[],"activeTurnBehavior":"steer"}]',
+    ]);
+  expect(screen.routed).toContain("sendAgentMessage srv-far");
+  expect(screen.sends).toEqual([]);
   await screen.close();
 });
