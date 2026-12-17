@@ -452,6 +452,9 @@ In the ledger: `mission ledger mission/app --verify`.
   "<state> on <host>", no link; the held menu (src/board/life.tsx) offers no Start a lead for it, Retire stays. A
   menu row with a far lead shows the host's name, small and muted (mission-row.tsx Where; the human 12-17: "very
   subtle"); a lead here shows none. mission/make-mission-works-cross-hosts checks it with its own far lead.
+  The page's first data carries farLeads (cc52b15: no shift as the chat comes). A call about one agent goes through
+  agentCall (src/paseo/homes.ts, b8a46a6), which routes it by homes; use it for any new call that names an agent.
+  Open: bugee's review xr2 (S1..S11); mission/app holds S2-S6 and S8-S11 (legs xr-s*), bugee S1 and S7.
 - The shared checkout's main can hold another lead's commits that are not pushed yet: never pull or rebase there.
   Work in your own worktree from origin/main.
 - Time code with benchctl: `benchctl exec --cwd app --rw /tmp --net -- bun scripts/bench-server.ts --runs 5 a=<server> b=<server>`.
