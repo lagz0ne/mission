@@ -28,6 +28,7 @@ import ReactMarkdown, {
 import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
+import { ChatImage } from "@/components/chat-image";
 import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
 import { homes } from "@/paseo/homes";
@@ -74,7 +75,15 @@ const rehypePlugins: Parse["rehypePlugins"] = [[rehypeHighlight, highlight]];
 
 // a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code; a link Paseo makes or opens
 // goes to its Mission page (src/paseo/links.tsx)
-const components: Components = { img: Picture, pre: Fence, a: ChatLink };
+const components: Components = { img: MarkdownImage, pre: Fence, a: ChatLink };
+
+/** Tool screenshots can arrive as file URLs outside Paseo's hashed attachments. A browser cannot open them. */
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const agent = use(LinkFrom);
+  if (!src || !/^file:/i.test(src)) return <Picture src={src} alt={alt} />;
+  if (!agent) return <span data-image-unavailable>Image unavailable</span>;
+  return <ChatImage agent={agent} src={src} alt={alt} />;
+}
 
 /** Only a chat block with an attachment needs to watch the agent's host. */
 function AttachmentBlock({ text, agent }: { text: string; agent: string }) {

@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useCallback } from "react";
 
 import {
   Dialog,
@@ -43,6 +44,28 @@ const reads = new Map<string, Promise<Size>>();
  * clickable to zoom and see", then "a modal view so can capture pinch").
  */
 export function Picture({ src, alt }: { src?: string; alt?: string }) {
+  // Browsers block opening data URLs in a new tab. Keep the full-size file only while its viewer is open.
+  const fullSize = useCallback(
+    (link: HTMLAnchorElement | null) => {
+      if (!link || !src) return;
+      const prefix = /^data:(image\/(?:png|jpeg|gif|webp));base64,/.exec(src);
+      if (!prefix) return;
+
+      try {
+        const bytes = Uint8Array.from(atob(src.slice(prefix[0].length)), (char) =>
+          char.charCodeAt(0),
+        );
+        const url = URL.createObjectURL(new Blob([bytes], { type: prefix[1] }));
+        link.href = url;
+        return () => URL.revokeObjectURL(url);
+      } catch {
+        link.hidden = true;
+        return;
+      }
+    },
+    [src],
+  );
+
   return (
     <Dialog>
       <DialogTrigger
@@ -59,8 +82,10 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
             if (!picture || !src) return;
 
             // its size read once by the tab: the picture loads in the background, and its element finds it kept
+            // A local screenshot's data URL contains the whole file. Keep it only as long as its row.
+            const cache = src.startsWith("data:") ? undefined : reads;
             const read =
-              reads.get(src) ??
+              cache?.get(src) ??
               new Promise<Size>((done) => {
                 const probe = new Image();
                 probe.addEventListener("load", () =>
@@ -72,12 +97,12 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
                 );
                 // a picture that did not load is read again by its next draw: the link may be back by then
                 probe.addEventListener("error", () => {
-                  reads.delete(src);
+                  cache?.delete(src);
                   done("broken");
                 });
                 probe.src = src;
               });
-            reads.set(src, read);
+            cache?.set(src, read);
             // where it stands: its own shape, at most its own size, 24rem tall and the chat's width; a broken one a
             // small square. Its content box is the picture, inside the markdown's 1px border. A size read before is set
             // before the paint (a microtask). A read that ends after the element moved on to another picture is let go.
@@ -87,7 +112,12 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
               Object.assign(
                 picture.style,
                 size === "broken"
-                  ? { boxSizing: "content-box", height: "2.5rem", width: "2.5rem", objectFit: "contain" }
+                  ? {
+                      boxSizing: "content-box",
+                      height: "2.5rem",
+                      width: "2.5rem",
+                      objectFit: "contain",
+                    }
                   : {
                       boxSizing: "content-box",
                       maxWidth: "calc(100% - 2px)",
@@ -274,7 +304,8 @@ export function Picture({ src, alt }: { src?: string; alt?: string }) {
         </div>
         <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-sm">
           <a
-            href={src}
+            href={src?.startsWith("data:") ? undefined : src}
+            ref={fullSize}
             target="_blank"
             rel="noreferrer"
             className="rounded-full bg-black/50 px-3 py-1.5 underline-offset-2 hover:underline"
