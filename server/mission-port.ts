@@ -3,6 +3,7 @@
 // and each host with a lead now (server/host-start.ts hostMembers), over one port (server/many-port.ts). Reads give all;
 // each change goes to the daemon that holds its id.
 import type { PaseoPort } from "./core/port.ts";
+import { halfWrite } from "./both-port.ts";
 import { bothDaemons } from "./daemon-port.ts";
 import { hostMembers } from "./host-start.ts";
 import { manyPort, type Member } from "./many-port.ts";
@@ -12,14 +13,15 @@ type Cfg = Parameters<typeof hostMembers>[0];
  *  hosts with a lead whose link did not open (their leads are not in the reads). */
 export interface MissionPort { port: PaseoPort; local: PaseoPort; hosts: Member[]; offline: string[]; close: () => Promise<void> }
 
-/** argv: the command (a start opens the host it goes to). slow: the line when the other daemon runs but does not answer.
- *  gate: why the command may not go on with what answered ("" when it may); then nothing more is opened. */
+/** argv: the command (a start opens the host it goes to). say: the line when the other daemon runs but does not answer.
+ *  refused: why the command may not go on with what answered, and nothing more is opened: a command that makes or ends a
+ *  lead (server/both-port.ts halfWrite), or any when strict (the mediator: a lead there would not be seen). */
 export async function missionPort(cfg: Cfg, otherHome: string, env: Record<string, string | undefined>, o: {
-  ledgerDir: string; configFile: string; argv: string[]; slow?: (line: string) => void; gate?: (slow: boolean, double: boolean) => string;
+  ledgerDir: string; configFile: string; argv: string[]; say?: (line: string) => void; strict?: boolean;
 }): Promise<MissionPort | { refused: string }> {
   let slow = false;
-  const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; o.slow?.(line); });
-  const half = o.gate?.(slow, d.double) ?? "";
+  const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; o.say?.(line); });
+  const half = o.strict && slow ? `the Paseo daemon in ${otherHome} runs but does not answer, so its leads are not seen` : halfWrite(o.argv[0] ?? "", slow ? otherHome : "", d.double);
   if (half !== "") { await d.close(); return { refused: half }; }
   const hm = await hostMembers(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv });
   if (hm.members.length === 0) return { port: d.port, local: d.port, hosts: [], offline: hm.offline, close: d.close };
