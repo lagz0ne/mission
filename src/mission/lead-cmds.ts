@@ -674,8 +674,10 @@ export const cmdSend = operation({
       msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${txt}` : `From the reporter of ${mp} (the human's word): ${txt}`;
       d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
     }
-    // an agent's message waits for the end of the running turn; the human's message joins it
-    const r = await P.send(to, msg, { steer: !agentId, from: remote ? "" : agentId });
+    // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
+    // for its end (queue: server/daemon-port.ts)
+    const human = !agentId && !d.caller.sender;
+    const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
     h.say(t.table(TABLES.SEND, { agentId: to, status: r.deliveryStatus ?? "sent",
       message: r.deliveryStatus !== "queued" ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
   },

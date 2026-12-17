@@ -21,8 +21,14 @@ import type { Config, Host, PaseoPort, PortAgent, PortUsage } from "../src/missi
 
 type Sent = { id: string; text: string; opts: Record<string, unknown> };
 /** a daemon client that keeps each sendAgentMessage */
-const client = (sent: Sent[]) => ({
-  sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => { sent.push({ id, text, opts }); return { deliveryStatus: "queued" }; },
+const client = (sent: Sent[], running: (id: string) => boolean = () => true) => ({
+  sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
+    sent.push({ id, text, opts });
+    if (opts.activeTurnBehavior !== "queue") return {};
+    // Paseo 0.21.3 (agent-messages/guidance.js describeAgentMessage): a queue send is "queued", idle or not
+    return { deliveryStatus: "queued", guidance: running(id) ? "Queued, not delivered yet. The agent is working and reads your message when its current turn ends."
+      : opts.sourceAgentId ? "Queued. The agent is idle, so your message starts a turn in about 2 seconds." : "The agent is idle, so your message starts a turn now." };
+  },
 });
 
 test("the port names a behaviour on every send: queue unless steer is asked; never left to Paseo's default", async () => {
@@ -57,28 +63,42 @@ test("the keeper's go-on to a stopped lead names queue, so a turn that starts me
 const d = mkdtempSync(join(tmpdir(), "send-behaviour-"));
 afterAll(() => rmSync(d, { recursive: true, force: true }));
 
-test("mission send: a far lead and a home lead queue; the human at a shell steers", async () => {
+type Remote = { mission: string; host: string; name: string };
+/** mission send through the real app scope, to the one lead of p/m (running or idle), over portOn and a fake client */
+async function sendAs(status: string, calls: { text: string; agentId: string; remote?: Remote; sender?: string }[]) {
   const proj = join(d, "proj"), ledgers = join(d, "ledgers");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
   writeFileSync(join(ledgers, "p", "m.jsonl"), "");
   const sent: Sent[] = [];
-  const target = lead("tttttttt-1", "running", { cwd: proj });
-  const port = { ...portOn(client(sent)), agents: async () => [target], workspaces: async () => [] } as unknown as PaseoPort;
+  const target = lead("tttttttt-1", status, { cwd: proj });
+  const port = { ...portOn(client(sent, () => status === "running")), agents: async () => [target], workspaces: async () => [] } as unknown as PaseoPort;
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...base, projects: { p: proj }, ledgerDir: ledgers, paseoHome: join(d, "ph"), home: d, cacheDir: join(d, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  const codes: number[] = [];
   try {
-    const run = (text: string, agentId: string, remote?: { mission: string; host: string; name: string }) =>
-      live.run(app.main, { input: { argv: ["send", "p/m", text], agentId, taskActor: "", cwd: proj, ...(remote ? { remote } : {}) } });
-    expect(await run("from far", "far-lead-1", { mission: "q/other", host: "srv_b", name: "b" })).toBe(0);
-    expect(await run("from home", "home-lead-1")).toBe(0);
-    expect(await run("from the human", "")).toBe(0);
+    for (const c of calls) codes.push(await live.run(app.main, { input: { argv: ["send", "p/m", c.text], agentId: c.agentId, taskActor: "", cwd: proj,
+      ...(c.remote ? { remote: c.remote } : {}), ...(c.sender ? { sender: c.sender } : {}) } }));
   } finally { await live.close(); }
+  return { sent, said, codes };
+}
+
+test("mission send: a far lead, a home lead and a sender on a host queue; the human at a shell steers", async () => {
+  const { sent, said, codes } = await sendAs("running", [
+    { text: "from far", agentId: "far-lead-1", remote: { mission: "q/other", host: "srv_b", name: "b" } },
+    { text: "from home", agentId: "home-lead-1" },
+    // a sender (server/lead-mcp.ts asSender): no agent id, no remote; MISSION_FAR_SENDER names it
+    { text: "From tick on host b: build done", agentId: "", sender: "tick" },
+    { text: "from the human", agentId: "" },
+  ]);
+  expect(codes).toEqual([0, 0, 0, 0]);
   expect(said.err).toBe("");
-  expect(sent.map((s) => [s.id, s.opts.activeTurnBehavior, s.opts.sourceAgentId ?? ""])).toEqual([
-    ["tttttttt-1", "queue", ""], ["tttttttt-1", "queue", "home-lead-1"], ["tttttttt-1", "steer", ""],
+  expect(sent.map((s) => [s.text, s.opts.activeTurnBehavior, s.opts.sourceAgentId ?? ""])).toEqual([
+    ["(from the lead of q/other, on another host) from far", "queue", ""], ["from home", "queue", "home-lead-1"],
+    ["From tick on host b: build done", "queue", ""], ["from the human", "steer", ""],
   ]);
 });
+

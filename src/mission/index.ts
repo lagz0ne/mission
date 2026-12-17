@@ -14,7 +14,7 @@ import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { USAGE } from "./texts.ts";
 
-export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string } }
+export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string }; sender?: string }
 
 /** One command line: its output goes to the host as it comes; the answer is the exit code. */
 const main = operation({
@@ -24,7 +24,7 @@ const main = operation({
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
-    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}) });
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}) });
     const [c = "", ...a] = input.argv;
     try {
       let code: number | void = 0;
