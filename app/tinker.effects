@@ -219,6 +219,8 @@ push.test off writes{}
 push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
+queue.read failed writes{}
+queue.read read writes{}
 shell.flipPalette value writes{shell.palette}
 shell.keepChat kept writes{}
 shell.keepRecent value writes{shell.recents}
