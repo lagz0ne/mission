@@ -52,4 +52,4 @@ Apply the same rule when a lead resumes or changes harnesses. Keep personal cont
 - `bun scripts/isolated-canary.ts`: a scratch Paseo daemon, a scratch HOME with canaries, the plugin from this
   worktree. It prints results by harness, account, start type, marker and kit item: pass or fail with the cause.
 - `bun scripts/ops-matrix.ts` with the canary row, on home and a second daemon.
-- Codex cross-review of the diff before each leg is done.
+- Cross-model review is optional, as clarified by the human on 2026-12-17.

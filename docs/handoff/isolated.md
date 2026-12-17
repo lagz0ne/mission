@@ -15,7 +15,9 @@ Only a scratch plugin should set `MISSION_ISOLATED_ROOT` to a private absolute d
 The hook tests use provider names and a child process. Real harnesses remain unverified.
 Check daemon prompts, later plugins and provider switch history separately.
 Paseo adds these outside the open hook. Test with scratch accounts and fresh history.
-Keep the leg open until an independent Codex review is authorized and complete.
+Use a dedicated scratch daemon with only trusted plugins. Paseo combines tools and
+MCP servers from all plugins after the hook. Check the resulting session.
+The human clarified on 2026-12-17 that cross-model review is optional.
 
 ## How
 Run `bun install --frozen-lockfile`, then `bun test test/isolated.test.ts` and `bun test`.
