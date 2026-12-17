@@ -1,6 +1,6 @@
 // A sender (leg b-host-send): a plain process on another host, not a lead, sends to a lead through home. Its token
 // (server/lead-tokens.ts kind "sender") only sends, to the missions it names; the send goes with no agent id and says
-// who sent it; mission sender puts the token on the host (here: a fake ssh into a temp HOME), and the mission command
+// who sent it; mission sender puts the token on the host (here: a fake terminal into a temp HOME), and the mission command
 // there takes it for send when no lead token is for the caller. The runner of mission mcp is swapped: the test sees the
 // words and the environment each send would run with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -16,8 +16,9 @@ import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { senderArgs, senderCmd } from "../server/host-sender.ts";
 import { hostsWithLeads } from "../server/host-start.ts";
 import { asSender, type LeadMcp, leadStateFile, serveLeadMcp } from "../server/lead-mcp.ts";
-import { installShim, installSender, type SshRun } from "../server/lead-shim.ts";
+import { installSenderVia, installShimVia } from "../server/lead-shim.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import type { TermRun } from "../server/term-run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "host-sender-")), home = join(dir, "home"), ledgers = join(dir, "ledgers"), wt = join(dir, "wt");
 const bin = join(home, ".local", "share", "mission", "bin", "mission"), senders = join(home, ".local", "state", "mission", "senders");
@@ -26,9 +27,11 @@ const tokens = tokenStore(leadTokensFile(ledgers));
 const ran: { argv: string[]; env: Record<string, string | undefined> }[] = [];
 const run: Run = async (argv, _signal, env) => { ran.push({ argv, env: env ?? {} }); return { code: 0, out: `ran ${argv[0]}\n`, err: "" }; };
 const scope = createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
-/** ssh to the host, here: the command as its login shell gets it, with this test's HOME; the commands it got */
-const sshSaw: string[] = [];
-const ssh: SshRun = (_dest, command, input) => { sshSaw.push(command); const r = spawnSync("sh", ["-c", command], { input, encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
+/** a terminal on the host, here: sh runs the script with its words and stdin, with this test's HOME; the scripts it got */
+const termSaw: string[] = [];
+const termRun: TermRun = async (script, args, input) => { termSaw.push([script, ...args].join(" ")); const r = spawnSync("sh", ["-c", script, "sh", ...args], { input, encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
+const opened: string[] = [];
+const term = async (serverId: string) => { opened.push(serverId); return { run: termRun, close: async () => {} }; };
 let srv: LeadMcp, url = "", tick = "";
 
 beforeAll(async () => {
@@ -40,7 +43,8 @@ beforeAll(async () => {
   srv = await serveLeadMcp({ tokens, scope: await scope });
   url = `http://127.0.0.1:${srv.port}/mcp`;
   tick = tokens.mint({ kind: "sender", to: ["proj/a", "proj/b"], mission: "", agentId: "sender-tick", serverId: "srv_hub", name: "hub" });
-  // the controller's state, as mission lead-mcp writes it: the tunnel to hub ends at this test's server
+  // the controller's state, as mission lead-mcp writes it: the broker on hub ends at this test's server (an old ssh word
+  // in the config is left out)
   writeFileSync(conf, JSON.stringify({ hosts: { hub: { serverId: "srv_hub", ssh: "hub.example", port: 47100 } } }));
   writeFileSync(leadStateFile(ledgers), JSON.stringify({ pid: process.pid, port: srv.port, hosts: { hub: { serverId: "srv_hub", remotePort: srv.port } }, paseo: [{ label: "hub", serverId: "srv_hub", online: true }] }));
 });
@@ -132,9 +136,9 @@ describe("mission sender at home, and the command on the host", () => {
     expect(typeof senderArgs(["hub", "tick", "--to", "a/b", "--revoke"])).toBe("string");
     expect(typeof senderArgs(["hub", "Tick", "--to", "a/b"])).toBe("string");
   });
-  test("install over ssh: the token file 0600 in a 0700 folder, the token never in a command line or the output", async () => {
+  test("install by a terminal there: the token file 0600 in a 0700 folder, the token never in a script or the output", async () => {
     const out: string[] = [];
-    const code = await senderCmd(["hub", "cron", "--to", "proj/a"], { ledgerDir: ledgers, configFile: conf, say: (s) => out.push(s), err: (s) => out.push(s), ssh });
+    const code = await senderCmd(["hub", "cron", "--to", "proj/a"], { ledgerDir: ledgers, configFile: conf, say: (s) => out.push(s), err: (s) => out.push(s), term });
     expect(code).toBe(0);
     expect(out.join("")).toContain("send proj/a");
     const f = join(senders, "cron.json");
@@ -142,7 +146,8 @@ describe("mission sender at home, and the command on the host", () => {
     expect(statSync(senders).mode & 0o777).toBe(0o700);
     const token = (JSON.parse(await Bun.file(f).text()) as { token: string }).token;
     expect(tokens.find(token)).toMatchObject({ kind: "sender", agentId: "sender-cron", to: ["proj/a"] });
-    expect(sshSaw.some((c) => c.includes(token))).toBe(false);
+    expect(opened).toEqual(["srv_hub"]);
+    expect(termSaw.some((c) => c.includes(token))).toBe(false);
     expect(out.join("").includes(token)).toBe(false);
   });
   test("the only sender here: send goes home with its token; another command is refused in one line", async () => {
@@ -157,7 +162,7 @@ describe("mission sender at home, and the command on the host", () => {
     expect(road.err).toContain("only a sender token");
   });
   test("two senders: MISSION_SENDER says which, else refused", async () => {
-    installSender(ssh, "hub", { name: "tick", url, token: tick, to: ["proj/a", "proj/b"] });
+    await installSenderVia(termRun, { name: "tick", url, token: tick, to: ["proj/a", "proj/b"] });
     const no = await shim(["send", "proj/b", "x"]);
     expect(no.code).toBe(2);
     expect(no.err).toContain("MISSION_SENDER");
@@ -171,7 +176,7 @@ describe("mission sender at home, and the command on the host", () => {
     expect(cron.err).toContain("sends only to proj/a");
   });
   test("a lead's own call still goes as the lead, not as a sender", async () => {
-    installShim(ssh, "hub", { agentId: "agent-on-hub", url, token: tokens.mint({ mission: "proj/l", agentId: "agent-on-hub", serverId: "srv_hub", name: "hub" }), mission: "proj/l", cwd: wt });
+    await installShimVia(termRun, { agentId: "agent-on-hub", url, token: tokens.mint({ mission: "proj/l", agentId: "agent-on-hub", serverId: "srv_hub", name: "hub" }), mission: "proj/l", cwd: wt });
     ran.length = 0;
     const r = await shim(["send", "proj/a", "from the lead"], { MISSION_LEAD_ID: "agent-on-hub", MISSION_SENDER: "tick" });
     expect(r.code).toBe(0);
@@ -180,7 +185,7 @@ describe("mission sender at home, and the command on the host", () => {
   });
   test("revoke: the token goes and the file there is removed; a file left behind gets 401 and goes", async () => {
     const out: string[] = [];
-    expect(await senderCmd(["hub", "cron", "--revoke"], { ledgerDir: ledgers, configFile: conf, say: (s) => out.push(s), err: (s) => out.push(s), ssh })).toBe(0);
+    expect(await senderCmd(["hub", "cron", "--revoke"], { ledgerDir: ledgers, configFile: conf, say: (s) => out.push(s), err: (s) => out.push(s), term })).toBe(0);
     expect(out.join("")).toContain("token revoked");
     expect(existsSync(join(senders, "cron.json"))).toBe(false);
     expect(tokens.has((l) => l.agentId === "sender-cron")).toBeNull();
