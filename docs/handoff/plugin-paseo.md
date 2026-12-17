@@ -31,7 +31,10 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 
 ## In flight
 The human combined mission/isolated into this mission on 2026-12-17. The six original
-commits through 94d91a2 are in the merge at 0d4f765. This is the only lead for both.
+commits through 94d91a2 are in the merge at 0d4f765. Mission retired the isolated lead
+with no open streams and retained its old worktree because the commits are local.
+This is the only lead for both. Until the merge ships, preserve the merge parents when
+rebasing and verify `git merge-base --is-ancestor 94d91a2 HEAD` before retiring any copy.
 Follow [the isolation criteria](../missions/isolated.md) and [original scratch findings](isolated.md).
 The scratch hook tests exercise provider names and a child environment. Actual launches
 still need verification on every harness, including custom providers. Check the session
@@ -40,6 +43,8 @@ Pi discovery and history on a harness switch. Compare two hosts against the inte
 project and Mission context as well as each other. Verify every rotation account.
 Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credentials
 and personal settings untouched. The live isolation decision is separate from ask-switch.
+The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
+from home and the same clean environment for linked checks. History opens get no tools.
 
 The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
 Checks and rotation reached main at b513cc0. No live deploy.
@@ -99,7 +104,9 @@ The older terminal path still handles checks outside a linked call, including ma
    row 8 and the screenshot still need a separate run.
    The three local changes are rebased onto 1b35361 on main, including GenUI Send and
    the strict checkout capture guard. Only the generated graphs conflicted.
-4. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
+4. Isolation follows the file views. Prove the real provider launch and lead kit, marker
+   removal, rotation accounts and two-host behavior before asking for a live switch.
+5. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
@@ -139,4 +146,4 @@ The older terminal path still handles checks outside a linked call, including ma
 1. Read this file and the mission page.
 2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-checks`.
+4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo isolation`.

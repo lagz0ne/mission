@@ -114,6 +114,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   const linked = registerLink(server);
   const mcp = pluginMcp(linked.call);
+  const grantsFor = (agent: string) => mcp.open(agent).catch(() => {
+    console.warn("mission: linked MCP discovery failed");
+    return {};
+  });
   server.handle(frames, mcp.receive);
   const local = pluginChecks();
   const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
@@ -164,7 +168,12 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return isolatedOpen(request, root);
         const dir = await shim.open(request.agentId, request.workspaceId);
-        return { ...isolatedOpen(request, root, dir), tools: linkedTools };
+        const clean = isolatedOpen(request, root, dir);
+        // Use the same clean environment for the lead and its checks. Only home
+        // supplies grants, and only Mission supplies the linked lead skill.
+        const mcpServers = await grantsFor(request.agentId);
+        local.bind(request.agentId, request.cwd, clean.env ?? {});
+        return { ...clean, tools: linkedTools, mcpServers, appendSystemPrompt: [linkedLeadSkill] };
       }
       const cfg = config();
       const lead = leadHere(cfg, request.labels, request.cwd);
@@ -179,10 +188,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         // hostStart already supplies the checkout-specific rules. Never read the host's local ledger here.
         const prior = request.appendSystemPrompt ?? [];
         const appendSystemPrompt = prior.includes(linkedLeadSkill) ? prior : [...prior, linkedLeadSkill];
-        const grants = await mcp.open(request.agentId).catch(() => {
-          console.warn("mission: linked MCP discovery failed");
-          return {};
-        });
+        const grants = await grantsFor(request.agentId);
         const mcpServers = { ...request.mcpServers, ...grants };
         try {
           const dir = await shim.open(request.agentId, request.workspaceId);

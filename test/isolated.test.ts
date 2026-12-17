@@ -4,17 +4,20 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startPlugin } from "../server/plugin.ts";
+import type { Call } from "../server/mission-link.ts";
 import { TOOLS } from "../server/tools.ts";
+import { linkedLeadSkill } from "../shared/mission-skill.ts";
 
 const root = mkdtempSync(join(tmpdir(), "clean lead "));
 const hooks: Record<string, Function> = {};
+const handlers: Record<string, Function> = {};
 let stop: () => void;
 beforeAll(() => {
   const config = join(root, "config.json");
   writeFileSync(config, JSON.stringify({ projects: { alpha: root } }));
   stop = startPlugin({
     addHook(name, handler) { hooks[name] = handler; return () => {}; },
-    handle: (() => () => {}) as any,
+    handle: ((contract: { name: string }, handler: Function) => { handlers[contract.name] = handler; }) as any,
   }, { MISSION_ISOLATED_ROOT: root, MISSION_SOCKET: join(root, "sock"), MISSION_CONFIG: config, HOME: root });
 });
 afterAll(() => { stop(); rmSync(root, { recursive: true, force: true }); });
@@ -91,6 +94,37 @@ test("linked leads keep their Mission shim without inheriting the caller's PATH"
   expect(linked.env.PATH).not.toContain("/personal");
   expect(existsSync(join(linked.env.PATH.split(":")[0], "mission"))).toBe(true);
   expect(linked.wrap).toContain("PATH=" + linked.env.PATH);
-  expect(linked.appendSystemPrompt).toEqual([]);
+  expect(linked.appendSystemPrompt).toEqual([linkedLeadSkill]);
   expect(linked.tools.length).toBeGreaterThan(0);
+});
+
+test("isolated linked leads get only Mission grants and run checks in their clean home", async () => {
+  const agent = "linked-probe";
+  const abort = new AbortController();
+  await handlers["mission.link"]({ agent }, {
+    signal: abort.signal,
+    push: async ({ id, tool }: Call) => {
+      const result = tool === "mcp.list"
+        ? { text: JSON.stringify(["granted"]), isError: false }
+        : await handlers["mission.check"]({ agent, id, seconds: "5" })
+          .then(({ rc, out }: { rc: number; out: string }) => ({ text: out, isError: rc !== 0 }));
+      await handlers["mission.reply"]({ agent, id, result });
+    },
+  });
+  try {
+    const lead = await open("custom", "resume", {
+      agentId: agent, workspaceId: "linked-ws", labels: { role: "lead", missionLink: "home" },
+      mcpServers: { personal: { type: "stdio", command: "personal" } },
+    });
+    expect(Object.keys(lead.mcpServers)).toEqual(["granted"]);
+    expect(lead.appendSystemPrompt).toEqual([linkedLeadSkill]);
+    const tool = lead.tools.find((item: { name: string }) => item.name === "mission_open");
+    const result = await tool.execute({
+      mission: "alpha/probe", stream: "scratch", check: 'printf "%s" "$HOME"',
+    }, { agent: { id: agent } });
+    expect(result).toEqual({ isError: false, text: lead.env.HOME });
+  } finally {
+    abort.abort();
+    await hooks["agent.archive.after"]({ agent: { id: agent } }, {});
+  }
 });
