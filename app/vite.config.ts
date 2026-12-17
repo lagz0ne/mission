@@ -142,9 +142,9 @@ export default defineConfig({
   },
   test: {
     root: at("."),
-    // files at once sized to the run's CPU share, not to the box (offload sets OFFLOAD_CPUS; work/perf, 12-15). One value
-    // for both projects: Vitest refuses projects of one group order with different maxWorkers.
-    maxWorkers: Number(process.env.OFFLOAD_CPUS) || undefined,
+    // The shared runner has three CPUs. Some runners also set a smaller share.
+    // Both projects must have the same worker limit.
+    maxWorkers: Number(process.env.OFFLOAD_CPUS) || 3,
     projects: [
       {
         // The server half and the scripts, on the Bun runtime (`bun --bun vp test`).
