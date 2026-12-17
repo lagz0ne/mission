@@ -24,6 +24,18 @@ only: no ssh, no broker, no tunnel, no token file.
 - No hook loads a skill. The plugin gives a skill as text: `appendSystemPrompt`, or the instructions of an MCP server.
 - Unknown: the same for the ssh host's Paseo 0.21.0. Leg research checks it.
 
+## What does not work across hosts out of the box (leg gaps: check these first)
+The human, 2026-12-17: "the mission will need to also support something that might not work out of the box (check
+that firstly), for example, the link you sent to me docs/missions/plugin-paseo.md then those can't be opened due to
+the mission is on different host".
+- File links in the chat. genui's File chip opens a file only from an absolute path (genui `client/web.ts:201`). It
+  opens the file on the host named in the page's URL (`/h/<serverId>/workspace/<id>`, `client/web.ts:202`). So a
+  relative path does nothing. A file on another host than the one in the URL does not open.
+- To check on a scratch pair, for a lead on host B: File, Snippet, Image and Load of genui; Paseo's own file links in
+  the chat; Changes() and Commits(); evidence paths of a check; the handoff file and the mission page. Each gets a row:
+  works, fails (why), fix.
+- genui is a plugin too. A host without it shows no ui blocks. Mission-ready may need it: leg gaps decides.
+
 ## The design (the lead's pick)
 ```
 home: Mission controller ──hosts.client(B)──▶ host B: Paseo daemon + Mission plugin ──▶ lead on B
@@ -45,6 +57,8 @@ home: Mission controller ──hosts.client(B)──▶ host B: Paseo daemon + M
 - A check of that lead runs on B and its result shows at home.
 - A lead on B calls a tool of an MCP server that the config grants to it, also a server on another host.
 - A lead on B has its rules and the mission-lead skill text in its prompt (a quoted line in its answer).
+- Each row of leg gaps works for a lead on host B, or has a fix on this road. A file link that a lead on B sends opens
+  in the human's view.
 - `mission doctor` names each host: ready, or why not. A host without the plugin shows "not ready: no plugin".
 
 ## Not in
