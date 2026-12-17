@@ -27,6 +27,8 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 - Host readiness (b05c68a) reached main at 5fe00fd. Doctor and the tab report the same link states.
   They use a temporary subscription. They support mission and mission-test.
 
+- The lead tools reached main at 9f553b2. The rebase changed 893dd27 to 227015d with the same patch.
+
 ## In flight
 Home watches the lead records it owns. The plugin offers the 13 lead tools and two reads, ledger and leg_show.
 The controller checks the lead again before it runs a command. It uses the same permissions and queue as remote MCP.
@@ -35,14 +37,20 @@ Only then does start set missionLink=home and omit the mission MCP entry. Older 
 The controller test uses a scripted lead on a scratch server. The remote start test uses a fake Paseo.
 No live activation or upgrade in this round.
 
+b-shim adds mission to PATH for a linked lead and new terminals in its workspace.
+Each lead has a private folder and local socket. Archiving a lead removes both.
+A terminal without a lead ID can read. Writes require the matching lead ID and stay off during checks.
+The scratch test confirmed both shells read home. The lead wrote only at home.
+Create the test lead with `w.agents.create` on the open workspace. Two workspaces can share a folder.
+
 ## Next steps
-1. b-shim puts the mission command on PATH. The current shell and server grants still need the broker.
-2. b-checks covers checks on the host through the plugin. Today the controller uses the existing remote check runner.
-3. b-cut covers lost links and stored results. The plugin call limit is 120 seconds.
+1. b-checks covers checks on the host through the plugin. Today the controller uses the existing remote check runner.
+   Keep the old launcher for broker checks and older hosts until the switch.
+2. b-cut covers lost links and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Ask before pushing b-tools to main. Keep live changes for ask-switch.
+- Ask before pushing b-shim to main. Keep live changes for ask-switch.
 
 ## Traps
 - A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
@@ -56,11 +64,11 @@ No live activation or upgrade in this round.
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
-- Run `bun run smoke:ops -- tools` after a build to check automatic controller links, reads, writes and retirement.
+- Run `bun run smoke:ops -- tools` after a build to check controller links, shell and terminal access, reads, writes and retirement.
 - Ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-tools`.
+4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-shim`.
