@@ -5,6 +5,7 @@ account.moves value writes{}
 account.pick value writes{}
 account.resumes value writes{}
 account.rooms value writes{}
+account.wait value writes{}
 account.wall value writes{}
 account.zone-time value writes{}
 agents.contextTokens value writes{}
