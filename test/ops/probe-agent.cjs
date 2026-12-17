@@ -16,7 +16,9 @@ const sessions = new Map();
 let seq = 0;
 
 const onPath = (cmd) => (process.env.PATH || "").split(delimiter).filter(Boolean).map((d) => join(d, cmd)).find((p) => existsSync(p)) || null;
-const shapeOf = (s) => ({ name: s.name, type: s.type || (s.command ? "stdio" : "unknown"), ...(s.url ? { url: s.url } : {}) });
+// by name and type only: a URL or a command line can hold a host name or a path
+const shapeOf = (s) => ({ name: s.name, type: s.type || (s.command ? "stdio" : "unknown") });
+const RULES = /lead of the mission|mission rules/i;
 
 /** One MCP client over Streamable HTTP: a JSON or an SSE answer, the session id from the header. */
 async function mcp(server) {
@@ -105,10 +107,12 @@ function onRequest(m) {
     sessions.set(sessionId, { cwd: p.cwd, mcpServers: servers });
     const known = new Set(["cwd", "mcpServers"]);
     put("session", {
-      cwd: p.cwd, PATH: process.env.PATH || "", missionOnPath: onPath("mission"), mcpServers: servers.map(shapeOf),
-      systemPrompt: p.systemPrompt ?? p._meta?.systemPrompt ?? null, meta: p._meta ?? null,
+      missionOnPath: onPath("mission") !== null, mcpServers: servers.map(shapeOf),
+      // only whether a system prompt or _meta came, and whether it holds the rules: never their text
+      systemPrompt: (p.systemPrompt ?? p._meta?.systemPrompt) == null ? null : { rules: RULES.test(String(p.systemPrompt ?? p._meta?.systemPrompt)) },
+      meta: p._meta == null ? null : { keys: Object.keys(p._meta), rules: RULES.test(JSON.stringify(p._meta)) },
       otherParams: Object.keys(p).filter((k) => !known.has(k)),
-      env: { PASEO_HOME: process.env.PASEO_HOME ?? null, PASEO_AGENT_ID: process.env.PASEO_AGENT_ID ?? null, MISSION_KEYS: Object.keys(process.env).filter((k) => k.startsWith("MISSION")) },
+      env: { PASEO_HOME: process.env.PASEO_HOME ? "set" : null, PASEO_AGENT_ID: process.env.PASEO_AGENT_ID ?? null, MISSION_KEYS: Object.keys(process.env).filter((k) => k.startsWith("MISSION")) },
     });
     return send({ id: m.id, result: { sessionId } });
   }

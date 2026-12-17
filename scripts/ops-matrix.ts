@@ -71,10 +71,24 @@ for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"),
 for (const d of [fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
 mkdirSync(fakeHome, { recursive: true });
 for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
+// row 6: a real MCP server, granted to the mission's project; the row passes only when the probe lists its tool
+const PING = "probe_ping";
+const mcpServer = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  async fetch(req) {
+    if (req.method !== "POST") return new Response("", { status: 405 });
+    const m: any = await req.json().catch(() => null);
+    if (m === null || m.id === undefined) return new Response(null, { status: 202 });
+    const result = m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe-mcp", version: "0" } }
+      : m.method === "tools/list" ? { tools: [{ name: PING, description: "answers pong", inputSchema: { type: "object", properties: {} } }] }
+      : m.method === "tools/call" ? { content: [{ type: "text", text: "pong" }] } : {};
+    return Response.json({ jsonrpc: "2.0", id: m.id, result });
+  },
+});
 const missionCfg = (n: "home" | "b" | "c") => ({
   projects: n === "c" ? {} : { ops: wsOf(n) }, ledgerDir: ledgers[n], daemon: "own",
   // row 6: an MCP server granted to the mission's project, on home's loopback (no login in it)
-  mcp: { [GRANTED]: { host: "home", url: "http://127.0.0.1:9/probe-mcp", missions: ["ops/*"] } },
+  mcp: { [GRANTED]: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/mcp`, missions: ["ops/*"] } },
 });
 for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writeFileSync(cfgOf(n), JSON.stringify(missionCfg(n), null, 2)); }
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
@@ -102,6 +116,7 @@ if (seeded.status !== 0) { print(`FAIL: cannot seed home's ledger: ${seeded.stdo
 
 // ---- rows ----
 type Part = { host: string; v: "pass" | "FAIL" | "skip"; why: string };
+const leftRunning: string[] = [];
 const rows: Record<number, { name: string; parts: Part[] }> = {};
 const ROW_NAMES: Record<number, string> = { 1: "start and archive", 2: "mission tool call", 3: "mission command on PATH", 4: "check of a stream", 5: "rules in the session", 6: "granted MCP server", 7: "rotation", 8: "file links in Mission's app", 9: "branch on origin after a turn", 10: "host down seen" };
 const mark = (n: number, host: string, v: Part["v"], why = ""): void => { (rows[n] ??= { name: ROW_NAMES[n], parts: [] }).parts.push({ host, v, why }); };
@@ -196,14 +211,15 @@ async function lead(host: "home" | "b", api: Api): Promise<void> {
   }
 
   // row 5
-  const seen = JSON.stringify({ sp: session.systemPrompt, meta: session.meta });
   const rulesTool = withTools?.calls?.mission_rules;
-  if (/lead of the mission|mission rules/i.test(seen)) mark(5, H, "pass");
+  if (session.systemPrompt?.rules === true || session.meta?.rules === true) mark(5, H, "pass");
   else mark(5, H, "FAIL", `the probe sees no rules: session/new has no system prompt (${session.systemPrompt === null ? "none" : "one without the rules"}; _meta ${session.meta === null ? "none" : "without the rules"}; other params: ${(session.otherParams ?? []).join(",") || "none"}); Paseo gives an ACP provider no appendSystemPrompt (supportsAppendSystemPrompt false)${rulesTool && !rulesTool.isError && !rulesTool.error ? "; only the mission_rules tool gives them" : ""}${pluginWhy(H)}`);
 
   // row 6
   const mcpNames: string[] = (session.mcpServers ?? []).map((s: any) => s.name);
-  if (mcpNames.includes(GRANTED)) mark(6, H, "pass");
+  const granted = servers.find((s) => s.name === GRANTED);
+  if (mcpNames.includes(GRANTED) && (granted?.tools ?? []).includes(PING)) mark(6, H, "pass");
+  else if (mcpNames.includes(GRANTED)) mark(6, H, "FAIL", `granted "${GRANTED}" is in the probe's mcpServers, but its tools/list did not give ${PING}: ${short(granted?.error ?? JSON.stringify(granted?.tools ?? []))}`);
   else mark(6, H, "FAIL", `granted "${GRANTED}" is not in the probe's mcpServers [${mcpNames.join(", ") || "none"}]${plugin[H] === "running" ? "; agent.open.before sets no mcpServers" : pluginWhy(H)}`);
 
   // row 9
@@ -289,7 +305,15 @@ try {
 } finally {
   for (const [what, f] of cleanup) await f().catch((e: Error) => keep(`cleanup ${what}: ${e.message}`));
   for (const o of opened) await o.c.close().catch(() => {});
-  for (const n of names) { const r = daemon(n, "stop"); keep(`daemon ${n} stop -> ${r.status}`); }
+  mcpServer.stop(true);
+  for (const n of names) {
+    let r = daemon(n, "stop");
+    if (r.status !== 0) { keep(`daemon ${n} stop -> ${r.status}, again`); r = daemon(n, "stop"); }
+    keep(`daemon ${n} stop -> ${r.status}`);
+    const pid = readJson(join(homes[n], "paseo.pid"))?.pid;
+    const alive = typeof pid === "number" && spawnSync("kill", ["-0", String(pid)]).status === 0;
+    if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
+  }
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
 
@@ -305,6 +329,7 @@ for (let n = 1; n <= 10; n++) {
     : r.parts.map((p) => `${p.host}: ${p.v === "FAIL" ? "" : p.v + (p.why ? " " : "")}${p.why}`).join(" | ");
   print(`${n} ${r.name}: ${v}${detail ? " " + (v === "pass" && r.parts.every((p) => p.why === "") ? `(${r.parts.map((p) => p.host).join(", ")})` : detail) : ""}`);
 }
+if (leftRunning.length > 0) { allRan = false; print(`FAIL a scratch daemon may still run: ${leftRunning.join(", ")}`); }
 const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
 if (left.length > 0) { allRan = false; print(`FAIL the run wrote to its home folder: ${left.join(", ")}`); }
 if (broke) print(`the run broke: ${short(broke, 200)}`);
