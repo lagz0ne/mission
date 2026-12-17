@@ -35,19 +35,27 @@ const made = z.catch(
   { id: "", error: "Paseo made no terminal" },
 );
 
-/** Each workspace's terminals, as last read; the last error of each, "" for none. */
-export const terminalList = data<{ terms: Record<string, readonly Term[]>; error: string }>({
+/**
+ * Each workspace's terminals, as last read; the last error of each, "" for none. `gone`: by "<workspace> <terminal>", whether a read
+ * made for that terminal (a lead's wait) found it missing. An empty list is not read as gone: Paseo answers [] with no
+ * error when it has no terminal manager or its list fails, so the app cannot know.
+ */
+export const terminalList = data<{
+  terms: Record<string, readonly Term[]>;
+  error: string;
+  gone: Record<string, boolean>;
+}>({
   label: "paseo.terminals",
-  initial: { terms: {}, error: "" },
+  initial: { terms: {}, error: "", gone: {} },
 });
 
 /** A workspace by its id and its folder: the daemon lists and makes terminals by both. */
 const space = z.object({ workspace: z.string(), dir: z.string() });
 
-/** Reads a workspace's terminals into `terminalList`. */
+/** Reads a workspace's terminals into `terminalList`; with `waiting`, also whether that terminal is gone. */
 export const loadTerminals = operation({
   label: "paseo.terminals.load",
-  input: space,
+  input: z.object({ ...space.shape, waiting: z.optional(z.string()) }),
   depends: { call: bridge.api["daemon.call"], list: terminalList.controller },
   run: async ({ call, list }, { input }) => {
     const answer = await call.run({
@@ -62,7 +70,17 @@ export const loadTerminals = operation({
       return { kind: "failed" } as const;
     }
 
-    list.set({ terms: { ...list.get().terms, [input.workspace]: read.data.terminals }, error: "" });
+    const terms = read.data.terminals;
+    const now = list.get();
+    const waiting = input.waiting ?? "";
+    const gone =
+      waiting === "" || terms.length === 0
+        ? now.gone
+        : {
+            ...now.gone,
+            [`${input.workspace} ${waiting}`]: !terms.some((one) => one.id === waiting),
+          };
+    list.set({ terms: { ...now.terms, [input.workspace]: terms }, error: "", gone });
     return { kind: "read", count: read.data.terminals.length } as const;
   },
 });
@@ -83,7 +101,9 @@ export const listKit = resource({
         if (known) return known;
 
         const made = (box: HTMLElement | null) => {
-          if (box && dir !== "") void loadTerminals.run({ input: { workspace, dir } });
+          if (box && dir !== "") {
+            void loadTerminals.run({ input: { workspace, dir, waiting: terminal || undefined } });
+          }
           return undefined;
         };
         refs.set(key, made);

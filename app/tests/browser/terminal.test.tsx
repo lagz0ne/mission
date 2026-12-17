@@ -52,12 +52,21 @@ const workspace = JSON.parse(
   }),
 );
 
-/** `fails`: the daemon calls (and "input") that fail, as when Paseo is down. */
-async function setUp(first: string, fails: string[] = [], entries: unknown[] = []) {
+/**
+ * `fails`: the daemon calls (and "input") that fail, as when Paseo is down. `listed`: the workspace's terminals.
+ * `gate.held`: a list answer waits for it.
+ */
+async function setUp(
+  first: string,
+  fails: string[] = [],
+  entries: unknown[] = [],
+  listed = [{ id: "t1", name: "Terminal 1" }],
+) {
   const calls: string[] = [];
   const typed: string[] = [];
   const screens = new Map<string, (seen: TermSeen) => void>();
-  const terms = [{ id: "t1", name: "Terminal 1" }];
+  const terms = [...listed];
+  const gate = { held: Promise.resolve() };
 
   const fake = fakeLink(
     JSON.parse(JSON.stringify(entries)),
@@ -68,6 +77,7 @@ async function setUp(first: string, fails: string[] = [], entries: unknown[] = [
         if (fails.includes(method)) throw new Error("Paseo is down");
         if (method === "createTerminal") terms.push({ id: "t2", name: "Terminal 2" });
         if (method === "killTerminal") terms.splice(0, 1);
+        if (method === "listTerminals") await gate.held;
 
         const answers: Record<string, unknown> = {
           listTerminals: { terminals: [...terms], requestId: "r" },
@@ -142,6 +152,8 @@ async function setUp(first: string, fails: string[] = [], entries: unknown[] = [
   );
   return {
     calls,
+    terms,
+    gate,
     typed,
     screens,
     host,
@@ -327,9 +339,64 @@ test("a lead's terminal that is gone shows no Open link; one that is listed stil
 
   // Paseo cannot list them: the app cannot know, so the link stays
   const down = await setUp("/a/a2", ["listTerminals"], leads);
-  await expect.poll(() => down.calls).toContain('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
+  await expect
+    .poll(() => down.calls)
+    .toContain('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
   await expect
     .poll(() => down.host.querySelector("[data-term-wait=t7]")?.textContent)
     .toBe("Waits for you in a terminal: For you: sudo trueOpen");
   await down.close();
+});
+
+test("an empty list keeps a lead's Open link; a list read before its terminal was made does not hide it before the new read", async () => {
+  const lead = (id: string, terminal: string) => ({
+    agent: {
+      id,
+      title: `m: mission/${id}`,
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/mission/w1",
+      createdAt: "2026-12-14T08:00:00Z",
+      updatedAt: "2026-12-14T08:00:00Z",
+      requiresAttention: false,
+      labels: { role: "lead", project: "mission", mission: id },
+      pendingPermissions: [],
+      metadata: { terminal: { id: terminal, workspace: "w1", name: "For you: sudo true" } },
+    },
+    project: { projectName: "mission" },
+  });
+  const leads = [lead("a1", "t1"), lead("a2", "t7")];
+  const listing = 'listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]';
+  const waits = "Waits for you in a terminal: For you: sudo trueOpen";
+
+  // Paseo answers no terminals and no error (no terminal manager, or its list failed): the app cannot know, so the
+  // link stays
+  const empty = await setUp("/a/a2", [], leads, []);
+  await expect.poll(() => empty.calls).toContain(listing);
+  await act(async () => new Promise((done) => setTimeout(done, 500)));
+  expect(empty.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  await empty.close();
+
+  // the workspace's terminals are read before t7 is made
+  const late = await setUp("/workspaces/w1/terminals", [], leads);
+  await expect
+    .poll(() => late.host.querySelector("[data-terminal=t1]")?.textContent, { timeout: 15_000 })
+    .toBe("Terminal 1");
+
+  // t7 is made, and its lead's wait shows: the old list does not hide it while the new read is on its way
+  let land = () => {};
+  late.gate.held = new Promise<void>((done) => {
+    land = done;
+  });
+  late.terms.push({ id: "t7", name: "For you: sudo true" });
+  await act(async () => late.router.history.push("/a/a2"));
+  await expect.poll(() => late.calls.filter((one) => one === listing).length).toBe(2);
+  await expect.poll(() => late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+
+  // the new read lists it: the link stays
+  await act(async () => land());
+  await act(async () => new Promise((done) => setTimeout(done, 500)));
+  expect(late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  await late.close();
 });

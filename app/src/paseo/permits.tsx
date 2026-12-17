@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import type { Permit } from "./contract";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { listKit, terminalList } from "./terminals";
-import type { Permit } from "./contract";
 
 // What an agent waits on the human for, answered here: in its chat, and on /asks. A tool shows what it
 // will run, a plan shows the plan, a question shows its choices. The answer goes to the daemon through
@@ -215,18 +215,22 @@ export function Permits({ agent }: { agent: string }) {
 
 /**
  * The terminal `agent` waits on the human in (a lead's `mission term`): it opens there, to type. Its workspace's
- * terminals are read when it shows; one they do not list is gone, and shows nothing. Not read (no folder for the
- * workspace, or Paseo cannot list them): the app cannot know, so the link stays.
+ * terminals are read when it shows, for this terminal; a read that lists others but not it says it is gone, and it
+ * shows nothing. Not read yet (an older list of the workspace does not count), no folder for the workspace, Paseo
+ * cannot list them, or it lists none (its answer when it has no terminal manager): the app cannot know, so the link
+ * stays.
  */
 function TermWait({ agent }: { agent: string }) {
   const kit = useResource(listKit);
   const term = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
   const spaces = useData(bridge.live.workspaces.where({}));
-  const listed = useData(terminalList, (list) => (term ? list.terms[term.workspace] : undefined));
+  // gone only once a read made for this terminal lists others but not it
+  const gone = useData(terminalList, (list) =>
+    term ? list.gone[`${term.workspace} ${term.id}`] === true : false,
+  );
   if (!term) return null;
 
   const dir = [...spaces].find((one) => one.id === term.workspace)?.dir ?? "";
-  const gone = listed !== undefined && !listed.some((one) => one.id === term.id);
   return (
     <div ref={kit.list(term.workspace, dir, term.id)} className={gone ? "hidden" : "contents"}>
       {gone ? null : <Wait term={term} />}
