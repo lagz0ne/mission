@@ -6,9 +6,16 @@ Written 2026-12-17 by the isolated lead. See `docs/missions/isolated.md`.
 Keep personal context out of every Paseo lead on start, resume and switch.
 The human approved all harnesses, including custom ones. Live rollout needs separate approval.
 
+## Done
+The approved page is in 51af6fb. Live rollout remains off.
+
 ## In flight
-Read `mission ledger mission/isolated --verify`. Start with clean-home.
-Check what reaches the harness process and what Paseo adds to its prompt.
+Read `mission ledger mission/isolated --verify`. Start with clean-home.open.
+Only a scratch plugin should set `MISSION_ISOLATED_ROOT` to a private absolute directory.
+The hook tests use provider names and a child process. Real harnesses remain unverified.
+Check daemon prompts, later plugins and provider switch history separately.
+Paseo adds these outside the open hook. Test with scratch accounts and fresh history.
+Keep the leg open until an independent Codex review is authorized and complete.
 
 ## How
 Run `bun install --frozen-lockfile`, then `bun test test/isolated.test.ts` and `bun test`.

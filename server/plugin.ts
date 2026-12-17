@@ -8,6 +8,7 @@ import type { PaseoPort } from "./core/port.ts";
 import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lead-hooks.ts";
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
+import { isolatedOpen } from "./isolated.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
@@ -147,9 +148,20 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     },
   }));
 
-  // This hook waits: Paseo opens no agent until it returns. So it never throws, and an agent that is not in a
-  // project of the config file passes through unchanged. A lead also gets its rules, in its system prompt.
+  // Keep isolation errors outside the normal best-effort fallback. A failed
+  // isolated open must never retry with the original personal context.
   const off = server.addHook("agent.open.before", async ({ request }) => {
+    const root = env.MISSION_ISOLATED_ROOT;
+    if (root && request.purpose === "interactive" && request.labels.role === "lead") {
+      if (request.labels.missionLink === "home") {
+        const dir = await shim.open(request.agentId, request.workspaceId);
+        return { ...isolatedOpen(request, root, dir), tools: linkedTools };
+      }
+      const cfg = config();
+      const lead = leadHere(cfg, request.labels, request.cwd);
+      if (!lead) return;
+      return { ...isolatedOpen(request, root), tools, appendSystemPrompt: [leadPrompt(cfg, lead)] };
+    }
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
         const tools = [...request.tools, ...linkedTools];
