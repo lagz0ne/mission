@@ -86,14 +86,15 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost read fails there. The browser fixture runs the real plugin client on a fake
    daemon link, including a diff expanded on each side. The scratch daemon proof for
    row 8 and the screenshot still need a separate run.
-   Local integration uses mission/bugee's 571615e, including the Send route and the
-   strict checkout capture guard from 642d482. Rebase onto main after their release.
+   The three local changes are rebased onto 1b35361 on main, including GenUI Send and
+   the strict checkout capture guard. Only the generated graphs conflicted.
 4. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
 - The human approved shipping b-skill and starting b-views on 12-17. Keep b-views local.
-  The GenUI Send lead will signal after their release. Coordinate any push after that.
+  Coordinate with mission/bugee before pushing. They are using both graphs for the
+  composer fix. Refresh the graphs after syncing any newer changes from main.
 - Keep live changes for ask-switch.
 
 ## Traps
