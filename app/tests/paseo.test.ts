@@ -108,12 +108,14 @@ test("a slow catalog cannot start a plugin after its approval was revoked", asyn
   const catalog = Promise.withResolvers<Bundle[]>();
   daemon.catalog = () => catalog.promise;
   const { backend, live } = await start(daemon, fake.host, memoryStore({ [approvalsKey]: "[]" }));
+
   const pending = live.run(backend.approve, { input: "genui" });
   await expect.poll(() => live.resolve(backend.approved).get()).toEqual(["genui"]);
   expect(await live.run(backend.revoke, { input: "genui" })).toEqual({
     kind: "revoked",
     plugin: "genui",
   });
+
   catalog.resolve([genui]);
   expect(await pending).toEqual({ kind: "synced", plugins: 2, running: 0 });
   expect(fake.started).toEqual([]);
