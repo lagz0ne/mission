@@ -271,6 +271,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- From `app`, run `offload -- bun --bun vp test run --project browser tests/browser/{chat-fit,chat-image,far-attachment,genui,phone}.test.tsx`.
+  Check a previous Markdown screenshot in the chat, then open it and use Full size. The screenshot renderer
+  uses the agent's approved GenUI image reader. Hashed attachments keep their separate route. For a long
+  label in a table, check the installed GenUI bundle too. Some versions scroll wide tables horizontally
+  and others stack the cells. Only the table should scroll sideways.
 - Mobile Settings checks run from `app` with
   `offload -- bun --bun vp test run --project browser tests/browser/settings-mobile.test.tsx tests/browser/hosts.test.tsx tests/browser/profiles.test.tsx tests/browser/working.test.tsx tests/browser/back-swipe.test.tsx`.
   At 320 and 390 px, check long host addresses against the switch and remove button, then use the Accounts

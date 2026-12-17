@@ -65,6 +65,27 @@
   display: none;
 }
 
+/* In GenUI's horizontally scrolling tables a long value can size every column.
+   Bound each React Native Web text root to the block, leaving space for card,
+   cell and button padding. Narrow panes keep at least 70% for the text. */
+[data-genui] {
+  container-type: inline-size;
+}
+[data-genui] div[dir="auto"] {
+  max-width: max(70cqi, 100cqi - 5.5rem);
+  overflow-wrap: anywhere;
+}
+
+/* GenUI buttons size to their labels. Cap each button at its card or table cell,
+   then let its label wrap beside the icon even for a single long identifier. */
+[data-genui] [role="button"] {
+  max-width: 100%;
+}
+[data-genui] [role="button"] > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Find in a chat: the match's words (src/paseo/chat-screen.tsx, marks). */
 ::highlight(find) {
   background-color: color-mix(in oklab, var(--primary) 35%, transparent);

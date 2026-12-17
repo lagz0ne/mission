@@ -680,13 +680,13 @@ function You({ line }: { line: Line }) {
       <History text={history} />
       <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
         {item.messageId ? (
-          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 max-sm:opacity-100">
+          <div className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 max-sm:opacity-100">
             <Rewind agent={line.agent} message={item.messageId} />
           </div>
         ) : null}
         <div
           data-said
-          className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap sm:text-base [&_a]:underline [&_a]:underline-offset-2"
+          className="min-w-0 rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere sm:text-base [&_a]:underline [&_a]:underline-offset-2"
         >
           <LinkedText text={said} />
         </div>
@@ -759,7 +759,7 @@ function GenuiOff() {
 function Reply({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
-    <div className="group flex flex-col gap-1">
+    <div className="group flex flex-col gap-1 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
       <Markdown>{item.text}</Markdown>
       {generative.test(item.text) ? <GenuiOff /> : null}
       <ForkBar line={line} />
@@ -829,7 +829,7 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
   if (!found) return <Plain line={line} />;
   const { one, item } = found;
   // the plugin's own Frame, loaded with it: the block draws at once, never blank behind a Suspense
-  return (
+  const rendered = (
     <one.Frame installation={one.installation}>
       {(host) => (
         <item.Component
@@ -841,4 +841,6 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
       )}
     </one.Frame>
   );
+
+  return block.kind === "genui-block" ? <div data-genui>{rendered}</div> : rendered;
 }
