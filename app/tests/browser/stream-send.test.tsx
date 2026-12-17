@@ -78,35 +78,41 @@ test.each(["acknowledged", "unconfirmed"])(
       write.set(reply(2));
       await expect.poll(buttons).toContain("Still running");
       expect(send.disabled).toBe(true);
-      const waiting = field.value;
+      const pending = () =>
+        pane.querySelector<HTMLElement>("[data-composer] [role=status] [data-pending-message]");
+      expect(pending()?.checkVisibility()).toBe(true);
+      expect(pending()?.innerText).toContain(draft);
       await act(async () => field.form?.requestSubmit());
 
       if (delivery === "acknowledged") ack.resolve();
       else ack.reject(new Error("No reply from the linked daemon"));
-      await expect.poll(() => send.disabled).toBe(false);
+      await expect.poll(pending).toBeNull();
 
       write.set(reply(3));
       await expect.poll(buttons).toEqual(expect.arrayContaining(labels));
 
-      expect(send.isConnected).toBe(true);
+      const alert = pane.querySelector<HTMLElement>("[data-composer] [role=alert]");
+      expect(field.isConnected).toBe(true);
+      if (delivery === "acknowledged") {
+        expect(field.value).toBe("");
+        expect(alert).toBeNull();
+      } else {
+        expect(send.disabled).toBe(true);
+        expect(alert?.innerText).toContain("Delivery unconfirmed");
+        expect(alert?.innerText).toContain("No reply");
+        expect(alert?.innerText).toContain(draft);
+        const restore = alert?.querySelector<HTMLButtonElement>("[data-restore]");
+        await act(async () => restore?.click());
+        await expect.poll(() => field.value).toBe(draft);
+      }
+
+      expect(send.isConnected && !send.disabled).toBe(true);
       expect(attempts).toEqual([[agent, draft, { images: [], activeTurnBehavior: "steer" }]]);
       expect(screen.routed.filter((call) => call.startsWith("sendAgentMessage "))).toEqual([
         "sendAgentMessage srv-far",
       ]);
       expect(screen.sends).toEqual([]);
       expect(screen.stopped).toEqual([]);
-
-      const alert = pane.querySelector("[data-composer] [role=alert]");
-      expect(field.isConnected).toBe(true);
-      expect(waiting).toBe(draft);
-      if (delivery === "acknowledged") {
-        expect(field.value).toBe("");
-        expect(alert).toBeNull();
-      } else {
-        expect(field.value).toBe(draft);
-        expect(alert?.textContent).toContain("Delivery unconfirmed");
-        expect(alert?.textContent).toContain("No reply");
-      }
     } finally {
       ack.resolve();
       await screen.close();
