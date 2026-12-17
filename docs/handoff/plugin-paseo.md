@@ -79,13 +79,19 @@ The older terminal path still handles checks outside a linked call, including ma
 3. b-views is local. The pinned GenUI web block needs a file callback for Mission's routes.
    Resolve the path in the chat's checkout and open its file panel. A mission page can open
    before anyone has visited the host's workspace list. Use the linked lead's own directory.
-   The browser fixture uses the real plugin client with a fake daemon link. Follow the
-   GenUI Send release for the relay changes and strict checkout capture guard.
+   Only the GenUI chat spec gets the file callback. The relay resolves the current agent
+   host for load_data, load_image, project_changes and project_patches at each request.
+   A lost read fails there. The browser fixture runs the real plugin client on a fake
+   daemon link, including a diff expanded on each side. The scratch daemon proof for
+   row 8 and the screenshot still need a separate run.
+   Local integration uses mission/bugee's 571615e, including the Send route and the
+   strict checkout capture guard from 642d482. Rebase onto main after their release.
 4. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The human approved shipping b-skill and starting b-views on 12-17.
+- The human approved shipping b-skill and starting b-views on 12-17. Keep b-views local.
+  The GenUI Send lead will signal after their release. Coordinate any push after that.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -98,6 +104,8 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## How
 - In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.
+  Run `bun --bun vp test run --project server tests/genui-route.test.ts tests/relay.test.ts`
+  for changes of host, offline reads and the existing Send behavior.
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.

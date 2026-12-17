@@ -68,6 +68,30 @@ export const host = resource({
     const cleanups = new Map<string, () => Promise<void>>();
     const hashes = new Map<string, string>();
 
+    // GenUI passes a file callback to the chat block. Its gallery has no agent
+    // scope and keeps the plugin's own behavior. No other plugin uses this adapter.
+    const agentScope = z.object({ scope: z.object({ agentId: z.string() }) });
+    const { jsxRuntime } = rt.libs;
+    const chatJsx =
+      (draw: typeof jsxRuntime.jsx): typeof jsxRuntime.jsx =>
+      (part, props, key) => {
+        if (
+          props &&
+          typeof props === "object" &&
+          "openFile" in props &&
+          typeof props.openFile === "function" &&
+          agentScope.safeParse(props).success
+        ) {
+          return jsxRuntime.jsx(rt.AgentBlock, { part, values: props }, key);
+        }
+        return draw(part, props, key);
+      };
+    const genuiJsx = {
+      ...jsxRuntime,
+      jsx: chatJsx(jsxRuntime.jsx),
+      jsxs: chatJsx(jsxRuntime.jsxs),
+    };
+
     /**
      * Changes builds new paths on every render and sets its state to the RPC result. Give repeated reads
      * the same parsed answer, even on failure, so a render cannot start another round trip. A new widget
@@ -88,8 +112,9 @@ export const host = resource({
           const { refresh, ...request } = input;
           const key = query.hashKey([request]);
           const previous = last.current;
-          if (!refresh && previous?.invoke === invoke && previous.key === key)
+          if (!refresh && previous?.invoke === invoke && previous.key === key) {
             return previous.answer;
+          }
 
           const answer = invoke(input).catch(() => ({
             ok: false,
@@ -284,7 +309,7 @@ export const host = resource({
         const kit = { ...rt.kit, ...self.kitHooks() };
         const modules: Record<string, unknown> = {
           react: rt.libs.React,
-          "react/jsx-runtime": installation.plugin === "genui" ? rt.genuiJsx : rt.libs.jsxRuntime,
+          "react/jsx-runtime": installation.plugin === "genui" ? genuiJsx : jsxRuntime,
           "react-native": native,
           zod: rt.libs.zod,
           "@tanstack/react-query": rt.libs.query,

@@ -41,51 +41,28 @@ export const libs = { React, jsxRuntime, rnw, zod, query, sdk, sdkClient, sdkHos
 
 /** GenUI's web block assumes a Paseo workspace URL. Give its file callback the same
  * chat, folder, panel and host as a Markdown link, even on a mission page. */
-function AgentBlock({ part, values }: { part: React.ElementType; values: object }) {
+export function AgentBlock({ part: Part, values }: { part: React.ElementType; values: object }) {
   const from = React.use(LinkFrom);
   const folder = React.use(LinkFolder);
   const beside = React.use(FilePanelHere);
+
   const links = useResource(paseoLinks);
   const show = useRun(openFile);
   const router = useRouter();
+
   const open = (name: string, at?: number) => {
     const mark = at && at > 0 ? `:${Math.round(at)}` : "";
     const place = links.filePlace(encodeURIComponent(name) + mark, from, folder);
     if (place.kind === "none") return toast.error(place.note);
     if (place.kind !== "file") return;
     if (!beside) return router.history.push(place.to);
+
     const { agent, space, host, path, line } = place;
     show.run({ input: { agent, space, host, path, line } });
   };
-  return jsxRuntime.jsx(part, { ...values, openFile: open });
+
+  return <Part {...values} openFile={open} />;
 }
-
-// Only the chat spec has an openFile callback and an agent scope. Leave gallery
-// previews, hosted apps and all other JSX alone.
-const chatJsx =
-  (draw: typeof jsxRuntime.jsx): typeof jsxRuntime.jsx =>
-  (part, props, key) => {
-    if (
-      props &&
-      typeof props === "object" &&
-      "openFile" in props &&
-      typeof props.openFile === "function" &&
-      "scope" in props &&
-      props.scope &&
-      typeof props.scope === "object" &&
-      "agentId" in props.scope &&
-      typeof props.scope.agentId === "string"
-    ) {
-      return <AgentBlock key={key} part={part} values={props} />;
-    }
-    return draw(part, props, key);
-  };
-
-export const genuiJsx = {
-  ...jsxRuntime,
-  jsx: chatJsx(jsxRuntime.jsx),
-  jsxs: chatJsx(jsxRuntime.jsxs),
-};
 
 type IconProps = { name?: string; icon?: unknown; size?: number; color?: string };
 

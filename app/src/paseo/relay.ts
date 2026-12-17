@@ -36,6 +36,15 @@ const watches = new Set([
   "observePluginRpc",
 ]);
 
+// The files, images and diffs of the agent's checkout. Gallery and settings
+// requests still belong to the daemon that supplied the plugin.
+const genuiReads = new Set([
+  "genui.load_data",
+  "genui.load_image",
+  "genui.project_changes",
+  "genui.project_patches",
+]);
+
 /**
  * The relay: a stand-in for Paseo's `DaemonClient` (`client`), and the watches it streams (`stream`). A call by name
  * goes to `daemon.call`, a watch to `daemon.observe`, an agent's timeline to `agent.follow`. Its close ends every watch.
@@ -53,19 +62,32 @@ export const relay = resource({
     defer(lifetime.abort.bind(lifetime));
 
     const self = {
-      /** A plugin can outlive the chat that opened it. Route the addressed agent at send time. */
-      route: (method: string, args: unknown[]) => {
-        const [agent, text, raw] = args;
-        if (method !== "sendAgentMessage" || typeof agent !== "string") return { method, args };
-
+      /** A plugin can outlive the chat that opened it. Resolve the host at call time. */
+      host: (agent: unknown) => {
         const now = homes.get();
-        if (!Object.hasOwn(now, agent)) return { method, args };
+        return typeof agent === "string" && Object.hasOwn(now, agent) ? now[agent] : undefined;
+      },
+      readHost: ([plugin, name, input]: unknown[]) => {
+        if (plugin !== "genui" || typeof name !== "string" || !genuiReads.has(name)) {
+          return undefined;
+        }
+        const id =
+          input && typeof input === "object" && "agentId" in input ? input.agentId : undefined;
+        return self.host(id);
+      },
+      route: (method: string, args: unknown[]) => {
+        if (method === "invokePluginRpc") return { method, args, server: self.readHost(args) };
+        if (method !== "sendAgentMessage") return { method, args };
+
+        const [agent, text, raw] = args;
+        const server = self.host(agent);
+        if (!server) return { method, args };
 
         // A plain GenUI reply must not interrupt a linked lead. Keep an explicit send policy intact.
         const options = typeof raw === "object" && raw !== null ? raw : {};
         const behavior = "activeTurnBehavior" in options ? options.activeTurnBehavior : undefined;
         const sent = [agent, text, { ...options, activeTurnBehavior: behavior ?? "steer" }];
-        return { method, args: sent, server: now[agent] };
+        return { method, args: sent, server };
       },
       /** A call by name; an options' `signal` stays in the page. */
       call: async (method: string, args: readonly unknown[]) => {

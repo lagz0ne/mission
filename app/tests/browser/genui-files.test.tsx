@@ -38,6 +38,7 @@ const agent = {
   labels: { role: "lead", project: "site", mission: "review" },
   asks: [],
 };
+
 const space = JSON.parse(
   JSON.stringify({
     id: "w1",
@@ -54,6 +55,7 @@ const space = JSON.parse(
     updatedAt: "",
   }),
 );
+
 const pixel =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
@@ -92,31 +94,44 @@ async function open(body: string, server = "far") {
       },
       call: async (method, [plugin, name, input], host) => {
         if (method !== "invokePluginRpc" || plugin !== "genui") throw new Error(method);
-        calls.push(`${host ?? "home"} ${name}`);
+        calls.push(`${host ?? "home"} ${String(name)}`);
         expect(input).toMatchObject({ agentId: agent.id });
+
         if (name === "genui.load_data") return { ok: true, value: "first\nsecond\nthird" };
         if (name === "genui.load_image") return { ok: true, dataUrl: pixel };
         if (name === "genui.project_changes") {
-          return { ok: true, scope: { kind: "uncommitted" }, files: [], patches: [] };
+          const path = "changes.ts";
+          const patch = `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+from-${host ?? "home"}`;
+          return {
+            ok: true,
+            scope: { kind: "uncommitted" },
+            files: [{ path, additions: 1, deletions: 1 }],
+            patches: [{ path, patch }],
+          };
         }
+
         throw new Error(String(name));
       },
     },
     server ? [] : [space],
   );
+
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
   });
+
   if (server) {
     live.controller(homes).set({ [agent.id]: server });
     await expect.poll(() => live.resolve(bridge.live.farLeads.where({})).get().length).toBe(1);
   } else live.controller(agents).set([agent]);
+
   const started = await live.run(backend.launch, {
     input: [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
   });
   expect(started).toEqual({ kind: "launched", running: 1, failed: 0 });
+
   const text = ["```ui", `Card("Review", [${body}])`, "```"].join("\n");
   live.controller(lines).set({
     agent: agent.id,
@@ -126,6 +141,7 @@ async function open(body: string, server = "far") {
     time: "2026-12-17T00:00:00Z",
     item: { type: "assistant_message", text, messageId: "m7" },
   });
+
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
@@ -172,13 +188,16 @@ test("GenUI File stays in the linked workspace and marks the requested line", as
   const chat = await open('File("../escape"), File("src/app.ts", 2)');
   try {
     await expect.poll(() => chat.host.innerText).toContain("src/app.ts");
-    const [outside, inside] = chat.host.querySelectorAll("a");
-    outside?.click();
+    const links = chat.host.querySelectorAll("a");
+    expect(links).toHaveLength(2);
+    links.item(0).click();
     expect(chat.panel()).toBeNull();
-    inside?.click();
+
+    links.item(1).click();
     await expect
       .poll(chat.panel)
       .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
+
     await expect
       .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
       .toBe("second");
@@ -196,17 +215,23 @@ for (const server of ["far", ""]) {
     );
     try {
       await expect.poll(() => chat.host.innerText).toContain("second");
-      await expect.poll(() => chat.host.innerText).toContain("0 files");
+      await expect.poll(() => chat.host.innerText).toContain("changes.ts");
       await expect.poll(() => chat.host.querySelector("img")?.src).toBe(pixel);
+
+      const button = (label: string) =>
+        [...chat.host.querySelectorAll<HTMLElement>("[tabindex],button")].find((one) =>
+          one.textContent?.includes(label),
+        );
+      button("changes.ts")?.click();
+      await expect.poll(() => chat.host.innerText).toContain(`from-${server || "home"}`);
+
       expect(chat.calls.sort()).toEqual(
         ["load_data", "load_image", "project_changes"].map(
           (name) => `${server || "home"} genui.${name}`,
         ),
       );
-      const header = [...chat.host.querySelectorAll<HTMLElement>("[tabindex],button")].find((one) =>
-        one.textContent?.includes("src/app.ts"),
-      );
-      header?.click();
+
+      button("src/app.ts")?.click();
       await expect
         .poll(chat.panel)
         .toMatchObject({ host: server, space: "w1", path: "src/app.ts", line: 2 });
