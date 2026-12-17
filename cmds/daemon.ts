@@ -43,6 +43,16 @@ try {
     const r = await startDaemonInstance({ home, command: process.execPath, args: [entry], env: process.env, mode: "managed", timeoutMs: Number(ms) });
     // a lock that was there already returns at once, ready or not: wait for its socket too
     const i = await waitForDaemonReady(home, { timeoutMs: Number(ms), instance: r.instance });
+    // Never adopt a daemon that was already in the folder. Bind this launch to
+    // the lifetime of the supervisor, including plugin and worker restarts.
+    if (r.spawned) {
+      const { readFileSync, writeFileSync, renameSync } = await import("node:fs");
+      const { pid, startedAt } = JSON.parse(readFileSync(home + "/paseo.pid", "utf8"));
+      if (pid !== r.instance.pid || pid !== i.pid || !startedAt) throw new Error("daemon changed during start");
+      const file = home + "/.mission-launch.json", tmp = file + "." + process.pid;
+      writeFileSync(tmp, JSON.stringify({ version: 1, pid, startedAt }), { mode: 0o600, flag: "wx" });
+      renameSync(tmp, file);
+    }
     out({ ok: true, spawned: r.spawned, pid: i.pid, listen: i.listen });
   } else if (op === "check") {
     // the config of the folder home, read as the daemon reads it: Paseo's strict schema; nothing is written

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { hostReadiness } from "../server/host-ready.ts";
+import { expectedKit } from "../server/managed-peer.ts";
 
 function fake() {
   return {
@@ -9,6 +10,7 @@ function fake() {
     ] }),
     getDaemonConfig: async () => ({ config: { pluginsEnabled: true } }),
     listPlugins: async () => [{ id: "mission-test", status: "running", enabled: true }],
+    invokePluginRpc: async (_id: string, name: string) => name === "mission.peer" ? { version: 1, launch: "managed", kit: expectedKit } : 1,
     getLastServerInfoMessage: () => ({ features: { pluginSubscriptions: true } }),
     observePluginRpc: (_id: string, _name: string, _input: unknown) => ({ ready: Promise.resolve(), release: async () => {} }),
   };

@@ -1,6 +1,8 @@
 // The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file,
 // the lead hooks that Paseo can run, the view of the tab, and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
+import { defineRpc } from "@getpaseo/plugin";
+import { kitDigest, launchState, peerReport } from "./managed-peer.ts";
 import { runCheckProcess } from "./core/check.ts";
 import { runCli } from "./core/cli.ts";
 import { type Config, configPath, loadConfig } from "./core/config.ts";
@@ -18,7 +20,7 @@ import { LINK_TOOLS } from "../shared/lead-tools.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
-import { registerLink } from "./mission-link.ts";
+import { answers, checks, events, registerLink } from "./mission-link.ts";
 import { frames } from "./linked-mcp.ts";
 import { pluginMcp } from "./plugin-mcp.ts";
 import { readinessAt } from "./host-ready.ts";
@@ -125,8 +127,14 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });
-  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { local.archive(agent.id); shim.archive(agent.id); mcp.archive(agent.id); });
-  const offTerminal = server.addHook("terminal.create.before", async ({ request }) => {
+  const hooks: string[] = [];
+  const addHook: PluginServerContext["addHook"] = (name, handler) => {
+    const remove = server.addHook(name, handler);
+    hooks.push(name);
+    return remove;
+  };
+  const offArchive = addHook("agent.archive.after", async ({ agent }) => { local.archive(agent.id); shim.archive(agent.id); mcp.archive(agent.id); });
+  const offTerminal = addHook("terminal.create.before", async ({ request }) => {
     const dir = shim.workspace(request.workspaceId);
     if (dir) return { ...request, env: withCommand(request.env, dir) };
   });
@@ -166,7 +174,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   // Keep isolation errors outside the normal best-effort fallback. A failed
   // isolated open must never retry with the original personal context.
-  const off = server.addHook("agent.open.before", async ({ request }) => {
+  const off = addHook("agent.open.before", async ({ request }) => {
     const root = env.MISSION_ISOLATED_ROOT;
     if (root && request.labels.role === "lead") {
       if (request.labels.missionLink === "home") {
@@ -221,7 +229,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   // The road nudge. This hook does not wait: the turn is over when it runs.
   const nudge = roadNudgeHook(config, (t) => console.warn(t));
-  const offTurn = server.addHook("agent.turn.after", async (end, { paseo: api }) => nudge(end, {
+  const offTurn = addHook("agent.turn.after", async (end, { paseo: api }) => nudge(end, {
     turn: async (id, turnId) => {
       // "projected": the rows as a reader sees them, each message of the agent whole, not in the pieces it came in
       const agent = api.agents.ref(id), page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
@@ -230,6 +238,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     // "steer": when the human started a new turn in the meantime, the words go into that turn; they never cut it off
     send: (id, text) => api.agents.ref(id).send(text, { activeTurnBehavior: "steer" }),
   }));
+
+  const kit = kitDigest(linkedLeadSkill, linkedTools.map(tool => tool.name), hooks,
+    [events.name, answers.name, checks.name, frames.name]);
+  server.handle(defineRpc({ name: "mission.peer", input: z.object({}), output: peerReport }),
+    () => ({ version: 1, launch: launchState(env.PASEO_HOME), kit }));
 
   // The tab asks for the board and a road. It reads only, with the config as it is now.
   server.handle(missionView, async (input) => {

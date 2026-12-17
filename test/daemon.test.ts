@@ -464,13 +464,18 @@ describe("mission daemon", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: PIN, type: "module", exports: { "./daemon-control": "./dc.js", "./configuration": "./cfg.js" } }));
     writeFileSync(join(root, "cfg.js"), "export const loadConfig = (home) => { if (home === '/bad') throw new Error('[Config] Invalid config in /bad/config.json:\\n  - features: Unrecognized key'); return {}; };");
     writeFileSync(join(root, "dc.js"), [
-      "export const startDaemonInstance = async (a) => ({ spawned: true, instance: { pid: 5, listen: null, seen: [a.home, a.command === process.execPath, a.args, a.mode, a.timeoutMs] } });",
+      "export const startDaemonInstance = async (a) => ({ spawned: a.home !== '/existing', instance: { pid: 5, listen: null, seen: [a.home, a.command === process.execPath, a.args, a.mode, a.timeoutMs] } });",
       "export const waitForDaemonReady = async (home, o) => ({ pid: o.instance.pid, listen: JSON.stringify(o.instance.seen) + '|' + o.timeoutMs });",
       "export const stopDaemonInstance = async (home, o) => ({ action: 'stopped', pid: 5, forced: o.force === true, usedLifecycleRpc: false });",
       "export const readDaemonInstance = async (home) => (home === '/none' ? null : { pid: 5, listen: '/s' });",
     ].join("\n"));
     const go = async (...a: string[]) => { const r = await runNode(process.env.MISSION_TEST_NODE || "node", ["--input-type=module", "-e", RUNNER, ...a], w.server, { PATH: process.env.PATH ?? "" }); return r.code === 0 ? JSON.parse(r.stdout) : r; };
-    expect(await go("start", "/h", "/e.js", "9", "")).toEqual({ ok: true, spawned: true, pid: 5, listen: '["/h",true,["/e.js"],"managed",9]|9' });
+    mkdirSync(w.home, { recursive: true });
+    const record = { pid: 5, startedAt: new Date().toISOString() };
+    writeFileSync(join(w.home, "paseo.pid"), JSON.stringify(record));
+    expect(await go("start", w.home, "/e.js", "9", "")).toEqual({ ok: true, spawned: true, pid: 5, listen: JSON.stringify([w.home, true, ["/e.js"], "managed", 9]) + "|9" });
+    expect(JSON.parse(readFileSync(join(w.home, ".mission-launch.json"), "utf8"))).toEqual({ ...record, version: 1 });
+    expect(await go("start", "/existing", "/e.js", "9", "")).toMatchObject({ ok: true, spawned: false });
     expect(await go("stop", "/h", "/e.js", "9", "force")).toEqual({ ok: true, action: "stopped", pid: 5, forced: true });
     expect(await go("stop", "/h", "/e.js", "9", "")).toEqual({ ok: true, action: "stopped", pid: 5, forced: false });
     expect(await go("status", "/h", "/e.js", "9", "")).toEqual({ ok: true, running: true, pid: 5, listen: "/s" });
