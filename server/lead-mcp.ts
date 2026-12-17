@@ -327,12 +327,12 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
       // a route that does not open is said by the keeper, by host
       const far = await Promise.all(rows.filter((h) => h.online).map((h) => hostPort(d.c, h.serverId).then(
-        (l) => ({ name: h.label || h.serverId, ...l }),
+        (l) => ({ name: h.label || h.serverId, id: h.serverId, ...l }),
         (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
       )));
       const linked = far.flatMap((l) => ("port" in l ? [l] : []));
       return {
-        ports: [{ name: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, port: l.port } : l))],
+        ports: [{ name: "home", id: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
         close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
       };
     },
