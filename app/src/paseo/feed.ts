@@ -1157,6 +1157,11 @@ export const deliver = operation({
   },
 });
 
+const parseSlash = (text: string) => {
+  const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text) ?? [];
+  return { name, args };
+};
+
 /**
  * Sends the human's message to an agent; its line comes back through the feed. A message that starts with a running
  * plugin's slash command goes to that plugin instead, told of the agent and its workspace in Paseo's shapes.
@@ -1171,7 +1176,7 @@ export const say = operation({
   }),
   depends: { deliver, running, agents, switchAndSend, next: nextProfiles.controller },
   run: async ({ deliver, running, agents, switchAndSend, next }, { input }) => {
-    const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input.text) ?? [];
+    const { name, args } = parseSlash(input.text);
     const command = Object.values(running)
       .flatMap((one) =>
         one.items.flatMap((item) =>

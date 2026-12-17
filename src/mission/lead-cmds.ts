@@ -633,7 +633,7 @@ export const cmdWorktree = operation({
 /** What a long run's lead reads first, before the page (new-new). */
 const LONG_WORDS = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
 
-/** new <project/slug> "<goal>" [--main] [--long]: a mission with no handoff file yet. It works in a worktree of its own in
+/** new <project/slug> "<goal>" [--main] [--long] [--host <name>]: a mission with no handoff file yet. It works in a worktree of its own in
  *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project
  *  to false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it
  *  goes on round after round; the ledger says so, and its lead's first words ask for its rounds, not Done when. A
@@ -652,7 +652,7 @@ export const cmdNew = operation({
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main and --long)`);
+      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long and --host)`);
       if (!rest[0]) throw new Die("give the goal");
       const prompt = `${m.s}: ${rest[0]}.
 ${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.

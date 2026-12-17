@@ -702,7 +702,7 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       const env = { MISSION_CONFIG: f };
       const odd = await run(env, ["new", "delta/inner", "--lnog", "a goal"]);
       expect(odd.code).toBe(1);
-      expect(odd.stderr).toContain("unknown flag: --lnog (new takes --main and --long)");
+      expect(odd.stderr).toContain("unknown flag: --lnog (new takes --main, --long and --host)");
       const r = await run(env, ["new", "delta/inner", "a goal"]);
       expect(r.code).toBe(0);
       expect(r.stderr).not.toContain("Made worktree");
