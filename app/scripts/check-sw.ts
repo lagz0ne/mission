@@ -208,15 +208,25 @@ const cacheNames = await page
 
 if (!cacheNames) fails.push("no cache to put the marker in before the 404 step");
 
-await page
+const putMarker = () => page
   .evaluate(
     `caches.keys().then((names) => Promise.all(names.map((name) => caches.open(name).then((cache) => cache.put('/', new Response(${JSON.stringify(marker)}, { headers: { "content-type": "text/html" } }))))))`,
   )
   .catch((error: unknown) => fails.push("the marker was not put: " + String(error)));
 
+// A router can reload as soon as a stale import fails. The fresh shell must already be cached when that 404
+// reaches the page; otherwise the old page can open just as its start files are being pruned.
+await putMarker();
+const shellNow = "caches.match('/').then((kept) => (kept ? kept.text() : ''))";
+const chunk = await page.evaluate("fetch('/assets/no-such-chunk.js').then((reply) => reply.status)");
+const afterChunk = await page.evaluate(shellNow).then(String);
+
+if (chunk !== 404) fails.push("a missing script did not keep its 404: " + String(chunk));
+if (!afterChunk || afterChunk === marker) fails.push("a missing script failed before the new shell was kept");
+
+await putMarker();
 await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
 
-const shellNow = "caches.match('/').then((kept) => (kept ? kept.text() : ''))";
 let keptNew = false;
 
 for (const end = Date.now() + 10000; !keptNew && Date.now() < end; await Bun.sleep(250)) {

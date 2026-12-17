@@ -43,7 +43,7 @@ const keep = async (response) => {
 };
 
 /** The shell as the network has it now. A redirect stays a redirect, so a sign-in shows as one. */
-const ask = () => fetch(SHELL, { cache: "no-cache", redirect: "manual" });
+const ask = (signal) => fetch(SHELL, { cache: "no-cache", redirect: "manual", signal });
 
 /** The network sent the shell to a sign-in: the session is gone. */
 const out = (response) =>
@@ -167,12 +167,27 @@ const shell = async (event) => {
 /** The server's sign-in page and a proxy's sign-in steps go to the network as they are. */
 const signIn = (path) => path === "/login" || path.startsWith("/oauth2/");
 
+// A router may reload as soon as a chunk goes missing. Keep the new shell first, so it cannot open the
+// old one as its start files are pruned. Share one attempt across missing dependencies, bounded as in
+// shell.stale.refresh. On failure the caller still gets the original 404.
+let refreshing;
+const beforeReload = async () => {
+  const signal = AbortSignal.timeout(2000);
+  const limit = new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+  await Promise.race([ask(signal).then(keep).catch(() => false), limit]);
+  refreshing = undefined;
+};
+
 /** A hashed file: from the cache, else from the network, and kept. */
 const asset = async (request) => {
   const cached = await caches.match(request);
   if (cached) return cached;
 
   const response = await fetch(request);
+  if (response.status === 404 && /\.(js|css)$/.test(new URL(request.url).pathname)) {
+    refreshing ??= beforeReload();
+    await refreshing;
+  }
   // Only the file itself is kept: never an error, a sign-in or a page sent in its place.
   if (response.ok && !response.headers.get("content-type")?.startsWith("text/html")) {
     const cache = await caches.open(CACHE);
