@@ -283,6 +283,7 @@ shell.stale.refresh exits{kept,none,not-kept} faults{} reads{} writes{} calls{} 
 shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& && ?:} own{3} depth{1} reach{0} weight{3}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
+shell.update.choose exits{go,late,same,tried,unkept} faults{} reads{} writes{} calls{} uses{shell.build.own} tree{|| if || if if catch} own{6} depth{1} reach{0} weight{6}
 shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{? .then .then .then .then if slot:shell.wake.drop} own{1} depth{1} reach{1} weight{1}
 shell.wake.pong exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -472,7 +473,7 @@ view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeyShe
 view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#RailMission reads{board.missions.where,shell.recents.get} runs{shell.setMenu}
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
-view src/shell/update-banner.tsx#UpdateBanner reads{shell.build.get} runs{shell.update}
+view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
 view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
 view src/terms/terms-screen.tsx#EndOne reads{} runs{terms.endOne}
 view src/terms/terms-screen.tsx#HandPick reads{board.missions.where} runs{terms.api/terms.hand}
@@ -547,4 +548,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{3020}
-outside tests files{154} lines{28398}
+outside tests files{154} lines{28664}
