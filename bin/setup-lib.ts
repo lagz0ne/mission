@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { missionIntro } from "../shared/mission-skill.ts";
 
 const MARK = "# Written by mission-setup.";
 const q = (s: string): string => "'" + s.replaceAll("'", "'\\''") + "'";
@@ -147,10 +148,7 @@ name: mission
 description: Mission-based work with Paseo. Use when you lead a mission (a key such as shop/checkout), or when asked about a mission's road, ledger, claims, handoff or lead rules.
 ---
 
-# Mission
-
-A mission is one piece of work, key \`<project>/<slug>\`, held by one lead. Its road (legs: done, now, next, ask,
-cut), its ledger (streams with checks) and its claims (files it changes) are kept by the \`mission\` command.
+${missionIntro}
 
 - With the \`mission\` MCP server in this session: use its tools (road, leg, open, log, close, note, claim, free, who,
   rules, send).

@@ -10,6 +10,7 @@ import { startPlugin } from "../server/plugin.ts";
 import { socketPort } from "../server/socket.ts";
 import { TOOLS } from "../server/tools.ts";
 import { lastText } from "../server/lead-hooks.ts";
+import { SKILL_TEXT } from "../bin/setup-lib.ts";
 import { stopDelta } from "./golden-delta.ts";
 import { agents, buildWorld, fixtures, ROOT, worldConfig } from "./world.ts";
 
@@ -33,6 +34,23 @@ describe("the plugin", () => {
     expect(got.tools.map((t: any) => t.name)).toEqual(TOOLS.map((t) => t.name));
     expect(await hooks["agent.open.before"]({ request: { ...request, cwd: tmpdir() } }, {})).toBeUndefined();
     expect(await hooks["agent.open.before"]({ request: { ...request, purpose: "history" } }, {})).toBeUndefined();
+  });
+  test("the linked lead skill survives a resume and is available on mission_rules without a system prompt", async () => {
+    const request = { agentId: "remote", cwd: join(dir, "remote"), reason: "resume", purpose: "interactive",
+      labels: { role: "lead", missionLink: "home", project: "ops", mission: "probe" },
+      appendSystemPrompt: ["existing instructions"], tools: [] };
+    const got = await hooks["agent.open.before"]({ request }, {});
+    expect(got.appendSystemPrompt).toHaveLength(2);
+    expect(got.appendSystemPrompt[0]).toBe("existing instructions");
+    const skill = got.appendSystemPrompt[1];
+    expect(skill).toContain(SKILL_TEXT.split("\n\n")[2]);
+    expect(skill).toContain("mission_rules");
+    expect(skill).toContain("mission_road");
+    expect(skill).not.toContain("name: mission");
+    expect(got.tools.find((t: any) => t.name === "mission_rules").description).toContain(skill);
+    const again = await hooks["agent.open.before"]({ request: { ...request, appendSystemPrompt: got.appendSystemPrompt } }, {});
+    expect(again.appendSystemPrompt).toEqual(got.appendSystemPrompt);
+    await hooks["agent.archive.after"]({ agent: { id: "remote" } }, {});
   });
   test("a linked lead without home gets an error even in a configured local project", async () => {
     const agent = { id: "linked", cwd: join(ROOT, "proj", "alpha") };

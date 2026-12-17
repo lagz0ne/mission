@@ -242,6 +242,9 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     const expected = LINK_TOOLS.map(t => "mission_" + t.name);
     if (!expected.every(name => result?.tools.includes(name))) throw new Error("missing lead tools");
     const calls = result.calls;
+    if (!result.leadSkill || !calls.mission_rules?.text?.includes("These are your lead rules") ||
+        !calls.mission_rules.text.includes(MISSION)) throw new Error("ACP missing the linked skill or home rules");
+    print("linked ACP: found the lead skill on mission_rules and read the mission's rules from home");
     const log = ledgerText(ledgers.home);
     if (!log.includes("probe note " + nonce) || !log.includes("found: " + nonce) || ledgerText(ledgers.b).includes(nonce)) {
       throw new Error("linked writes did not land only at home");

@@ -53,7 +53,9 @@ async function doTools(s, arg) {
     out.servers.push(row);
     try {
       const call = await mcp(server);
-      row.tools = ((await call("tools/list", {})).tools || []).map((t) => t.name);
+      const listed = (await call("tools/list", {})).tools || [];
+      row.tools = listed.map((t) => t.name);
+      if (arg.linked) row.leadSkill = listed.find(t => t.name === "mission_rules")?.description?.includes("mission_road and mission_ledger");
       const has = (n) => row.tools.includes(n);
       const tool = async (name, args) => { try { const r = await call("tools/call", { name, arguments: args }); row.calls[name] = { isError: !!r.isError, text: textOf(r) }; } catch (e) { row.calls[name] = { error: e.message }; } };
       if (arg.linked && has("probe_ping")) await tool("probe_ping", {});

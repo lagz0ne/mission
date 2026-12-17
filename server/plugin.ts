@@ -14,6 +14,7 @@ import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
 import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { linkedLeadSkill } from "../shared/mission-skill.ts";
 import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
 import { registerLink } from "./mission-link.ts";
@@ -126,7 +127,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   });
   // Only leads explicitly launched for the home link use it. Never fall back to the host ledger.
   const linkedTools = LINK_TOOLS.map(spec => defineAgentTool({
-    name: "mission_" + spec.name, description: spec.description,
+    name: "mission_" + spec.name,
+    // ACP receives tool descriptions even when the harness has no system prompt.
+    description: spec.name === "rules" ? spec.description + "\n\n" + linkedLeadSkill : spec.description,
     input: z.object(Object.fromEntries(Object.entries(spec.props).map(([key, p]) => {
       const field = p.type === "boolean" ? z.boolean() : p.type === "array" ? z.array(z.string()) : p.enum ? z.enum(p.enum) : z.string();
       return [key, (spec.required.includes(key) ? field : field.optional()).describe(p.description)];
@@ -158,6 +161,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
         const tools = [...request.tools, ...linkedTools];
+        // hostStart already supplies the checkout-specific rules. Never read the host's local ledger here.
+        const prior = request.appendSystemPrompt ?? [];
+        const appendSystemPrompt = prior.includes(linkedLeadSkill) ? prior : [...prior, linkedLeadSkill];
         const grants = await mcp.open(request.agentId).catch(() => {
           console.warn("mission: linked MCP discovery failed");
           return {};
@@ -168,10 +174,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           const shell = loginEnv();
           const path = [dir, request.env?.PATH, env.PATH, shell.PATH].filter(Boolean).join(":");
           local.bind(request.agentId, request.cwd, { ...shell, PATH: path, PASEO_HOME: env.PASEO_HOME });
-          return { ...request, tools, mcpServers, env: withCommand(request.env, dir) };
+          return { ...request, tools, mcpServers, appendSystemPrompt, env: withCommand(request.env, dir) };
         } catch (err) {
           console.warn("mission: shell command unavailable", err);
-          return { ...request, tools, mcpServers };
+          return { ...request, tools, mcpServers, appendSystemPrompt };
         }
       }
       const cfg = config();

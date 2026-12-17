@@ -32,6 +32,8 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 ## In flight
 The human approved shipping the checks and rotation together, then starting b-mcp on 12-17.
 Checks and rotation reached main at b513cc0. No live deploy.
+Linked MCP and the generated newPrompt effect reached main at 0648758. The tab RPC test
+includes mission.mcp at 91ee9f9. No live upgrade.
 The linked plugin asks home for the registered mission's granted server names during agent.open.before.
 It gives the session private loopback URLs for those names. Home checks grants on every call with
 the existing /s route. Replies stream back over mission.mcp. The broker remains available for older hosts.
@@ -65,8 +67,12 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## Next steps
 1. Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
-2. After b-mcp comes b-skill. Coordinate the lead text with mission/bugee, who owns the updated
-   rules, stamp and goldens. Check the ACP limitation in the mission page before changing prompts.
+2. b-skill is local. hostStart already sends the checkout-specific rules in the provider session.
+   The plugin appends the Mission skill and includes it in the mission_rules description for ACP.
+   Setup still writes the same skill file. mission/bugee owns updates to the lead rules, stamp and goldens.
+   Check the remote worktree case separately. The rules command at home may see an older checkout
+   than the one in the lead session. The scratch ACP probe checks the mission key and rule text only.
+   It passed alongside the linked MCP and check probes.
 3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
@@ -85,7 +91,8 @@ The older terminal path still handles checks outside a linked call, including ma
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
-- Run `bun test test/plugin-mcp.test.ts test/linked-mcp.test.ts test/linked-tools.test.ts test/mcp-list.test.ts`.
+- Run `bun test --timeout 360000 test/plugin-mcp.test.ts test/linked-mcp.test.ts test/linked-tools.test.ts test/mcp-list.test.ts test/plugin.test.ts test/tab.test.ts test/skill.test.ts`.
+  Tab asserts the complete RPC list. The tab and Tinker tests share the golden fixture lock.
 - Run `bun run smoke:ops -- tools` after a build to check controller links, granted MCP calls and revocation,
   shell and terminal access, host checks and retirement. Register the lead ID before opening the session.
 - Run `bun scripts/stamp.ts` and `bunx tinker check --write` at the root.
