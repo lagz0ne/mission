@@ -700,8 +700,9 @@ export const cmdSend = operation({
     if (remote) me = remote.mission;
     else if (agentId) {
       const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
-      // an agent with no mission (a worker, a chat) is no lead: its message goes as it is
-      if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (p !== "" && s !== "") me = `${p}/${s}`; }
+      // only a lead (role lead; a reporter is a lead of <project>/reporter) speaks for its mission: a worker, a chat or a
+      // retired lead (role retired) with the same labels sends as it is, with no mark and no reporter's word (codex 12-17)
+      if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (t.txt(t.get(l, "role")) === "lead" && p !== "" && s !== "") me = `${p}/${s}`; }
     }
     let msg = txt;
     // this daemon does not know an agent of another host, so the message says whose it is

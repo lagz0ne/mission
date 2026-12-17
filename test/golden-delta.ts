@@ -67,7 +67,7 @@ export const lifecycleFix = (name: string, gold: Gold): Gold => {
   const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
   // a lead of this machine says whose message it is (mission-mediator, design 7; the human's yes 12-17): the bash CLI
   // sent the text alone. Its mission is the labels of its agent record, as cmdSend reads them; the reporter's forms stay.
-  const leads = new Map(agents(fixtures()).all.map((a): [string, Record<string, string>] => [a.id, a.labels]).filter(([, l]) => l.project && l.mission && l.mission !== "reporter").map(([id, l]) => [id, `${l.project}/${l.mission}`]));
+  const leads = new Map(agents(fixtures()).all.map((a): [string, Record<string, string>] => [a.id, a.labels]).filter(([, l]) => l.role === "lead" && l.project && l.mission && l.mission !== "reporter").map(([id, l]) => [id, `${l.project}/${l.mission}`]));
   // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
   const marked = gold.paseo.map((c: any) => (c.op === "send" && leads.has(c.from) ? { ...c, text: `(from the lead of ${leads.get(c.from)}) ${c.text}` } : c));
   const key = GEN2[name];

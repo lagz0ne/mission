@@ -2,7 +2,7 @@
 // --now, the shadow lines (msg before the send, delivered after it) and mission inbox. Delivery stays as it was.
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +29,10 @@ const RECORDS: Record<string, Record<string, string>> = {
   "lead-q-1": { role: "lead", project: "q", mission: "other" },
   "worker-1": { "paseo.parent-agent-id": "lead-q-1" },
   "reporter-p": { role: "lead", project: "p", mission: "reporter" },
+  // a lead that retire set aside, and a worker with its parent's labels: no lead
+  "retired-q": { role: "retired", project: "q", mission: "other" },
+  "retired-rep": { role: "retired", project: "p", mission: "reporter" },
+  "worker-labelled": { project: "q", mission: "other", "paseo.parent-agent-id": "lead-q-1" },
 };
 
 const root = mkdtempSync(join(tmpdir(), "send-mediator-"));
@@ -90,6 +94,15 @@ test("a lead of this machine says whose message it is, as a far lead does; the h
   ]);
   // delivery as before: only the human at a shell steers
   expect(r.sent.map((s) => s.opts.activeTurnBehavior)).toEqual(["queue", "queue", "steer", "queue", "queue", "queue", "queue"]);
+});
+
+test("only role lead makes a lead: a retired lead, a retired reporter and a worker with mission labels send as they are", async () => {
+  const r = await run([send("old lead", { agentId: "retired-q" }), send("old reporter", { agentId: "retired-rep" }), send("labelled worker", { agentId: "worker-labelled" })], { mediator: "shadow" });
+  expect(r.codes).toEqual([0, 0, 0]);
+  expect(r.sent.map((s) => s.text)).toEqual(["old lead", "old reporter", "labelled worker"]);
+  // no reporter's sent line, and no lead's name as the sender
+  expect(r.lines.filter((l) => l.kind === "msg").map((l) => [l.from, l.cls])).toEqual([["paseo-retired", "fold"], ["paseo-retired", "fold"], ["paseo-worker-", "fold"]]);
+  expect(existsSync(join(r.ledgers, "p", "reporter.jsonl"))).toBe(false);
 });
 
 test("--fyi and --now go as any send today; both at once is an error that sends nothing", async () => {
