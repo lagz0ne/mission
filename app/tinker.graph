@@ -560,4 +560,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3041}
-outside tests files{158} lines{29489}
+outside tests files{158} lines{29565}
