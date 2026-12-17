@@ -728,11 +728,16 @@ export const cmdSend = operation({
     if (shadow) {
       const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
       const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
-      d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, shadow: true } } });
+      // a line that cannot be written stops no message: shadow only watches (codex 12-17)
+      try { d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, shadow: true } } }); }
+      catch (e) { h.err(`mission: shadow: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
     }
     const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
     // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
-    if (shadow) d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "delivered", id, ...(r.messageId ? { paseo: r.messageId } : {}) } } });
+    if (shadow) {
+      try { d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "delivered", id, ...(r.messageId ? { paseo: r.messageId } : {}) } } }); }
+      catch (e) { h.err(`mission: shadow: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+    }
     // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
     // turn now): that one is sent, as the bash CLI said
     const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");

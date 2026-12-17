@@ -42,7 +42,7 @@ let n = 0;
 type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: string; now?: number } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: string; now?: number; noWrite?: (text: string) => boolean } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
@@ -56,7 +56,9 @@ async function run(calls: Call[], o: { mediator?: "off" | "shadow"; fail?: strin
   } };
   const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }], workspaces: async () => [] } as unknown as PaseoPort;
   const said = { out: "", err: "" };
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; },
+    // a disk that refuses a write to the receiver's ledger (full, read-only)
+    append: (p, text) => { if (o.noWrite && p.endsWith("/p/m.jsonl") && o.noWrite(text)) throw new Error("no space left on device"); disk.append(p, text); } }) });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...base, projects: { p: proj, q: proj }, ledgerDir: ledgers, paseoHome: ph, home: d, cacheDir: join(d, "cache"), ...(o.mediator ? { mediator: o.mediator } : {}) },
     host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -167,6 +169,23 @@ test("shadow: a failed send writes no delivered line and fails as before; missio
     "  0 min ago · from q/other · fold: first, lost",
     "  0 min ago · from human · human: second, lost / with a second line",
   ]);
+});
+
+test("shadow: a line that cannot be written warns on stderr and the send goes on, with Paseo's own answer", async () => {
+  const all = await run([send("hi", { agentId: "lead-q-1" })], { mediator: "shadow", noWrite: () => true });
+  expect(all.codes).toEqual([0]);
+  expect(all.sent.map((s) => s.text)).toEqual(["(from the lead of q/other) hi"]);
+  expect(all.said.out).toContain("queued");
+  expect(all.said.err).toBe("mission: shadow: the msg line of p/m is not written (no space left on device); the message goes on\n"
+    + "mission: shadow: the delivered line of p/m is not written (no space left on device); the message went\n");
+  expect(all.ledger).toBe("");
+  const late = await run([send("hi", { agentId: "lead-q-1" })], { mediator: "shadow", noWrite: (x) => x.includes('"delivered"') });
+  expect([late.codes, late.sent.length, late.lines.map((l) => l.kind)]).toEqual([[0], 1, ["msg"]]);
+  expect(late.said.err).toBe("mission: shadow: the delivered line of p/m is not written (no space left on device); the message went\n");
+  // a failed send still fails as before, whatever shadow could write
+  const failed = await run([send("lost", { agentId: "lead-q-1" })], { mediator: "shadow", fail: "lost", noWrite: () => true });
+  expect(failed.codes).toEqual([1]);
+  expect(failed.said.err).toContain("the daemon went away");
 });
 
 test("shadow: after a send Paseo took, nothing waits in mission inbox", async () => {
