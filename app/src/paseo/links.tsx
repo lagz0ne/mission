@@ -311,15 +311,15 @@ export const paseoLinks = resource({
       return null;
     };
 
-    /**
-     * An agent here, or on its host: a far lead's live row (src/paseo/far.ts), else the host's view, not this daemon's
-     * list (an own key only).
-     */
+    /** Prefer the linked lead or its host's view. The chat list may already
+     * know a routed agent before either of those rows arrives. */
     const agentOf = (id: string, host: string) => {
-      if (!host) return agents.get().find((agent) => agent.id === id);
-      const away = [...leads.get()].filter((one) => one.server === host).map((one) => one.agent);
+      const known = agents.get().find((agent) => agent.id === id);
+      if (!host) return known;
+
+      const lead = [...leads.get()].find((one) => one.server === host && one.agent.id === id);
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
-      return [...away, ...theirs].find((agent) => agent.id === id);
+      return lead?.agent ?? theirs.find((agent) => agent.id === id) ?? known;
     };
 
     /**

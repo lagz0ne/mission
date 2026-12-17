@@ -79,6 +79,8 @@ The older terminal path still handles checks outside a linked call, including ma
 3. b-views is local. The pinned GenUI web block needs a file callback for Mission's routes.
    Resolve the path in the chat's checkout and open its file panel. A mission page can open
    before anyone has visited the host's workspace list. Use the linked lead's own directory.
+   Prefer the matching host's row when resolving a link. A routed agent can still be
+   known only to the chat list, so keep that fallback (app/tests/links.test.ts).
    Only the GenUI chat spec gets the file callback. The relay resolves the current agent
    host for load_data, load_image, project_changes and project_patches at each request.
    A lost read fails there. The browser fixture runs the real plugin client on a fake
@@ -104,7 +106,7 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## How
 - In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.
-  Run `bun --bun vp test run --project server tests/genui-route.test.ts tests/relay.test.ts`
+  Run `bun --bun vp test run --project server tests/links.test.ts tests/genui-route.test.ts tests/relay.test.ts`
   for changes of host, offline reads and the existing Send behavior.
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
