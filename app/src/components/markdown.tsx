@@ -1,3 +1,4 @@
+import { useData } from "@tinkered/react";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
 import diff from "highlight.js/lib/languages/diff";
@@ -18,7 +19,7 @@ import type { RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { memo } from "react";
+import { memo, use } from "react";
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
@@ -29,7 +30,8 @@ import remarkGfm from "remark-gfm";
 
 import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
-import { ChatLink, nameLine } from "@/paseo/links";
+import { homes } from "@/paseo/homes";
+import { ChatLink, LinkFrom, nameLine } from "@/paseo/links";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -74,8 +76,13 @@ const rehypePlugins: Parse["rehypePlugins"] = [[rehypeHighlight, highlight]];
 // goes to its Mission page (src/paseo/links.tsx)
 const components: Components = { img: Picture, pre: Fence, a: ChatLink };
 
-/** A block of markdown: it parses again only when its own text changes. */
-const Block = memo(function Block({ text }: { text: string }) {
+/** Only a chat block with an attachment needs to watch the agent's host. */
+function AttachmentBlock({ text, agent }: { text: string; agent: string }) {
+  const host = useData(homes, (byId) => (Object.hasOwn(byId, agent) ? byId[agent] : undefined));
+  return <Block text={text} host={host} />;
+}
+
+const Block = memo(function Block({ text, host }: { text: string; host?: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
@@ -94,7 +101,9 @@ const Block = memo(function Block({ text }: { text: string }) {
             : defaultUrlTransform(url);
         }
         try {
-          return `/api/attachment?path=${encodeURIComponent(decodeURIComponent(new URL(url).pathname))}`;
+          const path = decodeURIComponent(new URL(url).pathname);
+          const route = host ? `&host=${encodeURIComponent(host)}` : "";
+          return `/api/attachment?path=${encodeURIComponent(path)}${route}`;
         } catch {
           return "";
         }
@@ -142,6 +151,7 @@ const last: { text: string; starts: number[]; safe: boolean[] } = {
  * again. A text that defines links or footnotes by name, at any depth, draws whole, since a block alone would lose them.
  */
 export function Markdown({ children }: { children: string }) {
+  const agent = use(LinkFrom);
   const count = last.starts.length;
   const keep = children.startsWith(last.text) && last.safe[count - 3] ? count - 2 : 0;
   const from = last.starts[keep] ?? 0;
@@ -172,9 +182,13 @@ export function Markdown({ children }: { children: string }) {
   last.safe = named ? [false] : [...last.safe.slice(0, keep), ...safe];
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
-      {blocks.map((text, at) => (
-        <Block key={at} text={text} />
-      ))}
+      {blocks.map((text, at) =>
+        agent && text.includes("/paseo-attachments/") ? (
+          <AttachmentBlock key={at} text={text} agent={agent} />
+        ) : (
+          <Block key={at} text={text} />
+        ),
+      )}
     </div>
   );
 }

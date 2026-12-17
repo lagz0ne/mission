@@ -16,10 +16,10 @@ const named =
 /** What the daemon's readFile gives back, as far as a picture needs it. */
 const read = z.object({ bytes: z.instanceof(Uint8Array), mime: z.string() });
 
-/** GET /api/attachment?path=…: the picture, read by the daemon. Its name is its hash, so a browser keeps it. */
+/** The chat's daemon owns the picture. Its hash and host identify the browser's cached copy. */
 export const attachment = operation({
   label: "paseo.attachment",
-  input: z.object({ path: z.string() }),
+  input: z.object({ path: z.string(), host: z.optional(z.string()) }),
   depends: { link, request: transport.request, password, signedIn },
   run: async ({ link, request, password, signedIn }, { input }) => {
     const inside =
@@ -27,7 +27,9 @@ export const attachment = operation({
     const [, dir, name] = named.exec(input.path) ?? [];
     if (!inside || !dir || !name) return new Response(null, { status: 404 });
 
-    const file = read.safeParse(await link.call("readFile", [dir, name]).catch(() => null));
+    const file = read.safeParse(
+      await link.call("readFile", [dir, name], input.host).catch(() => null),
+    );
     if (!file.success) return new Response(null, { status: 404 });
 
     return new Response(file.data.bytes, {

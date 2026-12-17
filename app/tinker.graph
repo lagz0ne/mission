@@ -362,6 +362,7 @@ view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.ne
 view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
+view src/components/markdown.tsx#AttachmentBlock reads{paseo.chat.homes.get} runs{}
 view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#MoveScratch reads{paseo.agents.get} runs{chats.scratch.moveToMission,chats.scratch.moveToProject}
@@ -548,4 +549,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3020}
-outside tests files{155} lines{28796}
+outside tests files{156} lines{28838}
