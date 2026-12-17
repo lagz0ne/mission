@@ -1,10 +1,13 @@
 import { data, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
+
 import { bridge } from "./bridge";
-import { agentCall } from "./homes";
 import type { TimelineItem } from "./daemon";
 import type { Line } from "./feed";
+import { agentCall } from "./homes";
 
 // A lead's sub-agents, as Paseo's own track has them (agent.provider_subagents): the daemon lists them, then tells
 // each change. Each names the Agent call that launched it, so the chat draws a card under that call, counts the ones
@@ -198,7 +201,9 @@ export const loadSubagents = operation({
     all: subagents.controller,
   },
   run: async ({ call, entry, drop, all }, { input: { agent, touched = new Set<string>() } }) => {
-    const answer = await call.run({ input: { agent, method: "listProviderSubagents", args: [agent] } });
+    const answer = await call.run({
+      input: { agent, method: "listProviderSubagents", args: [agent] },
+    });
     if (answer.kind === "failed") return answer;
 
     const read = listed.safeParse(answer.value);
@@ -621,12 +626,17 @@ export const watchSubagents = resource({
   config: { agent: leadId.required },
   depends: {
     observe: bridge.api["daemon.observe"],
+    rounds: linkRounds.controller,
+    pongs: pongRounds.controller,
     load: loadSubagents,
     take: takeSubagent,
     refresh: refreshSubagent,
     release: releasePanel,
   },
-  factory: ({ observe, load, take, refresh, release }, { config: { agent }, defer }) => {
+  factory: (
+    { observe, rounds, pongs, load, take, refresh, release },
+    { config: { agent }, defer },
+  ) => {
     const left = new AbortController();
     defer(left.abort.bind(left));
     // let go, the chat is gone: its panel goes with it
@@ -725,11 +735,19 @@ export const watchSubagents = resource({
         }
       },
 
-      open: () =>
+      open: () => {
+        clearTimeout(retry);
+        retry = undefined;
         void self
           .listen()
           .catch(() => undefined)
-          .then(self.lost),
+          .then(self.lost);
+      },
+
+      // The first sign of recovery can beat the timer. Leave a watch already opening or live alone.
+      resume: () => {
+        if (retry !== undefined && !left.signal.aborted) self.open();
+      },
 
       // 250 ms, then slower, at most 30 s: each try since a watch last came in waits twice as long.
       wait: () => {
@@ -742,11 +760,12 @@ export const watchSubagents = resource({
       lost: () => {
         if (left.signal.aborted) return;
 
-        retry = setTimeout(() => {
-          if (!left.signal.aborted) self.open();
-        }, self.wait());
+        retry = setTimeout(self.resume, self.wait());
       },
     };
+
+    defer(rounds.watch(self.resume));
+    defer(pongs.watch(self.resume));
 
     // the list at once, for a daemon with no such watch too; then the watch
     self.read();

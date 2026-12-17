@@ -16,6 +16,8 @@ import {
   subagentViews,
   watchSubagents,
 } from "@/paseo/subagents";
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -467,6 +469,53 @@ test("a watch that fails opens again by itself, and reads the list again", async
 
   held();
   await live.close();
+});
+
+test("reconnect wakes a pending sub-agent watch once, never a healthy or released watch", async () => {
+  const fake = fakeDaemon([described("s1", "running")]);
+  const live = await start(fake);
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const count = (method: string) => fake.asked.filter((one) => one.startsWith(method)).length;
+  const pongs = live.controller(pongRounds);
+  const rounds = live.controller(linkRounds);
+  await expect.poll(() => count("listProviderSubagents")).toBe(2);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    fake.fail("socket closed");
+    await vi.advanceTimersByTimeAsync(20);
+    expect(count("observeEvents")).toBe(1);
+    pongs.set(1);
+    rounds.set(1);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(count("observeEvents")).toBe(2);
+    expect(count("listProviderSubagents")).toBe(3);
+
+    // A second recovery signal and the old timer leave the live watch alone.
+    pongs.set(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(count("observeEvents")).toBe(2);
+
+    // The subscription can recover before the next ping.
+    fake.fail("socket closed");
+    await vi.advanceTimersByTimeAsync(20);
+    rounds.set(2);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(count("observeEvents")).toBe(3);
+    expect(count("listProviderSubagents")).toBe(4);
+
+    fake.fail("socket closed");
+    await vi.advanceTimersByTimeAsync(20);
+    held();
+    await vi.advanceTimersByTimeAsync(20);
+    pongs.set(3);
+    rounds.set(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(count("observeEvents")).toBe(3);
+  } finally {
+    vi.useRealTimers();
+    await live.close();
+  }
 });
 
 test("a list in flight does not undo what the watch told meanwhile; the rest is as the list says", async () => {
