@@ -70,13 +70,17 @@ The older terminal path still handles checks outside a linked call, including ma
 2. b-skill is local. hostStart already sends the checkout-specific rules in the provider session.
    The plugin appends the Mission skill and includes it in the mission_rules description for ACP.
    Setup still writes the same skill file. mission/bugee owns updates to the lead rules, stamp and goldens.
-   Check the remote worktree case separately. The rules command at home may see an older checkout
-   than the one in the lead session. The scratch ACP probe checks the mission key and rule text only.
-   It passed alongside the linked MCP and check probes.
+   The scratch ACP probe checked the mission key and rule text. It passed alongside the linked MCP
+   and check probes. A separate compiled CLI probe confirmed the fallback gives the wrong checkout.
+   With an active remote lead and a host step naming its worktree, rules reported a shared checkout.
+   Adding a previous worktree step with an existing home folder made rules name that older folder.
+   See src/mission/ctx.ts split and src/mission/lead-cmds.ts hostStart. Keep CLI and tool consistent.
 3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
+- rules-output asks whether the authenticated remote caller may receive its assigned checkout in
+  the rules output. The mission page requires approval. The session prompt already has the right one.
 - Keep live changes for ask-switch.
 
 ## Traps
