@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation, resource } from "@tinkered/core";
 
-import { disk } from "../../cmds/host.ts";
+import { disk } from "../../server/disk.ts";
 import type { Mission } from "../../src/mission/ctx.ts";
 import { cfg, host, hostOf } from "../../src/mission/deps.ts";
 import { checkRoute } from "../../src/mission/ledger-cmds.ts";

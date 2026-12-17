@@ -1,11 +1,13 @@
-// The host of the mission tools on this machine: the disk, processes and the terminal. The cmd gives it to the app.
+// The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
+// (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
 import { resource } from "@tinkered/core";
 
-import type { Host } from "../src/mission/types.ts";
+import type { Host } from "mission-core/types.ts";
 
 export const disk = resource({
   label: "host.disk",
@@ -25,7 +27,7 @@ export const disk = resource({
       const tmp = `${p}.${process.pid}.tmp`;
       try { mkdirSync(dirname(p), { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, p); } catch { try { unlinkSync(tmp); } catch { /* none */ } }
     },
-    sha256: (p) => { try { return statSync(p).isFile() ? new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex") : null; } catch { return null; } },
+    sha256: (p) => { try { return statSync(p).isFile() ? createHash("sha256").update(readFileSync(p)).digest("hex") : null; } catch { return null; } },
     *linesFromEnd(p) {
       const fd = openSync(p, "r"), chunk = 1 << 18;
       try {

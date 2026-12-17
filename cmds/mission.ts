@@ -23,7 +23,7 @@ import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
-import { disk } from "./host.ts";
+import { disk } from "../server/disk.ts";
 import { type Opener, paseoLink } from "./link.ts";
 import { spoolDisk } from "./spool.ts";
 

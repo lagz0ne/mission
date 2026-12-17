@@ -10,7 +10,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
 
-import { disk } from "../cmds/host.ts";
+import { disk } from "../server/disk.ts";
 import { type Opener, paseoLink } from "../cmds/link.ts";
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { portOn } from "../server/daemon-port.ts";

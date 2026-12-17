@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { disk } from "../../cmds/host.ts";
+import { disk } from "../../server/disk.ts";
 import { agentIndex } from "../../src/mission/ctx.ts";
 import { cfg, host, hostOf } from "../../src/mission/deps.ts";
 import type { Config } from "../../src/mission/types.ts";

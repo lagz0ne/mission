@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { disk } from "../../cmds/host.ts";
+import { disk } from "../../server/disk.ts";
 
 const sha = operation({ label: "test.sha", depends: { disk }, run: ({ disk }, { input }: { input: string }) => disk.sha256(input) });
 const probe = capsule({ label: "probe", exports: { sha } });

@@ -12,7 +12,7 @@ import { SHIM_BIN } from "./lead-shim.ts";
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g;
 
 /** The shell of the terminal: $1 the check, $2 its seconds, $3 the mark, $4 the lead's id. As the home runs a check
- *  (cmds/host.ts check): timeout, both streams, no stdin; rc 124 = timeout. The check finds the mission command of this
+ *  (server/disk.ts check): timeout, both streams, no stdin; rc 124 = timeout. The check finds the mission command of this
  *  host first on its PATH (server/lead-shim.ts), for this lead (MISSION_LEAD_ID), reading only (MISSION_IN_CHECK); when
  *  that command could not reach home, it says so in the file MISSION_NOT_RUN, and the check did not run: no result.
  *  The shell stays (30 s at most) until the caller ends it, so the last line is read before the terminal goes. */
