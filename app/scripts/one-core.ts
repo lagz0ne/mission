@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import type { BunPlugin } from "bun";
 
 /**
@@ -12,8 +13,8 @@ const rootCore = new URL("../../node_modules/@tinkered/core/dist/", import.meta.
 export const oneCore: BunPlugin = {
   name: "one-core",
   setup(build) {
-    const at = rootCore.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    build.onLoad({ filter: new RegExp(`^${at}(index|testing)\\.mjs$`) }, (args) => {
+    const at = [rootCore, realpathSync(rootCore) + "/"].map(path => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    build.onLoad({ filter: new RegExp(`^(?:${at})(index|testing)\\.mjs$`) }, (args) => {
       const sub = args.path.endsWith("/testing.mjs") ? "/testing" : "";
       const target = Bun.resolveSync(`@tinkered/core${sub}`, app);
       return { contents: `export * from ${JSON.stringify(target)};`, loader: "js" };
