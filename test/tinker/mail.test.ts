@@ -1,0 +1,82 @@
+// The mediator's pure reads (src/mission/mail.ts): the notes and batches of a ledger, the windows, what a look does, and
+// the block a lead gets. Times on a made-up clock (minutes from T).
+import { expect, test } from "bun:test";
+
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope } from "@tinkered/core";
+
+import { mailBlock, mailOf, mailWindows, planMail } from "../../src/mission/mail.ts";
+import type { Line } from "../../src/mission/types.ts";
+
+const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
+const W = 15 * 60_000;
+const msg = (id: string, min: number, cls = "fold", more: Record<string, unknown> = {}): Line => ({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from: "q/other", cls, text: `note ${id}`, ...more });
+const probe = capsule({ label: "probe.mail", exports: { mailOf, mailWindows, planMail, mailBlock } });
+const scope = async () => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), probe] }).ready;
+const look = async (lines: Line[], min: number, mode = "on") => {
+  const s = await scope();
+  try {
+    const state = await s.run(probe.mailOf, { input: lines });
+    const p = await s.run(probe.planMail, { input: { state, now: at(min), windowMs: W, mode } });
+    return { resend: p.resend.map((b) => b.id), members: p.members.map((n) => n.id) };
+  } finally { await s.close(); }
+};
+
+test("a window opens at the first held fold note and closes 15 min later; a later note opens the next one", async () => {
+  const lines = [msg("a", 0), msg("b", 10), msg("c", 16), msg("d", 40)];
+  const s = await scope();
+  try {
+    const st = await s.run(probe.mailOf, { input: lines });
+    expect(await s.run(probe.mailWindows, { input: { notes: st.pending, windowMs: W } })).toEqual([{ open: at(0), close: at(15) }, { open: at(16), close: at(31) }, { open: at(40), close: at(55) }]);
+  } finally { await s.close(); }
+  expect(await look(lines, 14)).toEqual({ resend: [], members: [] });
+  // the look after the close: the notes up to the close; c came after it and waits for its own window
+  expect(await look(lines, 17)).toEqual({ resend: [], members: ["a", "b"] });
+  const sent = [...lines, { t: iso(17), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "x" }, { t: iso(17), kind: "delivered", id: "a", batch: "B1" }, { t: iso(17), kind: "delivered", id: "b", batch: "B1" }];
+  expect(await look(sent, 30)).toEqual({ resend: [], members: [] });
+  expect(await look(sent, 31)).toEqual({ resend: [], members: ["c"] });
+});
+
+test("fyi opens no window and rides with the next delivery; shadow notes, direct notes and delivered ones never go", async () => {
+  const fyiOnly = [msg("f", 0, "fyi"), msg("g", 30, "fyi")];
+  for (const min of [15, 60, 600]) expect(await look(fyiOnly, min)).toEqual({ resend: [], members: [] });
+  expect(await look([...fyiOnly, msg("a", 50)], 65)).toEqual({ resend: [], members: ["f", "g", "a"] });
+  // an fyi after the close waits for the next delivery
+  expect(await look([msg("a", 0), msg("f", 20, "fyi")], 21)).toEqual({ resend: [], members: ["a"] });
+  const never = [msg("s", 0, "fold", { shadow: true }), msg("n", 0, "now"), msg("h", 0, "human"), msg("d", 0), { t: iso(0), kind: "delivered", id: "d" }];
+  expect(await look(never, 60)).toEqual({ resend: [], members: [] });
+  expect(await look(never, 60, "off")).toEqual({ resend: [], members: [] });
+});
+
+test("a batch Paseo has not taken goes again as it was, in any mode; its notes are in no new batch", async () => {
+  const lines = [msg("a", 0), msg("b", 1), { t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "the block" }, { t: iso(15), kind: "delivered", id: "a", batch: "B1" }, msg("c", 16)];
+  for (const mode of ["on", "off", "shadow"]) expect((await look(lines, 20, mode)).resend).toEqual(["B1"]);
+  expect(await look(lines, 20)).toEqual({ resend: ["B1"], members: [] });
+  const s = await scope();
+  try { expect((await s.run(probe.mailOf, { input: lines })).open).toEqual([{ id: "B1", to: "p/m", members: ["a", "b"], text: "the block" }]); } finally { await s.close(); }
+});
+
+test("off (the kill switch): every held fold note goes at the next look, whatever its window; fyi stay", async () => {
+  const lines = [msg("a", 0), msg("f", 1, "fyi"), msg("b", 2)];
+  expect(await look(lines, 3, "off")).toEqual({ resend: [], members: ["a", "b"] });
+  expect(await look(lines, 3, "shadow")).toEqual({ resend: [], members: ["a", "b"] });
+  expect(await look([msg("f", 1, "fyi")], 3, "off")).toEqual({ resend: [], members: [] });
+});
+
+test("the block: the count by class, then each note first in first out, with its age, class and how to answer a lead", async () => {
+  const s = await scope();
+  try {
+    const n = (id: string, min: number, from: string, cls: string, text: string) => ({ id, at: at(min), from, cls, text });
+    const text = await s.run(probe.mailBlock, { input: { now: at(140), members: [n("a", 0, "q/other", "fold", "I touch src/a.ts"), n("b", 125, "tick", "fold", "build done\nall green"), n("c", 139, "q/far", "fyi", "fyi only")] } });
+    expect(text).toBe([
+      "Mailbox: 3 notes (2 fold, 1 fyi)",
+      "q/other, 2 h 20 min ago: I touch src/a.ts",
+      '  answer: mission send q/other "..."',
+      "tick, 15 min ago: build done",
+      "  all green",
+      "q/far, 1 min ago, fyi: fyi only",
+      '  answer: mission send q/far "..."',
+    ].join("\n"));
+    expect(await s.run(probe.mailBlock, { input: { now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
+  } finally { await s.close(); }
+});

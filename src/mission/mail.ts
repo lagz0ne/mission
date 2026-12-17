@@ -1,0 +1,78 @@
+// The mediator's lines in a receiver's ledger (docs/missions/mission-mediator.md, Design 2-6): msg (a note to its lead),
+// batch (one delivery of held notes, written before it goes) and delivered (Paseo took it). These reads are pure: mission
+// send, mission inbox and the mediator in the home daemon (server/mediator.ts) share them.
+import { operation } from "@tinkered/core";
+
+import { text } from "./text.ts";
+import type { Line } from "./types.ts";
+
+/** A note that waits: no delivered line and in no batch. at: its time in ms. */
+export interface Note { id: string; at: number; from: string; cls: string; text: string }
+/** A delivery made of notes: id is the message id Paseo gets, text the block it gets, again on a retry. */
+export interface Batch { id: string; to: string; members: string[]; text: string }
+/** pending: the notes that wait (a shadow note never does: it went at once); open: the batches with a member Paseo has
+ *  not taken yet. */
+export interface MailState { pending: Note[]; open: Batch[] }
+export interface Window { open: number; close: number }
+
+/** The notes and batches of a ledger's lines, in file order. */
+export const mailOf = operation({
+  label: "mail.of",
+  depends: { text },
+  run: ({ text: t }, { input: lines }: { input: readonly Line[] }): MailState => {
+    const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
+    const batches = lines.filter((l) => l.kind === "batch").map((l): Batch => ({ id: t.S(l.id), to: t.S(l.to), members: Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [], text: t.S(l.text) }));
+    const inBatch = new Set(batches.flatMap((b) => b.members));
+    const pending = lines.filter((l) => l.kind === "msg" && l.shadow !== true && !done.has(t.S(l.id)) && !inBatch.has(t.S(l.id)))
+      .map((l): Note => ({ id: t.S(l.id), at: Date.parse(t.S(l.t)), from: t.S(l.from), cls: t.S(l.cls), text: t.S(l.text) }));
+    return { pending, open: batches.filter((b) => b.members.some((x) => !done.has(x))) };
+  },
+});
+
+/** The windows of the held fold notes, the oldest first: one opens at the first note not in an earlier window and closes
+ *  windowMs later; a note after the close opens the next. fyi opens none. */
+export const mailWindows = operation({
+  label: "mail.windows",
+  run: (_, { input }: { input: { notes: readonly Note[]; windowMs: number } }): Window[] => {
+    const out: Window[] = [];
+    for (const n of input.notes.filter((x) => x.cls === "fold").map((x) => x.at).sort((a, b) => a - b)) {
+      const w = out[out.length - 1];
+      if (!w || n > w.close) out.push({ open: n, close: n + input.windowMs });
+    }
+    return out;
+  },
+});
+
+/** What the mediator does now for one receiver. resend: each batch Paseo has not taken, as it was (same id, same text).
+ *  members: the notes of a new delivery, first in first out. mode on: when the first window has closed, the notes up to
+ *  its close (fold and fyi); a later note waits for its own window. Any other mode (the kill switch): every held fold
+ *  note at once; fyi notes stay. */
+export const planMail = operation({
+  label: "mail.plan",
+  depends: { mailWindows },
+  run: (d, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }): { resend: Batch[]; members: Note[] } => {
+    const { state, now, windowMs, mode } = input, held = state.pending.filter((n) => n.cls === "fold" || n.cls === "fyi");
+    if (mode !== "on") return { resend: state.open, members: held.filter((n) => n.cls === "fold") };
+    const w = d.mailWindows.run({ input: { notes: held, windowMs } })[0];
+    return { resend: state.open, members: w && now >= w.close ? held.filter((n) => n.at <= w.close) : [] };
+  },
+});
+
+/** A mission key, as a lead names it: the sender a note can be answered with mission send. */
+const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+/** The text of one delivery: the count by class, then each note, first in first out, with its sender, its age, its class
+ *  when it is not fold, and for a lead the line to answer with. */
+export const mailBlock = operation({
+  label: "mail.block",
+  run: (_, { input }: { input: { members: readonly Note[]; now: number } }): string => {
+    const { members, now } = input, n = members.length;
+    const by = ["fold", "fyi", "now", "human"].map((c) => [c, members.filter((x) => x.cls === c).length] as const).filter(([, k]) => k > 0).map(([c, k]) => `${k} ${c}`);
+    const age = (at: number): string => { const m = Math.max(0, Math.floor((now - at) / 60_000)); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+    const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`];
+    for (const x of members) {
+      out.push(`${x.from}, ${age(x.at)} ago${x.cls === "fold" ? "" : `, ${x.cls}`}: ${x.text.replace(/\n/g, "\n  ")}`);
+      if (KEY.test(x.from)) out.push(`  answer: mission send ${x.from} "..."`);
+    }
+    return out.join("\n");
+  },
+});
