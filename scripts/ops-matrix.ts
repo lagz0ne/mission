@@ -6,19 +6,22 @@
 // client) and on B (through home's route). Home's plugin uses home's ledger; B's plugin has a config of its own (as on
 // another machine), whose project folder holds the probe's workspace: a clone of a scratch bare origin on m-probe.
 // Rows print "pass", "FAIL <cause>" or "skip <why>", for home's own Paseo and for B where the row applies.
-// Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [move]
+// Run: bun run build, then: bun scripts/ops-matrix.ts [--allow-fail] [install] [move]
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
+//   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
+// The plugin is installed as a host gets it from git: the worktree's files in <smoke>/plugin, then the build of
+// paseo-plugin.json there (its copy of src/mission into node_modules: Paseo refuses a symlink into src/).
 // What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
-const allowFail = args.includes("--allow-fail");
+const allowFail = args.includes("--allow-fail"), installOnly = args.includes("install");
 if (args.includes("move")) { console.log("move: FAIL not built"); process.exit(1); }
 
 const ROOT = join(import.meta.dir, "..");
@@ -35,6 +38,7 @@ const cfgOf = (n: Name) => join(xdg(n), "mission", "config.json");
 const outOf = (n: Name) => join(base, "out", n);
 // mission daemon starts its controller beside each daemon, in that config's ledger folder: B and C have their own
 const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: join(base, "ledgers-c") };
+const PLUGIN = join(base, "plugin");
 const origin = join(base, "origin.git"), wsOf = (n: "home" | "b") => join(base, "ws", n);
 const MISSION = "ops/probe", BRANCH = "m-probe", GRANTED = "probe-mcp";
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -68,7 +72,7 @@ const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), enc
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
-for (const d of [fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
+for (const d of [PLUGIN, fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
 mkdirSync(fakeHome, { recursive: true });
 for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
 // row 6: a real MCP server, granted to the mission's project; the row passes only when the probe lists its tool
@@ -133,6 +137,24 @@ const openOf = async (home: string) => {
 const waitFile = async (f: string, ms: number): Promise<any> => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(250)) { const v = readJson(f); if (v !== null) return v; } return null; };
 const ledgerText = (dir: string): string => { try { return readFileSync(join(dir, "ops", "probe.jsonl"), "utf8"); } catch { return ""; } };
 const short = (s: string, n = 160): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
+
+/** The plugin as a host gets it from git: the worktree's files (tracked, and new ones git does not ignore) in PLUGIN,
+ *  then each build command of paseo-plugin.json there, as Paseo runs them. "" when built, else why not. */
+function stagePlugin(): string {
+  const ls = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" });
+  if (ls.status !== 0) return `its build failed: git ls-files: ${short(ls.stderr)}`;
+  for (const f of ls.stdout.split("\0")) {
+    if (f === "" || !existsSync(join(ROOT, f))) continue;
+    mkdirSync(dirname(join(PLUGIN, f)), { recursive: true });
+    cpSync(join(ROOT, f), join(PLUGIN, f), { verbatimSymlinks: true });
+  }
+  for (const cmd of readJson(join(PLUGIN, "paseo-plugin.json"))?.build ?? []) {
+    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: PLUGIN, encoding: "utf8", timeout: 300_000 });
+    note(`build ${cmd[0]} ${cmd[1]}`, `exit ${r.status}\n${r.stdout}${r.stderr}`);
+    if (r.status !== 0) return `its build failed: ${cmd[0]} ${cmd[1]}: exit ${r.status}: ${short(r.stderr || r.stdout)}`;
+  }
+  return "";
+}
 
 const cleanup: [string, () => Promise<unknown>][] = [];
 const opened: { c: { close(): Promise<void> } }[] = [];
@@ -257,26 +279,30 @@ try {
   // the Mission plugin: on home with home's own client, on B through home's route (the paseo CLI on B if the route refuses)
   // Paseo's error names the module it refused; the cause keeps its path inside this worktree only
   const cause = (e: unknown): string => short((e as Error).message.replace(/^Request failed: /, "").replace(/^Build failed with 1 error:\s*error: /, "").replace(/ requestType=\S+ code=\S+$/, "").split(ROOT + "/").join(""), 140);
-  try { const p = await H.c.installDirectoryPlugin(ROOT); plugin.home = p.status === "running" ? "running" : `status ${p.status}`; }
+  const built = stagePlugin();
+  if (built !== "") plugin.home = plugin.B = built;
+  else try { const p = await H.c.installDirectoryPlugin(PLUGIN); plugin.home = p.status === "running" ? "running" : `status ${p.status}`; }
   catch (e) { plugin.home = `its install failed: ${cause(e)}`; keep(`plugin on home: ${(e as Error).message}`); }
   let r: Awaited<ReturnType<typeof routedClient>> | null = null;
   try { r = await routedClient(H.c, sid.b); }
   catch (e) { plugin.B = `home's route to B failed: ${cause(e)}`; }
-  if (r !== null) {
-    try { const p = await r.c.installDirectoryPlugin(ROOT); plugin.B = p.status === "running" ? "running" : `status ${p.status}`; }
+  if (r !== null && built !== "") await r.close();
+  else if (r !== null) {
+    try { const p = await r.c.installDirectoryPlugin(PLUGIN); plugin.B = p.status === "running" ? "running" : `status ${p.status}`; }
     catch (e) {
       const m = (e as Error).message;
       keep(`plugin on B through home's route: ${m}`);
       // B answered (its handler refused): the CLI on B would get the same answer; only a route that refuses the call falls back
       if (/requestType=plugin\./.test(m)) plugin.B = `its install (through home's route) failed: ${cause(e)}`;
       else {
-        const cli = spawnSync("paseo", ["plugin", "install", ROOT, "--home", homes.b, "--json"], { encoding: "utf8", timeout: 120_000, env: { PATH: env.PATH ?? "", HOME: fakeHome } });
+        const cli = spawnSync("paseo", ["plugin", "install", PLUGIN, "--home", homes.b, "--json"], { encoding: "utf8", timeout: 120_000, env: { PATH: env.PATH ?? "", HOME: fakeHome } });
         note("paseo plugin install on B", cli.stdout + cli.stderr);
         plugin.B = cli.status === 0 ? "running" : `the route refused the install (${cause(e)}); the paseo CLI on B: exit ${cli.status}`;
       }
     } finally { await r.close(); }
   }
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
+  if (installOnly) throw new Error("install only");
 
   // home's own lead, then B's lead through home's route
   await lead("home", H.api);
@@ -315,6 +341,13 @@ try {
     if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
   }
   rmSync(join(base, "seed"), { recursive: true, force: true });
+}
+
+if (installOnly) {
+  if (broke !== "install only") print(`the run broke: ${short(broke, 200)}`);
+  if (leftRunning.length > 0) print(`FAIL a scratch daemon may still run: ${leftRunning.join(", ")}`);
+  print(`evidence: ${evidence}`);
+  process.exit(broke === "install only" && leftRunning.length === 0 && plugin.home === "running" && plugin.B === "running" ? 0 : 1);
 }
 
 // ---- the rows ----
