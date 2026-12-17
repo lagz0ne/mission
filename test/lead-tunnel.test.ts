@@ -1,14 +1,9 @@
 // The ssh -R tunnels of the lead MCP (server/lead-tunnel.ts), with a stand-in ssh: it says the port as OpenSSH does on
 // stderr, then forwards that port on loopback to the local port, as the remote forward would on the host.
 import { afterEach, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createScope } from "@tinkered/core";
-import { preset } from "@tinkered/core/testing";
-import { mcpTool, type Run } from "../cmds/mcp.ts";
-import { leadStateFile, readLeadState, startLeadMcp } from "../server/lead-mcp.ts";
 import { hostsOf, keepTunnels, openTunnel } from "../server/lead-tunnel.ts";
 
 const dirs: string[] = [];
@@ -84,29 +79,6 @@ test("keepTunnels opens again after the tunnel ends and keeps the state current"
     expect(seen).toContain(0);
     expect(k.state().hostb?.serverId).toBe("srv-b");
   } finally { k.close(); t.stop(); }
-}, 15000);
-
-test("startLeadMcp writes the state file (0600) with each host's port, reachable through the tunnel; close removes it", async () => {
-  const d = tmp();
-  const cfgFile = join(d, "config.json");
-  writeFileSync(cfgFile, JSON.stringify({ hosts: { hostb: { ssh: "hostb", serverId: "srv-b" } } }));
-  const run: Run = async () => ({ code: 0, out: "", err: "" });
-  const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
-  const s = await startLeadMcp({ ledgerDir: d, configFile: cfgFile, ssh: fakeSsh("ok"), scope });
-  try {
-    const file = leadStateFile(d);
-    const until = Date.now() + 8000;
-    const read = (): { port: number; hosts: Record<string, { serverId: string; remotePort: number }> } => JSON.parse(readFileSync(file, "utf8"));
-    while ((read().hosts.hostb?.remotePort ?? 0) === 0 && Date.now() < until) await Bun.sleep(50);
-    const st = read();
-    expect(st.port).toBe(s.port);
-    expect(st.hosts.hostb?.serverId).toBe("srv-b");
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    // the lead MCP answers through the far end: no token, so 401
-    const r = await fetch(`http://127.0.0.1:${st.hosts.hostb?.remotePort}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    expect(r.status).toBe(401);
-  } finally { await s.close(); await scope.close(); }
-  expect(() => statSync(leadStateFile(d))).toThrow();
 }, 15000);
 
 test("close stops an ssh that is still opening, and the backoff wait", async () => {

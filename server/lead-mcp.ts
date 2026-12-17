@@ -1,8 +1,8 @@
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
-// machine reaches it through a tunnel (leg b-tunnel). Each request carries a lead's token, and the token, never the
-// caller, says who asks: its mission, its agent id and the host it runs on. The tools and their text are those of
-// mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
+// machine reaches it through Paseo's host link and a broker there (server/host-broker.ts). Each request carries a
+// lead's token, and the token, never the caller, says who asks: its mission, its agent id and the host it runs on. The
+// tools and their text are those of mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
 // on its own host, in a terminal there (server/remote-check.ts), never on this machine.
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
 import { createHash } from "node:crypto";
@@ -15,7 +15,6 @@ import { createScope } from "@tinkered/core";
 import { mcpTool, type Msg, toolList, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
-import { hostsOf, keepTunnels } from "./lead-tunnel.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
 import { controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
@@ -61,11 +60,11 @@ export interface BridgeRow { host: string; port: number; up: boolean }
 /** Where a stdio server's bridge runs: null for home, else a host's serverId and the folder of its terminal. */
 export type BridgeAt = { serverId: string; cwd: string } | null;
 
-/** The lead MCP and a tunnel to each ssh host of the config file; the state file follows each change. */
+/** The lead MCP and a broker kept on each host Paseo links; the state file follows each change. */
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; ssh?: string[]; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -187,11 +186,9 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   };
   // the file goes first, so nothing reads ports that are about to close; only our own file
   const drop = (): void => { if (readLeadState(o.ledgerDir)?.pid === process.pid) rmSync(file, { force: true }); };
-  // the ssh hosts by ssh -R; the others through Paseo's link and a broker there, each kept by keepHost
-  let viaSsh: TunnelState = {};
+  // each host through Paseo's link and a broker there, kept by keepHost
   const viaBroker: TunnelState = {};
-  const merge = (): void => { hosts = { ...viaSsh, ...viaBroker }; save(); };
-  const tunnels = keepTunnels(hostsOf(o.configFile), s.port, (st) => { viaSsh = st; merge(); }, o.ssh ? { ssh: o.ssh } : {});
+  const merge = (): void => { hosts = { ...viaBroker }; save(); };
   // the broker hosts, as Paseo lists them joined with the config (server/host-list.ts), looked at again every minute:
   // a keeper for each new one, the old keeper closed when its host goes or its words change
   const keepers = new Map<string, { key: string; close: () => Promise<void> }>();
@@ -247,7 +244,6 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     timer = t;
   };
   try {
-    viaSsh = tunnels.state();
     // the bridges of the stdio servers: home's now, the other hosts' at each look; the config again every round
     void syncBridges();
     const bt: any = setInterval(() => { void syncBridges(); }, o.hostsMs ?? HOSTS_MS);
@@ -264,7 +260,6 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     drop();
     await Promise.all([...[...keepers.values()].map((k) => Promise.resolve().then(() => k.close()).catch(() => {})), shutBridges()]);
     keepers.clear();
-    tunnels.close();
     routes.close();
     await s.close();
     throw e;
@@ -274,7 +269,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     state: () => ({ pid: process.pid, port: s.port, hosts, ...(bridges.size > 0 ? { bridges: rows() } : {}) }),
     look,
     bridges: syncBridges,
-    close: async () => { closed = true; clearInterval(timer); drop(); tunnels.close(); routes.close(); await Promise.all([...[...keepers.values()].map((k) => k.close()), shutBridges()]); keepers.clear(); await s.close(); },
+    close: async () => { closed = true; clearInterval(timer); drop(); routes.close(); await Promise.all([...[...keepers.values()].map((k) => k.close()), shutBridges()]); keepers.clear(); await s.close(); },
   };
 }
 
@@ -302,9 +297,9 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   return { pid, port, hosts: out, ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
 }
 
-/** mission lead-mcp: serve on loopback, with the tunnels, until a signal; says the port it took. The exit code. */
+/** mission lead-mcp: serve on loopback, with a broker on each linked host, until a signal; says the port it took. The exit code. */
 export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string): Promise<number> {
-  // Mission's daemon, for the hosts with no ssh (a fresh client for each round of a host)
+  // Mission's daemon, for the hosts (a fresh client for each round of a host)
   const daemon = async (): Promise<{ c: any; close: () => Promise<void> }> => {
     const [{ loadConfig }, { daemonClient }] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
     // the home the mission command resolved ("daemon": "own" names Mission's daemon; loadConfig reads only paseoHome)
@@ -344,7 +339,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   });
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
-  // a second signal while closing: exit now (the exit hook of the tunnels still stops each ssh)
+  // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
   await s.close();
