@@ -19,9 +19,13 @@ export const hasData = operation({
   run: ({ host }, { input }: { input: string }): boolean => host.get().size(input) > 0,
 });
 
-/** The lines of a ledger; none when it has no data. A line that is not JSON throws, as jq fails. */
-export const readLedger = operation({
-  label: "ledger.read",
+/** The kinds of the mediator's lines (docs/missions/mission-mediator.md): a message to the lead of the mission, and its
+ *  delivery. They are not the mission's work: every read of the ledger leaves them out, but mission inbox. */
+export const MAIL_KINDS: readonly string[] = ["msg", "delivered"];
+
+/** Every line of a ledger, the mediator's too; none when it has no data. A line that is not JSON throws, as jq fails. */
+export const readLines = operation({
+  label: "ledger.readLines",
   depends: { host: host.required, hasData },
   run: ({ host, hasData }, { input }: { input: string }): Line[] => {
     if (!hasData.run({ input })) return [];
@@ -35,6 +39,13 @@ export const readLedger = operation({
     }
     return out;
   },
+});
+
+/** The lines of a ledger, with no line of the mediator (MAIL_KINDS); none when it has no data. */
+export const readLedger = operation({
+  label: "ledger.read",
+  depends: { readLines },
+  run: ({ readLines }, { input }: { input: string }): Line[] => readLines.run({ input }).filter((l) => !(typeof l.kind === "string" && MAIL_KINDS.includes(l.kind))),
 });
 
 const BEHAVIOR = /(^|[^a-z0-9])(vitest|jest|pytest|playwright|agent-browser|curl|go test|cargo test|vp test|vp run test)([^a-z0-9]|$)|(bun|npm|pnpm|yarn)( run)? (test|smoke|e2e|ship|check:tests)|design[-:]proof|verify-[a-z0-9-]+\//;
