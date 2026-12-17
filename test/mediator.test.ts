@@ -170,6 +170,24 @@ test("first in, first out: while a delivery does not go, no newer one is made or
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a", "b"]);
 });
 
+test("a ledger that cannot be read holds only its own receiver; the others go on", async () => {
+  const x = world({ leads: [lead("lead-m", "p", "m"), lead("lead-a", "p", "a")] }), k = x.keeper();
+  // p/a.jsonl, read before p/m.jsonl, is a folder: reading it fails
+  mkdirSync(join(x.w.dir, "p", "a.jsonl"));
+  x.note("a", 0);
+  x.w.min = 15; expect(await k.look()).toBe(1);
+  expect(x.said).toHaveLength(1);
+  expect(x.said[0]).toMatch(/^mail: p\/a: .*EISDIR.*; the other receivers go on$/);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a"]);
+  // a port that does not open: said for each receiver with held notes, opened once a look
+  const y = world(); let opens = 0;
+  appendFileSync(join(y.w.dir, "p", "x.jsonl"), JSON.stringify({ t: iso(0), kind: "msg", id: "x1", from: "q/other", cls: "fold", text: "x" }) + "\n");
+  y.note("a", 0);
+  const ky = keepMail({ ledgerDir: y.w.dir, cfg: () => ({ mediator: "on" }), now: () => at(15), everyMs: 0, say: (l) => y.said.push(l), port: async () => { opens++; throw new Error("the daemon does not answer"); } });
+  expect(await ky.look()).toBe(0);
+  expect([opens, y.said]).toEqual([1, ["mail: p/m: the daemon does not answer; the other receivers go on", "mail: p/x: the daemon does not answer; the other receivers go on"]]);
+});
+
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {
   const x = world(), k = x.keeper();
   const line = JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "split" });

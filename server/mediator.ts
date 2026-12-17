@@ -91,16 +91,17 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     try { words = o.cfg(); } catch (e) { o.say?.(`mail: the config: ${why(e)}`); return 0; }
     const mode = words.mediator ?? "off", windowMs = (words.mediatorWindow ?? 15) * 60_000;
     const live = await createScope({ capsules: [mediator] }).ready;
-    let opened: MailPort | null = null, all: PortAgent[] | null = null, sent = 0;
-    const open = async (): Promise<MailPort> => (opened ??= await o.port());
+    // the port and the list of agents, once a look: a failure of either is said for each receiver it holds, not tried again
+    let opening: Promise<MailPort> | null = null, all: Promise<PortAgent[]> | null = null, sent = 0;
+    const open = (): Promise<MailPort> => (opening ??= o.port());
     const onHost = new Map<string, PortAgent[]>();
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
     // more than one, is no lead; why, when there is none. daemon: the host it is on (its serverId), or "local"
     const leadOf = async (key: string): Promise<{ agent: string; daemon: string } | string> => {
       const P = await open();
-      all ??= await P.port.agents("ls");
+      all ??= P.port.agents("ls");
       const [p = "", s = ""] = key.split("/");
-      const l = await live.run(mediator.leads, { input: { A: all, want: { project: p, mission: s, role: "lead" } } });
+      const l = await live.run(mediator.leads, { input: { A: await all, want: { project: p, mission: s, role: "lead" } } });
       if (l.length > 1) return `more than one lead for ${key}`;
       if (!l[0]) return `no lead for ${key}`;
       for (const h of P.hosts) {
@@ -133,26 +134,29 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     };
     try {
       for (const { key, file } of ledgers()) {
-        const lines = grow(file);
-        if (lines.length === 0) continue;
-        const st = await live.run(mediator.state, { input: lines });
-        const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
-        const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
-        // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
-        let held = false;
-        for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
-        if (held || members.length === 0) continue;
-        // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
-        const lead = await leadOf(key);
-        if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
-        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }), ...lead };
-        // the batch before the send: a crash after it sends this batch again, to the same lead, never a new mix
-        write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
-        await deliver(file, key, b, done);
+        // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
+        try {
+          const lines = grow(file);
+          if (lines.length === 0) continue;
+          const st = await live.run(mediator.state, { input: lines });
+          const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
+          const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => String(l.id)));
+          // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
+          let held = false;
+          for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
+          if (held || members.length === 0) continue;
+          // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
+          const lead = await leadOf(key);
+          if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
+          const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }), ...lead };
+          // the batch before the send: a crash after it sends this batch again, to the same lead, never a new mix
+          write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
+          await deliver(file, key, b, done);
+        } catch (e) { o.say?.(`mail: ${key}: ${why(e)}; the other receivers go on`); }
       }
     } finally {
       await live.close();
-      if (opened) await (opened as MailPort).close().catch(() => {});
+      if (opening) await (opening as Promise<MailPort>).then((P) => P.close()).catch(() => {});
     }
     return sent;
   };
