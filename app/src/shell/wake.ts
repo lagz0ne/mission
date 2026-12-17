@@ -1,4 +1,4 @@
-import { capsule, operation, rpc, tag, type Operation } from "@tinkered/core";
+import { capsule, data, operation, rpc, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 // The tab's socket, looked at when it may have died unseen (the human, 12-15: "The reconnection of app is pretty slow,
@@ -33,14 +33,19 @@ export const link = capsule({ label: "link", exports: { api: linkApi } });
 const dropper = tag<Operation.Handle<unknown, void>>({ label: "shell.wake.drop" });
 
 /** A check belongs to one socket. Never reset a replacement because of the old one's timeout. */
-const socket = tag<{ current?: EventTarget }>({ label: "shell.wake.socket" });
+const socket = tag<{ current?: EventTarget; generation: number }>({
+  label: "shell.wake.socket",
+});
+
+/** The first successful round trip per socket can wake a waiting chat before subscriptions recover. */
+export const pongRounds = data({ label: "shell.wake.pongRounds", initial: 0 });
 
 /** Even a refusal proves the round trip worked. */
 export const check = operation({
   label: "shell.wake.check",
   input: z.boolean(),
-  depends: { ping: linkApi["link.ping"], drop: dropper, socket },
-  run: async ({ ping, drop, socket }, { clock, input, signal }) => {
+  depends: { ping: linkApi["link.ping"], drop: dropper, socket, rounds: pongRounds.controller },
+  run: async ({ ping, drop, socket, rounds }, { clock, input, signal }) => {
     const over = new AbortController();
     const stop = AbortSignal.any([signal, over.signal]);
     const wire = socket.current;
@@ -57,10 +62,18 @@ export const check = operation({
     const network: unknown = Reflect.get(globalThis.navigator, "connection");
     if (network instanceof EventTarget) network.addEventListener("change", heard, once);
 
-    const reply = ping.run({ input: {}, signal: stop }).then(
-      () => true,
-      () => true,
-    );
+    // A ping sent after a close opens a new socket. Ignore a late answer on a socket since replaced.
+    const expected = () =>
+      !wire || (wire instanceof WebSocket && wire.readyState >= WebSocket.CLOSING)
+        ? socket.generation + 1
+        : socket.generation;
+    const mine = expected();
+    const confirm = () => {
+      if (stop.aborted || !socket.current || socket.generation !== mine) return true;
+      if (rounds.get() !== mine) rounds.set(mine);
+      return true;
+    };
+    const reply = ping.run({ input: {}, signal: stop }).then(confirm, () => true);
     const wait = () =>
       clock.sleep(deadline, stop).then(
         () => false,

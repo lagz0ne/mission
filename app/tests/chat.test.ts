@@ -1,7 +1,7 @@
 import { exits } from "@tinkered/cli/test";
 import { data } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
@@ -25,6 +25,8 @@ import { slashes, unslashed } from "@/paseo/slash";
 import { running, type Seed } from "@/paseo/state";
 import { subagents } from "@/paseo/subagents";
 import { warmChat } from "@/paseo/warm";
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -1041,6 +1043,131 @@ test("a chat out of reach says why", async () => {
   await tab.draw();
 
   expect(live.resolve(feeds.of({ agent: "a1" })).get()).toMatchObject({ state: "out" });
+  chat.release();
+  await live.close();
+});
+
+test("reconnect wakes a waiting chat once, leaving live and hidden chats alone", async () => {
+  const fake = fakeDaemon(true);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  const rounds = live.controller(linkRounds);
+  await tab.draw();
+  expect(fake.reads.timeline).toBe(1);
+
+  fake.reach.down = false;
+  rounds.set(1);
+  await tab.draw();
+  expect(chat.order()).toBe("10 11");
+  expect(fake.listeners.size).toBe(1);
+  rounds.set(2);
+  await tab.draw();
+  expect(fake.reads.timeline).toBe(2);
+
+  tab.hide();
+  rounds.set(3);
+  await tab.draw();
+  expect(fake.reads.timeline).toBe(2);
+  expect(fake.listeners.size).toBe(0);
+
+  chat.release();
+  await live.close();
+});
+
+test("reconnect on pong precedes subscription recovery and both signals share one follow", async () => {
+  const fake = fakeDaemon(true);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  fake.reach.down = false;
+  live.controller(pongRounds).set(1);
+  await tab.draw();
+  expect(chat.order()).toBe("10 11");
+
+  live.controller(pongRounds).set(2);
+  live.controller(linkRounds).set(1);
+  await tab.draw();
+  expect(fake.reads.timeline).toBe(2);
+  expect(fake.listeners.size).toBe(1);
+
+  chat.release();
+  await live.close();
+});
+
+test("reconnect starts at the shortest delay again after a quiet chat catches up", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    for (const count of [1, 2]) {
+      tab.hide();
+      fake.reach.down = true;
+      tab.show();
+      await vi.advanceTimersByTimeAsync(240);
+      expect(fake.asked).toHaveLength(count - 1);
+
+      fake.reach.down = false;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(fake.asked).toHaveLength(count);
+      expect(fake.listeners.size).toBe(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+  } finally {
+    vi.useRealTimers();
+    chat.release();
+    await live.close();
+  }
+});
+
+test("reconnect backs off when only the stream fails, even if each page succeeds", async () => {
+  const fake = fakeDaemon();
+  fake.link.follow = () => {
+    throw new Error("stream down");
+  };
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    tab.hide();
+    tab.show();
+    await vi.advanceTimersByTimeAsync(490);
+    expect(fake.reads.timeline).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(20);
+    expect(fake.reads.timeline).toBe(3);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(fake.reads.timeline).toBe(3);
+  } finally {
+    tab.hide();
+    vi.useRealTimers();
+    chat.release();
+    await live.close();
+  }
+});
+
+test("reconnect never asks for a fallback page after a pending cursor read was abandoned", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  const held = Promise.withResolvers<never>();
+  const timeline = fake.link.timeline.bind(fake.link);
+  fake.link.timeline = (...args) => (args[2] ? held.promise : timeline(...args));
+  tab.hide();
+  tab.show();
+  await tab.draw();
+
+  tab.hide();
+  held.reject(new Error("closed"));
+  await tab.draw();
+  expect(fake.reads.timeline).toBe(1);
   chat.release();
   await live.close();
 });

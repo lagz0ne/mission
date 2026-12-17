@@ -48,7 +48,7 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
 }
 
 // The heartbeat observes the same socket that carries the app’s calls and watches.
-const wire: { current?: WebSocket } = {};
+const wire: { current?: WebSocket; generation: number } = { generation: 0 };
 
 const app = createScope({
   signal: stop.signal,
@@ -60,6 +60,7 @@ const app = createScope({
       url: `${location.origin.replace(/^http/, "ws")}/rpc`,
       socket: (url) => {
         wire.current = new WebSocket(url);
+        wire.generation += 1;
         return wire.current;
       },
     }),

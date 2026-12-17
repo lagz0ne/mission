@@ -1,6 +1,9 @@
 import { batch, data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
+
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { firstItems } from "./contract";
@@ -193,6 +196,8 @@ export const follow = resource({
   depends: {
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
+    rounds: linkRounds.controller,
+    pongs: pongRounds.controller,
     screen,
     seed,
     lines: lines.controller,
@@ -201,7 +206,7 @@ export const follow = resource({
     forget,
   },
   factory: async (
-    { timeline, stream, screen, seed, lines, feeds, homes, forget },
+    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, homes, forget },
     { config, defer },
   ) => {
     const agent = config.agent;
@@ -228,8 +233,9 @@ export const follow = resource({
     let reading: Promise<boolean> | undefined;
     let told: Pick<Feed, "state" | "error"> = { state: "live", error: "" };
     let away = false;
-    // a link that dropped: how many tries since a message last came, and the next try
+    // a link that dropped: how many tries since a message or a page last came, and the next try
     let tries = 0;
+    let stable: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
 
@@ -505,6 +511,7 @@ export const follow = resource({
       read: async (mine: number) => {
         feed.seeded();
         const caught = await feed.caught();
+        if (mine !== opened) return false;
         const page = caught ?? (await feed.ask());
         if (mine !== opened) return false;
         if (typeof page === "string") {
@@ -565,6 +572,7 @@ export const follow = resource({
         cancel?.();
         cancel = undefined;
 
+        clearTimeout(stable);
         clearTimeout(retry);
         retry = undefined;
       },
@@ -572,14 +580,19 @@ export const follow = resource({
       // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, after
       // 250 ms and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile.
       lost: (mine: number) => {
-        if (mine !== opened) return;
+        // The read and stream can fail together. Count that as one failed attempt.
+        if (mine !== opened || retry) return;
 
-        clearTimeout(retry);
         const wait = Math.min(30_000, 250 * 2 ** Math.min(tries, 7));
         tries += 1;
         retry = setTimeout(() => {
-          if (mine === opened && screen.visible()) void feed.open();
+          if (mine === opened) feed.resume();
         }, wait);
+      },
+
+      // A link that came back wakes a waiting chat ahead of its timer. A healthy stream stays open.
+      resume: () => {
+        if (retry && !closed && screen.visible()) void feed.open();
       },
 
       // The agent's stream through Mission's server, until the feed pauses or opens again.
@@ -608,6 +621,12 @@ export const follow = resource({
         );
 
         if (!(await feed.read(mine))) return;
+        // A quiet stream can prove stable too. The page alone can succeed while every follow fails.
+        if (tries && !retry) {
+          stable = setTimeout(() => {
+            if (mine === opened && !retry) tries = 0;
+          }, 10_000);
+        }
 
         away = false;
         feed.tell();
@@ -695,6 +714,8 @@ export const follow = resource({
 
     defer(feed.close);
     defer(screen.watch(feed.show));
+    defer(rounds.watch(feed.resume));
+    defer(pongs.watch(feed.resume));
     defer(feed.pause);
     // The first read waits for a frame: the build that a reader starts writes no cell.
     if (screen.visible()) cancel = screen.frame(feed.show);

@@ -4,7 +4,7 @@ import { makeTestClock, memory } from "@tinkered/core/testing";
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
-import { link, pong, wake } from "@/shell/wake";
+import { link, pong, pongRounds, wake } from "@/shell/wake";
 
 // The wake check (the human, 12-15: "The reconnection of app is pretty slow, and we need it to be very fast"): a socket
 // that died unseen is dropped within 2 s of the tab showing again, of the network coming back, or of a beat while the
@@ -53,7 +53,10 @@ const open = async () => {
       memory.server({ services: [link.api] }),
     ],
   }).ready;
-  const wire = { current: new EventTarget() };
+  const wire: { current?: EventTarget; generation: number } = {
+    current: new EventTarget(),
+    generation: 1,
+  };
   const network = new EventTarget();
   Object.defineProperty(navigator, "connection", { configurable: true, value: network });
   const tab = await createScope({
@@ -83,7 +86,16 @@ const open = async () => {
     await tab.close();
     await server.close();
   };
-  return { server, close, dropped, pass, wire, network, seen };
+  return {
+    server,
+    close,
+    dropped,
+    pass,
+    wire,
+    network,
+    seen,
+    rounds: () => tab.controller(pongRounds).get(),
+  };
 };
 
 test("a dead socket is dropped within 2 s of a show, of the network, of a beat; a live one stays", async () => {
@@ -108,6 +120,53 @@ test("a dead socket is dropped within 2 s of a show, of the network, of a beat; 
     await pass(17_999);
     await pass(2_000);
     await expect.poll(dropped).toBe(2);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect announces the first pong per socket, never a timeout or a noisy estimate", async () => {
+  const { server, close, pass, wire, network, rounds } = await open();
+  try {
+    window.dispatchEvent(new Event("online"));
+    await pass(1);
+    expect(rounds()).toBe(1);
+
+    network.dispatchEvent(new Event("change"));
+    await pass(1);
+    expect(rounds()).toBe(1);
+
+    wire.current = new EventTarget();
+    wire.generation += 1;
+    window.dispatchEvent(new Event("online"));
+    await pass(1);
+    expect(rounds()).toBe(2);
+
+    wire.current = new EventTarget();
+    wire.generation += 1;
+    server.controller(lag).set(5_000);
+    window.dispatchEvent(new Event("online"));
+    await pass(2_000);
+    expect(rounds()).toBe(2);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect never credits a stale pong to a second replacement dial", async () => {
+  const { server, close, pass, wire, rounds } = await open();
+  try {
+    delete wire.current;
+    server.controller(lag).set(500);
+    window.dispatchEvent(new Event("online"));
+    await pass(100);
+
+    wire.current = new EventTarget();
+    wire.generation += 1;
+    wire.current = new EventTarget();
+    wire.generation += 1;
+    await pass(400);
+    expect(rounds()).toBe(0);
   } finally {
     await close();
   }
@@ -146,7 +205,7 @@ test("reconnect: frames in flight buy time for the reply without masking a faile
     server.controller(lag).set(2_600);
     window.dispatchEvent(new Event("online"));
     await pass(1_000);
-    wire.current.dispatchEvent(new Event("message"));
+    wire.current?.dispatchEvent(new Event("message"));
     await pass(1_000);
     await pass(600);
     expect(dropped()).toBe(0);
@@ -155,7 +214,7 @@ test("reconnect: frames in flight buy time for the reply without masking a faile
     window.dispatchEvent(new Event("online"));
     for (let i = 0; i < 4; i++) {
       await pass(1_000);
-      wire.current.dispatchEvent(new Event("message"));
+      wire.current?.dispatchEvent(new Event("message"));
     }
     expect(dropped()).toBe(1);
   } finally {
@@ -170,6 +229,7 @@ test("reconnect: a stale probe cannot drop a replacement or carry over from a hi
     window.dispatchEvent(new Event("online"));
     await pass(1_000);
     wire.current = new EventTarget();
+    wire.generation += 1;
     await pass(1_000);
     expect(dropped()).toBe(0);
 
