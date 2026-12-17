@@ -98,6 +98,7 @@ paseo.own.other value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
 paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
+paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.approve unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.plugins.launch launched writes{paseo.plugins.failures}
 paseo.plugins.revoke revoked writes{paseo.plugins.approved}
