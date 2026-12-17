@@ -192,3 +192,22 @@ test("reconnect: a stale probe cannot drop a replacement or carry over from a hi
     await close();
   }
 });
+
+test("reconnect: a network change during a quiet wake gives the outstanding ping time to answer", async () => {
+  const { server, close, dropped, pass, network, seen } = await open();
+  try {
+    server.controller(lag).set(2_600);
+    window.dispatchEvent(new Event("online"));
+    await pass(300);
+    network.dispatchEvent(new Event("change"));
+    await pass(1_700);
+    expect(dropped()).toBe(0);
+
+    await pass(600);
+    await pass(1_400);
+    expect(seen.total).toBe(1);
+    expect(dropped()).toBe(0);
+  } finally {
+    await close();
+  }
+});

@@ -48,8 +48,14 @@ export const check = operation({
     const heard = () => {
       grace = true;
     };
-    wire?.addEventListener("message", heard, { signal: stop, once: true });
-    wire?.addEventListener("open", heard, { signal: stop, once: true });
+    const once = { signal: stop, once: true };
+    if (wire) {
+      wire.addEventListener("message", heard, once);
+      wire.addEventListener("open", heard, once);
+    }
+    // Chrome can report a new estimate after the wake ping left. Give that same ping its one extra interval.
+    const network: unknown = Reflect.get(globalThis.navigator, "connection");
+    if (network instanceof EventTarget) network.addEventListener("change", heard, once);
 
     const reply = ping.run({ input: {}, signal: stop }).then(
       () => true,
