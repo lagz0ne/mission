@@ -138,10 +138,10 @@ const waitFile = async (f: string, ms: number): Promise<any> => { for (const t =
 const ledgerText = (dir: string): string => { try { return readFileSync(join(dir, "ops", "probe.jsonl"), "utf8"); } catch { return ""; } };
 const short = (s: string, n = 160): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
 
-/** The plugin as a host gets it from git: the worktree's files (tracked, and new ones git does not ignore) in PLUGIN,
+/** The plugin as a host gets it from git: the files git tracks (an untracked .env or .npmrc never goes) in PLUGIN,
  *  then each build command of paseo-plugin.json there, as Paseo runs them. "" when built, else why not. */
 function stagePlugin(): string {
-  const ls = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" });
+  const ls = spawnSync("git", ["ls-files", "-z", "--cached"], { cwd: ROOT, encoding: "utf8" });
   if (ls.status !== 0) return `its build failed: git ls-files: ${short(ls.stderr)}`;
   for (const f of ls.stdout.split("\0")) {
     if (f === "" || !existsSync(join(ROOT, f))) continue;
