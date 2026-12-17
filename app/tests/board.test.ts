@@ -401,6 +401,39 @@ async function shows(tab: Awaited<ReturnType<typeof following>>["tab"], want: st
   return members;
 }
 
+test("the live board skips unchanged refreshes and publishes account waits and resets", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  writeFileSync(`${dir}/p/one.jsonl`, "");
+  const { server, tab } = await following(dir);
+  const follow = server.resolve(ledgers.follow);
+  const all = tab.resolve(board.live.missions.where({}));
+  const wait = () => all.get()[0]?.accountWait;
+  const updates: (string | undefined)[] = [];
+  const stop = all.watch(() => updates.push(wait()));
+
+  try {
+    await expect.poll(wait, { timeout: 3000 }).toBe("");
+    updates.length = 0;
+    follow.all();
+    follow.one("p", "one");
+
+    // The next real update also bounds the wait for any duplicate replies from the refreshes.
+    const path = `${dir}/.account-waits.json`;
+    writeFileSync(path, JSON.stringify({ "p/one": Date.parse("2099-01-02T03:04:00Z") }));
+    await expect.poll(wait, { timeout: 3000 }).toContain("2099-01-02 03:04 UTC");
+    expect(updates).not.toContain("");
+
+    rmSync(path);
+    await expect.poll(wait, { timeout: 3000 }).toBe("");
+  } finally {
+    stop();
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the live board follows the ledgers: a leg that changes, a ledger that goes, a project that comes", async () => {
   const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
   cpSync(fixtures, dir, { recursive: true });

@@ -1,4 +1,5 @@
 import { watch } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import { accountWait } from "@repo/src/mission/account-wait.ts";
 import { host } from "@repo/src/mission/deps.ts";
@@ -9,7 +10,7 @@ import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { boardApi, landedMax, leg, type Leg, type LegState, legStates, missions } from "./contract";
+import { boardApi, landedMax, leg, type Leg, type LegState, legStates, type Mission, missions } from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
 // the same road as the command line. One write: the human's answer to an ask, as `mission note`.
@@ -340,6 +341,11 @@ export const follow = resource({
   factory: ({ dir, host, readBoard, missions, missionOf }, { defer, closing }) => {
     const waiting = new Map<string, ReturnType<typeof setTimeout>>();
     const self = {
+      /** Setting an identical row would make every tab request the whole board again. */
+      put: (one: Mission) => {
+        const before = missions.of({ project: one.project, slug: one.slug }).get();
+        if (!isDeepStrictEqual(before, one)) missions.set(one);
+      },
       /** Every mission of the folder; one that left it leaves the board. */
       all: () => {
         const found = readBoard.run({ input: {} }).projects.flatMap((p) => p.missions);
@@ -350,14 +356,14 @@ export const follow = resource({
             missions.delete({ project: gone.project, slug: gone.slug });
           }
         }
-        for (const one of found) missions.set(one);
+        for (const one of found) self.put(one);
       },
       /** One ledger, or its mission gone with its file. */
       one: (project: string, slug: string) => {
         const there = host.get().list(`${dir}/${project}`)?.includes(`${slug}.jsonl`) ?? false;
         if (!there) return missions.delete({ project, slug });
 
-        missions.set(
+        self.put(
           missionOf.run({ input: { project, slug, file: `${dir}/${project}/${slug}.jsonl` } }),
         );
       },
