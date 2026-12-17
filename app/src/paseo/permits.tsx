@@ -215,16 +215,16 @@ export function Permits({ agent }: { agent: string }) {
 
 /**
  * The terminal `agent` waits on the human in (a lead's `mission term`): it opens there, to type. Its workspace's
- * terminals are read when it shows, for this terminal; a read that lists others but not it says it is gone, and it
- * shows nothing. Not read yet (an older list of the workspace does not count), no folder for the workspace, Paseo
- * cannot list them, or it lists none (its answer when it has no terminal manager): the app cannot know, so the link
- * stays.
+ * terminals are read when it shows, for this terminal; when they do not list it, the daemon is asked once about it, and
+ * only its "Terminal not found" says it is gone: then it shows nothing. Not read yet (an older list of the workspace
+ * does not count), no folder for the workspace, Paseo cannot list them, or the ask fails: the app cannot know, so the
+ * link stays.
  */
 function TermWait({ agent }: { agent: string }) {
   const kit = useResource(listKit);
   const term = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
   const spaces = useData(bridge.live.workspaces.where({}));
-  // gone only once a read made for this terminal lists others but not it
+  // gone only once the daemon, asked for this terminal, says it has none
   const gone = useData(terminalList, (list) =>
     term ? list.gone[`${term.workspace} ${term.id}`] === true : false,
   );

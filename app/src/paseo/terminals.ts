@@ -36,9 +36,9 @@ const made = z.catch(
 );
 
 /**
- * Each workspace's terminals, as last read; the last error of each, "" for none. `gone`: by "<workspace> <terminal>", whether a read
- * made for that terminal (a lead's wait) found it missing. An empty list is not read as gone: Paseo answers [] with no
- * error when it has no terminal manager or its list fails, so the app cannot know.
+ * Each workspace's terminals, as last read; the last error of each, "" for none. `gone`: by "<workspace> <terminal>", whether
+ * the daemon said it has no such terminal, asked for a lead's wait (`askTerminal`). A list without it is not enough:
+ * Paseo answers [] with no error when it has no terminal manager or its list fails.
  */
 export const terminalList = data<{
   terms: Record<string, readonly Term[]>;
@@ -52,12 +52,48 @@ export const terminalList = data<{
 /** A workspace by its id and its folder: the daemon lists and makes terminals by both. */
 const space = z.object({ workspace: z.string(), dir: z.string() });
 
-/** Reads a workspace's terminals into `terminalList`; with `waiting`, also whether that terminal is gone. */
+// Paseo's words when it has no terminal by that id ("Terminal not found"); its other errors (no terminal manager, no
+// stream slot) say nothing of the terminal
+const notFound = /^Terminal (\S+ )?not found$/;
+
+/**
+ * Whether the daemon has a terminal, asked once: its stream opens and is let go at its first word. "gone" only when
+ * Paseo says it has no terminal by that id; a failed ask, or any other end, cannot know.
+ */
+export const askTerminal = operation({
+  label: "paseo.terminals.ask",
+  input: z.object({ terminal: z.string() }),
+  depends: { follow: bridge.api["terminal.follow"] },
+  run: async ({ follow }, { input }) => {
+    const quit = new AbortController();
+    try {
+      const stream = await follow.run({ input, signal: quit.signal });
+      for await (const seen of stream) {
+        if (seen.kind !== "end") return { kind: "here" } as const;
+        if (seen.error !== null && notFound.test(seen.error)) return { kind: "gone" } as const;
+        return { kind: "unknown", error: seen.error ?? "exited" } as const;
+      }
+      return { kind: "unknown", error: "Paseo said nothing" } as const;
+    } catch (failed: unknown) {
+      return {
+        kind: "unknown",
+        error: failed instanceof Error ? failed.message : String(failed),
+      } as const;
+    } finally {
+      quit.abort();
+    }
+  },
+});
+
+/**
+ * Reads a workspace's terminals into `terminalList`; with `waiting`, also whether that terminal is gone: when the list
+ * does not have it (empty, as when it was the workspace's only one), the daemon is asked about it.
+ */
 export const loadTerminals = operation({
   label: "paseo.terminals.load",
   input: z.object({ ...space.shape, waiting: z.optional(z.string()) }),
-  depends: { call: bridge.api["daemon.call"], list: terminalList.controller },
-  run: async ({ call, list }, { input }) => {
+  depends: { call: bridge.api["daemon.call"], list: terminalList.controller, askTerminal },
+  run: async ({ call, list, askTerminal }, { input }) => {
     const answer = await call.run({
       input: { method: "listTerminals", args: [input.dir, null, { workspaceId: input.workspace }] },
     });
@@ -71,15 +107,17 @@ export const loadTerminals = operation({
     }
 
     const terms = read.data.terminals;
-    const now = list.get();
     const waiting = input.waiting ?? "";
+    const asked =
+      waiting === "" || terms.some((one) => one.id === waiting)
+        ? null
+        : await askTerminal.run({ input: { terminal: waiting } });
+    // not asked (no wait, or the list has it): what was known stays
+    const now = list.get();
     const gone =
-      waiting === "" || terms.length === 0
+      asked === null
         ? now.gone
-        : {
-            ...now.gone,
-            [`${input.workspace} ${waiting}`]: !terms.some((one) => one.id === waiting),
-          };
+        : { ...now.gone, [`${input.workspace} ${waiting}`]: asked.kind === "gone" };
     list.set({ terms: { ...now.terms, [input.workspace]: terms }, error: "", gone });
     return { kind: "read", count: read.data.terminals.length } as const;
   },
