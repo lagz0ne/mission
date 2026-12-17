@@ -169,7 +169,7 @@ paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.pan
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
-paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
+paseo.plugins.sync exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
 paseo.profiles.add exits{added,failed,refused} faults{} reads{} writes{} calls{paseo.profiles.home} uses{module:node:fs/promises,module:node:os,paseo.server.link} tree{if ?? if paseo.profiles.home ?: ?: catch(?:)} own{7} depth{2} reach{4} weight{16}
 paseo.profiles.add.tab exits{added,failed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/profiles.add,paseo.profiles.load} uses{} tree{paseo.bridge.api/profiles.add if paseo.profiles.load} own{1} depth{1} reach{3} weight{2}
 paseo.profiles.home exits{value} faults{} reads{} writes{} calls{paseo.own.words} uses{module:node:os} tree{paseo.own.words || if fn(||) fn fn(||) ??} own{4} depth{1} reach{3} weight{9}
@@ -384,7 +384,7 @@ view src/paseo/chat-screen.tsx#ChatScreen reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#FilesBeside reads{?,paseo.files.panel.get} runs{}
 view src/paseo/chat-screen.tsx#FindBar reads{?,paseo.chat.finds.of} runs{paseo.chat.find,paseo.chat.find.step,paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#FindButton reads{} runs{paseo.chat.find.toggle}
-view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.plugins.installed.get} runs{paseo.plugins.approve}
+view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve}
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
@@ -559,5 +559,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{14} lines{3021}
-outside tests files{158} lines{29214}
+outside scripts files{14} lines{3041}
+outside tests files{158} lines{29304}
