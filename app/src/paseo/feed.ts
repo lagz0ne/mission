@@ -987,6 +987,11 @@ export type Shown =
   | { kind: "plain"; line: Line }
   | { kind: "plugin"; line: Line; blocks: readonly Block[] };
 
+// A history page can start inside a mission road. Only its legend followed by a closing fence, with
+// no earlier fence, identifies that fragment. Keep ordinary fenced examples intact.
+const clippedRoad =
+  /^(?:(?! {0,3}(?:`{3}|~{3}))[^\n]*\n)*  ✔ = a run passed · ✔\? = done, no run proves it[^\n]*\n```[ \t]*\r?\n/;
+
 /**
  * One line through the plugins' transformers, as Paseo projects it (APP/plugins/timeline/projection.ts): the first
  * transformer for the item's type wins, and a throw or a wrong shape leaves the line as it was. It runs again only
@@ -1011,7 +1016,12 @@ export const shown = resource({
 
     let output: unknown;
     try {
-      output = transformer.transform({ item: one.item, phase: one.phase });
+      // Restore the opening fence for display only, so the closing one cannot swallow the next ui block.
+      const item =
+        one.item.type === "assistant_message"
+          ? { ...one.item, text: one.item.text.replace(clippedRoad, "```\n$&") }
+          : one.item;
+      output = transformer.transform({ item, phase: one.phase });
     } catch {
       output = undefined;
     }

@@ -70,6 +70,15 @@ const said = [
   "WAITING: human - pick one",
 ].join("\n");
 
+// A page can start near the end of a long reply. The road's closing fence survives without its opening one.
+const clipped = [
+  "  ◎  rounds",
+  "  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word",
+  fence,
+  "",
+  said,
+].join("\n");
+
 const open = async (launch: boolean, answers = daemon) => {
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(fakeLink([]).link, {
@@ -200,24 +209,57 @@ test("with the plugin off in this tab, a ui reply shows as text and says where t
   await chat.close();
 });
 
-test("with the plugin off in this browser, Turn on under a ui reply lets it run here, and the block draws", async () => {
-  localStorage.removeItem(approvalsKey);
+test("a fresh browser draws the ui after a clipped road without a visit to Settings", async () => {
+  const chat = await open(false, offered);
+  chat.write(reply("complete", clipped));
+
+  await expect.poll(() => buttons(chat.host)).toContain("Yes");
+  expect(chat.host.innerText).toContain("a run passed");
+  expect(chat.host.innerText).toContain("Here is the pick.");
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+  expect(chat.live.resolve(lines.of({ agent: "a1", id: "7" })).get()?.item).toMatchObject({
+    text: clipped,
+  });
+
+  await chat.close();
+});
+
+test("an example containing a ui fence stays code and does not ask to enable a running plugin", async () => {
+  const chat = await open(true);
+  chat.write(reply("complete", [fence + "`md", clipped, fence + "`"].join("\n")));
+
+  await expect.poll(() => chat.host.querySelector("pre code")?.textContent).toContain("Pick one");
+  expect(buttons(chat.host)).not.toContain("Yes");
+  expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
+
+  await chat.close();
+});
+
+test("after an explicit opt-out, Turn on renders a ui reply even when the road starts mid-block", async () => {
+  localStorage.setItem(approvalsKey, "[]");
   const chat = await open(false, offered);
   const synced = await chat.live.run(chat.backend.sync);
   expect(synced).toEqual({ kind: "synced", plugins: 1, running: 0 });
-  chat.write(reply("complete", said));
+  chat.write(reply("complete", clipped));
 
   await expect
     .poll(() => chat.host.querySelector("[data-genui-off]")?.textContent)
-    .toBe("The Generative UI plugin draws the ui blocks here, once this browser lets it run.Turn on");
+    .toBe(
+      "The Generative UI plugin draws the ui blocks here, once this browser lets it run.Turn on",
+    );
   expect(chat.host.querySelector("[data-genui-off] a")).toBeNull();
   const on = chat.host.querySelector<HTMLButtonElement>("[data-genui-off] button");
   await act(async () => on?.click());
 
   await expect.poll(() => buttons(chat.host)).toEqual(expect.arrayContaining(["Yes", "No"]));
   expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
-  expect(chat.host.querySelector("pre code")).toBeNull();
+  expect(chat.host.innerText).not.toContain('Card("Pick one"');
   expect(JSON.parse(localStorage.getItem(approvalsKey) ?? "[]")).toEqual(["genui"]);
+
+  chat.write(reply("complete", said));
+  await expect.poll(() => chat.host.innerText).not.toContain("a run passed");
+  expect(chat.host.querySelector("pre code")).toBeNull();
+  expect(buttons(chat.host)).toEqual(expect.arrayContaining(["Yes", "No"]));
 
   localStorage.removeItem(approvalsKey);
   await chat.close();

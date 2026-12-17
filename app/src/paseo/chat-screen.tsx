@@ -713,9 +713,14 @@ const generative = /^```(?:ui|app)[ \t]*$/m;
  * browser says yes once, as in Settings); else Settings says why.
  */
 function GenuiOff() {
+  const active = useData(running, (all) => Boolean(all.genui));
   const offered = useData(installed, (all) => all.some((one) => one.id === "genui" && one.client));
   const failed = useData(failures, (all) => all.genui);
   const allow = useRun(approve);
+
+  // A literal example or an unsupported fence can still be plain Markdown with the plugin running.
+  if (active) return null;
+
   return offered ? (
     <div
       data-genui-off
