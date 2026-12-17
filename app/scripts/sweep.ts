@@ -182,6 +182,23 @@ const parsed = (text: string): unknown => {
 
 const DaemonInput = z.looseObject({ method: z.string() });
 
+// Only the settings screen's empty preference read can go through the plugin bridge.
+const genuiSettings = z.strictObject({
+  method: z.literal("invokePluginRpc"),
+  args: z.tuple([z.literal("genui"), z.literal("settings.preferences.read"), z.strictObject({})]),
+});
+
+// Generative UI loads data and project diffs automatically when a chat opens. Keep both local to the
+// sweep: load_data may create a storage directory, and project_changes runs git in the user's checkout.
+const genuiWidget = z.strictObject({
+  method: z.literal("invokePluginRpc"),
+  args: z.tuple([
+    z.literal("genui"),
+    z.enum(["genui.load_data", "genui.project_changes"]),
+    z.looseObject({ agentId: z.string().min(1) }),
+  ]),
+});
+
 /** The daemon's methods each daemon call may use. */
 const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatches } as const;
 
@@ -200,15 +217,20 @@ const daemonWrites = new Set(["updateAgent", "createAgent"]);
 /** "write " for a daemon method that writes, else "". */
 const writeMark = (method: string) => (daemonWrites.has(method) ? "write " : "");
 
+/** A plugin call must match the exact settings read, including its arguments. */
+const daemonRefused = (name: keyof typeof daemonAllowed, input: string) => {
+  const daemon = DaemonInput.safeParse(parsed(input));
+  if (!daemon.success) return name + " with no method";
+  const method = daemon.data.method;
+  if (name === "daemon.call" && genuiSettings.safeParse(daemon.data).success) return "";
+  return daemonAllowed[name].has(method) ? "" : writeMark(method) + name + " " + method;
+};
+
 /** Why a call may not go to the server, or "" when it reads only. */
 const callRefused = (name: string, input: string) => {
   if (cells.has(name) || cells.has(name.replace(/\.ask$/, "")) || reads.has(name)) return "";
   if (name !== "daemon.call" && name !== "daemon.observe") return "call " + name;
-
-  const daemon = DaemonInput.safeParse(parsed(input));
-  if (!daemon.success) return name + " with no method";
-  const method = daemon.data.method;
-  return daemonAllowed[name].has(method) ? "" : writeMark(method) + name + " " + method;
+  return daemonRefused(name, input);
 };
 
 /** Why a message may not go to the server, or "" when it reads only: a call that reads, or the end of one. */
@@ -250,6 +272,13 @@ const allowed = (frame: string) => {
       }
 
       const why = refused(one);
+      if (why === "daemon.call invokePluginRpc") {
+        const widget = genuiWidget.safeParse(parsed(one.t ?? "null"));
+        if (widget.success) {
+          count("held: " + widget.data.args[1] + " (widget data unverified)");
+          return false;
+        }
+      }
       if (why) dropped.push(why);
       return !why;
     })
@@ -2310,11 +2339,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   await step("plugin-settings", async () => {
     if (!pluginScreens.length) {
-      // a plugin runs in a tab only once its switch is on, a write in the tab the sweep never makes
-      return (
-        "skipped: no plugin runs in a fresh tab (none approved), so Settings links no plugin screen; " +
-        "the daemon config's env hiding (eb4db5c) is NOT covered by this sweep"
-      );
+      return "Skipped because Settings linked no plugin screens. Plugin settings remain unverified.";
     }
 
     const seen: string[] = [];
