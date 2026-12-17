@@ -61,6 +61,7 @@ export async function senderCmd(argv: string[], o: { ledgerDir: string; configFi
   }
   if (!st) { o.err("mission: the controller does not run here: mission daemon start (or mission lead-mcp), then run this again\n"); return 1; }
   const port = st.hosts[h.name]?.remotePort ?? 0;
+  if (port === 0 && Object.keys(h.projects).length === 0) { o.err(`mission: home keeps no link to ${h.name}: the config names no clone there (hosts.${h.name}.projects)\n`); return 1; }
   if (port === 0) { o.err(`mission: the link to ${h.name} is down (the controller is trying again): run this again soon\n`); return 1; }
   // a new token for this name on this host takes the place of the old one
   store.revoke(mine);

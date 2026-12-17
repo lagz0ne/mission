@@ -150,6 +150,19 @@ describe("mission sender at home, and the command on the host", () => {
     expect(termSaw.some((c) => c.includes(token))).toBe(false);
     expect(out.join("").includes(token)).toBe(false);
   });
+  test("a host with no clone in the config: home keeps no link there, and the error says so", async () => {
+    const st = leadStateFile(ledgers), oldSt = await Bun.file(st).text(), oldConf = await Bun.file(conf).text();
+    writeFileSync(conf, JSON.stringify({ hosts: { hub: { serverId: "srv_hub" }, bare: { serverId: "srv_bare" } } }));
+    const s = JSON.parse(oldSt) as { paseo: unknown[] };
+    writeFileSync(st, JSON.stringify({ ...s, paseo: [...s.paseo, { label: "bare", serverId: "srv_bare", online: true }] }));
+    try {
+      const out: string[] = [], n = opened.length;
+      const code = await senderCmd(["bare", "cron", "--to", "proj/a"], { ledgerDir: ledgers, configFile: conf, say: (x) => out.push(x), err: (x) => out.push(x), term });
+      expect(code).toBe(1);
+      expect(out.join("")).toContain("names no clone there (hosts.bare.projects)");
+      expect(opened.length).toBe(n);
+    } finally { writeFileSync(st, oldSt); writeFileSync(conf, oldConf); }
+  });
   test("the only sender here: send goes home with its token; another command is refused in one line", async () => {
     ran.length = 0;
     const r = await shim(["send", "proj/a", "nightly done"]);
