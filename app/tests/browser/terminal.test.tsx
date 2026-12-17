@@ -211,6 +211,10 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
 
 test("a terminal that is gone says why; a list Paseo cannot give says why", async () => {
   const gone = await setUp("/terminals/t9?space=w1");
+  // its screen is open (its route's chunk and xterm load first: slow when cold) before the daemon ends it
+  await expect
+    .poll(() => gone.host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 })
+    .toBe("live");
   await act(async () => gone.screens.get("t9")?.({ kind: "end", error: "Terminal t9 not found" }));
   await expect
     .poll(() => gone.host.querySelector("[role=alert]")?.textContent)
