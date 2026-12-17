@@ -18,6 +18,7 @@ import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
+import type { KeepMail } from "./mediator.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
@@ -310,7 +311,7 @@ export function readLeadState(ledgerDir: string): LeadState | null {
 }
 
 /** mission lead-mcp: serve on loopback, with a broker on each linked host, until a signal; says the port it took. The exit code. */
-export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string): Promise<number> {
+export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string, mailPort?: KeepMail["port"]): Promise<number> {
   // Mission's daemon, for the hosts (a fresh client for each round of a host)
   const daemon = async (): Promise<{ c: any; close: () => Promise<void> }> => {
     const [{ loadConfig }, { daemonClient }] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
@@ -360,14 +361,15 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
-  // so "mediator": "off" sends what is held at the next look (the kill switch)
-  const mail = keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), ports, say: (l) => say("lead-mcp: " + l + "\n") });
+  // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
+  // the port the mission command gives (server/mission-port.ts); with none given, no mediator
+  const mail = mailPort ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: mailPort, say: (l) => say("lead-mcp: " + l + "\n") }) : null;
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
   // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
-  mail.close();
+  mail?.close();
   await s.close();
   return 0;
 }

@@ -30,7 +30,7 @@ function world(o: { leads?: PortAgent[] } = {}) {
       return { deliveryStatus: "queued", messageId: how.messageId };
     } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
-    ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+    port: async () => ({ port, local: port, hosts: [], close: async () => {} }) });
   return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered"].includes(String(l.kind))) };
 }
@@ -112,6 +112,16 @@ test("no lead: no batch, the notes stay held and the look says so; a shadow or d
   appendFileSync(y.w.file, JSON.stringify({ t: iso(0), kind: "msg", id: "s", from: "q/other", cls: "fold", text: "shadow", shadow: true }) + "\n");
   y.w.min = 60; expect(await ky.look()).toBe(0);
   expect(y.sent).toEqual([]);
+});
+
+test("a lead is found over all the daemons, as mission send finds it: one on each is more than one, and nothing goes", async () => {
+  // the lead of p/m on this machine and another on a host: the port gives both, and neither is taken
+  const x = world({ leads: [lead("lead-m", "p", "m"), lead("lead-m-far", "p", "m"), lead("lead-x", "p", "x")] }), k = x.keeper();
+  x.note("a", 0);
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect(x.sent).toEqual([]);
+  expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
+  expect(x.said).toEqual(["mail: more than one lead for p/m: 1 held note waits"]);
 });
 
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {

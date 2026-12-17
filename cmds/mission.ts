@@ -11,11 +11,11 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { halfWrite } from "../server/both-port.ts";
 import { rotationOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
-import { bothDaemons, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
+import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, hostMembers, linkWithin, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkWithin, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
-import { manyPort } from "../server/many-port.ts";
+import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
@@ -169,7 +169,16 @@ if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
 // until a signal; port: a fixed one, else any free one (the line it prints names it)
 if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
   const { runLeadMcp } = await import("../server/lead-mcp.ts");
-  process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome));
+  process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome,
+    // the mediator's port: the one mission send reads (server/mission-port.ts), opened at each look, so a daemon beside the
+    // home that started since is in; one that runs but does not answer stops the look (a lead there would not be seen)
+    async () => {
+      const other = env.PASEO_HOST || !running(besideHome) ? "" : besideHome;
+      const l = await missionPort(cfg, other, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: [],
+        gate: (slow) => (slow ? `the Paseo daemon in ${other} runs but does not answer, so its leads are not seen` : "") });
+      if ("refused" in l) throw new Error(l.refused);
+      return l;
+    }));
 }
 
 // mission sender: a token on another host that only sends, for a plain process there (server/host-sender.ts)
@@ -195,19 +204,17 @@ const daemon = resource({
   label: "host.daemon",
   factory: (): Opener => ({
     open: async () => {
-      // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons)
-      // a daemon beside it that runs but does not answer: one line, as its leads are not in the reads
-      let slow = false;
-      const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; process.stderr.write(line); });
-      // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
-      const half = halfWrite(process.argv[2] ?? "", slow ? otherHome : "", d.double);
-      if (half !== "") { await d.close(); process.stderr.write(`mission: ${half}\n`); process.exit(1); }
-      // the hosts with a lead now (or one a retire could not archive), and the host a start goes to, through the home's
-      // host link (server/host-start.ts)
-      const hm = await hostMembers(cfg, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2) });
-      for (const n of hm.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
-      if (hm.members.length === 0) return { port: d.port, close: d.close };
-      return { port: manyPort(d.port, hm.members).port, close: async () => { await hm.close(); await d.close(); } };
+      // the home's daemon, and the other with it when it runs and connects (server/daemon-port.ts bothDaemons); a daemon
+      // beside it that runs but does not answer: one line, as its leads are not in the reads. Then the hosts with a lead
+      // now (or one a retire could not archive), and the host a start goes to (server/mission-port.ts; the mediator opens
+      // the same port)
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2),
+        slow: (line) => process.stderr.write(line),
+        // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
+        gate: (slow, double) => halfWrite(process.argv[2] ?? "", slow ? otherHome : "", double) });
+      if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
+      for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
+      return { port: l.port, close: l.close };
     },
   }),
 });

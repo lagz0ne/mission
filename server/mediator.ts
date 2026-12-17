@@ -28,13 +28,16 @@ const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
 
-type Ports = { ports: ({ name: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> };
+/** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
+ *  machine; hosts, each host in it by its serverId. */
+export interface MailPort { port: PaseoPort; local: PaseoPort; hosts: { name: string; serverId?: string; port: PaseoPort }[]; close: () => Promise<void> }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
   cfg: () => { mediator?: string; mediatorWindow?: number };
-  /** the daemons to find a lead on: home first, then each linked host (as the rotation keeper gets them) */
-  ports: () => Promise<Ports>;
+  /** the daemons to find a lead on, opened at each look: the home's, the other of this machine and each host with a lead,
+   *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts) */
+  port: () => Promise<MailPort>;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -86,25 +89,22 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     try { words = o.cfg(); } catch (e) { o.say?.(`mail: the config: ${why(e)}`); return 0; }
     const mode = words.mediator ?? "off", windowMs = (words.mediatorWindow ?? 15) * 60_000;
     const live = await createScope({ capsules: [mediator] }).ready;
-    let opened: Ports | null = null, sent = 0;
-    const agents = new Map<string, PortAgent[]>();
-    // the one lead of a mission on the first daemon that has it, as mission send finds it
-    const leadOf = async (key: string): Promise<{ port: PaseoPort; id: string } | null> => {
-      opened ??= await o.ports();
+    let opened: MailPort | null = null, all: PortAgent[] | null = null, sent = 0;
+    const open = async (): Promise<MailPort> => (opened ??= await o.port());
+    // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
+    // more than one, is no lead; why, when there is none
+    const leadOf = async (key: string): Promise<{ port: PaseoPort; id: string } | string> => {
+      const P = await open();
+      all ??= await P.port.agents("ls");
       const [p = "", s = ""] = key.split("/");
-      for (const one of opened.ports) {
-        if ("error" in one) continue;
-        if (!agents.has(one.name)) agents.set(one.name, await one.port.agents("ls").catch(() => []));
-        const l = await live.run(mediator.leads, { input: { A: agents.get(one.name) ?? [], want: { project: p, mission: s, role: "lead" } } });
-        if (l.length === 1 && l[0]) return { port: one.port, id: l[0].id };
-        if (l.length > 1) { o.say?.(`mail: more than one lead for ${key}: its notes wait`); return null; }
-      }
-      return null;
+      const l = await live.run(mediator.leads, { input: { A: all, want: { project: p, mission: s, role: "lead" } } });
+      if (l.length > 1) return `more than one lead for ${key}`;
+      return l[0] ? { port: P.port, id: l[0].id } : `no lead for ${key}`;
     };
     // one send of a batch; the delivered lines of its notes when Paseo took it
     const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<void> => {
       const to = await leadOf(key);
-      if (!to) { o.say?.(`mail: no lead for ${key}: delivery ${b.id.slice(0, 8)} waits`); return; }
+      if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} waits`); return; }
       try {
         const r = await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id });
         for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(r.messageId ? { paseo: r.messageId } : {}) });
@@ -121,7 +121,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         for (const b of resend) await deliver(file, key, b, done);
         if (members.length === 0) continue;
         // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
-        if (!(await leadOf(key))) { o.say?.(`mail: no lead for ${key}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
+        const lead = await leadOf(key);
+        if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
         const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }) };
         // the batch before the send: a crash after it sends this batch again, never a new mix
         write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text });
@@ -129,7 +130,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       }
     } finally {
       await live.close();
-      if (opened) await (opened as Ports).close().catch(() => {});
+      if (opened) await (opened as MailPort).close().catch(() => {});
     }
     return sent;
   };
