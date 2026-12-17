@@ -6,6 +6,13 @@ move of Mission's home to the home host; generation 3 (12-16 07:03-08:53, on the
 migrate-to-smith 08:5x: leads run on the home host). Do not resume any. Generation 4 started on the home host 12-16 09:05.
 
 ## Goal
+Use orchestration mode for this long run. The lead stays available to the human, assigns bounded fixes and
+reviews the results. Give each worker a separate scope and check. Log the owner, worktree, evidence, blockers
+and next step on each stream as they change. After a restart, check the ledger and active workers before resuming.
+
+The 12-17 restart report is on `ask-restarts`. The internal probe on 0939 saw no service or page restart.
+The external sign-in path and individual agent sessions need the human's symptom to narrow the investigation.
+
 A long run (the human, 12-16: never end; no bugs is not a reason to stop). The ledger says `run: long`; a
 heartbeat (Paseo, name bugee-hunt, hourly at :17 UTC, id d589a146 on the old host's daemon) wakes the lead to hunt when nothing
 is in flight. It belonged to generation 2: remake it for the new lead (paseo skill, create_heartbeat) and delete the old one
@@ -263,6 +270,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- Generative UI defaults on for a new browser. An existing approval list stays authoritative, including an empty
+  list. The live sweep holds automatic data and diff requests from widgets and counts them separately. A clean
+  sweep does not verify their contents. Run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/genui.test.tsx`
+  through offload to exercise the real plugin bundle, clipped road replies and browser opt-out.
 - New mission on a linked server needs the app's matching CLI. In the release worktree root run
   `bun install --frozen-lockfile --linker hoisted && bun run build`, then
   `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
