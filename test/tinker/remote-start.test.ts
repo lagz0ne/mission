@@ -29,7 +29,7 @@ import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 
-test("a lead on host B: start, refused twice, a failed start, retire with B offline, back here", async () => {
+test("new on a linked host and a lead on host B: start, refused twice, a failed start, retire with B offline, back here", async () => {
   const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
   const origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
   try {
@@ -196,6 +196,20 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(s4.code).toBe(0);
     expect(loadState(homeState).calls.filter((c) => c.op === "run").length).toBe(1);
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: here"');
+
+    // A new mission has no handoff. Its first turn gets the goal and the chosen host owns its worktree.
+    const fresh = await run("new", "gamma/fresh", "Build a clock", "--long", "--host", "srv-b");
+    expect(fresh.code).toBe(0);
+    const remote = loadState(bState).calls.filter(c => c.op === "run").at(-1);
+    expect(remote?.prompt).toContain("fresh: Build a clock");
+    expect(remote?.prompt).toContain("Write the mission page");
+    expect(readFileSync(join(led, "gamma", "fresh.jsonl"), "utf8")).toContain("run: long");
+    expect((await run("new", "gamma/home-away", "Use the clone", "--host", "hostb", "--main")).code).toBe(0);
+    expect(loadState(bState).calls.filter(c => c.op === "run").at(-1)?.prompt).toContain("home-away: Use the clone");
+    expect(readFileSync(join(led, "gamma", "home-away.jsonl"), "utf8")).toContain("main folder");
+    expect((await run("new", "gamma/missing", "Stay away", "--host", "unknown")).code).not.toBe(0);
+    expect((await run("new", "gamma/bad", "No host", "--host")).code).not.toBe(0);
+    expect(loadState(homeState).calls.filter(c => c.op === "run")).toHaveLength(1);
 
     // the token is never printed, nor written in a ledger
     const token = auth.slice("Bearer ".length);

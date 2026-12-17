@@ -267,7 +267,7 @@ export async function hostMembers(cfg: Config, env: Record<string, string | unde
   const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set(hostsWithLeads(o.ledgerDir));
   // a retire asks each host again: it is how the human archives a lead on a host that is back
   let fresh = (_sid: string): boolean => o.argv[0] === "retire";
-  if (o.argv[0] === "start" && o.argv[1]) {
+  if ((o.argv[0] === "start" || (o.argv[0] === "new" && o.argv.includes("--host"))) && o.argv[1]) {
     const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
     const h = named === "" || named === "here" ? undefined : conf.find((x) => x.name === named) ?? conf.find((x) => x.serverId === named);
     if (h) { want.add(h.serverId); fresh = (sid) => sid === h.serverId; }
