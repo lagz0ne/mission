@@ -22,7 +22,8 @@ the agent on paseo in an isolated land where the user's context will not impact 
   (`@getpaseo/plugin` dist/server/lifecycle.d.ts:116-138). Mission sets tools and rules there now (server/plugin.ts:154-171).
 
 ## Mission
-Mission and the project should control how a lead works wherever it runs. Moving the same work to another
+Run both ends on Mission-managed Paseo daemons. Mission and the project should control
+how a lead works wherever it runs. Moving the same work to another
 host must not silently change the lead's instructions, available tools or guard behavior.
 Give every Mission lead a clean start on every Paseo harness. Keep the repo, lead kit, account and mission work.
 Apply the same rule when a lead resumes or changes harnesses. Keep personal context out of the handoff too.
@@ -34,7 +35,7 @@ Apply the same rule when a lead resumes or changes harnesses. Keep personal cont
 2. The lead still has the project instructions, its rules, the mission-lead skill, the mission tools and the guard hooks.
    A test asks for each one and gets it.
 3. The lead runs a turn on each rotation account (token and sign-in), with no prompt for a login.
-4. For each harness, run the same repo revision and mission input on two Paseo hosts with different personal
+4. For each harness, run the same repo revision and mission input on two Mission installations with different personal
    markers. Compare the instructions, skills, tools and guard behavior the lead actually gets on start, resume
    and switch. Check both against the expected project and lead kit. Report unexpected additions, omissions
    and changes even if no marker appears. The model's wording can vary.
@@ -56,7 +57,7 @@ Apply the same rule when a lead resumes or changes harnesses. Keep personal cont
 
 ## Verify
 - `bun test test/isolated.test.ts`, then `bun test`.
-- `bun scripts/isolated-canary.ts`: a scratch Paseo daemon, a scratch HOME with canaries, the plugin from this
+- Planned `bun scripts/isolated-canary.ts`: a scratch integrated daemon, a scratch HOME with canaries, the plugin from this
   worktree. It prints results by harness, account, start type, marker and kit item: pass or fail with the cause.
-- `bun scripts/ops-matrix.ts` with the canary row, on home and a second daemon.
+- `bun scripts/ops-matrix.ts` with the canary row, on home and a second Mission-managed daemon.
 - Cross-model review is optional, as clarified by the human on 2026-12-17.

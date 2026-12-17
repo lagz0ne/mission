@@ -5,8 +5,10 @@ Written 2026-12-17 by the generation 1 lead (`mission status mission/plugin-pase
 Leads so far: generation 1. Do not resume an older one.
 
 ## Goal
-Missions run on any Paseo that Mission links to. When a host is down, the human moves the mission to another Paseo,
-and the next lead goes on from the central ledger, road, notes and this file, losing at most unpushed work.
+Run Mission to Mission through the two integrated Paseo daemons. Home owns the mission
+state and grants. The other Mission controls the checkout, account and lead launch.
+When a host is down, the human moves the mission to another Mission installation.
+The next lead uses the central ledger, road, notes and this file, losing at most unpushed work.
 
 ## Done
 - Mission page accepted 2026-12-17 (56d5d73). Four rewrites at the human's word: outcome first, no made-up parts
@@ -30,6 +32,16 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
 - The lead tools reached main at 9f553b2. The rebase changed 893dd27 to 227015d with the same patch.
 
 ## In flight
+The human chose integrated Paseo on both ends on 2026-12-17 to control environment
+integrity. This supersedes the earlier standalone plugin target. Keep the existing
+Paseo transport. The default scratch matrix already starts Mission daemons. The
+`--paseo-cli` probe does not establish readiness for this path.
+
+Two gaps remain. `server/host-ready.ts` probes a plugin subscription without verifying
+who manages the daemon. `cmds/daemon.ts` can carry over the live config and plugin
+settings. Prove the effective session against the intended project and lead kit even
+when the two hosts agree. Existing launches and the broker stay unchanged until approval.
+
 The human combined mission/isolated into this mission on 2026-12-17. The six original
 commits through 94d91a2 are in the merge at 0d4f765. Mission retired the isolated lead
 with no open streams and retained its old worktree because the commits are local.

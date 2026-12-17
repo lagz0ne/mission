@@ -9,10 +9,15 @@ mission to be a centralized place for controlling mission, and the work need to 
 running on multiple paseos. And if down for whatever reason, likely we can bring the mission to be continued on the
 other paseo without too much to lose (because the mission ledger are stored centralized)".
 
-## Mission
-A mission runs on any Paseo that Mission links to. When that Paseo goes down, the human moves the mission to another
-Paseo, and its lead goes on from the central ledger, road, notes and handoff file. It loses at most the work after its
-last push.
+## Mission to Mission
+On 2026-12-17 the human chose Mission's integrated Paseo on both ends of a cross-host run.
+Mission controls how the lead starts and what context it receives on each machine.
+The existing Paseo connection carries the traffic between the two installations.
+
+Home owns the mission's state. The receiving Mission runs the lead in its local checkout
+with its own authorized account. If that machine goes down, the human selects another
+Mission installation. The next lead continues from the central ledger, road, notes,
+handoff and last pushed revision. At most the unpushed work is lost.
 
 On 2026-12-17 the human combined this work with mission/isolated. This mission owns
 lead isolation on every Paseo harness, including custom ones. The same project revision
@@ -22,10 +27,12 @@ The [isolation acceptance criteria](isolated.md) remain part of this mission.
 
 ## Words
 - **Home**: the one Mission (its daemon and service) that keeps every ledger, road, claim, handoff file and the config.
-- **Host**: a Paseo daemon that Mission links to (ssh or relay), home's own Paseo included. A lead runs on one host.
+- **Host** means a Mission installation running its integrated Paseo via `mission daemon`.
+  This includes home. SSH and relay are ways to connect the integrated daemons.
+  A running plugin on a standalone Paseo does not establish that Mission manages the launch.
 - **Move**: start the next lead of a mission on another host, from the central state.
 
-## What a lead needs, on every host (each row: works on home, an ssh host and a relay host)
+## What a lead needs on home and on a Mission host over SSH or relay
 | # | Need | Paseo's own way (no made-up parts) |
 |---|---|---|
 | 1 | start, park, retire and move a lead | `hosts.client(serverId)`: create agent, worktree, archive |
@@ -42,16 +49,22 @@ The [isolation acceptance criteria](isolated.md) remain part of this mission.
 ## Success
 - Meet all five [isolation checks](isolated.md#success). Report missing harness or
   source coverage as untested. The live isolation switch needs separate human approval.
-- The operations test (`bun scripts/ops-matrix.ts`) runs rows 1-10 for a lead on home and on a second Paseo daemon,
+- The operations test (`bun scripts/ops-matrix.ts`) runs rows 1-10 for a lead on home and on a second Mission installation,
   and prints one row each: pass, or fail with the cause. All rows pass.
 - Move test: the test stops daemon B while its lead works. The board shows B down within 2 min.
   `mission start <p/s> --host C` makes a lead on C. It has the same branch from origin, the same ledger, road and
   notes, and the handoff file. Its first `mission ledger --verify` matches the one on B. It lost only unpushed work.
 - Same: rows 2, 3 and 4 give byte for byte the output they give on home.
-- A host needs only Paseo and the Mission plugin: no ssh setup, no token file.
+- For the managed path, check both ends before starting or moving a lead. A missing
+  Mission launch configuration or incompatible capabilities must give a concrete reason.
+  No silent fallback to an unmanaged launch. Existing leads keep working through the transition.
+- Use one home for the ledger and grants. The receiving installation owns local execution,
+  including provider sign-in. Do not copy personal settings or credentials between machines.
 - Seen by the human: one real mission moved from one real host to another, in Mission's app.
 
 ## Not in
+- Supporting arbitrary standalone Paseo installations as new Mission hosts or adding
+  another network protocol. Preserve the existing connections between integrated daemons.
 - Anything Paseo cannot do. A gap that needs Paseo to change goes to the human as an ask, not into code here.
 - A move without the human's word. Mission shows the host down and offers the move; the human starts it.
 - New mission commands or a new output, except `--host` on start (it exists). Back with the human's yes.
@@ -66,8 +79,12 @@ The [isolation acceptance criteria](isolated.md) remain part of this mission.
 - Change mission/account-auto-rotation's code while its lead is live.
 
 ## Verify
-- `bun test`, then `bun scripts/ops-matrix.ts` and its move test: scratch Paseo daemons (home, B, C) linked as
-  hosts, the plugin from this worktree.
+- Run `bun test`, then `bun scripts/ops-matrix.ts` and its move test using three scratch
+  Mission installations (home, B, C), each with `daemon: "own"` and the plugin from this
+  worktree. An installed Paseo CLI probe is diagnostic only.
+- Exercise a plugin-only standalone endpoint as a negative case. Also test two managed
+  hosts with the same unexpected instruction or missing guard. Agreement between hosts
+  alone must not pass. Compare each against the project and Mission requirements.
 - Mission's app: agent-browser opens row 8 for a lead on B, and the board with B down. A screenshot of each.
 - Leg proof: one real mission moved between two real hosts, after the human's yes.
 
