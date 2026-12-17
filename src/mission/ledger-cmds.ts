@@ -2,6 +2,7 @@
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
+import { accountWait } from "./account-wait.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
@@ -441,7 +442,7 @@ export const homeOf = operation({
  *  Without all, only the 3 last done legs show (and done legs with open streams). */
 export const roadLines = operation({
   label: "ledger.road",
-  depends: { host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord },
+  depends: { cfg, accountWait, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord },
   run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean }>): string[] => {
     const t = d.text, { m, all } = input;
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
@@ -487,6 +488,8 @@ export const roadLines = operation({
         + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
       "",
     ];
+    const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
+    if (wait) out.push(wait, "");
     if (hide.length > 0) out.push(`  ✔  … ${hide.length} more done legs (mission road ${ps} --all)`);
     for (const g of R) {
       if (hide.includes(g.leg)) continue;

@@ -1,5 +1,6 @@
 import { watch } from "node:fs";
 
+import { accountWait } from "@repo/src/mission/account-wait.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { append } from "@repo/src/mission/ledger-cmds.ts";
 import { legOf, legs, legSpan, lstate, readLedger } from "@repo/src/mission/ledger.ts";
@@ -132,7 +133,7 @@ export const retiredOf = operation({
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf },
+  depends: { dir: ledgerDir, host: host.required, accountWait, readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -166,6 +167,7 @@ export const missionOf = operation({
       project: input.project,
       slug: input.slug,
       legs: road,
+      accountWait: d.accountWait.run({ input: { raw: d.host.get().read(`${d.dir}/.account-waits.json`), key: `${input.project}/${input.slug}` } }),
       state: d.leadState.run({ input: road }),
       last,
       focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),

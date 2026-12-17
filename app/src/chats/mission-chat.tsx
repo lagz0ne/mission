@@ -153,6 +153,7 @@ function Road({ project, slug }: Key) {
   const done = legs.filter((leg) => leg.state === "done");
   return (
     <section aria-label="Road" className="flex flex-col gap-5 pt-5">
+      {mission.accountWait && <p role="status">{mission.accountWait}</p>}
       <RoadGroup
         name="progress"
         title="In progress"

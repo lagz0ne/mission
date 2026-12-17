@@ -464,8 +464,10 @@ test("how a mission runs, as its ledger says (new-new): a long run, the main che
   // a worktree made after main: it works there now
   writeFileSync(`${dir}/p/moved.jsonl`, [step("checkout: main"), step("worktree made: /w on m-moved; the next lead starts there", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
   writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
+  writeFileSync(`${dir}/.account-waits.json`, JSON.stringify({ "p/long": Date.parse("2099-01-02T03:04:00Z") }));
   const { server, tab } = await joined(dir);
   const got = await tab.run(board.api["board.read"], { input: {} });
+  expect(got.projects.flatMap((p) => p.missions).find((m) => m.slug === "long")?.accountWait).toContain("2099-01-02 03:04 UTC");
   const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, [m.long, m.main]]));
   expect(by).toEqual({ long: [true, true], moved: [undefined, undefined], old: [undefined, undefined] });
 

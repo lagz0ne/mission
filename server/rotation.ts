@@ -8,7 +8,7 @@
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -27,7 +27,12 @@ const limits = operation({
   depends: { turnLimits },
   run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }),
 });
-const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits } });
+const roomList = operation({
+  label: "rotation.rooms",
+  depends: { accountRooms },
+  run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[] } }) => accountRooms.run({ input }),
+});
+const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList } });
 
 export const ROTATION_MS = 60_000;
 const ASKED_MS = 6 * 3600_000;
@@ -42,6 +47,7 @@ export interface KeepAccounts {
   /** a lead this controller holds (its mission has a ledger here); none: every lead. A lead of another controller on a
    *  linked host is not moved. */
   ours?: (lead: PortAgent) => boolean;
+  waits?: (snapshot: Record<string, number | "unknown">) => void;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -70,9 +76,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     return [...have].map(([id, until]) => ({ id, until }));
   };
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
-  const lookAt = async (name: string, key: string, port: PaseoPort): Promise<Move[]> => {
-    if (!port.usage || !port.switchProvider) { o.say?.(`accounts: ${name} gives no usage or no switch: no rotation there`); return []; }
-    const [usage, agents, have] = await Promise.all([port.usage(), port.agents("all"), port.providers?.() ?? null]);
+  const lookAt = async (name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
+    if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
+    const [usage, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
     const c = here(have);
     const p = rotation({ cfg: c });
@@ -80,6 +86,18 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     let planned: Move[], goOn: Resume[];
     try {
       const out = outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), c.rotation?.accounts ?? []);
+      if (o.waits) {
+        const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out } });
+        if (rooms.length && rooms.every(r => r.out)) {
+          const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
+          for (const a of leads) {
+            const { project, mission } = a.labels;
+            if (!project || !mission || a.status === "closed" || a.status === "running") continue;
+            if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && !LIMIT.test(a.lastError ?? ""))) continue;
+            waits[`${project}/${mission}`] = Number.isFinite(first) ? first : "unknown";
+          }
+        }
+      }
       planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out } });
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
     } finally { await live.close(); }
@@ -113,11 +131,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const { ports, close } = await o.ports();
     try {
       const done: Move[] = [];
+      const waits: Record<string, number | "unknown"> = {};
       for (const one of ports) {
         if ("error" in one) { o.say?.(`accounts: ${one.name}: ${one.error}`); continue; }
-        try { done.push(...await lookAt(one.name, one.id ?? one.name, one.port)); }
+        try { done.push(...await lookAt(one.name, one.id ?? one.name, one.port, waits)); }
         catch (e) { o.say?.(`accounts: ${one.name}: ${e instanceof Error ? e.message : String(e)}`); }
       }
+      o.waits?.(waits);
       return done;
     } finally { await close().catch(() => {}); }
   };

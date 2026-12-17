@@ -55,6 +55,7 @@ export const mission = z.object({
   project: z.string(),
   slug: z.string(),
   legs: z.array(leg),
+  accountWait: z.optional(z.string()),
   state: legState,
   last: z.string(),
   focus,

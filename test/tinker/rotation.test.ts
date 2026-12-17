@@ -282,12 +282,13 @@ test("usage limit: the keeper keeps the account out after the lead left it, and 
   // claude-b stopped a turn at 09:00, reset 11am; claude and claude-c stopped too, later reset
   let agents: PortAgent[] = [hit("aaaaaaa-1", "claude-b", "idle")];
   const port = {
-    usage: async () => [] as PortUsage[],
     agents: async () => agents,
     switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
     send: async (id: string, text: string) => { sent.push(`${id} ${text.slice(0, 40)}`); return {}; },
   } as unknown as PaseoPort;
-  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0 });
+  let waits: Record<string, number | "unknown"> = {};
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0,
+    waits: snapshot => { waits = snapshot; } });
   // 1: claude-b is out until 11:00; the lead moves to claude
   expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["aaaaaaa-1 claude"]);
   // 2: the lead went; a running lead on claude-b moves too: the keeper still knows claude-b is out
@@ -299,9 +300,11 @@ test("usage limit: the keeper keeps the account out after the lead left it, and 
   agents = [{ ...hit("aaaaaaa-1", "claude", "idle"), lastError: "You've hit your session limit · resets 1pm (UTC)" },
     { ...hit("ccccccc-1", "claude-c", "idle"), lastError: "You've hit your session limit · resets 2pm (UTC)" }];
   expect(await k.look()).toEqual([]);
+  expect(waits).toEqual({ "p/m": NOW + 2 * 3_600_000 });
   // 4: 11:00 passed: claude-b is back; both leads move there (each once), none is told to go on where it is
   clock = NOW + 2 * 3_600_000 + 60_000;
   expect((await k.look()).map((m) => `${m.id} ${m.to}`)).toEqual(["aaaaaaa-1 claude-b", "ccccccc-1 claude-b"]);
+  expect(waits).toEqual({});
   // 5: 13:00 passed; a lead that still waits on claude is told to go on there, once in 10 min
   clock = NOW + 4 * 3_600_000 + 60_000;
   agents = [{ ...hit("ddddddd-1", "claude", "idle", 3), lastError: "You've hit your session limit · resets 1pm (UTC)" }];

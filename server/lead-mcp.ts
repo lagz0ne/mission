@@ -328,7 +328,16 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
   const [{ keepAccounts }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const waitFile = resolve(ledgerDir, ".account-waits.json");
   const accounts = keepAccounts({
+    waits(snapshot) {
+      const data = JSON.stringify(snapshot);
+      if (statSync(waitFile, { throwIfNoEntry: false })?.isFile() && readFileSync(waitFile, "utf8") === data) return;
+      if (!Object.keys(snapshot).length) { rmSync(waitFile, { force: true }); return; }
+      const tmp = waitFile + "." + process.pid;
+      writeFileSync(tmp, data, { mode: 0o600 });
+      renameSync(tmp, waitFile);
+    },
     cfg: { ...loadConfig(process.env, configFile), cacheDir: "" },
     ports: async () => {
       const d = await daemon();
