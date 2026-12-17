@@ -148,7 +148,8 @@ The older terminal path still handles checks outside a linked call, including ma
   copy. Set `OPS_VIEWS_OUT` to keep the six screenshots in a chosen directory.
   The default is the matrix's evidence/views directory. When overriding XDG_CACHE_HOME,
   keep PLAYWRIGHT_BROWSERS_PATH pointed at the installed browsers. Allow up to 600
-  seconds for a ledger check. The agent is a scripted ACP provider. Both Mission
+  seconds for a ledger check. Run after the app suite, which rebuilds the client.
+  The agent is a scripted ACP provider. Both Mission
   daemons run on the same machine, with separate workspaces, homes and ledgers.
 - Run `bun test --timeout 60000 test/isolated.test.ts test/plugin.test.ts test/plugin-mcp.test.ts test/skill.test.ts`
   for the combined scratch hook and ordinary launch checks.

@@ -48,7 +48,9 @@ export async function checkViews({ env, side, marker, output, image, server, log
   });
   const timeout = setTimeout(() => proc.kill(), 25000);
   try {
-    const url = await Promise.race([ready, proc.exited.then(() => { throw new Error("scratch app did not listen on loopback"); })]);
+    const url = await Promise.race([ready, proc.exited.then(() => {
+      throw new Error("scratch app did not listen on loopback. Rebuild matching client and server with cd app && bun run build");
+    })]);
     clearTimeout(timeout);
     const browser = await chromium.launch();
     try {
@@ -71,10 +73,11 @@ export async function checkViews({ env, side, marker, output, image, server, log
         await chat.getByText("README", { exact: true }).first().click();
         await chat.getByText("Change from " + marker, { exact: false }).first().waitFor();
         await page.screenshot({ path: path("") });
-        const buttons = chat.locator('button, [tabindex]').filter({ hasText: "example.ts" });
+        // File and Snippet share their label. Only the snippet header is outside a link.
+        const snippet = chat.getByText("example.ts:2", { exact: true }).and(chat.locator(":not(a, a *)"));
         for (const [name, link] of [
           ["markdown", chat.getByRole("link", { name: "Open source" })],
-          ["snippet", buttons.last()],
+          ["snippet", snippet],
           ["file", chat.locator('a [role="button"]').filter({ hasText: "example.ts" }).first()],
         ] as const) {
           await link.click();
