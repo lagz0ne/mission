@@ -154,6 +154,9 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
+- 2026-12-17 07:58 UTC. Duke said “Yes, and fix attachment as well” to the recommended A and yes.
+  Block start/new/adopt only for missions tied to an unreachable machine. Duke approved the needed output changes
+  for doctor, retire, send errors and who @id. The app team will deploy the attachment fix after both sets of checks.
 - Nothing. ask-ssr-clean was answered "Yes" at 12-17 00:01 and is done.
 - Trap (b-term-gone-3): the Paseo client throws DaemonRpcError for an error answer. Its message is
   "<words> requestType=<type>". Read the daemon's plain words from its userMessage, and fake that shape in tests.
