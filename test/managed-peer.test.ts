@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Host } from "../src/mission/types.ts";
 import { verifyPeers } from "../server/host-ready.ts";
-import { hostLeads, managedHostLead } from "../server/host-start.ts";
+import { hostLeads, managedHostLead, managedVerifier } from "../server/host-start.ts";
+import { loadConfig } from "../server/core/config.ts";
 import { leadStateFile } from "../server/lead-mcp.ts";
 import { leadTokensFile } from "../server/lead-tokens.ts";
 import { expectedKit, kitDigest, launchState } from "../server/managed-peer.ts";
@@ -34,6 +35,15 @@ test("a marked home needs the current launch, its own socket and disabled skill 
     configure(["personal"]);
     expect(launchState(home)).toBe("skills");
   } finally { rmSync(home, { force: true, recursive: true }); }
+});
+
+test("only an unset switch selects legacy starts", async () => {
+  const cfg = { ...loadConfig({ HOME: tmpdir(), MISSION_CONFIG: join(tmpdir(), "no-peer-config") }), cacheDir: tmpdir() };
+  expect(managedVerifier(cfg, {})).toBeUndefined();
+  for (const option of ["", "false", "0"]) {
+    const verify = managedVerifier(cfg, { MISSION_MANAGED_PEERS: option });
+    await expect(verify!("b")).rejects.toThrow("set MISSION_MANAGED_PEERS to 1 or unset it");
+  }
 });
 
 const good = { version: 1, launch: "managed", kit: expectedKit };

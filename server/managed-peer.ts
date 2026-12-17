@@ -39,7 +39,7 @@ export function peerProblem(value: unknown): string {
   const result = peerReport.safeParse(value);
   if (!result.success || result.data.version !== 1) return "incompatible Mission peer protocol";
   const { launch, kit } = result.data;
-  if (launch === "unmanaged") return "no matching Mission launch, start with mission daemon";
+  if (launch === "unmanaged") return "no matching Mission launch, use a fresh mission daemon start (schedule a stop first if already running)";
   if (launch === "configuration") return "Mission daemon socket configuration mismatch";
   if (launch === "skills") return "Mission requires personal skill sync off";
   return kit === expectedKit ? "" : "incompatible Mission lead skill, tools, hooks or RPCs";

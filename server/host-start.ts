@@ -80,7 +80,7 @@ export type HostLead = HostLeadPlan & { mcp: HttpMcp };
 
 type Verify = (serverId: string) => Promise<string>;
 export function managedVerifier(cfg: Config, env: Record<string, string | undefined>): Verify | undefined {
-  if (!env.MISSION_MANAGED_PEERS) return undefined;
+  if (env.MISSION_MANAGED_PEERS === undefined) return undefined;
   return async serverId => {
     if (env.MISSION_MANAGED_PEERS !== "1") throw new Error("set MISSION_MANAGED_PEERS to 1 or unset it");
     const home = await daemonClient({ ...cfg, socket: "" }, env, 5000)

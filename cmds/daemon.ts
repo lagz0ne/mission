@@ -44,14 +44,18 @@ try {
     // a lock that was there already returns at once, ready or not: wait for its socket too
     const i = await waitForDaemonReady(home, { timeoutMs: Number(ms), instance: r.instance });
     // Never adopt a daemon that was already in the folder. Bind this launch to
-    // the lifetime of the supervisor, including plugin and worker restarts.
+    // the supervisor PID and start time reported by Paseo.
     if (r.spawned) {
-      const { readFileSync, writeFileSync, renameSync } = await import("node:fs");
-      const { pid, startedAt } = JSON.parse(readFileSync(home + "/paseo.pid", "utf8"));
-      if (pid !== r.instance.pid || pid !== i.pid || !startedAt) throw new Error("daemon changed during start");
-      const file = home + "/.mission-launch.json", tmp = file + "." + process.pid;
-      writeFileSync(tmp, JSON.stringify({ version: 1, pid, startedAt }), { mode: 0o600, flag: "wx" });
-      renameSync(tmp, file);
+      try {
+        const { readFileSync, writeFileSync, renameSync } = await import("node:fs");
+        const { pid, startedAt } = JSON.parse(readFileSync(home + "/paseo.pid", "utf8"));
+        if (pid !== r.instance.pid || pid !== i.pid || !startedAt) throw new Error("daemon changed during start");
+        const file = home + "/.mission-launch.json", tmp = file + "." + process.pid;
+        writeFileSync(tmp, JSON.stringify({ version: 1, pid, startedAt }), { mode: 0o600, flag: "wx" });
+        renameSync(tmp, file);
+      } catch (error) {
+        throw new Error("daemon started but Mission could not record its launch (" + error.message + "). Check mission daemon status and schedule a stop and start after fixing the cause");
+      }
     }
     out({ ok: true, spawned: r.spawned, pid: i.pid, listen: i.listen });
   } else if (op === "check") {

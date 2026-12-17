@@ -8,6 +8,7 @@ import { createElement, useState } from "react";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { startPlugin } from "../server/plugin.ts";
+import { expectedKit } from "../server/managed-peer.ts";
 import { view } from "../server/view.ts";
 import { keepOrder } from "../client/order.ts";
 import type { PaseoPort } from "../server/core/port.ts";
@@ -103,6 +104,7 @@ describe("the plugin", () => {
     const stop = startPlugin({ addHook: (() => () => {}) as any, handle: ((c: { name: string }, fn: any) => { rpcs[c.name] = fn; }) as any }, env);
     try {
       expect(Object.keys(rpcs).sort()).toEqual(["mission.check", "mission.link", "mission.mcp", "mission.peer", "mission.reply", "mission.tools", "mission.view"]);
+      expect(await rpcs["mission.peer"]({}, {})).toEqual({ version: 1, launch: "unmanaged", kit: expectedKit });
       const key = keys("alpha")[0], got = missionView.output.parse(await rpcs["mission.view"](missionView.input.parse({ cwd: folder("alpha"), mission: key }), {}));
       expect({ project: got.project, mission: got.mission }).toEqual({ project: "alpha", mission: key });
       // the first line has the time of the clock, which is the real one here

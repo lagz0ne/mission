@@ -476,6 +476,11 @@ describe("mission daemon", () => {
     expect(await go("start", w.home, "/e.js", "9", "")).toEqual({ ok: true, spawned: true, pid: 5, listen: JSON.stringify([w.home, true, ["/e.js"], "managed", 9]) + "|9" });
     expect(JSON.parse(readFileSync(join(w.home, ".mission-launch.json"), "utf8"))).toEqual({ ...record, version: 1 });
     expect(await go("start", "/existing", "/e.js", "9", "")).toMatchObject({ ok: true, spawned: false });
+    writeFileSync(join(w.home, "paseo.pid"), JSON.stringify({ ...record, pid: 6 }));
+    const changed = await go("start", w.home, "/e.js", "9", "");
+    expect(changed.code).toBe(1);
+    expect(changed.stdout).toContain("daemon started but Mission could not record its launch");
+    expect(JSON.parse(readFileSync(join(w.home, ".mission-launch.json"), "utf8"))).toEqual({ ...record, version: 1 });
     expect(await go("stop", "/h", "/e.js", "9", "force")).toEqual({ ok: true, action: "stopped", pid: 5, forced: true });
     expect(await go("stop", "/h", "/e.js", "9", "")).toEqual({ ok: true, action: "stopped", pid: 5, forced: false });
     expect(await go("status", "/h", "/e.js", "9", "")).toEqual({ ok: true, running: true, pid: 5, listen: "/s" });

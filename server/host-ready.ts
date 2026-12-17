@@ -29,7 +29,7 @@ async function inspect(c: Probe, signal: AbortSignal): Promise<{ id: string } | 
   signal.throwIfAborted();
   const id = running[0].id;
   const report = await c.invokePluginRpc(id, "mission.peer", {}).catch(() => undefined);
-  if (report === undefined) return no("Mission peer verification unavailable, update the plugin");
+  if (report === undefined) return no("Mission peer verification unavailable, check the connection and plugin version");
   const problem = peerProblem(report);
   if (problem) return no(problem);
   if (await c.invokePluginRpc(id, "mission.tools", {}).catch(() => null) !== 1) return no("incompatible Mission tools");
