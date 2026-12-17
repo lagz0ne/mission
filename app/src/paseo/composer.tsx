@@ -79,11 +79,8 @@ const signs: Readonly<Record<string, LucideIcon>> = { fast: Zap, ultracode: Work
 const round =
   "grid size-8 shrink-0 place-items-center rounded-full transition-[color,background-color,scale] duration-150 ease-out";
 
-type Draft = {
-  text: string;
-  pending?: boolean;
-  failed?: { text: string; error: string };
-};
+type Submitted = { text: string; images: readonly Picture[]; error?: string };
+type Draft = { text: string; submitted?: Submitted; reading?: number };
 
 // Keep drafts in the tab's scope across remounts. A reader keeps unsent text out of serialized cell inspections.
 const drafts = data<ReadonlyMap<string, () => Draft>>({
@@ -91,59 +88,84 @@ const drafts = data<ReadonlyMap<string, () => Draft>>({
   initial: new Map(),
 });
 
-function useDraft(agent: string) {
-  const send = useRun(say);
-  const store = useController(drafts);
-  const draft = useData(drafts, (all) => all.get(agent)?.());
-  const read = () => store.get().get(agent)?.();
-  const save = (one: Draft) => {
-    const all = new Map(store.get());
-    if (one.text || one.pending || one.failed) all.set(agent, () => one);
-    else all.delete(agent);
-    store.set(all);
-  };
+function SubmittedMessage({
+  agent,
+  draft,
+  resolve,
+}: {
+  agent: string;
+  draft?: Draft;
+  resolve: (restore: boolean) => void;
+}) {
+  if (!draft?.submitted) return null;
 
-  const edit = (text: string) => save({ ...read(), text });
-  const submit = (original: string, queue: boolean) => {
-    const text = original.trim();
-    if (!text || read()?.pending) return false;
-
-    // Lock before running: Enter and the queue shortcut can both submit before React draws again.
-    save({ text: original, pending: true });
-    const failed = (error: string) => {
-      save({ text: read()?.text ?? original, failed: { text: original, error } });
-    };
-    void send.runAsync({ input: { agent, text, composer: true, queue } }).then(
-      (answer) => {
-        if (answer.kind === "failed") return failed(answer.error);
-        const now = read()?.text;
-        save({ text: now && now !== original ? now : "" });
-      },
-      () => failed(""),
-    );
-    return true;
-  };
-
-  return { draft, edit, submit };
+  const { text, images, error } = draft.submitted;
+  const pending = error === undefined;
+  return (
+    <div role={pending ? "status" : "alert"} className="rounded-lg bg-muted px-3 py-2 text-xs">
+      {pending ? (
+        <p>Sending…</p>
+      ) : (
+        <p className="text-destructive">
+          Delivery unconfirmed. Check the chat before sending again. {error}
+        </p>
+      )}
+      <pre
+        data-pending-message={pending || undefined}
+        className="max-h-24 overflow-auto whitespace-pre-wrap break-words select-text"
+      >
+        {text}
+      </pre>
+      {images.map((one, at) => (
+        <img
+          key={at}
+          data-picture
+          className="inline-block size-10 rounded object-cover"
+          src={`data:${one.mimeType};base64,${one.data}`}
+          alt=""
+        />
+      ))}
+      {!pending ? <ResolveMessage agent={agent} draft={draft} resolve={resolve} /> : null}
+    </div>
+  );
 }
 
-function SendFailure({ draft }: { draft?: Draft }) {
-  if (!draft?.failed) return null;
-  const failed = draft.failed;
-
+function ResolveMessage({
+  agent,
+  draft,
+  resolve,
+}: {
+  agent: string;
+  draft: Draft;
+  resolve: (restore: boolean) => void;
+}) {
+  const attached = useData(pictures, (all) => !!all[agent]?.length);
+  const occupied = !!draft.text || !!draft.reading || attached;
   return (
-    <div role="alert" className="px-2 text-xs text-destructive">
-      <p>Delivery unconfirmed. Check the chat before sending again.</p>
-      {failed.error ? <p>{failed.error}</p> : null}
-      {draft.text !== failed.text ? (
-        <details>
-          <summary className="cursor-pointer">Previous message</summary>
-          <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words select-text">
-            {failed.text}
-          </pre>
-        </details>
+    <>
+      {occupied ? (
+        <p>Select the original text to copy it. Restore is available when the draft is empty.</p>
       ) : null}
-    </div>
+      <div className="flex gap-3">
+        <button
+          type="button"
+          data-restore
+          disabled={occupied}
+          className="py-2 font-medium disabled:opacity-50"
+          onClick={() => resolve(true)}
+        >
+          Restore original
+        </button>
+        <button
+          type="button"
+          data-discard
+          className="py-2 text-destructive"
+          onClick={() => resolve(false)}
+        >
+          Discard original
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -152,8 +174,79 @@ function SendFailure({ draft }: { draft?: Draft }) {
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
 export function Composer({ agent }: { agent: string }) {
-  const { draft, edit, submit } = useDraft(agent);
+  const send = useRun(say);
+  const store = useController(drafts);
+  const photos = useController(pictures);
+  const draft = useData(drafts, (all) => all.get(agent)?.());
+  const read = () => store.get().get(agent)?.();
+  const save = (one: Draft) => {
+    const all = new Map(store.get());
+    if (one.text || one.submitted || one.reading) all.set(agent, () => one);
+    else all.delete(agent);
+    store.set(all);
+  };
+
+  const edit = (text: string) => save({ ...read(), text });
+  const addBack = (images: readonly Picture[]) => {
+    if (!images.length) return;
+    photos.update((all) => ({ ...all, [agent]: [...images, ...(all[agent] ?? [])] }));
+  };
+  const submit = (original: string, queue: boolean) => {
+    const text = original.trim();
+    const now = read();
+    if (!text || now?.submitted || now?.reading) return false;
+
+    // Lock synchronously. The sent text and pictures stay visible apart from the next draft until acknowledged.
+    const images = [...(photos.get()[agent] ?? [])];
+    const submitted = { text: original, images };
+    save({ text: "", submitted });
+    if (images.length) photos.update((all) => ({ ...all, [agent]: [] }));
+
+    const finish = (error?: string) => {
+      const now = read();
+      if (now?.submitted !== submitted) return;
+      save({
+        ...now,
+        submitted: error === undefined ? undefined : { ...submitted, error },
+      });
+    };
+    void send.runAsync({ input: { agent, text, images, composer: true, queue } }).then(
+      (answer) => {
+        if (answer.kind === "failed") return finish(answer.error);
+        // Plugin commands do not consume images.
+        if (answer.kind === "command") addBack(images);
+        finish();
+      },
+      () => finish(""),
+    );
+    return true;
+  };
+
+  const occupied = (one: Draft) => one.text || one.reading || photos.get()[agent]?.length;
+  const resolve = (restore: boolean) => {
+    const now = read();
+    if (now?.submitted?.error === undefined) return;
+    if (!restore) return save({ ...now, submitted: undefined });
+    if (occupied(now)) return;
+
+    addBack(now.submitted.images);
+    save({ text: now.submitted.text });
+  };
+
   const add = useRun(attach);
+  // Count before starting each read, so a paste and Enter in the same tick cannot separate a message from its images.
+  const reading = (by: number) => {
+    const now = read() ?? { text: "" };
+    save({ ...now, reading: (now.reading ?? 0) + by });
+  };
+  const prepare = (files: File[]) => {
+    reading(1);
+    void add
+      .runAsync({ input: { agent, files } })
+      .catch(() => undefined)
+      .finally(() => reading(-1));
+  };
+
   const commands = useRun(offerCommands);
   const files = useRun(offerFiles);
   const hide = useRun(unoffer);
@@ -194,7 +287,7 @@ export function Composer({ agent }: { agent: string }) {
       >
         {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
         <Working agent={agent} />
-        <SendFailure draft={draft} />
+        <SubmittedMessage agent={agent} draft={draft} resolve={resolve} />
         <Pictures agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
@@ -261,11 +354,11 @@ export function Composer({ agent }: { agent: string }) {
               const pasted = [...event.clipboardData.files];
               if (!pasted.some((one) => one.type.startsWith("image/"))) return;
               event.preventDefault();
-              add.run({ input: { agent, files: pasted } });
+              prepare(pasted);
             }}
           />
           <div className="flex items-center gap-1 pt-1">
-            <AddPicture agent={agent} />
+            <AddPicture prepare={prepare} />
             <AgentSettings agent={agent} />
             {pills ? (
               <Suspense fallback={null}>
@@ -273,7 +366,7 @@ export function Composer({ agent }: { agent: string }) {
               </Suspense>
             ) : null}
             <span className="flex-1" />
-            <Act agent={agent} pending={!!draft?.pending} />
+            <Act agent={agent} submitted={draft?.submitted} />
           </div>
         </div>
       </div>
@@ -325,7 +418,9 @@ function Offered({ agent, edit }: { agent: string; edit: (text: string) => void 
 }
 
 /** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
-function Act({ agent, pending }: { agent: string; pending: boolean }) {
+function Act({ agent, submitted }: { agent: string; submitted?: Submitted }) {
+  const reading = useData(drafts, (all) => !!all.get(agent)?.().reading);
+  const locked = !!submitted || reading;
   const busy = useData(agents, (list) =>
     list.some((one) => one.id === agent && one.status === "running"),
   );
@@ -342,40 +437,46 @@ function Act({ agent, pending }: { agent: string; pending: boolean }) {
             <button
               type="submit"
               name="queue"
-              disabled={pending}
+              disabled={locked}
               aria-label="Send after this turn"
               className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
             >
               <ListEnd className="size-4" />
             </button>
           </Tip>
-          <Tip label="Stop" side="top">
-            <button
-              type="button"
-              aria-label="Stop"
-              className={`${round} bg-destructive text-white group-has-[textarea:not(:placeholder-shown)]/box:hidden`}
-              onClick={() => halt.run({ input: { agent } })}
-            >
-              <Square className="size-3.5 fill-current" />
-            </button>
-          </Tip>
+          {!locked ? (
+            <Tip label="Stop" side="top">
+              <button
+                type="button"
+                aria-label="Stop"
+                className={`${round} bg-destructive text-white group-has-[textarea:not(:placeholder-shown)]/box:hidden`}
+                onClick={() => halt.run({ input: { agent } })}
+              >
+                <Square className="size-3.5 fill-current" />
+              </button>
+            </Tip>
+          ) : null}
         </>
       ) : null}
       <Tip label="Send" side="top">
         <button
           type="submit"
           aria-label="Send"
-          disabled={pending}
-          className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
+          disabled={locked}
+          className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy && !locked ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
         >
-          {pending ? (
-            <LoaderCircle aria-label="Sending" className="size-4 animate-spin" />
-          ) : (
-            <ArrowUp className="size-4" />
-          )}
+          <SendIcon submitted={submitted} />
         </button>
       </Tip>
     </>
+  );
+}
+
+function SendIcon({ submitted }: { submitted?: Submitted }) {
+  return submitted && submitted.error === undefined ? (
+    <LoaderCircle aria-label="Sending" className="size-4 animate-spin" />
+  ) : (
+    <ArrowUp className="size-4" />
   );
 }
 
@@ -407,8 +508,7 @@ function Pictures({ agent }: { agent: string }) {
 }
 
 /** An image from a file: + opens the picker; what is picked goes on the next message. */
-function AddPicture({ agent }: { agent: string }) {
-  const add = useRun(attach);
+function AddPicture({ prepare }: { prepare: (files: File[]) => void }) {
   return (
     <>
       <input
@@ -418,7 +518,7 @@ function AddPicture({ agent }: { agent: string }) {
         multiple
         hidden
         onChange={(event) => {
-          add.run({ input: { agent, files: [...(event.currentTarget.files ?? [])] } });
+          prepare([...(event.currentTarget.files ?? [])]);
           event.currentTarget.value = "";
         }}
       />

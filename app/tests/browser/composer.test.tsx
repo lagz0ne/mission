@@ -139,13 +139,18 @@ test("images from a file and a paste go on the message; while the agent works it
   await expect
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toContain("Paseo is down");
-  expect(text.value).toBe("Again");
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("Again");
   expect(host.querySelectorAll("[data-picture]").length).toBe(1);
+
+  the(host, "[data-restore]", HTMLButtonElement).click();
+  await expect.poll(() => text.value).toBe("Again");
+  expect(host.querySelectorAll("[data-picture]")).toHaveLength(1);
+  expect(host.querySelector('[aria-label="Stop"]')).not.toBeNull();
 
   // the agent is idle: no stop, no wait
   fake.tell({ kind: "upsert", entry: entry("idle") });
   await expect.poll(() => host.querySelector('[aria-label="Stop"]')).toBeNull();
-  expect(host.querySelector('[aria-label="Send after this turn"]')).toBeNull();
+  await expect.poll(() => host.querySelector('[aria-label="Send after this turn"]')).toBeNull();
 
   await act(async () => root.unmount());
   host.remove();

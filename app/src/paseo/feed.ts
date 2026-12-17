@@ -1080,7 +1080,10 @@ export const attach = operation({
                 ? done(reader.result)
                 : fail(new Error("No image data")),
             );
-            reader.addEventListener("error", () => fail(reader.error));
+            reader.addEventListener("error", () =>
+              fail(reader.error ?? new Error("Image read failed")),
+            );
+            reader.addEventListener("abort", () => fail(new Error("Image read aborted")));
             reader.readAsDataURL(file);
           });
           return { mimeType: file.type, data: url.slice(url.indexOf(",") + 1) };
@@ -1120,15 +1123,40 @@ export const turnOf = operation({
   },
 });
 
+// A submitted composer owns its snapshot. A road answer explicitly opts out of the chat's attachments.
+const attachmentFields = {
+  images: z.optional(z.array(z.object({ mimeType: z.string(), data: z.string() }))),
+};
+
+/** The composer already set its images aside. A direct send can still take the attached images, as before. */
+const outgoing = resource({
+  label: "paseo.chat.outgoing",
+  depends: { pictures: pictures.controller },
+  factory: ({ pictures }) => ({
+    take: (agent: string, given?: readonly Picture[]) => {
+      const images = given ?? pictures.get()[agent] ?? [];
+      const accepted = () => {
+        if (given || !images.length) return;
+        pictures.update((all) => ({
+          ...all,
+          [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
+        }));
+      };
+      return { images, accepted };
+    },
+  }),
+});
+
 /** Switching provider is also the send. On failure keep the choice and the attached pictures. */
 const switchAndSend = operation({
   label: "paseo.chat.switchAndSend",
-  input: z.object({ agent: z.string(), text: z.string() }),
-  depends: { next: nextProfiles.controller, pictures: pictures.controller, call: agentCall },
-  run: async ({ next, pictures, call }, { input: { agent, text } }) => {
+  input: z.object({ agent: z.string(), text: z.string(), ...attachmentFields }),
+  depends: { next: nextProfiles.controller, outgoing, call: agentCall },
+  run: async ({ next, outgoing, call }, { input }) => {
+    const { agent, text } = input;
     const choice = next.get()[agent];
     if (!choice) return { kind: "failed", error: "Choose a profile again." } as const;
-    const images = pictures.get()[agent] ?? [];
+    const { images, accepted } = outgoing.take(agent, input.images);
 
     const options = {
       provider: choice.provider,
@@ -1147,10 +1175,7 @@ const switchAndSend = operation({
       const { [agent]: _sent, ...rest } = next.get();
       next.set(rest);
     }
-    pictures.update((all) => ({
-      ...all,
-      [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
-    }));
+    accepted();
     return { kind: "sent" } as const;
   },
 });
@@ -1163,17 +1188,23 @@ const switchAndSend = operation({
  */
 export const deliver = operation({
   label: "paseo.chat.deliver",
-  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()) }),
+  input: z.object({
+    agent: z.string(),
+    text: z.string(),
+    queue: z.optional(z.boolean()),
+    ...attachmentFields,
+  }),
   depends: {
     send: bridge.api["agent.send"],
     call: bridge.api["daemon.call"],
-    pictures: pictures.controller,
+    outgoing,
     turnOf,
   },
-  run: async ({ send, call, pictures, turnOf }, { input: { agent, text, queue } }) => {
+  run: async ({ send, call, outgoing, turnOf }, { input }) => {
+    const { agent, text, queue } = input;
     // an agent on another host (`homes`): each way goes to it, routed
     const { server, steer } = turnOf.run({ input: { agent } });
-    const images = pictures.get()[agent] ?? [];
+    const { images, accepted } = outgoing.take(agent, input.images);
     const behavior = queue ? "queue" : steer ? "steer" : undefined;
     if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
 
@@ -1185,10 +1216,7 @@ export const deliver = operation({
       case "failed":
         return answer;
       case "done":
-        pictures.update((all) => ({
-          ...all,
-          [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
-        }));
+        accepted();
         return { kind: "sent" } as const;
     }
   },
@@ -1214,6 +1242,7 @@ export const say = operation({
     text: z.string().check(z.minLength(1)),
     queue: z.optional(z.boolean()),
     composer: z.optional(z.boolean()),
+    ...attachmentFields,
   }),
   depends: { deliver, running, agents, switchAndSend, parseSlash, next: nextProfiles.controller },
   run: async ({ deliver, running, agents, switchAndSend, parseSlash, next }, { input }) => {
@@ -1302,7 +1331,7 @@ export const say = operation({
     }
 
     if (input.composer && Object.hasOwn(next.get(), input.agent)) {
-      return switchAndSend.run({ input: { agent: input.agent, text: input.text } });
+      return switchAndSend.run({ input });
     }
     return deliver.run({ input });
   },

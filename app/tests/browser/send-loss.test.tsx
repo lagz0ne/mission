@@ -3,7 +3,7 @@ import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
@@ -16,12 +16,15 @@ const daemon: Daemon = {
   catalog: async () => [],
   plugins: async () => [],
   invoke: async () => undefined,
-  subscribe: () => () => undefined,
+  subscribe: () => () => {
+    throw new Error("No subscriptions here");
+  },
   api: () => JSON.parse("{}"),
 };
 
 async function open(lost = false) {
   const calls: string[] = [];
+  const options: unknown[] = [];
   const reply = Promise.withResolvers<void>();
   const entry = JSON.parse(
     JSON.stringify({
@@ -46,7 +49,8 @@ async function open(lost = false) {
       if (method === "listProviderSubagents") return { subagents: [] };
       if (method !== "sendAgentMessage") return [];
       calls.push(String(args[1]));
-      return reply.promise;
+      options.push(args[2]);
+      return calls.length === 1 ? reply.promise : undefined;
     },
   });
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -92,7 +96,7 @@ async function open(lost = false) {
     host.remove();
     await live.close();
   };
-  return { live, host, field, type, show, send, pending, calls, reply, close };
+  return { live, host, field, type, show, send, pending, calls, options, reply, close };
 }
 
 test("send keeps the text until acknowledgement and guards Enter and queue on remount", async () => {
@@ -101,13 +105,16 @@ test("send keeps the text until acknowledgement and guards Enter and queue on re
     await ui.type("  pending  ");
     await act(async () => ui.send());
     await expect.poll(() => ui.calls).toEqual(["pending"]);
-    expect(ui.field().value).toBe("  pending  ");
+    expect(ui.host.querySelector("[data-pending-message]")?.textContent).toContain("  pending  ");
+    expect(ui.field().value).toBe("");
     expect(ui.pending()).toBe(true);
+    expect(ui.host.querySelector('[aria-label="Stop"]')).toBeNull();
     expect(ui.host.querySelector<HTMLButtonElement>('[name="queue"]')?.disabled).toBe(true);
 
     await ui.show();
     await ui.show("a1");
-    expect(ui.field().value).toBe("  pending  ");
+    expect(ui.host.querySelector("[data-pending-message]")?.textContent).toContain("  pending  ");
+    expect(ui.field().value).toBe("");
     await act(async () => {
       ui.send();
       ui.field().dispatchEvent(
@@ -115,7 +122,8 @@ test("send keeps the text until acknowledgement and guards Enter and queue on re
       );
     });
     ui.reply.resolve();
-    await expect.poll(() => ui.field().value).toBe("");
+    await expect.poll(() => ui.pending()).toBe(false);
+    expect(ui.field().value).toBe("");
     expect(ui.calls).toEqual(["pending"]);
   } finally {
     await ui.close();
@@ -134,7 +142,7 @@ test("send clears only acknowledged text and images, preserving the next draft",
     await expect.poll(() => ui.calls).toEqual(["first"]);
 
     await ui.type("second");
-    images.set({ a1: [first, next] });
+    images.set({ a1: [...(images.get().a1 ?? []), next] });
     ui.reply.resolve();
     await expect.poll(() => ui.pending()).toBe(false);
     expect(ui.field().value).toBe("second");
@@ -181,10 +189,111 @@ test("a lost send reply leaves delivery unconfirmed only in the original chat", 
 
     await ui.show("a1");
     await expect.poll(() => ui.host.textContent).toContain("Delivery unconfirmed");
+    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("first");
+    expect(ui.pending()).toBe(true);
+    await act(async () => ui.host.querySelector<HTMLButtonElement>("[data-restore]")?.click());
     expect(ui.field().value).toBe("first");
     expect(ui.pending()).toBe(false);
     expect(ui.calls).toEqual(["first"]);
   } finally {
+    await ui.close();
+  }
+});
+
+test("a failed send keeps its own images out of the next draft until explicitly resolved", async () => {
+  const ui = await open();
+  try {
+    const images = ui.live.controller(pictures);
+    const first = { mimeType: "image/png", data: "AA==" };
+    const second = { mimeType: "image/png", data: "AQ==" };
+    images.set({ a1: [first] });
+    await ui.type("first");
+    await act(async () => ui.send());
+    await expect.poll(() => ui.calls).toEqual(["first"]);
+
+    await ui.type("second");
+    images.set({ a1: [...(images.get().a1 ?? []), second] });
+    ui.reply.reject(new Error("Unavailable"));
+    await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+
+    await act(async () => ui.send());
+    expect(ui.calls).toEqual(["first"]);
+    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("first");
+    expect(ui.host.querySelector<HTMLButtonElement>("[data-restore]")?.disabled).toBe(true);
+
+    await act(async () => ui.host.querySelector<HTMLButtonElement>("[data-discard]")?.click());
+    expect(ui.field().value).toBe("second");
+    expect(images.get().a1).toEqual([second]);
+    await act(async () => ui.send());
+    await expect.poll(() => ui.calls).toEqual(["first", "second"]);
+    expect(ui.options).toEqual([
+      expect.objectContaining({ images: [first] }),
+      expect.objectContaining({ images: [second] }),
+    ]);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("retyping the same words while sending leaves the new draft alone", async () => {
+  const ui = await open();
+  try {
+    await ui.type("again");
+    await act(async () => ui.send());
+    await expect.poll(() => ui.calls).toEqual(["again"]);
+
+    await ui.type("");
+    await ui.type("again");
+    ui.reply.resolve();
+    await expect.poll(() => ui.pending()).toBe(false);
+    expect(ui.field().value).toBe("again");
+    expect(ui.calls).toEqual(["again"]);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a pending image read blocks both immediate send and restoring an unconfirmed message", async () => {
+  const ui = await open();
+  const held: FileReader[] = [];
+  const reader = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+    this: FileReader,
+  ) {
+    held.push(this);
+  });
+  const paste = () => {
+    const files = new DataTransfer();
+    files.items.add(new File(["image"], "pic.png", { type: "image/png" }));
+    ui.field().dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true }));
+  };
+  try {
+    await ui.type("first");
+    await act(async () => {
+      paste();
+      ui.send();
+    });
+    expect(ui.calls).toEqual([]);
+    expect(ui.pending()).toBe(true);
+
+    held[0]?.dispatchEvent(new Event("error"));
+    await expect.poll(() => ui.pending()).toBe(false);
+    await act(async () => ui.send());
+    await expect.poll(() => ui.calls).toEqual(["first"]);
+    ui.reply.reject(new Error("Unavailable"));
+    await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+
+    const restore = () => ui.host.querySelector<HTMLButtonElement>("[data-restore]");
+    await act(async () => {
+      paste();
+      restore()?.click();
+    });
+    expect(ui.field().value).toBe("");
+    expect(restore()?.disabled).toBe(true);
+    held[1]?.dispatchEvent(new Event("error"));
+    await expect.poll(() => restore()?.disabled).toBe(false);
+  } finally {
+    for (const one of held) one.dispatchEvent(new Event("error"));
+    reader.mockRestore();
     await ui.close();
   }
 });
