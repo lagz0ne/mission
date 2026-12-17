@@ -133,7 +133,6 @@ paseo.host.rule exits{value} faults{} reads{} writes{} calls{paseo.host.target} 
 paseo.host.target exits{socket,ssh,value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.hosts.add exits{added,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .filter} own{2} depth{1} reach{1} weight{2}
 paseo.hosts.chat exits{value} faults{} reads{paseo.chat.homes.get} writes{paseo.chat.homes.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-paseo.hosts.lead exits{failed,here,read} faults{} reads{paseo.agents.get,paseo.hosts.get} writes{} calls{paseo.hosts.load,paseo.hosts.read} uses{} tree{paseo.hosts.load if .some(&&) if .flatMap(&& ?:) .map(paseo.hosts.read)} own{6} depth{2} reach{4} weight{11}
 paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.views.get} writes{paseo.hosts.views.set} calls{paseo.bridge.api/host.read} uses{} tree{paseo.bridge.api/host.read if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.remove exits{failed,removed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
@@ -305,11 +304,11 @@ terms.projectDir exits{value} faults{decode,encode,failed,invalid,link,missing,r
 terms.read exits{value} faults{} reads{?} writes{} calls{terms.file,terms.line,terms.next} uses{?} tree{??(terms.file) for(terms.line || if terms.next if else)} own{7} depth{3} reach{4} weight{28}
 terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
 terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
-view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get} runs{}
+view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get,paseo.live.farLeads.of} runs{}
 view src/board/asks-screen.tsx#AnswerTo reads{board.kept.of} runs{board.answer.keep}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
-view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get} runs{}
-view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get} runs{}
+view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where} runs{}
+view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farLeads.where} runs{}
 view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.failAdmin}
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/life.tsx#GoalField reads{board.newFrom.get,paseo.agents.get} runs{}
@@ -335,7 +334,7 @@ view src/chats/brief-more.tsx#Held reads{?} runs{}
 view src/chats/brief-more.tsx#HeldPage reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#HeldPages reads{shell.recents.get} runs{}
 view src/chats/brief-more.tsx#HowItRuns reads{board.missions.of} runs{}
-view src/chats/brief-more.tsx#LeadHost reads{paseo.agents.get,paseo.hosts.get,paseo.hosts.views.get} runs{}
+view src/chats/brief-more.tsx#LeadHost reads{paseo.agents.get,paseo.hosts.get,paseo.live.farLeads.where} runs{}
 view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board.page.show}
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
@@ -424,7 +423,7 @@ view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
 view src/paseo/permits.tsx#Ask reads{paseo.chat.homes.get} runs{paseo.bridge.api/agent.permit}
-view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get} runs{}
+view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farLeads.of} runs{}
 view src/paseo/permits.tsx#TermWait reads{paseo.agents.get,paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/profiles-screen.tsx#AddProfile reads{} runs{paseo.profiles.add.tab}
@@ -549,4 +548,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{3020}
-outside tests files{155} lines{28826}
+outside tests files{155} lines{28828}
