@@ -369,12 +369,12 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
 
 /** The lead on another host that the environment names (MISSION_FAR_MISSION, MISSION_FAR_HOST, PASEO_AGENT_ID), when the
  *  tokens file has that lead; else none: the two words name no mission by themselves. */
-export function remoteCaller(ledgerDir: string, env: Record<string, string | undefined>): { mission: string; host: string; name: string } | undefined {
+export function remoteCaller(ledgerDir: string, env: Record<string, string | undefined>) {
   const mission = env.MISSION_FAR_MISSION ?? "", host = env.MISSION_FAR_HOST ?? "", id = env.PASEO_AGENT_ID ?? "";
   if (mission === "" || host === "" || id === "") return undefined;
   // a sender (a plain process on a host) is never a lead here
   const l = tokenStore(leadTokensFile(ledgerDir)).has((x) => x.kind !== "sender" && x.mission === mission && x.serverId === host && x.agentId === id);
-  return l ? { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8) } : undefined;
+  return l ? { mission: l.mission, host: l.serverId, name: l.name ?? l.serverId.slice(0, 8), checkout: l.checkout } : undefined;
 }
 
 /** A sender's call (a plain process on a host, server/lead-tokens.ts kind "sender") as it runs: its text says who sent

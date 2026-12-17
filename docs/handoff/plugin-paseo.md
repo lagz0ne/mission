@@ -69,18 +69,18 @@ The older terminal path still handles checks outside a linked call, including ma
 1. Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
 2. b-skill is local. hostStart already sends the checkout-specific rules in the provider session.
    The plugin appends the Mission skill and includes it in the mission_rules description for ACP.
-   Setup still writes the same skill file. mission/bugee owns updates to the lead rules, stamp and goldens.
-   The scratch ACP probe checked the mission key and rule text. It passed alongside the linked MCP
-   and check probes. A separate compiled CLI probe confirmed the fallback gives the wrong checkout.
-   With an active remote lead and a host step naming its worktree, rules reported a shared checkout.
-   Adding a previous worktree step with an existing home folder made rules name that older folder.
-   See src/mission/ctx.ts split and src/mission/lead-cmds.ts hostStart. Keep CLI and tool consistent.
+   Setup still writes the same skill file. The branch includes the orchestration rules, stamp and
+   goldens from 103786b on main. Compiled remote rules include the new guidance and the assigned checkout.
+   The human approved the remote-only rules correction on 12-17. hostStart records the resolved
+   checkout before opening the lead. cmdRules uses it only for that authenticated lead's own mission.
+   An older registration can use the last host step when its name or server ID matches. With no
+   matching assignment, rules retains its existing behavior. No ledger format change.
+   The scratch ACP probe compares the rules from the shell and the tool on the remote worktree.
 3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- rules-output asks whether the authenticated remote caller may receive its assigned checkout in
-  the rules output. The mission page requires approval. The session prompt already has the right one.
+- The b-skill changes are local pending approval to push and start b-views.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -97,6 +97,8 @@ The older terminal path still handles checks outside a linked call, including ma
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
 - Run `bun test --timeout 360000 test/plugin-mcp.test.ts test/linked-mcp.test.ts test/linked-tools.test.ts test/mcp-list.test.ts test/plugin.test.ts test/tab.test.ts test/skill.test.ts`.
   Tab asserts the complete RPC list. The tab and Tinker tests share the golden fixture lock.
+- Run `bun test --timeout 60000 test/lead-mcp-e2e.test.ts test/tinker/remote-start.test.ts`
+  for remote checkout selection, local output isolation and CLI/MCP agreement.
 - Run `bun run smoke:ops -- tools` after a build to check controller links, granted MCP calls and revocation,
   shell and terminal access, host checks and retirement. Register the lead ID before opening the session.
 - Run `bun scripts/stamp.ts` and `bunx tinker check --write` at the root.

@@ -185,6 +185,7 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     const store = tokenStore(leadTokensFile(ledgers.home));
     const state = join(ledgers.home, ".lead-mcp.json");
     const registration = store.mint({ agentId, mission: MISSION, serverId: linkedHost, name: "b" });
+    store.setCheckout(registration, { dir: ws, branch: BRANCH });
     store.setPlugin(registration, "mission");
     cleanup.unshift(["remove test lead registration", async () => { store.revoke(l => l.agentId === agentId); }]);
     for (let i = 0; i < 100 && !readJson(state)?.linked?.includes(agentId); i++) await Bun.sleep(200);
@@ -257,6 +258,9 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     }
     const shell = await turn("shim", { mission: MISSION, nonce, linked: true });
     note("linked shell", shell);
+    if (shell?.rules?.code !== 0 || !shell.rules.stdout.includes(`own worktree: ${ws} on branch ${BRANCH}.`) ||
+        shell.rules.stdout.trimEnd() !== calls.mission_rules.text.trimEnd()) throw new Error("linked shell and tool rules did not agree on B's checkout");
+    print("linked rules: the shell and mission_rules agree on B's directory and branch");
     const proof = new Bun.CryptoHasher("sha256").update(readFileSync(checkFile)).digest("hex").slice(0, 16);
     if (shell?.close?.code !== 0 || !ledgerText(ledgers.home).split("\n").some(l =>
       l.includes("s-" + nonce) && l.includes('"res":"ok"') && l.includes(proof) && l.includes("b:" + checkFile))) {

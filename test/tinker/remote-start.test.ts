@@ -19,7 +19,7 @@ import { disk } from "../../cmds/host.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
-import { leadStateFile } from "../../server/lead-mcp.ts";
+import { leadStateFile, remoteCaller } from "../../server/lead-mcp.ts";
 import { leadTokensFile } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -204,12 +204,18 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(remote?.prompt).toContain("fresh: Build a clock");
     expect(remote?.prompt).toContain("Write the mission page");
     expect(remote?.session?.systemPrompt).toContain(`own worktree: ${termCalls.at(-1)?.cwd} on branch m-fresh.`);
+    const registration = (key: string, agentId?: string) => remoteCaller(led,
+      { MISSION_FAR_MISSION: key, MISSION_FAR_HOST: "srv-b", PASEO_AGENT_ID: agentId });
+    expect(registration("gamma/fresh", remote?.session?.agentId)?.checkout)
+      .toEqual({ dir: termCalls.at(-1)!.cwd, branch: "m-fresh" });
     expect(readFileSync(join(led, "gamma", "fresh.jsonl"), "utf8")).toContain("run: long");
     expect((await run("new", "gamma/home-away", "Use the clone", "--host", "hostb", "--main")).code).toBe(0);
     expect(loadState(bState).calls.filter(c => c.op === "run").at(-1)?.prompt).toContain("home-away: Use the clone");
     const main = loadState(bState).calls.filter(c => c.op === "run").at(-1);
     expect(main?.session?.systemPrompt).toContain("all leads of gamma share one checkout");
     expect(main?.prompt).toContain(`main checkout on this host (${termCalls.at(-1)?.cwd})`);
+    expect(registration("gamma/home-away", main?.session?.agentId)?.checkout)
+      .toEqual({ dir: termCalls.at(-1)!.cwd, branch: "" });
     expect(readFileSync(join(led, "gamma", "home-away.jsonl"), "utf8")).toContain("main folder");
     expect((await run("new", "gamma/missing", "Stay away", "--host", "unknown")).code).not.toBe(0);
     expect((await run("new", "gamma/bad", "No host", "--host")).code).not.toBe(0);

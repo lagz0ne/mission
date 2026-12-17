@@ -93,3 +93,50 @@ test("the two words of a remote lead name no mission without its token", () => {
     expect(r.stderr).toContain("Your mission is none");
   }
 });
+
+test("rules use the assigned checkout only for the authenticated lead's own mission", async () => {
+  const mission = "demo/one", file = join(ledgers, "demo", "one.jsonl");
+  const remote = { MISSION_FAR_MISSION: mission, MISSION_FAR_HOST: "srv_b", PASEO_AGENT_ID: "remote-b1" };
+  const cli = (words = {}, key = mission) => {
+    const result = spawnSync(process.execPath, [main, "rules", key], { env: { ...env, ...words }, cwd: proj, encoding: "utf8" });
+    expect(result.status).toBe(0);
+    return result.stdout.trimEnd();
+  };
+  const note = (...steps: string[]) => writeFileSync(file, steps.map(text =>
+    JSON.stringify({ kind: "step", by: "human", stream: "-", text, t: new Date().toISOString() })).join("\n") + "\n");
+  const check = async (expected: string) => {
+    const text = cli(remote);
+    expect(text).toContain(expected);
+    expect(text).not.toContain(old);
+    expect(await call("rules", { mission })).toEqual({ isError: false, text });
+  };
+  const old = join(d, "previous"), there = join(d, "remote clone (B)", "m-one");
+  const previous = `worktree: ${old} on m-one`;
+  const before = existsSync(file) ? readFileSync(file) : null;
+  mkdirSync(dirname(file), { recursive: true });
+  mkdirSync(old);
+  try {
+    // Older registrations have only the last host note. The remote path need not exist here.
+    note(`host: hostb (worktree ${there} there; gen 1)`);
+    await check(`own worktree: ${there} on branch m-one.`);
+    note(previous, `host: srv_b (worktree ${there} there; gen 2)`);
+    await check(`own worktree: ${there} on branch m-one.`);
+    const local = cli();
+    expect(local).toContain(`own worktree: ${old} on branch m-one.`);
+    expect(cli({ ...remote, PASEO_AGENT_ID: "unregistered" })).toBe(local);
+    expect(cli(remote, "demo/two")).toBe(cli({}, "demo/two"));
+    note(previous, `host: hostb (main folder ${there} there; gen 3)`);
+    await check(`main checkout on this host (${there})`);
+    note(previous, `host: hostb (worktree ${there} there; gen 4)`, "host: here");
+    expect(cli(remote)).toBe(local);
+    note(previous, "host: elsewhere (worktree /other there; gen 5)");
+    expect(cli(remote)).toBe(local);
+    // A new lead can ask for its rules before hostStart appends the new host note.
+    tokenStore(leadTokensFile(ledgers)).setCheckout(token, { dir: there, branch: "m-one" });
+    await check(`own worktree: ${there} on branch m-one.`);
+    expect(cli()).toBe(local);
+  } finally {
+    if (before) writeFileSync(file, before);
+    else rmSync(file, { force: true });
+  }
+}, 60_000);

@@ -3,7 +3,7 @@ import { capsule, type Operation, operation } from "@tinkered/core";
 
 import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
-import { caller, cfg, host, paseo } from "./deps.ts";
+import { type Caller, caller, cfg, host, paseo } from "./deps.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
@@ -14,7 +14,7 @@ import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { USAGE } from "./texts.ts";
 
-export interface Call { argv: string[]; agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string }; sender?: string }
+export interface Call extends Caller { argv: string[] }
 
 /** One command line: its output goes to the host as it comes; the answer is the exit code. */
 const main = operation({

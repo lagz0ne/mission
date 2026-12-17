@@ -6,7 +6,7 @@ import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
 import { pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
-import { actor, agentIndex, agentRecords, checkoutOf, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger } from "./ledger.ts";
@@ -401,20 +401,6 @@ export const noHandoff = operation({
   },
 });
 
-/** The host a mission's lead works on, by its last "host: <name>" line in the mission note ("" or "here": this machine),
- *  and the gen of the lead that line started there (0: none said). */
-export const hostNote = operation({
-  label: "lead.hostNote",
-  depends: { text, lfile, hasData, readLedger },
-  run: (d, { input: m }: Operation.Ctx<Mission>): { name: string; gen: number } => {
-    const f = d.lfile.run({ input: m });
-    if (!d.hasData.run({ input: f })) return { name: "", gen: 0 };
-    const l = d.text.last(d.readLedger.run({ input: f }).filter((x) => x.stream === "-" && x.kind === "step" && /^host: \S/.test(d.text.S(x.text))));
-    const s = l ? d.text.S(l.text) : "", name = /^host: (\S+)/.exec(s)?.[1] ?? "", gen = Number(/; gen (\d+)\)$/.exec(s)?.[1] ?? "0");
-    return { name: name === "here" ? "" : name, gen };
-  },
-});
-
 /** The metadata of a mission's workspace on another host: the host (the many port's HOST_KEY, server/many-port.ts, here
  *  again as the core does not read server/) and the mission. Not the mission tag of a workspace here, so retire and the
  *  lookups of this machine leave it alone (its worktree there holds the lead's work); the next start there takes it. */
@@ -496,6 +482,8 @@ export const hostStart = operation({
         if (!input.fresh && found.at === "") throw new Die(`docs/handoff/${m.s}.md is not in the ${where} ${dir} on host ${name}, nor on origin/main of its clone there. Commit it there, then start again.`);
         remote = found.remote;
       }
+      // A first turn may ask for rules before the host note is written. Bind the checkout before exposing the token.
+      plan.setCheckout?.({ dir, branch: inMain ? "" : branch });
       // the mission command there, for checks, scripts and the shell; the token goes with it (server/lead-shim.ts)
       let shim = "";
       if (plan.install) {

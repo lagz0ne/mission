@@ -137,6 +137,7 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   for (const sv of grantedTo(mcpServersOf(o.configFile), o.mission)) servers[sv.name] = { type: "http", url: `http://127.0.0.1:${port}/s/${sv.name}`, headers: { Authorization: `Bearer ${token}` } };
   return {
     name: h.name, serverId: h.serverId, repo, agentId,
+    setCheckout: checkout => store.setCheckout(token, checkout),
     get linked() { return linked; },
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
     servers,

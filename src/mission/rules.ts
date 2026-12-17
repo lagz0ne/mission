@@ -1,8 +1,8 @@
 // The texts a lead gets: its rules, and the first message of a new lead.
 import { type Operation, operation } from "@tinkered/core";
 
-import { type Mission, split } from "./ctx.ts";
-import { host } from "./deps.ts";
+import { hostNote, type Mission, split } from "./ctx.ts";
+import { caller, host } from "./deps.ts";
 import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
@@ -19,8 +19,21 @@ export const rules = operation({
 /** rules <project>/<slug> */
 export const cmdRules = operation({
   label: "cmd.rules",
-  depends: { host: host.required, split, rules },
-  run: ({ host, split, rules }, { input: a }: Operation.Ctx<string[]>): void => { host.get().out(rules.run({ input: split.run({ input: a[0] }) }) + "\n"); },
+  depends: { host: host.required, caller, split, hostNote, rules },
+  run: (d, { input: a }: Operation.Ctx<string[]>): void => {
+    const m = d.split.run({ input: a[0] });
+    const remote = d.caller.remote?.mission === `${m.p}/${m.s}` ? d.caller.remote : undefined;
+    let checkout = remote?.checkout;
+    if (remote && !checkout) {
+      const note = d.hostNote.run({ input: m });
+      if (note.name && (note.name === remote.name || note.name === remote.host)) checkout = note.checkout;
+    }
+    // Build a fresh mission so a main checkout never inherits a worktree from home.
+    const assigned = checkout ? { p: m.p, s: m.s, dir: checkout.dir, hd: checkout.dir,
+      ...(checkout.branch ? { wt: checkout.dir, br: checkout.branch } : {}) } : m;
+    const main = checkout && !checkout.branch ? `Work in the main checkout on this host (${checkout.dir}).\n` : "";
+    d.host.get().out(d.rules.run({ input: assigned }) + "\n" + main);
+  },
 });
 
 /** The first message of a lead that takes over a mission from its handoff file. */

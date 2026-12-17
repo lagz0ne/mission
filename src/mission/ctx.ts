@@ -3,7 +3,9 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { caller, cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
+import { readLedger } from "./ledger.ts";
 import { text } from "./text.ts";
+import type { RemoteCheckout } from "./types.ts";
 
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
  *  wt: its worktree ("" or none: it works in the project folder). */
@@ -17,6 +19,22 @@ export const lfile = operation({
   label: "ctx.lfile",
   depends: { cfg },
   run: ({ cfg }, { input }: { input: { p: string; s: string } }): string => `${cfg.ledgerDir}/${input.p}/${input.s}.jsonl`,
+});
+
+/** The last host step wins, even if it says "here" or carries no checkout. Older lead
+ *  registrations need the directory from this step. It may exist only on the other host. */
+export const hostNote = operation({
+  label: "lead.hostNote",
+  depends: { text, lfile, readLedger },
+  run: (d, { input: m }: Operation.Ctx<Mission>): { name: string; gen: number; checkout?: RemoteCheckout } => {
+    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
+    const last = d.text.last(lines.filter(x => x.stream === "-" && x.kind === "step" && /^host: \S/.test(d.text.S(x.text))));
+    const s = last ? d.text.S(last.text) : "", name = /^host: (\S+)/.exec(s)?.[1] ?? "";
+    const gen = Number(/; gen (\d+)\)$/.exec(s)?.[1] ?? "0");
+    const where = /^host: \S+ \((worktree|main folder) (.+) there; gen \d+\)$/.exec(s);
+    const checkout = where ? { dir: where[2], branch: where[1] === "worktree" ? "m-" + m.s : "" } : undefined;
+    return { name: name === "here" ? "" : name, gen, checkout };
+  },
 });
 
 /** The folders of a folder, in the order a bash glob gives them (no hidden ones). */

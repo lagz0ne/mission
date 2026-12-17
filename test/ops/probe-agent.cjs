@@ -80,7 +80,7 @@ function doShim(s, arg) {
       const p = spawnSync("mission", args, { cwd: s.cwd, encoding: "utf8", timeout: 30000 });
       return { code: p.status, stdout: p.stdout, stderr: p.stderr };
     };
-    return { which: onPath("mission"), read: call("leg", "show", arg.mission, "gaps"),
+    return { which: onPath("mission"), read: call("leg", "show", arg.mission, "gaps"), rules: call("rules", arg.mission),
       close: call("close", arg.mission, "s-" + arg.nonce, "verified on host"),
       write: call("log", arg.mission, "-", "shell note " + arg.nonce), ledger: call("ledger", arg.mission),
       denied: call("log", "ops/other", "-", "refuse") };

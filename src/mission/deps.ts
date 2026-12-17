@@ -1,7 +1,7 @@
 // What the cmd gives the mission tools (the config, the host, the way to Paseo), and who calls.
 import { data, type Data, resource, type Resource, tag } from "@tinkered/core";
 
-import type { Config, Host, PaseoLink } from "./types.ts";
+import type { Config, Host, PaseoLink, RemoteCheckout } from "./types.ts";
 
 export const cfg = tag<Config>({ label: "mission.cfg" });
 
@@ -16,5 +16,5 @@ export const paseo = tag<Data.Built<PaseoLink>>({ label: "mission.paseo" });
 /** Who runs the command: PASEO_AGENT_ID (or ""), TASK_ACTOR (or ""), and the folder it runs in. */
 /** remote: a lead on another host, as its token at the lead MCP names it (server/lead-mcp.ts); it has no agent file here */
 /** sender: the name of a sender (a plain process on a host, server/lead-mcp.ts asSender, MISSION_FAR_SENDER): no agent, not the human */
-export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string }; sender?: string }
+export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string }
 export const caller = data<Caller>({ label: "mission.caller", initial: { agentId: "", taskActor: "", cwd: "/" } });

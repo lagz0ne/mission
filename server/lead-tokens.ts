@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { RemoteCheckout } from "mission-core/types.ts";
 
 /** A mission as a lead names it: <project>/<slug>, no path in it. */
 export const MISSION = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
@@ -13,14 +14,15 @@ export const SENDER = /^[a-z0-9-]{1,40}$/;
 /** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
  *  when it was made. kind "sender": a plain process on that host (a timer script, not a lead) that only sends to the
  *  missions of to; its mission is "", so no read of a mission's lead finds it. A file with no kind names a lead. */
-export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[] }
+export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[]; checkout?: RemoteCheckout }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
-  mint(lead: Omit<Lead, "at">, opts?: { now?: Date; taken?: string[] }): string;
+  mint(lead: Omit<Lead, "at" | "checkout">, opts?: { now?: Date; taken?: string[] }): string;
   find(token: string): Lead | null;
   /** Set the plugin only for the lead being launched, or clear it on fallback. */
   setPlugin(token: string, plugin?: string): void;
+  setCheckout(token: string, checkout: RemoteCheckout): void;
   /** a lead that matches has a token (the command line takes a remote caller only then) */
   has(match: (l: Lead) => boolean): Lead | null;
   /** the tokens of the leads that match go; gives how many */
@@ -97,6 +99,12 @@ export function tokenStore(file: string): Tokens {
       return token;
     },
     find: (token) => (token === "" ? null : read()[hash(token)] ?? null),
+    setCheckout: (token, checkout) => locked(() => {
+      const leads = read(), lead = leads[hash(token)];
+      if (!lead || lead.kind === "sender") throw new Error("mission: no active lead for this checkout");
+      lead.checkout = checkout;
+      save(leads);
+    }),
     setPlugin: (token, plugin) => locked(() => {
       const leads = read(), lead = leads[hash(token)];
       if (!lead || lead.kind === "sender") throw new Error("mission: no active lead for this link");
