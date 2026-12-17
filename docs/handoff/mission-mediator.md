@@ -11,9 +11,11 @@ per 15 min window; the human's word and `--now` go direct as today. Pass: lead-m
 - Baseline script `scripts/interruptions.ts` (72366c8, fixed in 24f0961: one-to-one matching, usage once per API id).
 - Baseline 12-17 00:00-14:52: 165 far-lead msgs, 22.3M units (4.5M first-call overhead), fold15 86 (-48%).
 - Concept agreed by astra and fable (3 rounds). Interests (watch/topics/mute), guards and hook delivery are Out.
+- Leg inbox on main e384ed9 (worker 89053dbe, astra cross-review fixed): sender mark, --fyi/--now, config word
+  mediator off|shadow, shadow msg/delivered lines, mission inbox, MCP and far-shim flags. Not installed live yet.
 
 ## In flight
-`mission ledger mission/mission-mediator --verify`. Take leg `inbox` first: everything else builds on its lines.
+`mission ledger mission/mission-mediator --verify`. Take leg `deliver` (deliver.1, worker 89053dbe): mediator "on", windows, batches, retry, restart.
 
 ## Next steps
 1. inbox: sender mark on same-host sends; `msg` ledger lines; `--fyi`, `--now`; direct path for the human and
@@ -22,7 +24,7 @@ per 15 min window; the human's word and `--now` go direct as today. Pass: lead-m
 3. shadow, canary (create/gym, create/codex-backend, create/zero-issues), all: gates on measured numbers.
 
 ## Waiting on the human
-- none
+- ask-shadow: install the bin from e384ed9 at home and set "mediator": "shadow" in the config (pick: yes).
 
 ## Traps
 - Paseo's timeline row keeps no sender: same-host lead sends look like the human's. Classify by text mark only.
