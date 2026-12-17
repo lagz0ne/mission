@@ -451,7 +451,7 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
   // the daemon lists none, but t7 lives: the link stays, and the ask lets t7's stream go
   const live = await setUp("/a/a2", [], [lead], []);
   await expect.poll(() => live.heard()["w1 t7"]).toBe("here");
-  expect(live.screens.has("t7")).toBe(false);
+  await expect.poll(() => live.screens.has("t7")).toBe(false);
   expect(live.follows).toEqual(["t7"]);
   expect(live.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
   await live.close();
@@ -466,7 +466,7 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
   const quiet = await setUp("/a/a2", ["quiet"], [lead], []);
   await expect.poll(() => quiet.screens.has("t7")).toBe(true);
   await expect.poll(() => quiet.heard()["w1 t7"], { timeout: 10_000 }).toBe("unknown");
-  expect(quiet.screens.has("t7")).toBe(false);
+  await expect.poll(() => quiet.screens.has("t7")).toBe(false);
   expect(quiet.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
 
   await quiet.close();
