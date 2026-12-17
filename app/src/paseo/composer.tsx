@@ -380,14 +380,18 @@ function AgentSettings({ agent }: { agent: string }) {
   const there = useData(hostViews, (views) =>
     server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
   );
+
   const current = server ? (lead?.agent ?? there) : here;
+  return current ? <ChatSettings key={agent} current={current} server={server} /> : null;
+}
+
+function ChatSettings({ current, server }: { current: Agent; server?: string }) {
+  const agent = current.id;
   const next = useData(nextProfiles, (list) =>
     Object.hasOwn(list, agent) ? list[agent] : undefined,
   );
-  const plan = useRun(planProfile);
-  const profiles = useRun(chatProfiles);
   const load = useRun(loadModels);
-  if (!current) return null;
+
   const row = next
     ? { ...current, provider: next.provider, model: next.model ?? null, thinking: next.thinking }
     : current;
@@ -398,8 +402,9 @@ function AgentSettings({ agent }: { agent: string }) {
       data-controls
       className="min-w-0 sm:relative"
       onToggle={(event) => {
-        if (event.currentTarget.open)
+        if (event.currentTarget.open) {
           load.run({ input: { provider: row.provider, cwd: row.cwd, server } });
+        }
       }}
       onKeyDown={(event) => {
         // Escape in the model picker shuts the picker only: it is over the page, not in the settings
@@ -411,7 +416,7 @@ function AgentSettings({ agent }: { agent: string }) {
         aria-label="Agent settings"
         className="flex h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
       >
-        {next ? <span>Next · {next.provider}</span> : null}
+        {next ? <span>Next</span> : null}
         <Chip row={row} catalog={catalog} />
       </summary>
       <div
@@ -437,60 +442,7 @@ function AgentSettings({ agent }: { agent: string }) {
           </button>
         </div>
         <div className="flex flex-col gap-3 px-4">
-          <button
-            type="button"
-            aria-label="Profile"
-            aria-expanded={profiles.data?.kind === "read"}
-            className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
-            onClick={() =>
-              profiles.data?.kind === "read" ? profiles.reset() : profiles.run({ input: agent })
-            }
-          >
-            <span className="flex-1">Profile</span>
-            <span className="truncate text-muted-foreground">{row.provider}</span>
-            <ChevronRight className="size-4" />
-          </button>
-          {profiles.data?.kind === "read" ? (
-            <div className="rounded-2xl border bg-card p-1">
-              {[...new Set([current.provider, ...profiles.data.profiles])].map((provider) => (
-                <button
-                  type="button"
-                  key={provider}
-                  aria-label={provider}
-                  aria-pressed={provider === row.provider}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm hover:bg-muted"
-                  onClick={() => {
-                    if (provider !== row.provider) {
-                      plan.run({
-                        input: {
-                          agent,
-                          choice: provider === current.provider ? undefined : { provider },
-                        },
-                      });
-                      load.run({ input: { provider, cwd: current.cwd, server } });
-                    }
-                    profiles.reset();
-                  }}
-                >
-                  {provider}
-                  {provider === row.provider ? <Check className="size-4" /> : null}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <Failed answer={profiles.data} />
-          {next ? (
-            <p className="px-1 text-xs text-muted-foreground">
-              Switches with your next message after the current turn.{" "}
-              <button
-                type="button"
-                className="underline"
-                onClick={() => plan.run({ input: { agent } })}
-              >
-                Cancel switch
-              </button>
-            </p>
-          ) : null}
+          <ProfileRow current={current} row={row} server={server} planned={!!next} />
           <ModelRow row={row} catalog={catalog} server={server} planned={!!next} />
           {!next ? (
             <>
@@ -503,6 +455,82 @@ function AgentSettings({ agent }: { agent: string }) {
         </div>
       </div>
     </details>
+  );
+}
+
+function ProfileRow({
+  current,
+  row,
+  server,
+  planned,
+}: {
+  current: Agent;
+  row: Agent;
+  server?: string;
+  planned: boolean;
+}) {
+  const agent = current.id;
+  const plan = useRun(planProfile);
+  const profiles = useRun(chatProfiles);
+  const load = useRun(loadModels);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Profile"
+        aria-expanded={profiles.data?.kind === "read"}
+        className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
+        onClick={() =>
+          profiles.data?.kind === "read" ? profiles.reset() : profiles.run({ input: agent })
+        }
+      >
+        <span className="flex-1">Profile</span>
+        <span className="truncate text-muted-foreground">{row.provider}</span>
+        <ChevronRight className="size-4" />
+      </button>
+      {profiles.data?.kind === "read" ? (
+        <div className="rounded-2xl border bg-card p-1">
+          {[...new Set([current.provider, ...profiles.data.profiles])].map((provider) => (
+            <button
+              type="button"
+              key={provider}
+              aria-label={provider}
+              aria-pressed={provider === row.provider}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm hover:bg-muted"
+              onClick={() => {
+                if (provider !== row.provider) {
+                  plan.run({
+                    input: {
+                      agent,
+                      choice: provider === current.provider ? undefined : { provider },
+                    },
+                  });
+                  load.run({ input: { provider, cwd: current.cwd, server } });
+                }
+                profiles.reset();
+              }}
+            >
+              {provider}
+              {provider === row.provider ? <Check className="size-4" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <Failed answer={profiles.data} />
+      {planned ? (
+        <p className="px-1 text-xs text-muted-foreground">
+          Switches with your next message after the current turn.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => plan.run({ input: { agent } })}
+          >
+            Cancel switch
+          </button>
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -526,7 +554,12 @@ function Chip({ row, catalog }: { row: Agent; catalog: string }) {
   return (
     <>
       <Mark className="size-4 shrink-0" />
-      <span className="truncate text-foreground/85">{name}</span>
+      <span className="truncate text-foreground/85" title={row.provider}>
+        {name}
+        {name !== row.provider && !["claude", "codex"].includes(row.provider) ? (
+          <span className="text-muted-foreground"> · {row.provider}</span>
+        ) : null}
+      </span>
       {thinking ? <span className="shrink-0"> {thinking}</span> : null}
     </>
   );
@@ -552,6 +585,7 @@ function ModelRow({
   const open = useRun(openPicker);
   const choose = useRun(chooseModel);
   const plan = useRun(planProfile);
+
   return listed ? (
     <>
       <button

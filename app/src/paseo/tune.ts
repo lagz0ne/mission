@@ -119,10 +119,13 @@ export const chatProfiles = operation({
     if (result.kind === "failed") return result;
     const list = z
       .object({ providers: z.array(z.object({ provider: z.string(), available: z.boolean() })) })
-      .parse(result.value);
+      .safeParse(result.value);
+    if (!list.success) {
+      return { kind: "failed", error: "Paseo returned an unreadable profile list." } as const;
+    }
     return {
       kind: "read",
-      profiles: list.providers.filter((one) => one.available).map((one) => one.provider),
+      profiles: list.data.providers.filter((one) => one.available).map((one) => one.provider),
     } as const;
   },
 });
@@ -132,6 +135,7 @@ const selection = z.object({
   model: z.optional(z.string()),
   thinking: z.optional(z.string()),
 });
+
 export const nextProfiles = data<Readonly<Record<string, z.infer<typeof selection>>>>({
   label: "paseo.chat.nextProfiles",
   initial: {},

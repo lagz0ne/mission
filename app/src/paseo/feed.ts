@@ -10,8 +10,8 @@ import { agentCall, homes } from "./homes";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
-import { nextProfiles } from "./tune";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
+import { nextProfiles } from "./tune";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -509,7 +509,7 @@ export const follow = resource({
         if (mine !== opened) return false;
         if (typeof page === "string") {
           feed.lost(mine);
-          return void feed.tell({ state: "out", error: page });
+          return feed.tell({ state: "out", error: page });
         }
 
         if (caught) feed.catchUp(page);
@@ -1044,7 +1044,11 @@ export const attach = operation({
         .map(async (file) => {
           const url = await new Promise<string>((done, fail) => {
             const reader = new FileReader();
-            reader.addEventListener("load", () => done(String(reader.result)));
+            reader.addEventListener("load", () =>
+              typeof reader.result === "string"
+                ? done(reader.result)
+                : fail(new Error("No image data")),
+            );
             reader.addEventListener("error", () => fail(reader.error));
             reader.readAsDataURL(file);
           });
@@ -1085,6 +1089,38 @@ export const turnOf = operation({
   },
 });
 
+/** Switching provider is also the send. On failure keep the choice and the attached pictures. */
+const switchAndSend = operation({
+  label: "paseo.chat.switchAndSend",
+  input: z.object({ agent: z.string(), text: z.string() }),
+  depends: { next: nextProfiles.controller, pictures: pictures.controller, call: agentCall },
+  run: async ({ next, pictures, call }, { input: { agent, text } }) => {
+    const choice = next.get()[agent];
+    if (!choice) return { kind: "failed", error: "Choose a profile again." } as const;
+    const images = pictures.get()[agent] ?? [];
+
+    const options = {
+      provider: choice.provider,
+      model: choice.model,
+      thinkingOptionId: choice.thinking,
+      text,
+      images,
+      activeTurnBehavior: "queue",
+    };
+
+    const answer = await call.run({
+      input: { agent, method: "switchAgentProvider", args: [agent, options] },
+    });
+    if (answer.kind === "failed") return answer;
+    if (next.get()[agent] === choice) {
+      const { [agent]: _sent, ...rest } = next.get();
+      next.set(rest);
+    }
+    pictures.set({ ...pictures.get(), [agent]: [] });
+    return { kind: "sent" } as const;
+  },
+});
+
 /**
  * A message as it goes: to an idle agent, plain text through Mission's server, as `mission send` sends it. With images,
  * to wait for the agent's turn to end, or to steer (`turnOf`: a running agent here, any agent on another host), through
@@ -1093,30 +1129,17 @@ export const turnOf = operation({
  */
 export const deliver = operation({
   label: "paseo.chat.deliver",
-  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()), composer:z.optional(z.boolean()) }),
+  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()) }),
   depends: {
-    next: nextProfiles.controller,
     send: bridge.api["agent.send"],
     call: bridge.api["daemon.call"],
     pictures: pictures.controller,
     turnOf,
   },
-  run: async ({ send, call, pictures, turnOf, next }, { input: { agent, text, queue, composer } }) => {
+  run: async ({ send, call, pictures, turnOf }, { input: { agent, text, queue } }) => {
     // an agent on another host (`homes`): each way goes to it, routed
     const { server, steer } = turnOf.run({ input: { agent } });
     const images = pictures.get()[agent] ?? [];
-    const choice = composer && Object.hasOwn(next.get(),agent) ? next.get()[agent] : undefined;
-    if(choice){
-      const options={provider:choice.provider,model:choice.model,thinkingOptionId:choice.thinking,text,images,activeTurnBehavior:"queue"};
-      const answer=await call.run({input:{method:"switchAgentProvider",args:[agent,options],server}});
-      if(answer.kind==="failed") return answer;
-      if(next.get()[agent]===choice){
-        const {[agent]:_sent,...rest}=next.get();
-        next.set(rest);
-      }
-      pictures.set({...pictures.get(),[agent]:[]});
-      return {kind:"sent"} as const;
-    }
     const behavior = queue ? "queue" : steer ? "steer" : undefined;
     if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
 
@@ -1144,10 +1167,10 @@ export const say = operation({
     agent: z.string().check(z.minLength(1)),
     text: z.string().check(z.minLength(1)),
     queue: z.optional(z.boolean()),
-    composer:z.optional(z.boolean()),
+    composer: z.optional(z.boolean()),
   }),
-  depends: { deliver, running, agents },
-  run: async ({ deliver, running, agents }, { input }) => {
+  depends: { deliver, running, agents, switchAndSend, next: nextProfiles.controller },
+  run: async ({ deliver, running, agents, switchAndSend, next }, { input }) => {
     const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input.text) ?? [];
     const command = Object.values(running)
       .flatMap((one) =>
@@ -1232,6 +1255,9 @@ export const say = operation({
         : ({ kind: "failed", error: failed } as const);
     }
 
+    if (input.composer && Object.hasOwn(next.get(), input.agent)) {
+      return switchAndSend.run({ input: { agent: input.agent, text: input.text } });
+    }
     return deliver.run({ input });
   },
 });
