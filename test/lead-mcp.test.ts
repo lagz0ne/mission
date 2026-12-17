@@ -2,7 +2,8 @@
 // a check is refused until it runs on the lead's host, and only local requests with a known token get in. The runner of
 // mission mcp is swapped: the test sees the words and the environment each tool would run with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +11,7 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
-import { type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
+import { type LeadMcp, leadStateFile, readLeadState, serveLeadMcp, startLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { mcpListOf } from "../server/mcp-list.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lead-mcp-"));
@@ -255,4 +256,32 @@ describe("the door to the MCP servers of Mission's config (/s/<name>)", () => {
       expect(held?.()).toBe(false);
     } finally { await srv4.close(); await bare.close(); await s4.close(); }
   });
+});
+
+test("a second lead MCP on the same ledger dir is refused; a dead one's file, or a pid taken by another program, is not", async () => {
+  const d = mkdtempSync(join(dir, "second-"));
+  // a live lead MCP: a process whose command line names lead-mcp
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "lead-mcp"], { stdio: "ignore" });
+  writeFileSync(leadStateFile(d), JSON.stringify({ pid: other.pid, port: 9, hosts: {} }));
+  const run: Run = async () => ({ code: 0, out: "", err: "" });
+  const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
+  try {
+    expect(String(await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope }).catch((e: Error) => e))).toContain("already runs");
+    // one starting now (its lock): refused too
+    mkdirSync(`${leadStateFile(d)}.lock`);
+    expect(String(await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope }).catch((e: Error) => e))).toContain("is starting");
+    // a lock left by a start that died (older than a minute) goes; the start below takes it and lets it go when served
+    const back = new Date(Date.now() - 120_000);
+    utimesSync(`${leadStateFile(d)}.lock`, back, back);
+    // a pid that lives but is another program (taken again after a crash): no lead MCP
+    if (existsSync("/proc/1/cmdline")) { writeFileSync(leadStateFile(d), JSON.stringify({ pid: 1, port: 9, hosts: {} })); expect(readLeadState(d)).toBeNull(); }
+    writeFileSync(leadStateFile(d), JSON.stringify({ pid: 2 ** 22 + 7, port: 9, hosts: {} }));
+    expect(readLeadState(d)).toBeNull();
+    const s = await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope });
+    expect(readLeadState(d)?.pid).toBe(process.pid);
+    expect(statSync(leadStateFile(d)).mode & 0o777).toBe(0o600);
+    expect(existsSync(`${leadStateFile(d)}.lock`)).toBe(false);
+    await s.close();
+    expect(readLeadState(d)).toBeNull();
+  } finally { other.kill(); await scope.close(); }
 });

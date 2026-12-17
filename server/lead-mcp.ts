@@ -15,7 +15,7 @@ import { createScope } from "@tinkered/core";
 import { mcpTool, type Msg, toolList, TOOLS, VERSIONS } from "../cmds/mcp.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
-import { hostsOf, keepTunnels, type TunnelState } from "./lead-tunnel.ts";
+import { hostsOf, keepTunnels } from "./lead-tunnel.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
 import { controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
@@ -54,6 +54,8 @@ export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-
  *  commands that cannot ask the daemon themselves (none: no daemon, or not looked yet) */
 /** bridges: the bridge of each stdio MCP server (server/mcp-bridge.ts), its host and loopback port there, and whether
  *  it is up */
+/** Where each host's way back to the lead MCP is: its port on the host's loopback, 0 while it is down. */
+export interface TunnelState { [name: string]: { serverId: string; remotePort: number } }
 export interface LeadState { pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
 export interface BridgeRow { host: string; port: number; up: boolean }
 /** Where a stdio server's bridge runs: null for home, else a host's serverId and the folder of its terminal. */

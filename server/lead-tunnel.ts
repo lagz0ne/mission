@@ -93,8 +93,8 @@ export function openTunnel(dest: string, localPort: number, o: TunnelOpts = {}):
   });
 }
 
-/** Where each host's tunnel is: its remote port, 0 while it is down. */
-export interface TunnelState { [name: string]: { serverId: string; remotePort: number } }
+export type { TunnelState } from "./lead-mcp.ts";
+import type { TunnelState } from "./lead-mcp.ts";
 
 /** A tunnel to each host, opened again after it ends (1 s, then twice as long each time, at most a minute, with jitter;
  *  an hour up starts the count again). A reconnect asks for the port it had. onChange: the state after each change.
