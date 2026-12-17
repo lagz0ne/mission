@@ -39,6 +39,18 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "dist", "mission"), PROBE = join(ROOT, "test", "ops", "probe-agent.cjs");
 const env = process.env;
 const realHome = env.HOME || homedir();
+const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const which = (cmd: string): string => spawnSync("bash", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).stdout.trim();
+const fromPaseo = (): string => { const p = which("paseo"); return p === "" ? "" : dirname(dirname(realpathSync(p))); };
+// the server mission daemon pins (its own install, else the paseo CLI's): only read
+const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).dependencies["@getpaseo/client"];
+const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
+const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
+const NODE = which("node");
+if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
+if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
+if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
+
 const cache = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", cliProbe ? "ops-matrix-cli" : "ops-matrix");
 const evidenceDir = join(cache, "evidence");
 mkdirSync(evidenceDir, { recursive: true });
@@ -59,17 +71,6 @@ const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: jo
 const PLUGIN = join(base, "plugin");
 const origin = join(base, "origin.git"), wsOf = (n: "home" | "b") => join(base, "ws", n);
 const MISSION = "ops/probe", BRANCH = "m-probe", GRANTED = "probe-mcp";
-const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
-const which = (cmd: string): string => spawnSync("bash", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).stdout.trim();
-const fromPaseo = (): string => { const p = which("paseo"); return p === "" ? "" : dirname(dirname(realpathSync(p))); };
-// the server mission daemon pins (its own install, else the paseo CLI's): only read
-const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).dependencies["@getpaseo/client"];
-const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
-const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
-const NODE = which("node");
-if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
-if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
-if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
 // a host has only Paseo and the Mission plugin: no folder that holds a mission command of this machine is on its PATH
 const hostPath = (env.PATH ?? "").split(delimiter).filter((d) => d !== "" && !existsSync(join(d, "mission"))).join(delimiter);
 
@@ -136,7 +137,11 @@ git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q"
 for (const n of ["home", "b"] as const) { mkdirSync(join(base, "ws"), { recursive: true }); git(join(base, "ws"), "clone", "-q", origin, n); git(wsOf(n), "checkout", "-q", "-b", BRANCH); }
 // the mission in home's ledger: one leg
 const seeded = missionAt("leg", MISSION, "gaps", "now", "measure what fails");
-if (seeded.status !== 0) { print(`FAIL: cannot seed home's ledger: ${seeded.stdout}${seeded.stderr}`); process.exit(1); }
+if (seeded.status !== 0) {
+  print(`FAIL: cannot seed home's ledger: ${seeded.stdout}${seeded.stderr}`);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  process.exit(1);
+}
 
 // ---- rows ----
 type Part = { host: string; v: "pass" | "FAIL" | "skip"; why: string };
@@ -606,8 +611,13 @@ run: try {
     if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
   }
   rmSync(join(base, "seed"), { recursive: true, force: true });
-  if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 }
+
+// Inspect the scratch home before discarding it. The full matrix reports
+// unexpected files even though only the evidence directory survives.
+const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
+if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
+if (viewsOnly && left.length) print("info scratch HOME entries: " + left.join(", "));
 
 if (research || linkOnly || readyOnly || toolsOnly || viewsOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
@@ -636,8 +646,7 @@ for (let n = 1; n <= 10; n++) {
   print(`${n} ${r.name}: ${v}${detail ? " " + (v === "pass" && r.parts.every((p) => p.why === "") ? `(${r.parts.map((p) => p.host).join(", ")})` : detail) : ""}`);
 }
 if (leftRunning.length > 0) { allRan = false; print(`FAIL a scratch daemon may still run: ${leftRunning.join(", ")}`); }
-const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
 if (left.length > 0) { allRan = false; print(`FAIL the run wrote to its home folder: ${left.join(", ")}`); }
 if (broke) print(`the run broke: ${short(broke, 200)}`);
 print(`evidence: ${evidence}`);
-process.exit(allowFail ? (allRan ? 0 : 1) : allPass ? 0 : 1);
+process.exit(allRan && (allowFail || allPass) ? 0 : 1);
