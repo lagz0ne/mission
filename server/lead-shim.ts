@@ -1,17 +1,16 @@
 // The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a lead on another host runs
-// `mission` there, and its token is beside it. Both go to that host over ssh when mission start --host makes the lead,
-// the token on ssh's stdin, never in a command line there or here (other users see those). The command sends the lead
-// commands to the mission tools at home (server/lead-mcp.ts) through the tunnel. Retire takes the token back first, then
-// removes the file, best effort (a file left behind gets home's 401, and the command removes it).
-import { spawnSync } from "node:child_process";
-
+// `mission` there, and its token is beside it. Both go to that host through a Paseo terminal there (server/term-run.ts)
+// when mission start --host makes the lead, the token on the terminal's stdin, never in a command line there or here
+// (other users see those). The command sends the lead commands to the mission tools at home (server/lead-mcp.ts)
+// through the broker there (server/broker.ts). Retire takes the token back first, then removes the file, best effort
+// (a file left behind gets home's 401, and the command removes it).
 import type { TermRun } from "./term-run.ts";
 
 /** Where the command lives on the host (the checks of server/remote-check.ts put it first on their PATH). */
 export const SHIM_BIN = "$HOME/.local/share/mission/bin";
 /** The same, as a lead reads it. */
 export const SHIM_PATH = "~/.local/share/mission/bin/mission";
-/** The tokens of the leads on that host: one file a lead, by its agent id, 0600 in a 0700 folder. A fixed folder: an ssh
+/** The tokens of the leads on that host: one file a lead, by its agent id, 0600 in a 0700 folder. A fixed folder: a terminal
  *  session and an agent there may see other XDG words. */
 const LEADS_DIR = "$HOME/.local/state/mission/leads";
 /** The tokens of the senders on that host (mission sender): one file a sender, by its name, as the leads'. */
@@ -20,19 +19,6 @@ const SENDERS_DIR = "$HOME/.local/state/mission/senders";
 const ID = /^[A-Za-z0-9-]{1,80}$/;
 /** The end of the launcher in the install script (a heredoc). */
 const EOF = "MISSION_SHIM_EOF";
-
-/** Runs a command on a host by ssh (the host's login shell reads it): the command, the stdin it gets; the exit code and
- *  what it said. */
-export type SshRun = (dest: string, command: string, input: string) => { code: number | null; out: string };
-
-/** ssh as the tunnel runs it (server/lead-tunnel.ts): no prompt, no shared connection, a short wait for a host that is down. */
-export const sshRun: SshRun = (dest, command, input) => {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "LogLevel=ERROR", "--", dest, command], { input, encoding: "utf8", timeout: 15_000 });
-  return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`.trim() };
-};
-
-/** A script for sh, whatever the login shell of the host is (fish, csh). */
-const viaSh = (script: string): string => `sh -c '${script.replace(/'/g, "'\\''")}'`;
 
 /** The script that puts the command and a lead's token file on the host: the first line of stdin is the token file, the
  *  rest the command's code. Temp names per process, so two starts at once do not write one file. */
@@ -53,14 +39,8 @@ export function installScript(agentId: string, into: "leads" | "senders" = "lead
   ].join("\n");
 }
 
-/** Puts the command and this lead's token file on the host. Throws an Error that says what failed. */
-export function installShim(ssh: SshRun, dest: string, lead: { agentId: string; url: string; token: string; mission: string; cwd: string }): void {
-  const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
-  const r = ssh(dest, viaSh(installScript(lead.agentId)), `${file}\n${SHIM}`);
-  if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`ssh ${dest}: ${r.out || `exit ${r.code}`}`);
-}
-
-/** The same, through a terminal on the host (server/term-run.ts): for a host with no ssh. */
+/** Puts the command and this lead's token file on the host, through a terminal there (server/term-run.ts). Throws an
+ *  Error that says what failed. */
 export async function installShimVia(term: TermRun, lead: { agentId: string; url: string; token: string; mission: string; cwd: string }): Promise<void> {
   const file = JSON.stringify({ url: lead.url, token: lead.token, mission: lead.mission, cwd: lead.cwd });
   const r = await term(installScript(lead.agentId), [], `${file}\n${SHIM}`);
@@ -71,14 +51,8 @@ export async function installShimVia(term: TermRun, lead: { agentId: string; url
 export interface SenderFile { name: string; url: string; token: string; to: string[] }
 const senderJson = (s: SenderFile): string => JSON.stringify({ url: s.url, token: s.token, name: s.name, to: s.to });
 
-/** Puts the command and a sender's token file on the host by ssh (the token on stdin). Throws an Error that says what
- *  failed. */
-export function installSender(ssh: SshRun, dest: string, s: SenderFile): void {
-  const r = ssh(dest, viaSh(installScript(s.name, "senders")), `${senderJson(s)}\n${SHIM}`);
-  if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`ssh ${dest}: ${r.out || `exit ${r.code}`}`);
-}
-
-/** The same, through a terminal on the host (server/term-run.ts). */
+/** Puts the command and a sender's token file on the host, through a terminal there (the token on stdin). Throws an
+ *  Error that says what failed. */
 export async function installSenderVia(term: TermRun, s: SenderFile): Promise<void> {
   const r = await term(installScript(s.name, "senders"), [], `${senderJson(s)}\n${SHIM}`);
   if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
@@ -90,33 +64,18 @@ export function removeSenderScript(name: string): string {
   return `rm -f "${SENDERS_DIR}/${name}.json" && echo mission-shim-ok`;
 }
 
-/** Removes a sender's token file from the host by ssh; false when the host did not answer. */
-export function removeSenderFile(ssh: SshRun, dest: string, name: string): boolean {
-  const r = ssh(dest, viaSh(removeSenderScript(name)), "");
-  return r.code === 0 && r.out.includes("mission-shim-ok");
-}
-
-/** The same, through a terminal on the host. */
+/** Removes a sender's token file from the host, through a terminal there; false when it did not answer. */
 export async function removeSenderFileVia(term: TermRun, name: string): Promise<boolean> {
   const r = await term(removeSenderScript(name), [], "");
   return r.code === 0 && r.out.includes("mission-shim-ok");
 }
 
-/** removeLeadFiles through a terminal on the host. */
+/** Removes the token files of these leads from the host, through a terminal there; false when it did not answer (the
+ *  command there removes a file when home answers 401). */
 export async function removeLeadFilesVia(term: TermRun, agentIds: string[]): Promise<boolean> {
   const ids = agentIds.filter((x) => ID.test(x));
   if (ids.length === 0) return true;
   const r = await term(`d="${LEADS_DIR}"; rm -f ${ids.map((x) => `"$d/${x}.json"`).join(" ")} && echo mission-shim-ok`, [], "");
-  return r.code === 0 && r.out.includes("mission-shim-ok");
-}
-
-/** Removes the token files of these leads from the host; false when the host did not answer (the command there removes
- *  a file when home answers 401). */
-export function removeLeadFiles(ssh: SshRun, dest: string, agentIds: string[]): boolean {
-  const ids = agentIds.filter((x) => ID.test(x));
-  if (ids.length === 0) return true;
-  const script = `d="${LEADS_DIR}"; rm -f ${ids.map((x) => `"$d/${x}.json"`).join(" ")} && echo mission-shim-ok`;
-  const r = ssh(dest, viaSh(script), "");
   return r.code === 0 && r.out.includes("mission-shim-ok");
 }
 
@@ -225,7 +184,7 @@ function parse(argv) {
 /** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
  *  worktree holds this folder (reads only: a shell with no lead's id is not that lead). */
 function leadOf(soft) {
-  // a fixed folder, as the install over ssh writes it (an ssh session and the agent may see other XDG words)
+  // a fixed folder, as the install writes it (its terminal and the agent may see other XDG words)
   const dir = join(homedir(), ".local", "state", "mission", "leads");
   const read = (name) => {
     try {

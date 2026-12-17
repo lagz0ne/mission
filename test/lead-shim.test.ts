@@ -15,7 +15,8 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
-import { installShim, removeLeadFiles, type SshRun } from "../server/lead-shim.ts";
+import { installShimVia, removeLeadFilesVia } from "../server/lead-shim.ts";
+import type { TermRun } from "../server/term-run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lead-shim-")), wt = join(dir, "wt"), bin = join(dir, ".local", "share", "mission", "bin", "mission");
 const leads = join(dir, ".local", "state", "mission", "leads");
@@ -23,8 +24,8 @@ const leads = join(dir, ".local", "state", "mission", "leads");
 const bunDir = join(dir, "bun-bin");
 mkdirSync(bunDir, { recursive: true });
 symlinkSync(process.execPath, join(bunDir, "bun"));
-/** ssh to the host, here: the command as the host's login shell gets it, with this test's HOME */
-const ssh: SshRun = (_dest, command, input) => { const r = spawnSync("sh", ["-c", command], { input, encoding: "utf8", env: { HOME: dir, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
+/** a terminal on the host, here: sh runs the script with its words and stdin, with this test's HOME */
+const term: TermRun = async (script, args, input) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { input, encoding: "utf8", env: { HOME: dir, PATH: "/usr/bin:/bin" } }); return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() }; };
 const tokens = tokenStore(join(dir, "tokens.json"));
 const ran: string[][] = [];
 let hold: (() => void) | null = null;
@@ -43,8 +44,8 @@ beforeAll(async () => {
   mkdirSync(join(wt, "sub"), { recursive: true });
   srv = await serveLeadMcp({ tokens, scope: await scope });
   url = `http://127.0.0.1:${srv.port}/mcp`;
-  // as start --host does it: the command and the lead's token over "ssh" stdin
-  installShim(ssh, "hostb", { agentId: "agent-on-b", url, token: tokens.mint({ mission: "proj/remote", agentId: "agent-on-b", serverId: "srv_b", name: "hostb" }), mission: "proj/remote", cwd: wt });
+  // as start --host does it: the command and the lead's token on a terminal's stdin
+  await installShimVia(term, { agentId: "agent-on-b", url, token: tokens.mint({ mission: "proj/remote", agentId: "agent-on-b", serverId: "srv_b", name: "hostb" }), mission: "proj/remote", cwd: wt });
 });
 afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -57,12 +58,12 @@ const shim = (argv: string[], env: Record<string, string> = { MISSION_LEAD_ID: "
   p.on("close", (code) => done({ code, out, err }));
 });
 
-test("the install over ssh: the command 0755, the token file 0600 in a 0700 folder; the removal takes the file", () => {
+test("the install by a terminal: the command 0755, the token file 0600 in a 0700 folder; the removal takes the file", async () => {
   expect(statSync(bin).mode & 0o777).toBe(0o755);
   expect(statSync(join(leads, "agent-on-b.json")).mode & 0o777).toBe(0o600);
   expect(statSync(leads).mode & 0o777).toBe(0o700);
   leadFile("agent-gone", "tok");
-  expect(removeLeadFiles(ssh, "hostb", ["agent-gone", "not an id; rm -rf /"])).toBe(true);
+  expect(await removeLeadFilesVia(term, ["agent-gone", "not an id; rm -rf /"])).toBe(true);
   expect(existsSync(join(leads, "agent-gone.json"))).toBe(false);
 });
 
