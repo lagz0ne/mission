@@ -23,6 +23,8 @@ const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ 
 const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
 
 export const MAIL_MS = 30_000;
+/** The daemon of a batch whose lead is on this machine (the home's daemon or the one beside it). */
+const LOCAL = "local";
 /** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
 const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
@@ -91,20 +93,37 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     const live = await createScope({ capsules: [mediator] }).ready;
     let opened: MailPort | null = null, all: PortAgent[] | null = null, sent = 0;
     const open = async (): Promise<MailPort> => (opened ??= await o.port());
+    const onHost = new Map<string, PortAgent[]>();
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
-    // more than one, is no lead; why, when there is none
-    const leadOf = async (key: string): Promise<{ port: PaseoPort; id: string } | string> => {
+    // more than one, is no lead; why, when there is none. daemon: the host it is on (its serverId), or "local"
+    const leadOf = async (key: string): Promise<{ agent: string; daemon: string } | string> => {
       const P = await open();
       all ??= await P.port.agents("ls");
       const [p = "", s = ""] = key.split("/");
       const l = await live.run(mediator.leads, { input: { A: all, want: { project: p, mission: s, role: "lead" } } });
       if (l.length > 1) return `more than one lead for ${key}`;
-      return l[0] ? { port: P.port, id: l[0].id } : `no lead for ${key}`;
+      if (!l[0]) return `no lead for ${key}`;
+      for (const h of P.hosts) {
+        const sid = h.serverId ?? h.name;
+        if (!onHost.has(sid)) onHost.set(sid, await h.port.agents("ls").catch(() => []));
+        if (onHost.get(sid)?.some((a) => a.id === l[0]?.id)) return { agent: l[0].id, daemon: sid };
+      }
+      return { agent: l[0].id, daemon: LOCAL };
+    };
+    // where a batch goes: the agent and the daemon its line names, never another lead (Paseo knows a message id by its
+    // agent: a new lead would take it again); a batch with none named goes to the lead of now
+    const destOf = async (key: string, b: Batch): Promise<{ port: PaseoPort; id: string } | string> => {
+      const P = await open();
+      const d = b.agent ? { agent: b.agent, daemon: b.daemon ?? LOCAL } : await leadOf(key);
+      if (typeof d === "string") return d;
+      if (d.daemon === LOCAL) return { port: P.local, id: d.agent };
+      const h = P.hosts.find((x) => (x.serverId ?? x.name) === d.daemon);
+      return h ? { port: h.port, id: d.agent } : `host ${d.daemon} is not reached`;
     };
     // one send of a batch; the delivered lines of its notes when Paseo took it
     const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<void> => {
-      const to = await leadOf(key);
-      if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} waits`); return; }
+      const to = await destOf(key, b);
+      if (typeof to === "string") { o.say?.(`mail: ${to}: delivery ${b.id.slice(0, 8)} to ${key} waits`); return; }
       try {
         const r = await to.port.send(to.id, b.text, { steer: false, from: "", messageId: b.id });
         for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(r.messageId ? { paseo: r.messageId } : {}) });
@@ -123,9 +142,9 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
         const lead = await leadOf(key);
         if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
-        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }) };
-        // the batch before the send: a crash after it sends this batch again, never a new mix
-        write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text });
+        const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }), ...lead };
+        // the batch before the send: a crash after it sends this batch again, to the same lead, never a new mix
+        write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
         await deliver(file, key, b, done);
       }
     } finally {

@@ -14,23 +14,28 @@ const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + 
 const lead = (id: string, p: string, s: string): PortAgent => ({ id, title: `m: ${p}/${s}`, status: "idle", labels: { role: "lead", project: p, mission: s }, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-17T00:00:00Z", background: false });
 let n = 0;
 
-type Sent = { to: string; text: string; how: { steer: boolean; from: string; messageId?: string }; ledger: string };
-/** a world: ledgers p/m (and p/x), the lead of p/m on home; mode and failing sends can change between looks */
-function world(o: { leads?: PortAgent[] } = {}) {
+type Sent = { to: string; text: string; how: { steer: boolean; from: string; messageId?: string }; ledger: string; via: string };
+/** a world: ledgers p/m (and p/x), the lead of p/m on this machine; far: the leads on host b. The mode, failing sends, the
+ *  leads and whether host b is reached can change between looks. */
+function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   const dir = join(root, String(n++)), file = join(dir, "p", "m.jsonl");
   mkdirSync(join(dir, "p"), { recursive: true }); mkdirSync(join(dir, "_reporter"), { recursive: true });
   writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
   writeFileSync(join(dir, "p", "x.jsonl"), "");
-  const sent: Sent[] = [], said: string[] = [], w = { min: 0, mode: "on", fail: false, file, dir, sent, said };
-  const port = { agents: async () => o.leads ?? [lead("lead-m", "p", "m")],
+  const sent: Sent[] = [], said: string[] = [];
+  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true };
+  const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => list(),
     send: async (to: string, text: string, how: Sent["how"]) => {
       // what the ledger holds when Paseo is asked: the batch line is there before
-      sent.push({ to, text, how, ledger: readFileSync(file, "utf8") });
+      sent.push({ to, text, how, ledger: readFileSync(file, "utf8"), via });
       if (w.fail) throw new Error("the daemon went away");
       return { deliveryStatus: "queued", messageId: how.messageId };
-    } } as unknown as PaseoPort;
+    } }) as unknown as PaseoPort;
+  const local = daemon("local", () => w.leads), host = daemon("srv-b", () => w.far);
+  // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
+  const all = { agents: async () => [...w.leads, ...(w.hostUp ? w.far : [])], send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
-    port: async () => ({ port, local: port, hosts: [], close: async () => {} }) });
+    port: async () => ({ port: all, local, hosts: w.hostUp && w.far.length > 0 ? [{ name: "host b", serverId: "srv-b", port: host }] : [], close: async () => {} }) });
   return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered"].includes(String(l.kind))) };
 }
@@ -42,7 +47,7 @@ test("on: nothing before the window closes; at its close one queued send with th
   expect(x.sent).toEqual([]);
   x.w.min = 15; expect(await k.look()).toBe(1);
   const b = x.lines().find((l) => l.kind === "batch");
-  expect(b).toMatchObject({ by: "mission", to: "p/m", members: ["a", "b"], t: iso(15) });
+  expect(b).toMatchObject({ by: "mission", to: "p/m", members: ["a", "b"], t: iso(15), agent: "lead-m", daemon: "local" });
   expect(x.sent).toHaveLength(1);
   expect(x.sent[0]).toMatchObject({ to: "lead-m", text: b?.text, how: { steer: false, from: "", messageId: b?.id } });
   expect(x.sent[0]?.ledger).toContain(`"kind":"batch","id":"${String(b?.id)}"`);
@@ -122,6 +127,32 @@ test("a lead is found over all the daemons, as mission send finds it: one on eac
   expect(x.sent).toEqual([]);
   expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
   expect(x.said).toEqual(["mail: more than one lead for p/m: 1 held note waits"]);
+});
+
+test("a retry goes to the lead and the daemon the batch names, even when another lead holds the mission now", async () => {
+  // Paseo took the send but its answer was lost; then the lead was replaced: the new lead must not get the batch again
+  const x = world(), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  x.w.leads = [lead("lead-m2", "p", "m")]; x.w.fail = false;
+  x.w.min = 16; expect(await k.look()).toBe(1);
+  expect(x.sent.map((s) => [s.to, s.via])).toEqual([["lead-m", "local"], ["lead-m", "local"]]);
+  // a new note goes to the lead of now
+  x.note("b", 20); x.w.min = 35; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent, l.daemon])).toEqual([[["a"], "lead-m", "local"], [["b"], "lead-m2", "local"]]);
+});
+
+test("a lead on a host: the batch names the host and goes there; with the host not reached, its retry waits", async () => {
+  const x = world({ leads: [], far: [lead("lead-far", "p", "m")] }), k = x.keeper();
+  x.note("a", 0); x.w.fail = true;
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ agent: "lead-far", daemon: "srv-b" });
+  x.w.hostUp = false; x.w.fail = false;
+  x.w.min = 16; expect(await k.look()).toBe(0);
+  expect(x.said.at(-1)).toMatch(/^mail: host srv-b is not reached: delivery [0-9a-f]{8} to p\/m waits$/);
+  x.w.hostUp = true;
+  x.w.min = 17; expect(await k.look()).toBe(1);
+  expect(x.sent.map((s) => [s.to, s.via])).toEqual([["lead-far", "srv-b"], ["lead-far", "srv-b"]]);
 });
 
 test("a ledger read in pieces: a line written in two parts is read once whole", async () => {

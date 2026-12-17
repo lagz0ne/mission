@@ -8,8 +8,10 @@ import type { Line } from "./types.ts";
 
 /** A note that waits: no delivered line and in no batch. at: its time in ms. */
 export interface Note { id: string; at: number; from: string; cls: string; text: string }
-/** A delivery made of notes: id is the message id Paseo gets, text the block it gets, again on a retry. */
-export interface Batch { id: string; to: string; members: string[]; text: string }
+/** A delivery made of notes: id is the message id Paseo gets, text the block it gets, again on a retry. agent and daemon:
+ *  the lead it goes to and where that lead is (a host's serverId, or "local"); a retry goes there and nowhere else, as
+ *  Paseo knows a message id by its agent. */
+export interface Batch { id: string; to: string; members: string[]; text: string; agent?: string; daemon?: string }
 /** pending: the notes that wait (a shadow note never does: it went at once); open: the batches with a member Paseo has
  *  not taken yet. */
 export interface MailState { pending: Note[]; open: Batch[] }
@@ -21,7 +23,8 @@ export const mailOf = operation({
   depends: { text },
   run: ({ text: t }, { input: lines }: { input: readonly Line[] }): MailState => {
     const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
-    const batches = lines.filter((l) => l.kind === "batch").map((l): Batch => ({ id: t.S(l.id), to: t.S(l.to), members: Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [], text: t.S(l.text) }));
+    const batches = lines.filter((l) => l.kind === "batch").map((l): Batch => ({ id: t.S(l.id), to: t.S(l.to), members: Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [], text: t.S(l.text),
+      ...(typeof l.agent === "string" ? { agent: l.agent } : {}), ...(typeof l.daemon === "string" ? { daemon: l.daemon } : {}) }));
     const inBatch = new Set(batches.flatMap((b) => b.members));
     const pending = lines.filter((l) => l.kind === "msg" && l.shadow !== true && !done.has(t.S(l.id)) && !inBatch.has(t.S(l.id)))
       .map((l): Note => ({ id: t.S(l.id), at: Date.parse(t.S(l.t)), from: t.S(l.from), cls: t.S(l.cls), text: t.S(l.text) }));
