@@ -1147,7 +1147,10 @@ const switchAndSend = operation({
       const { [agent]: _sent, ...rest } = next.get();
       next.set(rest);
     }
-    pictures.set({ ...pictures.get(), [agent]: [] });
+    pictures.update((all) => ({
+      ...all,
+      [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
+    }));
     return { kind: "sent" } as const;
   },
 });
@@ -1182,7 +1185,10 @@ export const deliver = operation({
       case "failed":
         return answer;
       case "done":
-        pictures.set({ ...pictures.get(), [agent]: [] });
+        pictures.update((all) => ({
+          ...all,
+          [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
+        }));
         return { kind: "sent" } as const;
     }
   },

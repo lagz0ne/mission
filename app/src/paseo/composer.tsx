@@ -1,4 +1,5 @@
-import { useData, useRun } from "@tinkered/react";
+import { data } from "@tinkered/core";
+import { useController, useData, useRun } from "@tinkered/react";
 import {
   ArrowUp,
   Asterisk,
@@ -7,6 +8,7 @@ import {
   Check,
   ChevronRight,
   ListEnd,
+  LoaderCircle,
   Plus,
   Shield,
   ShieldEllipsis,
@@ -77,12 +79,80 @@ const signs: Readonly<Record<string, LucideIcon>> = { fast: Zap, ultracode: Work
 const round =
   "grid size-8 shrink-0 place-items-center rounded-full transition-[color,background-color,scale] duration-150 ease-out";
 
+type Draft = {
+  text: string;
+  pending?: boolean;
+  failed?: { text: string; error: string };
+};
+
+// Keep drafts in the tab's scope across remounts. A reader keeps unsent text out of serialized cell inspections.
+const drafts = data<ReadonlyMap<string, () => Draft>>({
+  label: "paseo.chat.drafts",
+  initial: new Map(),
+});
+
+function useDraft(agent: string) {
+  const send = useRun(say);
+  const store = useController(drafts);
+  const draft = useData(drafts, (all) => all.get(agent)?.());
+  const read = () => store.get().get(agent)?.();
+  const save = (one: Draft) => {
+    const all = new Map(store.get());
+    if (one.text || one.pending || one.failed) all.set(agent, () => one);
+    else all.delete(agent);
+    store.set(all);
+  };
+
+  const edit = (text: string) => save({ ...read(), text });
+  const submit = (original: string, queue: boolean) => {
+    const text = original.trim();
+    if (!text || read()?.pending) return false;
+
+    // Lock before running: Enter and the queue shortcut can both submit before React draws again.
+    save({ text: original, pending: true });
+    const failed = (error: string) => {
+      save({ text: read()?.text ?? original, failed: { text: original, error } });
+    };
+    void send.runAsync({ input: { agent, text, composer: true, queue } }).then(
+      (answer) => {
+        if (answer.kind === "failed") return failed(answer.error);
+        const now = read()?.text;
+        save({ text: now && now !== original ? now : "" });
+      },
+      () => failed(""),
+    );
+    return true;
+  };
+
+  return { draft, edit, submit };
+}
+
+function SendFailure({ draft }: { draft?: Draft }) {
+  if (!draft?.failed) return null;
+  const failed = draft.failed;
+
+  return (
+    <div role="alert" className="px-2 text-xs text-destructive">
+      <p>Delivery unconfirmed. Check the chat before sending again.</p>
+      {failed.error ? <p>{failed.error}</p> : null}
+      {draft.text !== failed.text ? (
+        <details>
+          <summary className="cursor-pointer">Previous message</summary>
+          <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words select-text">
+            {failed.text}
+          </pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
 export function Composer({ agent }: { agent: string }) {
-  const send = useRun(say);
+  const { draft, edit, submit } = useDraft(agent);
   const add = useRun(attach);
   const commands = useRun(offerCommands);
   const files = useRun(offerFiles);
@@ -106,21 +176,12 @@ export function Composer({ agent }: { agent: string }) {
         event.preventDefault();
         const form = event.currentTarget;
         const value = new FormData(form).get("text");
-        const text = typeof value === "string" ? value.trim() : "";
-        if (!text) return;
-
         const submitter =
           event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
-        form.reset();
+        const queue = submitter?.getAttribute("name") === "queue";
+        if (typeof value !== "string" || !submit(value, queue)) return;
+
         hide.run();
-        send.run({
-          input: {
-            agent,
-            text,
-            composer: true,
-            queue: submitter?.getAttribute("name") === "queue",
-          },
-        });
         // what was sent shows: the chat goes down to the newest (the human, 12-13: "on enter, reveal the latest")
         form.parentElement
           ?.querySelector("[data-scroller]")
@@ -133,9 +194,7 @@ export function Composer({ agent }: { agent: string }) {
       >
         {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
         <Working agent={agent} />
-        {send.data?.kind === "failed" ? (
-          <p className="px-2 text-xs text-destructive">Not sent: {send.data.error}</p>
-        ) : null}
+        <SendFailure draft={draft} />
         <Pictures agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
@@ -158,8 +217,10 @@ export function Composer({ agent }: { agent: string }) {
             act();
           }}
         >
-          <Offered agent={agent} />
+          <Offered agent={agent} edit={edit} />
           <textarea
+            key={agent}
+            value={draft?.text ?? ""}
             name="text"
             rows={1}
             aria-label="Message"
@@ -167,6 +228,8 @@ export function Composer({ agent }: { agent: string }) {
             className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
             onInput={(event) => {
               const field = event.currentTarget;
+              edit(field.value);
+
               const before = field.value.slice(0, field.selectionStart);
               const slash = /^\/(\S*)$/.exec(before);
               const file = /(?:^|\s)@(\S*)$/.exec(before);
@@ -189,6 +252,7 @@ export function Composer({ agent }: { agent: string }) {
               if (event.key !== "Enter" || plain || !form) return;
               event.preventDefault();
 
+              if (event.repeat) return;
               // Ctrl+Enter (⌘+Enter): after the running turn, as in Paseo
               const later = form.elements.namedItem(event.ctrlKey || event.metaKey ? "queue" : "");
               form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
@@ -209,7 +273,7 @@ export function Composer({ agent }: { agent: string }) {
               </Suspense>
             ) : null}
             <span className="flex-1" />
-            <Act agent={agent} pending={send.status === "pending"} />
+            <Act agent={agent} pending={!!draft?.pending} />
           </div>
         </div>
       </div>
@@ -218,7 +282,7 @@ export function Composer({ agent }: { agent: string }) {
 }
 
 /** The commands or files for the word being typed, over the box; a tap puts one in place of the word. */
-function Offered({ agent }: { agent: string }) {
+function Offered({ agent, edit }: { agent: string; edit: (text: string) => void }) {
   const shown = useData(offer, (one) => (one?.agent === agent ? one : null));
   const hide = useRun(unoffer);
   if (!shown || (!shown.hints.length && !shown.error)) return null;
@@ -244,6 +308,7 @@ function Offered({ agent }: { agent: string }) {
             if (!(field instanceof HTMLTextAreaElement)) return;
 
             field.setRangeText(hint.insert, shown.from, shown.to, "end");
+            edit(field.value);
             field.focus();
             hide.run();
           }}
@@ -277,6 +342,7 @@ function Act({ agent, pending }: { agent: string; pending: boolean }) {
             <button
               type="submit"
               name="queue"
+              disabled={pending}
               aria-label="Send after this turn"
               className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
             >
@@ -302,7 +368,11 @@ function Act({ agent, pending }: { agent: string; pending: boolean }) {
           disabled={pending}
           className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
         >
-          <ArrowUp className="size-4" />
+          {pending ? (
+            <LoaderCircle aria-label="Sending" className="size-4 animate-spin" />
+          ) : (
+            <ArrowUp className="size-4" />
+          )}
         </button>
       </Tip>
     </>

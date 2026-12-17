@@ -136,7 +136,10 @@ test("images from a file and a paste go on the message; while the agent works it
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(1);
   text.value = "Again";
   the(host, '[aria-label="Send"]', HTMLButtonElement).click();
-  await expect.poll(() => host.textContent).toContain("Not sent: Paseo is down");
+  await expect
+    .poll(() => host.querySelector("[role=alert]")?.textContent)
+    .toContain("Paseo is down");
+  expect(text.value).toBe("Again");
   expect(host.querySelectorAll("[data-picture]").length).toBe(1);
 
   // the agent is idle: no stop, no wait
