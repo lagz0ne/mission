@@ -45,6 +45,9 @@ One box, one day: rough.
    A retry sends the same batch with the same id, never a new mix. Unknown, checked in the deliver leg: whether
    Paseo's send takes our message id; if not, the batch id is in the text and a retry first looks for it in Paseo's
    timeline. Windows are rebuilt from the ledger when the daemon starts. Shadow lines can never be dispatched.
+   Delivery is exactly once per lead (a retry reuses the batch id; Paseo answers "duplicate") and at least once per
+   mission across a lead change: a new lead may get a note the retired one also got. Batch sends never revive an
+   archived lead (`unarchive: false`).
 7. Every send is marked with its sender, same host too ("(from the lead of p/s)").
 8. No holds, no drops: no pair guard, no mute, no ack filter. `--now` is counted per sender; the board shows it.
 9. Kill switch: `mediator: off` in the config file. Sends go direct; what waits goes out once, one block per lead;
