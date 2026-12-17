@@ -145,11 +145,13 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     },
   }));
 
-  const tools = TOOLS.map((spec) => defineAgentTool({
+  const localTools = (isolatedEnv?: Record<string, string | undefined>) => TOOLS.map((spec) => defineAgentTool({
     name: spec.name, description: spec.description, input: spec.input,
     async execute(input, { agent }) {
-      // a check is a command of the user: it gets the environment of the login shell, and the id of the agent as in its own shell
-      const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...loginEnv(), PASEO_HOME: config().paseoHome, PASEO_AGENT_ID: agent.id });
+      // Isolated checks use the provider's environment without loading the personal login shell.
+      const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, {
+        ...(isolatedEnv ?? { ...loginEnv(), PASEO_HOME: config().paseoHome }), PASEO_AGENT_ID: agent.id,
+      });
       try {
         const cfg = config();
         const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo });
@@ -159,6 +161,8 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       catch (err) { return { isError: true, text: `mission: ${(err as Error).message}\n` }; }
     },
   }));
+
+  const tools = localTools();
 
   // Keep isolation errors outside the normal best-effort fallback. A failed
   // isolated open must never retry with the original personal context.
@@ -180,7 +184,8 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       if (!lead) throw new Error("Mission isolation could not verify the lead's project for this checkout");
       // Reading history can resume a provider process, even without a turn.
       if (request.purpose === "history") return isolatedOpen(request, root);
-      return { ...isolatedOpen(request, root), tools, appendSystemPrompt: [leadPrompt(cfg, lead)] };
+      const clean = isolatedOpen(request, root);
+      return { ...clean, tools: localTools(clean.env ?? {}), appendSystemPrompt: [leadPrompt(cfg, lead)] };
     }
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startPlugin } from "../server/plugin.ts";
@@ -70,6 +70,26 @@ for (const linked of [false, true]) {
     if (linked) expect(history.env.PATH).not.toContain(lead.env.PATH.split(":")[0]);
   });
 }
+
+test("isolated local tools run ledger checks in the lead's clean home", async () => {
+  const dir = join(root, ".paseo", "agents", "local");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "probe.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe" } }));
+  const lead = await open("codex", "create");
+  const tool = lead.tools.find((t: { name: string }) => t.name === "mission_open");
+  const result = await tool.execute({
+    mission: "alpha/probe", stream: "local-check", text: "check isolation",
+    check: [
+      'test "$HOME" = "$PWD/' + lead.env.HOME.slice(root.length + 1) + '"',
+      'test "$CODEX_HOME" = "$HOME/.codex"',
+      'test "$PASEO_AGENT_ID" = probe',
+      'test -z "$PASEO_HOME"',
+      'touch check-result',
+    ].join(" && ") + "; exit 1",
+  }, { agent: { id: "probe", cwd: root } });
+  expect(result.isError).toBe(false);
+  expect(existsSync(join(root, "check-result"))).toBe(true);
+});
 
 test("provider change and different agents have separate state", async () => {
   const first = await open("codex", "create");

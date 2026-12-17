@@ -57,6 +57,8 @@ Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credent
 and personal settings untouched. The live isolation decision is separate from ask-switch.
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
+Local lead tools also bind ledger checks to the isolated provider environment. The
+scratch regression invokes mission_open and checks the home, agent ID and Codex path.
 With isolation enabled, a local lead whose checkout does not match its project raises
 an error in the hook. Confirm how each real provider handles a rejected hook before
 enabling the feature. The unit test covers the hook boundary only.
