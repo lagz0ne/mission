@@ -1060,3 +1060,67 @@ test("wide, the keys: Ctrl+B the missions, Ctrl+. the brief, Alt+Down and Up the
   await close();
   await browser.viewport(414, 896);
 });
+
+// The parts of a brief's road, for the long run's test: a group's legs drawn out of its folds, its fold, a leg's line.
+const roadOf = (element: Element) => {
+  const all = (selector: string) => [...element.querySelectorAll(`[data-brief] ${selector}`)];
+  const name = (one: Element) => one.getAttribute("data-leg");
+  return {
+    counts: () => all("section[aria-label='Road'] h3").map((one) => one.textContent),
+    shown: (group: string, fold = "details[data-fold]") =>
+      all(`[data-group='${group}'] [data-leg]`)
+        .filter((one) => !one.parentElement?.closest(fold))
+        .map(name),
+    fold: (group: string) => {
+      const fold = element.querySelector(`[data-brief] [data-group='${group}'] details[data-fold]`);
+      const summary = fold?.querySelector("summary");
+      return {
+        text: summary?.textContent,
+        open: fold?.hasAttribute("open"),
+        legs: [...(fold?.querySelectorAll("[data-leg]") ?? [])].map(name),
+        tap: () => userEvent.click(summary ?? document.body),
+      };
+    },
+    seen: (leg: string) => element.querySelector(`[data-brief] [data-leg='${leg}'] summary`)?.checkVisibility() ?? false,
+    line: (leg: string) => element.querySelector(`[data-brief] [data-leg='${leg}']`)?.textContent,
+  };
+};
+
+test("a long run's road: what moves now and the next three; the other next legs and all the done ones folded, a tap opens them; until done, as before", async () => {
+  const { element, write, close } = await open("/m/mission/wide");
+  const legs = [
+    ...["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10"].map((name) => leg(name, "done")),
+    leg("n1", "now"),
+    leg("x1", "next"),
+    leg("n2", "now"),
+    ...["x2", "x3", "x4", "x5"].map((name) => leg(name, "next")),
+  ];
+  write.set({ ...mission("wide", legs, "2026-12-11T13:00:00Z", "going"), long: true });
+  const road = roadOf(element);
+  await expect.poll(() => road.line("n1"), { timeout: 10_000 }).toContain("n1 text");
+
+  // the counts say all of it
+  expect(road.counts()).toEqual(["In progress7", "Finished10"]);
+  // in progress: the 2 now, then the first 3 next; the other 2 in a closed fold
+  expect(road.shown("progress")).toEqual(["n1", "n2", "x1", "x2", "x3"]);
+  expect(road.fold("progress")).toMatchObject({ text: "… 2 more next", open: false, legs: ["x4", "x5"] });
+  // finished: folded whole, closed, no done leg drawn
+  expect(road.fold("finished")).toMatchObject({ text: "… 10 done", open: false });
+  expect(road.shown("finished")).toEqual([]);
+  expect([road.seen("x4"), road.seen("d10")]).toEqual([false, false]);
+
+  // a tap opens each fold
+  await road.fold("progress").tap();
+  await road.fold("finished").tap();
+  expect([road.fold("progress").open, road.fold("finished").open]).toEqual([true, true]);
+  expect([road.seen("x4"), road.seen("d1")]).toEqual([true, true]);
+
+  // until done, the same legs: every next leg, the last three done, the earlier ones folded
+  write.set(mission("wide", legs, "2026-12-11T13:00:00Z", "going"));
+  await expect.poll(() => road.fold("progress").text).toBeUndefined();
+  expect(road.shown("progress")).toEqual(["n1", "n2", "x1", "x2", "x3", "x4", "x5"]);
+  expect(road.fold("finished").text).toBe("… 7 earlier");
+  expect(road.shown("finished", "details")).toEqual(["d8", "d9", "d10"]);
+
+  await close();
+});

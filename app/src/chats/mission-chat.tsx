@@ -139,6 +139,9 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
  * finished"; "the in progress show first, and not yet show next, in the same category"). The asks are the blockers,
  * over it (Waits). In progress: the legs that move now, then those not yet started. Finished: the last three done,
  * the earlier ones folded into one line. A tap on a line shows its whole text.
+ * A long run's road is long (the human, 12-17: "only show what's working on and what's about to be next"): In
+ * progress keeps the legs that move now and the first three next, the other next legs folded; Finished is folded whole.
+ * The counts stay whole, and a fold opens on a tap.
  */
 function Road({ project, slug }: Key) {
   const mission = useData(board.live.missions.of({ project, slug }));
@@ -149,23 +152,28 @@ function Road({ project, slug }: Key) {
     ...legs.filter((leg) => leg.state === "now"),
     ...legs.filter((leg) => leg.state === "next"),
   ];
+  const long = mission.long === true;
+  const done = legs.filter((leg) => leg.state === "done");
   return (
     <section aria-label="Road" className="flex flex-col gap-5 pt-5">
-      <RoadGroup name="progress" title="In progress" legs={moving} all={legs} keep={moving.length} />
       <RoadGroup
-        name="finished"
-        title="Finished"
-        legs={legs.filter((leg) => leg.state === "done")}
+        name="progress"
+        title="In progress"
+        legs={moving}
         all={legs}
-        keep={3}
+        keep={moving.length}
+        next={long ? 3 : moving.length}
       />
+      <RoadGroup name="finished" title="Finished" legs={done} all={legs} keep={long ? 0 : 3} />
     </section>
   );
 }
 
 /**
- * One group of the road, its name and count over its lines; all but the last `keep` fold into one line. None: no group.
- * The legs under a leg (mission/depth, 12-14: `--under`) follow it on a branch, when it is in the same group.
+ * One group of the road, its name and count over its lines; all but the last `keep` fold into one line ("earlier", or
+ * "done" when all of them fold). None: no group. In progress, the legs past the first `next` not yet started (but those
+ * on the branch of a leg that moves now) fold into one line at the foot. The legs under a leg (mission/depth, 12-14:
+ * `--under`) follow it on a branch, when it is in the same group.
  */
 function RoadGroup({
   name,
@@ -173,12 +181,14 @@ function RoadGroup({
   legs: group,
   all,
   keep,
+  next = Infinity,
 }: {
   name: string;
   title: string;
   legs: Leg[];
   all: Leg[];
   keep: number;
+  next?: number;
 }) {
   if (group.length === 0) return null;
 
@@ -187,6 +197,14 @@ function RoadGroup({
     .filter((one) => !one.under || !here.has(one.under))
     .flatMap((one) => [one, ...group.filter((under) => under.under === one.leg)]);
   const cut = Math.max(0, legs.length - keep);
+  // what moves now, and the legs on its branch; of the rest, the first `next` stay
+  const now = new Set(legs.filter((leg) => leg.state === "now").map((leg) => leg.leg));
+  const rest = legs.slice(cut).filter((leg) => !now.has(leg.leg) && !now.has(leg.under ?? ""));
+  const later = new Set(rest.slice(next).map((leg) => leg.leg));
+  const drawn = legs.slice(cut).filter((leg) => !later.has(leg.leg));
+  const moved = legs.filter((leg) => later.has(leg.leg));
+  const seen = new Set(drawn.map((leg) => leg.leg));
+  const folded = new Set(later);
   return (
     <div data-group={name}>
       <h3 className="flex items-baseline gap-2 px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">
@@ -196,13 +214,15 @@ function RoadGroup({
       <ol className="border-y bg-card">
         {cut > 0 ? (
           <li>
-            <details className="group/fold">
+            <details data-fold className="group/fold">
               <summary
                 data-folded={cut}
                 className="flex cursor-pointer list-none items-center gap-2.5 px-6 py-1.5 font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden"
               >
                 <LegIcon state="done" className="size-3.5" />
-                <span className="flex-1">… {cut} earlier</span>
+                <span className="flex-1">
+                  … {cut} {cut === legs.length ? "done" : "earlier"}
+                </span>
                 <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
               </summary>
               <ol>
@@ -213,9 +233,28 @@ function RoadGroup({
             </details>
           </li>
         ) : null}
-        {legs.slice(cut).map((leg) => (
-          <RoadLeg key={leg.leg} leg={leg} all={all} branch={here.has(leg.under ?? "")} />
+        {drawn.map((leg) => (
+          <RoadLeg key={leg.leg} leg={leg} all={all} branch={seen.has(leg.under ?? "")} />
         ))}
+        {moved.length > 0 ? (
+          <li>
+            <details data-fold className="group/fold">
+              <summary
+                data-folded={moved.length}
+                className="flex cursor-pointer list-none items-center gap-2.5 px-6 py-1.5 font-mono text-xs text-muted-foreground hover:bg-muted max-sm:px-4 [&::-webkit-details-marker]:hidden"
+              >
+                <LegIcon state="next" className="size-3.5" />
+                <span className="flex-1">… {moved.length} more next</span>
+                <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
+              </summary>
+              <ol>
+                {moved.map((leg) => (
+                  <RoadLeg key={leg.leg} leg={leg} all={all} branch={folded.has(leg.under ?? "")} />
+                ))}
+              </ol>
+            </details>
+          </li>
+        ) : null}
       </ol>
     </div>
   );
