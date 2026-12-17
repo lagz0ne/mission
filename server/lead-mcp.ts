@@ -13,6 +13,9 @@ import { resolve } from "node:path";
 import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, toolList, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { watchLinkedLeads } from "./linked-leads.ts";
+import type { Call } from "./mission-link.ts";
+import { LINK_TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
@@ -37,7 +40,11 @@ export interface LeadMcpOptions {
    *  token and the grant hold, for a call or a stream that goes on) */
   route?: (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => void | Promise<void>;
 }
-export interface LeadMcp { port: number; close(): Promise<void> }
+export interface LeadMcp {
+  port: number;
+  linked(lead: Pick<Lead, "agentId" | "serverId" | "mission">, call: Call): Promise<{ text: string; isError: boolean }>;
+  close(): Promise<void>;
+}
 
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 /** The version of the mission command on other hosts this server speaks (server/lead-shim.ts sends it). */
@@ -55,7 +62,7 @@ export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-
  *  it is up */
 /** Where each host's way back to the lead MCP is: its port on the host's loopback, 0 while it is down. */
 export interface TunnelState { [name: string]: { serverId: string; remotePort: number } }
-export interface LeadState { pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
+export interface LeadState { linked?: string[]; pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
 export interface BridgeRow { host: string; port: number; up: boolean }
 /** Where a stdio server's bridge runs: null for home, else a host's serverId and the folder of its terminal. */
 export type BridgeAt = { serverId: string; cwd: string } | null;
@@ -115,13 +122,15 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
+  let linked: string[] = [];
+  let stopLinks: (() => Promise<void>) | undefined;
   let paseo: PaseoHost[] | undefined;
   let closed = false;
   const rows = (): Record<string, BridgeRow> => Object.fromEntries([...bridges].map(([n, b]) => [n, { host: b.host, port: b.port, up: b.up }]));
   const save = (): void => {
     if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   // where a stdio server's bridge runs: home here; another host by Paseo's rows of the last look and the config (its
@@ -252,6 +261,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     merge();
     // the broker hosts only once the rest is up: a failed start leaves no keeper running
     keep();
+    if (o.daemon) stopLinks = watchLinkedLeads(leadTokensFile(o.ledgerDir), o.daemon, s, ids => { linked = ids; save(); }, o.say);
   } catch (e) {
     // a failed start leaves no state file, no timer and no keeper
     closed = true;
@@ -269,7 +279,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     state: () => ({ pid: process.pid, port: s.port, hosts, ...(bridges.size > 0 ? { bridges: rows() } : {}) }),
     look,
     bridges: syncBridges,
-    close: async () => { closed = true; clearInterval(timer); drop(); routes.close(); await Promise.all([...[...keepers.values()].map((k) => k.close()), shutBridges()]); keepers.clear(); await s.close(); },
+    close: async () => { closed = true; clearInterval(timer); drop(); routes.close(); await stopLinks?.(); await Promise.all([...[...keepers.values()].map((k) => k.close()), shutBridges()]); keepers.clear(); await s.close(); },
   };
 }
 
@@ -294,7 +304,8 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   const paseo = rows?.filter((r: any): r is PaseoHost => r !== null && typeof r === "object" && typeof r.serverId === "string" && typeof r.label === "string" && typeof r.online === "boolean");
   const b = "bridges" in raw && raw.bridges !== null && typeof raw.bridges === "object" ? raw.bridges as Record<string, any> : undefined;
   const bridges = b ? Object.fromEntries(Object.entries(b).filter(([, v]) => v !== null && typeof v === "object" && typeof v.host === "string" && typeof v.port === "number" && typeof v.up === "boolean").map(([n, v]) => [n, { host: v.host as string, port: v.port as number, up: v.up as boolean }])) : undefined;
-  return { pid, port, hosts: out, ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
+  const linked = "linked" in raw && Array.isArray(raw.linked) ? raw.linked.filter((id): id is string => typeof id === "string") : undefined;
+  return { pid, port, hosts: out, ...(linked ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
 }
 
 /** mission lead-mcp: serve on loopback, with a broker on each linked host, until a signal; says the port it took. The exit code. */
@@ -391,7 +402,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
   const running = new Map<string, AbortController>();
   /** still: the token still names this lead (a call that waited in the queue may find it taken back) */
-  const answer = async (lead: Lead, who: string, m: unknown, still: () => boolean): Promise<object | null> => {
+  const answer = async (lead: Lead, who: string, m: unknown, still: () => boolean, linked = false): Promise<object | null> => {
     if (m === null || typeof m !== "object" || Array.isArray(m)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     const x = m as Msg;
     // an answer from the client (no method) is taken and not answered
@@ -417,7 +428,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (stop.signal.aborted) return Promise.resolve(null);
         // a write that waited behind another while a retire took the token back: not made, nor a send as nobody
         if (!still()) return Promise.resolve({ jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: "mission: this lead's token is taken back (the lead is retired): not run" }], isError: true } });
-        return scope.run(mcpTool.handle, { input: { m: run.m, env: run.env, signal: stop.signal } });
+        return scope.run(mcpTool.handle, { input: { m: run.m, env: run.env, signal: stop.signal, linked } });
       };
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
@@ -490,6 +501,23 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   const port = addr !== null && typeof addr === "object" ? addr.port : 0;
   return {
     port,
+    async linked(binding, call) {
+      const reject = (text: string) => ({ text, isError: true });
+      const match = (l: Lead) => l.kind !== "sender" && !!l.plugin && l.agentId === binding.agentId &&
+        l.serverId === binding.serverId && l.mission === binding.mission;
+      const lead = o.tokens.has(match);
+      if (!lead) return reject("mission: lead is no longer active");
+      const spec = LINK_TOOLS.find(t => "mission_" + t.name === call.tool);
+      if (!spec || (spec.name !== "send" && "mission" in call.input && call.input.mission !== lead.mission)) {
+        return reject("mission: tool or mission outside this link");
+      }
+      const req = { id: call.id, method: "tools/call", params: { name: spec.name, arguments: call.input } };
+      const response = await answer(lead, lead.agentId + " " + lead.serverId, req,
+        () => !!o.tokens.has(l => match(l) && l.at === lead.at), true) as
+        { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } } | null;
+      if (!response?.result) return reject(response?.error?.message ?? "mission: no response from home");
+      return { text: response.result.content.map(x => x.text).join("\n"), isError: !!response.result.isError };
+    },
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections?.(); if (!o.scope) void scope.close(); }),
   };
 }

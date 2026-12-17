@@ -102,7 +102,7 @@ describe("the plugin", () => {
     const env = { HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off" };
     const stop = startPlugin({ addHook: (() => () => {}) as any, handle: ((c: { name: string }, fn: any) => { rpcs[c.name] = fn; }) as any }, env);
     try {
-      expect(Object.keys(rpcs).sort()).toEqual(["mission.check", "mission.link", "mission.reply", "mission.view"]);
+      expect(Object.keys(rpcs).sort()).toEqual(["mission.check", "mission.link", "mission.reply", "mission.tools", "mission.view"]);
       const key = keys("alpha")[0], got = missionView.output.parse(await rpcs["mission.view"](missionView.input.parse({ cwd: folder("alpha"), mission: key }), {}));
       expect({ project: got.project, mission: got.mission }).toEqual({ project: "alpha", mission: key });
       // the first line has the time of the clock, which is the real one here

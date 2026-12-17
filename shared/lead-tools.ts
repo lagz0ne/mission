@@ -1,0 +1,50 @@
+type Prop = { type: "string" | "boolean" | "array"; description: string; enum?: string[]; items?: { type: "string" } };
+/** A tool: its name, what it does and its arguments, as MCP lists them; writes: it changes a mission. Its words for the
+ *  command line are in mcp.argv, its own checks in mcp.wrong. */
+export interface Tool { name: string; description: string; props: Record<string, Prop>; required: string[]; writes: boolean }
+
+const mission: Prop = { type: "string", description: "the mission, <project>/<slug>" };
+
+export const TOOLS: Tool[] = [
+  { name: "road", description: "The road of a mission: its legs, done, now, next, ask or cut. Every report to the human starts with it.",
+    props: { mission, all: { type: "boolean", description: "every done leg too" } }, required: ["mission"], writes: false },
+  { name: "leg", description: "Set a leg of the road: done (with the sha), now, next, ask (waits on the human: your pick, one reason, by when) or cut.",
+    props: { mission, leg: { type: "string", description: "the leg's name" }, state: { type: "string", description: "the new state", enum: ["done", "now", "next", "ask", "cut"] },
+      what: { type: "string", description: "what the leg is, short; with the sha when done; empty keeps the leg's text" }, after: { type: "string", description: "put a new leg after this leg" },
+      under: { type: "string", description: "a step of this leg; empty takes it out" }, waits: { type: "array", items: { type: "string" }, description: "legs that must be done first; empty clears" } },
+    required: ["mission", "leg", "state"], writes: true },
+  { name: "open", description: "Open a stream in the ledger: a task, a slice, a ship or a design round, with a check: a shell command that fails now and passes when the work is done (best: one that runs the tests or the app). A stream named <leg>.x or ask-<leg> goes on that leg.",
+    props: { mission, stream: { type: "string", description: "the stream's name" }, text: { type: "string", description: "what the work is" }, check: { type: "string", description: "the shell command that proves it done" },
+      leg: { type: "string", description: "the leg it is on" }, baseline_ok: { type: "string", description: "why a check that passes already is fine (a state you only track)" } },
+    required: ["mission", "stream", "text"], writes: true },
+  { name: "log", description: "Log the state of a stream and its next step (job started, ship queued, waiting on the human). The stream \"-\" is a note of the mission.",
+    props: { mission, stream: { type: "string", description: "the stream, or - for a note" }, text: { type: "string", description: "\"<state> next: <step>\"" } }, required: ["mission", "stream", "text"], writes: true },
+  { name: "close", description: "Close a stream, with the reason and the sha or task id. Its check runs again.",
+    props: { mission, stream: { type: "string", description: "the stream" }, text: { type: "string", description: "the reason, with the sha or task id" } }, required: ["mission", "stream", "text"], writes: true },
+  { name: "note", description: "Put a fact on a leg, \"<kind>: <fact>\", at most 1000 signs. Kinds: human, decided, dead end, found, how, evidence. No secrets, hosts or emails.",
+    props: { mission, leg: { type: "string", description: "the leg" }, text: { type: "string", description: "\"<kind>: <fact>\"" } }, required: ["mission", "leg", "text"], writes: true },
+  { name: "claim", description: "Claim files or folders for a mission before you change them. In a shared checkout a live lead of another mission that claims one refuses it, with whom to ask; in a worktree a claim is optional: a notice of what you plan to change, with no need to ask anyone.",
+    props: { mission, paths: { type: "array", items: { type: "string" }, description: "files or folders" } }, required: ["mission", "paths"], writes: true },
+  { name: "free", description: "Free the claims of a mission when its work there is shipped: these files or folders, or all of them.",
+    props: { mission, paths: { type: "array", items: { type: "string" }, description: "files or folders" }, all: { type: "boolean", description: "every claim of the mission" } }, required: ["mission"], writes: true },
+  { name: "who", description: "Who claims a file or folder, and if that lead is live; with no paths, all claims.",
+    props: { paths: { type: "array", items: { type: "string" }, description: "files or folders, or @paseo-<id>" } }, required: [], writes: false },
+  { name: "rules", description: "The lead rules of a mission: how a lead plans, claims, keeps the ledger, asks the human and reports. Read them when you take a mission.",
+    props: { mission }, required: ["mission"], writes: false },
+  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once: the message is queued until that lead's turn ends, and its answer comes later as a message. "
+      + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
+    props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" } },
+    required: ["mission", "text"], writes: true },
+  { name: "term", description: "Ask the human to type in a terminal: it opens one in your workspace that runs the command (sudo, a sign-in, a yes), tells the human, waits, and gives the screen and the exit code. You never see the keys the human types (a password stays theirs). 124: the human did not come in time.",
+    props: { command: { type: "array", items: { type: "string" }, description: "the command and its arguments, such as [\"sudo\", \"dnf\", \"install\", \"-y\", \"jq\"]" }, name: { type: "string", description: "a title for the terminal, what the human sees" }, wait: { type: "string", description: "minutes to wait for the human, at most 9 (the call ends at 10); 9 when left out" } },
+    required: ["command"], writes: true },
+  { name: "terms", description: "The terminals your mission may use: the ones it opened with term and the ones the human handed to it (a lead types into a terminal of the human only after the human hands it over). read: what one shows. keys: type into one (enter: and Enter). Use this, not Paseo's terminal tools, for a terminal of the human.",
+    props: { read: { type: "string", description: "a terminal id: print what it shows" }, keys: { type: "string", description: "a terminal id: type text into it" }, text: { type: "string", description: "the text to type, with keys" }, enter: { type: "boolean", description: "press Enter after the text" } },
+    required: [], writes: true },
+];
+
+// The plugin can read the ledger and leg notes without a shell. Verification runs separately.
+export const LINK_TOOLS: Tool[] = [...TOOLS,
+  { name: "ledger", description: "Read this mission's ledger.", props: { mission, all: { type: "boolean", description: "include closed streams" } }, required: ["mission"], writes: false },
+  { name: "leg_show", description: "Read the notes and streams of a leg.", props: { mission, leg: { type: "string", description: "leg name" }, all: { type: "boolean", description: "include all notes" } }, required: ["mission", "leg"], writes: false },
+];

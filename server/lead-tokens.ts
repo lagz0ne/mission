@@ -13,12 +13,14 @@ export const SENDER = /^[a-z0-9-]{1,40}$/;
 /** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
  *  when it was made. kind "sender": a plain process on that host (a timer script, not a lead) that only sends to the
  *  missions of to; its mission is "", so no read of a mission's lead finds it. A file with no kind names a lead. */
-export interface Lead { mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[] }
+export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[] }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
   mint(lead: Omit<Lead, "at">, opts?: { now?: Date; taken?: string[] }): string;
   find(token: string): Lead | null;
+  /** Set the plugin only for the lead being launched, or clear it on fallback. */
+  setPlugin(token: string, plugin?: string): void;
   /** a lead that matches has a token (the command line takes a remote caller only then) */
   has(match: (l: Lead) => boolean): Lead | null;
   /** the tokens of the leads that match go; gives how many */
@@ -89,12 +91,19 @@ export function tokenStore(file: string): Tokens {
       const token = randomBytes(32).toString("base64url");
       locked(() => {
         const leads = read();
-        leads[hash(token)] = { mission: sender ? "" : lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString(), ...(sender ? { kind: "sender" as const, to: [...new Set(lead.to)] } : {}) };
+        leads[hash(token)] = { mission: sender ? "" : lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(!sender && lead.plugin ? { plugin: lead.plugin } : {}), at: (opts.now ?? new Date()).toISOString(), ...(sender ? { kind: "sender" as const, to: [...new Set(lead.to)] } : {}) };
         save(leads);
       });
       return token;
     },
     find: (token) => (token === "" ? null : read()[hash(token)] ?? null),
+    setPlugin: (token, plugin) => locked(() => {
+      const leads = read(), lead = leads[hash(token)];
+      if (!lead || lead.kind === "sender") throw new Error("mission: no active lead for this link");
+      if (plugin) lead.plugin = plugin;
+      else delete lead.plugin;
+      save(leads);
+    }),
     has: (match) => Object.values(read()).find(match) ?? null,
     revoke: (match) => locked(() => {
       const leads = read();

@@ -224,6 +224,14 @@ test("no clone at home: start --host reads the handoff on the host's clone; a cl
     // say ok
     const probes: string[] = [];
     const term: TermOpen = async (_serverId, cwd) => ({
+      plugin: async () => {
+        const state = JSON.parse(readFileSync(leadStateFile(led), "utf8"));
+        const records = JSON.parse(readFileSync(leadTokensFile(led), "utf8")).leads;
+        const id = Object.values<any>(records).find(l => l.mission === "gamma/none")?.agentId;
+        if (!id) return "";
+        writeFileSync(leadStateFile(led), JSON.stringify({ ...state, linked: [id] }));
+        return "mission-test";
+      },
       run: async (script, args) => {
         if (!script.includes("mission-handoff")) return { code: 0, out: "mission-shim-ok" };
         probes.push(cwd);
@@ -271,8 +279,15 @@ test("no clone at home: start --host reads the handoff on the host's clone; a cl
     // once it is there, the next start finds it in the main folder it uses already
     writeFileSync(join(bRepo, "docs", "handoff", "none.md"), "# Handoff: none\n");
     git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "two");
+    // A newer controller advertises link support. It acknowledges only the new agent.
+    const state = JSON.parse(readFileSync(leadStateFile(led), "utf8"));
+    writeFileSync(leadStateFile(led), JSON.stringify({ ...state, linked: [] }));
     const s3 = await run("start", "gamma/none", "--host", "hostb");
     expect(s3.code).toBe(0);
     expect(s3.out).toContain(`Using main folder ${bRepo}`);
+    const linked = loadState(bState).calls.filter(c => c.op === "run").at(-1);
+    expect(linked?.labels?.missionLink).toBe("home");
+    expect(linked?.session?.mcpServers?.mission).toBeUndefined();
+    expect(linked?.prompt).toContain("mission_ tools from Paseo");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);

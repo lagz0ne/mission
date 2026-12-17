@@ -48,6 +48,8 @@ export interface FarLeadInfo { agentId: string; serverId: string; name: string }
 /** A start on another host: where (its serverId, the project's clone there), the lead's id and its MCP entry (the token in
  *  it is never printed). */
 export interface HostLeadPlan {
+  /** True once home has subscribed to the plugin for this exact lead. */
+  readonly linked?: boolean;
   name: string; serverId: string; repo: string; agentId: string; mcp: LeadMcp; revoke: () => void | Promise<void>;
   /** puts the mission command and the lead's token on the host, for the lead working in cwd there; gives where the
    *  command is, as the lead reads it. Throws what failed. None: the lead has the MCP tools only. */

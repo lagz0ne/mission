@@ -12,6 +12,9 @@ export const events = defineSubscription({
   input: z.object({ agent }),
   event: z.object({ id: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) }),
 });
+const toolVersion = defineRpc({
+  name: "mission.tools", input: z.object({}), output: z.literal(1),
+});
 export const answers = defineRpc({
   name: "mission.reply",
   input: z.object({ agent, id: z.string(), result }),
@@ -82,6 +85,7 @@ export function registerLink(server: Pick<PluginServerContext, "handle">) {
   const link = missionLink();
   server.handle(events, ({ agent }, { push, signal }) => { link.attach(agent, push, signal); });
   server.handle(checks, link.run);
+  server.handle(toolVersion, () => 1 as const);
   server.handle(answers, ({ agent, id, result }) => link.reply(agent, id, result));
   return link;
 }

@@ -10,6 +10,7 @@
 //   --allow-fail: exit 0 when every row ran (pass, FAIL or skip, each with a cause); 1 when the run itself broke.
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
 //   ready: check the link on home and B, missing on C, then disabled on B.
+//   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
@@ -24,6 +25,7 @@ import { delimiter, dirname, join } from "node:path";
 import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
+const toolsOnly = args.includes("tools");
 const readyOnly = args.includes("ready");
 const linkOnly = args.includes("link");
 const research = args.includes("research");
@@ -175,13 +177,13 @@ const plugin: Record<string, string> = { home: "not installed", B: "not installe
 const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no Mission plugin there (info line)");
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
-async function lead(host: "home" | "b", api: Api, route?: any): Promise<void> {
+async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string): Promise<void> {
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
   let agent: any;
   try {
     const w = await api.workspaces.open(ws);
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route ? { missionLink: "home" } : {}) } });
+    agent = await api.agents.create({ config: { provider: "probe/probe" }, cwd: ws, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
@@ -189,6 +191,16 @@ async function lead(host: "home" | "b", api: Api, route?: any): Promise<void> {
   }
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
+  if (linkedHost) {
+    const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
+    const store = tokenStore(leadTokensFile(ledgers.home));
+    const state = join(ledgers.home, ".lead-mcp.json");
+    const registration = store.mint({ agentId: agent.id, mission: MISSION, serverId: linkedHost, name: "b" });
+    store.setPlugin(registration, "mission");
+    cleanup.unshift(["remove test lead registration", async () => { store.revoke(l => l.agentId === agent.id); }]);
+    for (let i = 0; i < 100 && !readJson(state)?.linked?.includes(agent.id); i++) await Bun.sleep(200);
+    if (!readJson(state)?.linked?.includes(agent.id)) throw new Error("controller did not link lead");
+  }
   if (route) {
     const { serveLead } = await import("../server/link-home.ts");
     const { loadConfig } = await import("../server/core/config.ts");
@@ -209,12 +221,32 @@ async function lead(host: "home" | "b", api: Api, route?: any): Promise<void> {
   note(`session on ${H}`, session ?? "none");
   const checkFile = join(out, `check-${nonce}.txt`);
   const check = `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
-  const tools = await turn("tools", { mission: MISSION, nonce, check });
+  const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost });
   note(`tools on ${H}`, tools ?? "none");
   if (research) {
     const ping = tools?.servers?.find((s: any) => s.name === GRANTED)?.tools?.includes(PING);
     print(`probe PATH: ${!!session?.probePath}, MCP tools/list: ${!!ping}`);
     if (!session?.probePath || !ping) throw new Error("probe launch failed");
+    return;
+  }
+  if (linkedHost) {
+    const result = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"));
+    const { LINK_TOOLS } = await import("../shared/lead-tools.ts");
+    const expected = LINK_TOOLS.map(t => "mission_" + t.name);
+    if (!expected.every(name => result?.tools.includes(name))) throw new Error("missing lead tools");
+    const calls = result.calls;
+    const log = ledgerText(ledgers.home);
+    if (!log.includes("probe note " + nonce) || !log.includes("found: " + nonce) || ledgerText(ledgers.b).includes(nonce)) {
+      throw new Error("linked writes did not land only at home");
+    }
+    if (!calls.mission_leg_show?.text.includes(nonce) || !calls.mission_ledger?.text.includes("s-" + nonce)) throw new Error("missing lead reads");
+    if (Object.values(calls).some((r: any) => r.isError !== false)) throw new Error("lead tool failed");
+    const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
+    tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
+    const active = () => readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id);
+    for (let i = 0; i < 50 && active(); i++) await Bun.sleep(100);
+    if (active()) throw new Error("link remained after revoke");
+    print("controller linked B, writes only at home, reads returned, link retired");
     return;
   }
   if (route) {
@@ -344,6 +376,18 @@ run: try {
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
   if (installOnly) throw new Error("install only");
 
+  if (toolsOnly) {
+    const route = await routedClient(H.c, sid.b);
+    try {
+      if (await route.c.invokePluginRpc("mission", "mission.tools", {}) !== 1) throw new Error("missing tools capability");
+    } finally { await route.close(); }
+    const remote = await H.api.hosts.client(sid.b);
+    cleanup.unshift(["close the route to B", () => remote.dispose()]);
+    await lead("b", remote, undefined, sid.b);
+    if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
+    probed = true;
+    break run;
+  }
   if (readyOnly) {
     const { hostReadiness } = await import("../server/host-ready.ts");
     const check = async (expected: string) => {
@@ -450,7 +494,7 @@ run: try {
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
 
-if (research || linkOnly || readyOnly) {
+if (research || linkOnly || readyOnly || toolsOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);

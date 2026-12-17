@@ -12,7 +12,9 @@ import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
-import { linkedCommands, registerLink } from "./mission-link.ts";
+import { z } from "zod";
+import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { registerLink } from "./mission-link.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
 
@@ -106,11 +108,15 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   const linked = registerLink(server);
   // Only leads explicitly launched for the home link use it. Never fall back to the host ledger.
-  const linkedTools = TOOLS.filter(spec => linkedCommands.has(spec.command)).map(spec => defineAgentTool({
-    name: spec.name, description: spec.description, input: spec.input,
+  const linkedTools = LINK_TOOLS.map(spec => defineAgentTool({
+    name: "mission_" + spec.name, description: spec.description,
+    input: z.object(Object.fromEntries(Object.entries(spec.props).map(([key, p]) => {
+      const field = p.type === "boolean" ? z.boolean() : p.type === "array" ? z.array(z.string()) : p.enum ? z.enum(p.enum) : z.string();
+      return [key, (spec.required.includes(key) ? field : field.optional()).describe(p.description)];
+    }))).strict(),
     async execute(input, { agent }) {
-      const cmd = spec.command === "open" ? input.check : undefined;
-      return linked.call(agent.id, spec.name, input, typeof cmd === "string" ? seconds =>
+      const cmd = spec.name === "open" ? input.check : undefined;
+      return linked.call(agent.id, "mission_" + spec.name, input, typeof cmd === "string" ? seconds =>
         runCheckProcess(agent.cwd, cmd, seconds, { ...loginEnv(), PASEO_HOME: env.PASEO_HOME, PASEO_AGENT_ID: agent.id }) : undefined);
     },
   }));

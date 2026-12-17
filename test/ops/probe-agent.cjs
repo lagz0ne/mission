@@ -58,7 +58,12 @@ async function doTools(s, arg) {
       const tool = async (name, args) => { try { const r = await call("tools/call", { name, arguments: args }); row.calls[name] = { isError: !!r.isError, text: textOf(r) }; } catch (e) { row.calls[name] = { error: e.message }; } };
       if (has("mission_road")) await tool("mission_road", { mission: arg.mission });
       if (has("mission_log")) await tool("mission_log", { mission: arg.mission, stream: "-", text: "probe note " + arg.nonce });
-      if (has("mission_open")) await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe check " + arg.nonce, check: arg.check });
+      if (arg.linked && has("mission_note")) {
+        await tool("mission_note", { mission: arg.mission, leg: "gaps", text: "found: " + arg.nonce });
+        await tool("mission_leg_show", { mission: arg.mission, leg: "gaps" });
+        await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe " + arg.nonce });
+        await tool("mission_ledger", { mission: arg.mission });
+      } else if (has("mission_open")) await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "probe check " + arg.nonce, check: arg.check });
       if (has("mission_rules")) await tool("mission_rules", { mission: arg.mission });
     } catch (e) { row.error = e.message; }
   }

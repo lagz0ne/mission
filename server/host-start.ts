@@ -32,7 +32,7 @@ async function removeVia(hostTerm: HostTerm, serverId: string, ids: string[]): P
   late = true;
   await within(close(), 2_000);
 }
-export type TermOpen = (serverId: string, cwd: string, workspaceId: string) => Promise<{ run: TermRun; close: () => Promise<void> }>;
+export type TermOpen = (serverId: string, cwd: string, workspaceId: string) => Promise<{ run: TermRun; plugin?: () => Promise<string>; close: () => Promise<void> }>;
 /** TermOpen through the daemon cfg names: a client of it, a route to the host, a terminal there. */
 export function termOpener(cfg: Config, env: Record<string, string | undefined> = process.env): TermOpen {
   return async (serverId, cwd, workspaceId) => {
@@ -40,7 +40,14 @@ export function termOpener(cfg: Config, env: Record<string, string | undefined> 
     const shut = async (): Promise<void> => { await Promise.resolve().then(() => origin.close()).catch(() => {}); };
     try {
       const r = await routedClient(origin, serverId);
-      return { run: termRunOn(r.c, { cwd, workspaceId }), close: async () => { await r.close().catch(() => {}); await shut(); } };
+      const plugin = async (): Promise<string> => {
+        const active = (await r.c.listPlugins()).filter((p: { id: string; status: string }) =>
+          (p.id === "mission" || p.id === "mission-test") && p.status === "running");
+        if (active.length !== 1) return "";
+        const id = active[0].id;
+        return await r.c.invokePluginRpc(id, "mission.tools", {}) === 1 ? id : "";
+      };
+      return { run: termRunOn(r.c, { cwd, workspaceId }), plugin, close: async () => { await r.close().catch(() => {}); await shut(); } };
     } catch (e) { await shut(); throw e; }
   };
 }
@@ -88,7 +95,7 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
   const url = `http://127.0.0.1:${port}/mcp`;
-  let put = false;
+  let put = false, linked = false;
   // the mission command and the token: through a terminal there; none when this command line has no way to the host's
   // terminals (the lead has the MCP tools only)
   const term = o.term;
@@ -99,7 +106,25 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
     const t = await term(h.serverId, cwd, workspaceId);
     // where, before it runs: a run that fails half-way may have left the token file, and revoke removes it
     termAt = { cwd, workspaceId };
-    try { put = true; await installShimVia(t.run, lead(cwd)); } finally { await t.close(); }
+    try {
+      put = true;
+      await installShimVia(t.run, lead(cwd));
+      // An older controller, plugin or host keeps the broker. Start with one tool source only.
+      if (st.linked && t.plugin) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const plugin = await Promise.race([t.plugin().catch(() => ""), new Promise<string>(done => {
+          timer = setTimeout(() => done(""), 2500);
+        })]).finally(() => clearTimeout(timer));
+        if (plugin) {
+          store.setPlugin(token, plugin);
+          for (let i = 0; i < 50; i++) {
+            if (readLeadState(o.ledgerDir)?.linked?.includes(agentId)) { linked = true; break; }
+            await new Promise(done => setTimeout(done, 100));
+          }
+          if (!linked) store.setPlugin(token);
+        }
+      }
+    } finally { await t.close(); }
     return SHIM_PATH;
   } } : {};
   // the handoff on the host, for a start whose home has no clone of the project (the human's yes 12-16)
@@ -112,6 +137,7 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
   for (const sv of grantedTo(mcpServersOf(o.configFile), o.mission)) servers[sv.name] = { type: "http", url: `http://127.0.0.1:${port}/s/${sv.name}`, headers: { Authorization: `Bearer ${token}` } };
   return {
     name: h.name, serverId: h.serverId, repo, agentId,
+    get linked() { return linked; },
     mcp: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
     servers,
     ...install,

@@ -3,7 +3,9 @@ import { linkedCommands, events, answers, checks, type Call } from "./mission-li
 import { TOOLS, runTool } from "./tools.ts";
 import type { Deps } from "./core/cli.ts";
 
-type Binding = Pick<Deps, "cfg" | "paseo"> & { agent: string; mission: string; plugin: string };
+type Binding = { agent: string; mission: string; plugin: string } & (
+  Pick<Deps, "cfg" | "paseo"> | { dispatch(call: Call): Promise<{ text: string; isError: boolean }> }
+);
 type Client = {
   invokePluginRpc(plugin: string, method: string, input: unknown): Promise<unknown>;
   observePluginRpc(plugin: string, method: string, input: unknown): {
@@ -14,9 +16,11 @@ type Client = {
 };
 
 export async function serveLead(client: Client, binding: Binding, onError: (e: unknown) => void) {
-  const { agent, mission, plugin, cfg, paseo } = binding;
+  const { agent, mission, plugin } = binding;
   const sub = client.observePluginRpc(plugin, events.name, { agent });
   async function answer(call: Call) {
+    if ("dispatch" in binding) return binding.dispatch(call);
+    const { cfg, paseo } = binding;
     const spec = TOOLS.find(t => t.name === call.tool && linkedCommands.has(t.command));
     if (!spec || call.input.mission !== mission) throw new Error("mission: tool or mission outside this link");
     const input = spec.input.parse(call.input);
