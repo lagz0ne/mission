@@ -24,21 +24,23 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
   The test uses the scripted provider from the daemon config. It needs no model.
 
 ## In flight
-The human asked to start the next step on 2026-12-17. The earlier push approval covered b-pack only.
+The human approved research and b-link on 2026-12-17. Both are on main at 1a2cb30.
 The link test (9108f9c) binds a remote lead to home with serveLead in server/link-home.ts.
 Only a lead with the label missionLink=home uses the link. The test sets that label.
 The plugin sends road, log, open and rules to home. The open check runs once in the lead folder.
 Home uses its own agent and mission binding. A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Next steps
-1. Check host readiness (b-ready). Keep the broker path for existing leads.
+1. Host readiness (b05c68a) passed locally. Doctor and the tab report the same link states.
+   The check uses a temporary subscription. It supports mission and mission-test. It does not run a lead.
+   Keep the broker path for existing leads.
 2. Connect serveLead to the controller and lead start (b-tools). Select the installed plugin ID.
    The normal start path does not set the label or open a subscription yet.
 3. Cover the other tools, checks on close and verify, and reconnects in the later legs.
    The current call limit is 120 seconds. The test uses a short check.
 
 ## Waiting on the human
-- Ask before pushing the link and research changes to main. Keep live activation for ask-switch.
+- Ask before pushing b-ready to main. Keep live activation for ask-switch.
 
 ## Traps
 - A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
@@ -51,10 +53,11 @@ Home uses its own agent and mission binding. A lost reply gives an unknown resul
 ## How
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
+- Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
 - Ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-link`.
+4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-ready`.
