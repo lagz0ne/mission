@@ -30,6 +30,18 @@ function reply(count: number): Line {
   };
 }
 
+async function restoreOriginal(alert: HTMLElement | null, field: HTMLTextAreaElement) {
+  if (!alert) throw new Error("The unconfirmed message has no alert");
+  expect(alert.innerText).toContain("Delivery unconfirmed");
+  expect(alert.innerText).toContain("No reply");
+  expect(alert.innerText).toContain(draft);
+
+  const restore = alert.querySelector<HTMLButtonElement>("[data-restore]");
+  if (!restore) throw new Error("No way to recover the original message");
+  await act(async () => restore.click());
+  await expect.poll(() => field.value).toBe(draft);
+}
+
 test.each(["acknowledged", "unconfirmed"])(
   "a linked GenUI reply keeps streaming through one %s steering send",
   async (delivery) => {
@@ -98,15 +110,12 @@ test.each(["acknowledged", "unconfirmed"])(
         expect(alert).toBeNull();
       } else {
         expect(send.disabled).toBe(true);
-        expect(alert?.innerText).toContain("Delivery unconfirmed");
-        expect(alert?.innerText).toContain("No reply");
-        expect(alert?.innerText).toContain(draft);
-        const restore = alert?.querySelector<HTMLButtonElement>("[data-restore]");
-        await act(async () => restore?.click());
-        await expect.poll(() => field.value).toBe(draft);
+        await restoreOriginal(alert, field);
       }
 
-      expect(send.isConnected && !send.disabled).toBe(true);
+      expect(send.isConnected).toBe(true);
+      expect(send.disabled).toBe(false);
+
       expect(attempts).toEqual([[agent, draft, { images: [], activeTurnBehavior: "steer" }]]);
       expect(screen.routed.filter((call) => call.startsWith("sendAgentMessage "))).toEqual([
         "sendAgentMessage srv-far",
