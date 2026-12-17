@@ -116,7 +116,13 @@ async function prompt(id, p) {
     else res = { said: text.slice(0, 200) };
   } catch (e) { res = { error: e.message }; }
   put(word || "prompt", res);
-  send({ method: "session/update", params: { sessionId: p.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "probe: " + (word || "prompt") + " done" } } } });
+  const reply = word === "views" ? [
+    "Checkout review", "", "[Open source](example.ts:2)", "",
+    "```ui",
+    'Card("Workspace review", [File("example.ts", 2), Snippet("example.ts", 2, 3), Image("badge.png"), Changes("uncommitted", ["README"])])',
+    "```",
+  ].join("\n") : "probe: " + (word || "prompt") + " done";
+  send({ method: "session/update", params: { sessionId: p.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } } } });
   send({ id, result: { stopReason: "end_turn" } });
 }
 

@@ -11,6 +11,7 @@
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
 //   ready: check the link on home and B, missing on C, then disabled on B.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
+//   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
@@ -26,6 +27,7 @@ import { routedClient } from "../server/tunnel-client.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
+const viewsOnly = args.includes("views");
 const readyOnly = args.includes("ready");
 const linkOnly = args.includes("link");
 const research = args.includes("research");
@@ -84,7 +86,7 @@ const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), enc
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
-for (const d of [PLUGIN, fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
+for (const d of [PLUGIN, join(base, "genui"), fakeHome, join(base, "xdg"), join(base, "out"), ...Object.values(ledgers), origin, join(base, "ws"), join(base, "seed")]) rmSync(d, { recursive: true, force: true });
 mkdirSync(fakeHome, { recursive: true });
 for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
 // row 6: a real MCP server, granted to the mission's project; the row passes only when the probe lists its tool
@@ -177,7 +179,7 @@ const plugin: Record<string, string> = { home: "not installed", B: "not installe
 const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no Mission plugin there (info line)");
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
-async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string): Promise<void> {
+async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string, views = false): Promise<void> {
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
   const agentId = crypto.randomUUID();
   if (linkedHost) {
@@ -199,7 +201,8 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
-    mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
+    if (views) mark(8, H, "FAIL", why);
+    else for (const r of [1, 2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
     return;
   }
   let archived = false;
@@ -222,6 +225,30 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
+  if (views) {
+    try {
+      const { checkViews } = await import("./ops-views.ts");
+      const side = linkedHost ? "linked" : "home";
+      const marker = side + "-" + nonce;
+      writeFileSync(join(ws, "example.ts"), `// scratch checkout\nexport const origin = "${marker}";\nexport const ready = true;\n`);
+      writeFileSync(join(ws, "README"), `Change from ${marker}\n`);
+      const image = join(ROOT, "app/cmds/public", linkedHost ? "apple-touch-icon.png" : "icon-192.png");
+      cpSync(image, join(ws, "badge.png"));
+      const reply = await turn("views", {});
+      if (!reply || reply.error) throw new Error(reply?.error || "probe did not finish the views turn");
+      const output = env.OPS_VIEWS_OUT || join(base, "evidence", "views");
+      await checkViews({ env: { ...childEnv("home"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
+        output, side, marker, image, server: linkedHost ?? "", log: keep });
+      mark(8, H, "pass", `chat, road, file, snippet, image and diff: ${output}/${side}.png`);
+    } catch (error) {
+      keep(String((error as Error).stack));
+      mark(8, H, "FAIL", short((error as Error).message, 340));
+    } finally {
+      await agent.archive();
+      archived = true;
+    }
+    return;
+  }
   const checkFile = join(out, `check-${nonce}.txt`);
   const check = linkedHost
     ? `if [ -f '${checkFile}' ]; then echo 'evidence: ${checkFile}'; mission road ${MISSION} >/dev/null; else printf '%s\\n' "$PASEO_HOME" "$PWD" "$MISSION_IN_CHECK" > '${checkFile}'; exit 1; fi`
@@ -426,6 +453,35 @@ run: try {
   for (const h of ["home", "B"]) print(`info plugin on ${h}: ${plugin[h]}`);
   if (installOnly) throw new Error("install only");
 
+  // Run the browser proof last, so its edits and plugin cannot affect the
+  // other rows. Both sides start on the mission page in a fresh browser.
+  const views = async () => {
+    try {
+      if (plugin.home !== "running" || plugin.B !== "running") throw new Error("Mission must run on both daemons");
+      const { stageGenui } = await import("./ops-views.ts");
+      const dir = stageGenui(base);
+      const route = await routedClient(H.c, sid.b);
+      cleanup.push(["close the view route", route.close]);
+      for (const client of [H.c, route.c]) {
+        const installed = await client.installDirectoryPlugin(dir);
+        if (installed.status !== "running") throw new Error("GenUI: " + installed.status);
+      }
+      await lead("home", H.api, undefined, undefined, true);
+      const linked = await H.api.hosts.client(sid.b);
+      cleanup.push(["close the view client", () => linked.dispose()]);
+      await lead("b", linked, route.c, sid.b, true);
+    } catch (error) {
+      mark(8, "all", "FAIL", short((error as Error).message));
+    }
+  };
+  if (viewsOnly) {
+    await views();
+    const results = rows[8]?.parts ?? [];
+    for (const part of results) print(`8 ${part.host} ${part.v} ${part.why}`);
+    probed = results.length === 2 && results.every(part => part.v === "pass");
+    if (!probed) throw new Error("row 8 did not pass on both hosts");
+    break run;
+  }
   if (toolsOnly) {
     const route = await routedClient(H.c, sid.b);
     cleanup.unshift(["close terminal route", route.close]);
@@ -511,7 +567,7 @@ run: try {
   await lead("b", remote);
 
   mark(7, "all", "skip", "needs two provider accounts and a usage limit; the probe has no account");
-  mark(8, "all", "FAIL", "known: human 12-17 'blinks, then not found' (leg b-views)");
+  await views();
 
   // row 10: C goes down; how long until home's hosts.list() says C is not online
   const t0 = Date.now(), stopped = daemon("c", "stop");
@@ -529,7 +585,10 @@ run: try {
   broke = (e as Error).message;
   keep(`broke: ${(e as Error).stack ?? e}`);
 } finally {
-  for (const [what, f] of cleanup) await f().catch((e: Error) => keep(`cleanup ${what}: ${e.message}`));
+  for (const [what, f] of cleanup) await f().catch((e: Error) => {
+    keep(`cleanup ${what}: ${e.message}`);
+    if (viewsOnly) { probed = false; broke ||= `cleanup ${what}: ${e.message}`; }
+  });
   for (const o of opened) await o.c.close().catch(() => {});
   await mcpServer.stop(true);
   for (const n of names) {
@@ -543,7 +602,7 @@ run: try {
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
 
-if (research || linkOnly || readyOnly || toolsOnly) {
+if (research || linkOnly || readyOnly || toolsOnly || viewsOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);

@@ -43,10 +43,8 @@ settings. Prove the effective session against the intended project and lead kit 
 when the two hosts agree. Existing launches and the broker stay unchanged until approval.
 
 The human combined mission/isolated into this mission on 2026-12-17. The six original
-commits through 94d91a2 are ancestors of this branch. Mission retired the isolated lead
-with no open streams and retained its old worktree because the commits are local.
-This is the only lead for both. Until the merge ships, preserve the merge parents when
-rebasing and verify `git merge-base --is-ancestor 94d91a2 HEAD` before retiring any copy.
+commits through 94d91a2 are ancestors of main. Mission retired the isolated lead
+with no open streams. This is the only lead for both.
 Follow [the isolation criteria](../missions/isolated.md) and [original scratch findings](isolated.md).
 The scratch hook tests exercise provider names and a child environment. Actual launches
 still need verification on every harness, including custom providers. Check the session
@@ -55,6 +53,9 @@ Pi discovery and history on a harness switch. Compare two hosts against the inte
 project and Mission context as well as each other. Verify every rotation account.
 Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credentials
 and personal settings untouched. The live isolation decision is separate from ask-switch.
+Paseo terminals and worktree setup commands still use the daemon environment.
+Cover both before any live switch. Check the isolation root's ownership, permissions
+and suitability for PATH too.
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
 Local lead tools also bind ledger checks to the isolated provider environment. The
@@ -109,27 +110,27 @@ The older terminal path still handles checks outside a linked call, including ma
    An older registration can use the last host step when its name or server ID matches. With no
    matching assignment, rules retains its existing behavior. No ledger format change.
    The scratch ACP probe compares the rules from the shell and the tool on the remote worktree.
-3. b-views is local. The pinned GenUI web block needs a file callback for Mission's routes.
+3. The initial b-views adapter and scratch isolation hook reached main at 0850507.
+   The pinned GenUI web block needs a file callback for Mission's routes.
    Resolve the path in the chat's checkout and open its file panel. A mission page can open
    before anyone has visited the host's workspace list. Use the linked lead's own directory.
    Prefer the matching host's row when resolving a link. A routed agent can still be
    known only to the chat list, so keep that fallback (app/tests/links.test.ts).
    Only the GenUI chat spec gets the file callback. The relay resolves the current agent
    host for load_data, load_image, project_changes and project_patches at each request.
-   A lost read fails there. The browser fixture runs the real plugin client on a fake
-   daemon link, including a diff expanded on each side. The scratch daemon proof for
-   row 8 and the screenshot still need a separate run.
-   The combined branch is based on bad3f58, including GenUI Send, the strict checkout
-   capture guard and the composer fixes. Only the generated graphs conflicted.
+   A lost read fails there. The real browser proof caught a gap in the simulated
+   link test. Clicking File's nested Pressable stops the click before its outer
+   link sees it. The local fix activates the link from the GenUI chat capture
+   handler. Keep both activation paths in the browser test. The full file route
+   loads the host workspace itself, even when first entering from a mission page.
 4. Isolation follows the file views. Prove the real provider launch and lead kit, marker
    removal, rotation accounts and two-host behavior before asking for a live switch.
 5. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The human approved shipping b-skill and starting b-views on 12-17. Keep the combined
-  file views and scratch isolation changes local pending ship-views. The composer
-  release and live sweep finished. Refresh the graphs after any newer changes.
+- The human requested the scratch proof after the previous push. Keep the additional
+  File click fix and row 8 harness local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -141,6 +142,14 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 
 ## How
+- Build the CLI with `bun run build` and the production app with `(cd app && bun run build)`.
+  Run `bun run smoke:ops -- views` with Playwright Chromium installed for the app.
+  It uses the local GenUI 0.3.3 package or `OPS_GENUI_DIR` pointing to an unpacked
+  copy. Set `OPS_VIEWS_OUT` to keep the six screenshots in a chosen directory.
+  The default is the matrix's evidence/views directory. When overriding XDG_CACHE_HOME,
+  keep PLAYWRIGHT_BROWSERS_PATH pointed at the installed browsers. Allow up to 600
+  seconds for a ledger check. The agent is a scripted ACP provider. Both Mission
+  daemons run on the same machine, with separate workspaces, homes and ledgers.
 - Run `bun test --timeout 60000 test/isolated.test.ts test/plugin.test.ts test/plugin-mcp.test.ts test/skill.test.ts`
   for the combined scratch hook and ordinary launch checks.
 - In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.

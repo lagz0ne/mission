@@ -184,28 +184,36 @@ async function open(body: string, server = "far") {
   };
 }
 
-test("GenUI File stays in the linked workspace and marks the requested line", async () => {
-  const chat = await open('File("../escape"), File("src/app.ts", 2)');
-  try {
-    await expect.poll(() => chat.host.innerText).toContain("src/app.ts");
-    const links = chat.host.querySelectorAll("a");
-    expect(links).toHaveLength(2);
-    links.item(0).click();
-    expect(chat.panel()).toBeNull();
+for (const target of ["link", "chip"]) {
+  test(`GenUI File ${target} stays in the linked workspace and marks the requested line`, async () => {
+    const chat = await open('File("../escape"), File("src/app.ts", 2)');
+    try {
+      await expect.poll(() => chat.host.innerText).toContain("src/app.ts");
+      const links = chat.host.querySelectorAll("a");
+      expect(links).toHaveLength(2);
+      const click = (link: HTMLAnchorElement) => {
+        if (target === "link") return link.click();
+        const chip = link.querySelector<HTMLElement>('[role="button"]');
+        expect(chip).toBeTruthy();
+        chip?.click();
+      };
+      click(links.item(0));
+      expect(chat.panel()).toBeNull();
 
-    links.item(1).click();
-    await expect
-      .poll(chat.panel)
-      .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
+      click(links.item(1));
+      await expect
+        .poll(chat.panel)
+        .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
 
-    await expect
-      .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
-      .toBe("second");
-    expect(chat.calls).toEqual(["far file /srv/site src/app.ts"]);
-  } finally {
-    await chat.close();
-  }
-});
+      await expect
+        .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
+        .toBe("second");
+      expect(chat.calls).toEqual(["far file /srv/site src/app.ts"]);
+    } finally {
+      await chat.close();
+    }
+  });
+}
 
 for (const server of ["far", ""]) {
   test(`GenUI reads Snippet, Image and Changes from ${server || "home"} and opens the snippet`, async () => {
