@@ -89,7 +89,11 @@ export function portOn(c: any): PaseoPort {
         ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) });
       return a.id;
     }),
-    send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.steer ? "steer" : undefined })) ?? {}),
+    // always a behaviour: with none and no sender, Paseo interrupts the running turn and clears its pending permissions
+    // (server session.js handleSendAgentMessage: send() with "interrupt", clearPendingPermissions true). "queue" waits for
+    // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error
+    // goes on to the caller, never a fall back to the interrupt.
+    send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.steer ? "steer" : "queue" })) ?? {}),
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },
     archiveAgent: (id) => as("Failed to archive agent", async () => (await c.archiveAgent(id)).archivedAt),
