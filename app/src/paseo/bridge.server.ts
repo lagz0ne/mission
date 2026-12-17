@@ -181,6 +181,7 @@ const calls = new Set([
   "setWorkspaceMetadata",
   "setWorkspacePinned",
   "setWorkspaceTitle",
+  "switchAgentProvider",
   "stopAgentBackgroundWork",
   "updateAgent",
   "updateHost",

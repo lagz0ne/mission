@@ -31,10 +31,12 @@ export function ModelPicker({
   failed?: string;
 }) {
   const open = useData(picker, (one) => one?.for === id);
-  const provider = useData(picker, (one) => one?.provider ?? "");
+  const key = useData(picker, (one) =>
+    one?.server ? JSON.stringify([one.server, one.provider]) : (one?.provider ?? ""),
+  );
   const query = useData(picker, (one) => one?.query ?? "");
-  const all = useData(models, (each) => each[provider] ?? noModels);
-  const why = useData(unlisted, (each) => each[provider]);
+  const all = useData(models, (each) => each[key] ?? noModels);
+  const why = useData(unlisted, (each) => each[key]);
   const close = useRun(closePicker);
   const search = useRun(searchPicker);
   const words = query.trim().toLowerCase();

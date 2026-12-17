@@ -23,13 +23,19 @@ import { lazy, Suspense } from "react";
 
 import { Tip } from "@/components/tip";
 
+import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
+import { homes } from "./homes";
+import { hostViews } from "./hosts";
 import { ModelPicker } from "./model-picker";
 import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import {
+  chatProfiles,
+  nextProfiles,
+  planProfile,
   chooseModel,
   feature,
   loadModels,
@@ -107,7 +113,14 @@ export function Composer({ agent }: { agent: string }) {
           event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         form.reset();
         hide.run();
-        send.run({ input: { agent, text, queue: submitter?.getAttribute("name") === "queue" } });
+        send.run({
+          input: {
+            agent,
+            text,
+            composer: true,
+            queue: submitter?.getAttribute("name") === "queue",
+          },
+        });
         // what was sent shows: the chat goes down to the newest (the human, 12-13: "on enter, reveal the latest")
         form.parentElement
           ?.querySelector("[data-scroller]")
@@ -361,16 +374,32 @@ function AddPicture({ agent }: { agent: string }) {
  * phone, a panel over the chip on a wide screen. Model, thinking, the provider's features, then the mode.
  */
 function AgentSettings({ agent }: { agent: string }) {
-  const row = useData(agents, (list) => list.find((one) => one.id === agent));
+  const here = useData(agents, (list) => list.find((one) => one.id === agent));
+  const server = useData(homes, (byId) => (Object.hasOwn(byId, agent) ? byId[agent] : undefined));
+  const lead = useData(bridge.live.farLeads.of({ id: agent }));
+  const there = useData(hostViews, (views) =>
+    server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
+  );
+  const current = server ? (lead?.agent ?? there) : here;
+  const next = useData(nextProfiles, (list) =>
+    Object.hasOwn(list, agent) ? list[agent] : undefined,
+  );
+  const plan = useRun(planProfile);
+  const profiles = useRun(chatProfiles);
   const load = useRun(loadModels);
-  if (!row) return null;
+  if (!current) return null;
+  const row = next
+    ? { ...current, provider: next.provider, model: next.model ?? null, thinking: next.thinking }
+    : current;
+  const catalog = server ? JSON.stringify([server, row.provider]) : row.provider;
 
   return (
     <details
       data-controls
       className="min-w-0 sm:relative"
       onToggle={(event) => {
-        if (event.currentTarget.open) load.run({ input: { provider: row.provider, cwd: row.cwd } });
+        if (event.currentTarget.open)
+          load.run({ input: { provider: row.provider, cwd: row.cwd, server } });
       }}
       onKeyDown={(event) => {
         // Escape in the model picker shuts the picker only: it is over the page, not in the settings
@@ -382,7 +411,8 @@ function AgentSettings({ agent }: { agent: string }) {
         aria-label="Agent settings"
         className="flex h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
       >
-        <Chip row={row} />
+        {next ? <span>Next · {next.provider}</span> : null}
+        <Chip row={row} catalog={catalog} />
       </summary>
       <div
         aria-hidden
@@ -407,11 +437,69 @@ function AgentSettings({ agent }: { agent: string }) {
           </button>
         </div>
         <div className="flex flex-col gap-3 px-4">
-          <ModelRow row={row} />
-          <Thinking row={row} />
-          <Toggles row={row} />
-          <Modes row={row} />
-          <Unlisted provider={row.provider} />
+          <button
+            type="button"
+            aria-label="Profile"
+            aria-expanded={profiles.data?.kind === "read"}
+            className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
+            onClick={() =>
+              profiles.data?.kind === "read" ? profiles.reset() : profiles.run({ input: agent })
+            }
+          >
+            <span className="flex-1">Profile</span>
+            <span className="truncate text-muted-foreground">{row.provider}</span>
+            <ChevronRight className="size-4" />
+          </button>
+          {profiles.data?.kind === "read" ? (
+            <div className="rounded-2xl border bg-card p-1">
+              {[...new Set([current.provider, ...profiles.data.profiles])].map((provider) => (
+                <button
+                  type="button"
+                  key={provider}
+                  aria-label={provider}
+                  aria-pressed={provider === row.provider}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm hover:bg-muted"
+                  onClick={() => {
+                    if (provider !== row.provider) {
+                      plan.run({
+                        input: {
+                          agent,
+                          choice: provider === current.provider ? undefined : { provider },
+                        },
+                      });
+                      load.run({ input: { provider, cwd: current.cwd, server } });
+                    }
+                    profiles.reset();
+                  }}
+                >
+                  {provider}
+                  {provider === row.provider ? <Check className="size-4" /> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <Failed answer={profiles.data} />
+          {next ? (
+            <p className="px-1 text-xs text-muted-foreground">
+              Switches with your next message after the current turn.{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => plan.run({ input: { agent } })}
+              >
+                Cancel switch
+              </button>
+            </p>
+          ) : null}
+          <ModelRow row={row} catalog={catalog} server={server} planned={!!next} />
+          {!next ? (
+            <>
+              <Thinking row={row} catalog={catalog} />
+              <Toggles row={row} />
+              <Modes row={row} />
+            </>
+          ) : null}
+          <Unlisted provider={catalog} />
         </div>
       </div>
     </details>
@@ -419,18 +507,18 @@ function AgentSettings({ agent }: { agent: string }) {
 }
 
 /** The model by its name, then how hard it thinks, as Paseo's chip: "✳ Opus 5.5 High". */
-function Chip({ row }: { row: Agent }) {
+function Chip({ row, catalog }: { row: Agent; catalog: string }) {
   const name = useData(
     models,
     (all) =>
-      (all[row.provider] ?? noModels).find((one) => one.id === row.model)?.label ??
+      (all[catalog] ?? noModels).find((one) => one.id === row.model)?.label ??
       row.model ??
       row.provider,
   );
   const thinking = useData(
     models,
     (all) =>
-      (all[row.provider] ?? noModels)
+      (all[catalog] ?? noModels)
         .find((one) => one.id === row.model)
         ?.thinkingOptions?.find((one) => one.id === row.thinking)?.label ?? "",
   );
@@ -445,24 +533,39 @@ function Chip({ row }: { row: Agent }) {
 }
 
 /** The model: its name in a row that opens the model picker, as Paseo's. */
-function ModelRow({ row }: { row: Agent }) {
+function ModelRow({
+  row,
+  catalog,
+  server,
+  planned,
+}: {
+  row: Agent;
+  catalog: string;
+  server?: string;
+  planned: boolean;
+}) {
   const label = useData(
     models,
-    (each) => (each[row.provider] ?? noModels).find((one) => one.id === row.model)?.label,
+    (each) => (each[catalog] ?? noModels).find((one) => one.id === row.model)?.label,
   );
-  const listed = useData(models, (each) => (each[row.provider] ?? noModels).length > 0);
+  const listed = useData(models, (each) => (each[catalog] ?? noModels).length > 0);
   const open = useRun(openPicker);
   const choose = useRun(chooseModel);
+  const plan = useRun(planProfile);
   return listed ? (
     <>
       <button
         type="button"
         aria-label="Model"
         className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
-        onClick={() => open.run({ input: { for: row.id, provider: row.provider, cwd: row.cwd } })}
+        onClick={() =>
+          open.run({ input: { for: row.id, provider: row.provider, cwd: row.cwd, server } })
+        }
       >
         <span className="flex-1">Model</span>
-        <span className="max-w-[55%] truncate text-muted-foreground">{label ?? row.model}</span>
+        <span className="max-w-[55%] truncate text-muted-foreground">
+          {label ?? row.model ?? "Default"}
+        </span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </button>
       <ModelPicker
@@ -471,7 +574,11 @@ function ModelRow({ row }: { row: Agent }) {
         thinking={row.thinking}
         failed={choose.data?.kind === "failed" ? choose.data.error : undefined}
         onChoose={(model, thinking) =>
-          choose.run({ input: { agent: row.id, provider: row.provider, model, thinking } })
+          planned
+            ? plan.run({
+                input: { agent: row.id, choice: { provider: row.provider, model, thinking } },
+              })
+            : choose.run({ input: { agent: row.id, provider: row.provider, model, thinking } })
         }
       />
     </>
@@ -505,12 +612,11 @@ function Choice({
 }
 
 /** How hard the model thinks: its options as stops on one track, the least at the left. */
-function Thinking({ row }: { row: Agent }) {
+function Thinking({ row, catalog }: { row: Agent; catalog: string }) {
   const options = useData(
     models,
     (each) =>
-      (each[row.provider] ?? noModels).find((one) => one.id === row.model)?.thinkingOptions ??
-      noOptions,
+      (each[catalog] ?? noModels).find((one) => one.id === row.model)?.thinkingOptions ?? noOptions,
   );
   const set = useRun(tune);
   const at = options.findIndex((one) => one.id === row.thinking);

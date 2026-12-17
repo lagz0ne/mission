@@ -32,27 +32,28 @@ const listed = z.custom<Listed>();
 /** Reads the provider's models (for the agent's folder) into `models`; a provider read once is not read again. */
 export const loadModels = operation({
   label: "paseo.chat.models.load",
-  input: z.object({ provider: z.string(), cwd: z.string() }),
+  input: z.object({ provider: z.string(), cwd: z.string(), server: z.optional(z.string()) }),
   depends: {
     call: bridge.api["daemon.call"],
     models: models.controller,
     unlisted: unlisted.controller,
   },
-  run: async ({ call, models, unlisted }, { input: { provider, cwd } }) => {
-    if (models.get()[provider] !== undefined) return { kind: "kept" } as const;
+  run: async ({ call, models, unlisted }, { input: { provider, cwd, server } }) => {
+    const key = server ? JSON.stringify([server, provider]) : provider;
+    if (models.get()[key] !== undefined) return { kind: "kept" } as const;
 
     const answer = await call.run({
-      input: { method: "listProviderModels", args: [provider, { cwd }] },
+      input: { method: "listProviderModels", args: [provider, { cwd }], server },
     });
     switch (answer.kind) {
       case "failed":
-        unlisted.set({ ...unlisted.get(), [provider]: answer.error });
+        unlisted.set({ ...unlisted.get(), [key]: answer.error });
         return answer;
       case "done": {
         const read = listed.parse(answer.value);
-        models.set({ ...models.get(), [provider]: read.models ?? [] });
+        models.set({ ...models.get(), [key]: read.models ?? [] });
         // a read that worked ends an earlier failure's line
-        const { [provider]: _gone, ...rest } = unlisted.get();
+        const { [key]: _gone, ...rest } = unlisted.get();
         unlisted.set(rest);
         return { kind: "read" } as const;
       }
@@ -62,7 +63,12 @@ export const loadModels = operation({
 
 /** The model picker open now, as Paseo's: who it is for (an agent, or a new agent's form), the provider whose models it
  * lists, and the words searched. `null` when it is shut. */
-export const picker = data<{ for: string; provider: string; query: string } | null>({
+export const picker = data<{
+  for: string;
+  provider: string;
+  query: string;
+  server?: string;
+} | null>({
   label: "paseo.chat.picker",
   initial: null,
 });
@@ -70,11 +76,16 @@ export const picker = data<{ for: string; provider: string; query: string } | nu
 /** Opens the model picker for `for`, with `provider`'s models (read for the folder, once a tab). */
 export const openPicker = operation({
   label: "paseo.chat.picker.open",
-  input: z.object({ for: z.string(), provider: z.string(), cwd: z.string() }),
+  input: z.object({
+    for: z.string(),
+    provider: z.string(),
+    cwd: z.string(),
+    server: z.optional(z.string()),
+  }),
   depends: { picker: picker.controller, load: loadModels },
   run: ({ picker, load }, { input }) => {
-    picker.set({ for: input.for, provider: input.provider, query: "" });
-    return load.run({ input: { provider: input.provider, cwd: input.cwd } });
+    picker.set({ for: input.for, provider: input.provider, server: input.server, query: "" });
+    return load.run({ input: { provider: input.provider, cwd: input.cwd, server: input.server } });
   },
 });
 
@@ -95,6 +106,46 @@ export const closePicker = operation({
   depends: { picker: picker.controller },
   run: ({ picker }) => {
     picker.set(null);
+  },
+});
+
+/** Profiles are provider ids on the daemon that runs this chat, including custom accounts. */
+export const chatProfiles = operation({
+  label: "paseo.chat.profiles",
+  input: z.string(),
+  depends: { call: agentCall },
+  run: async ({ call }, { input: agent }) => {
+    const result = await call.run({ input: { agent, method: "listAvailableProviders", args: [] } });
+    if (result.kind === "failed") return result;
+    const list = z
+      .object({ providers: z.array(z.object({ provider: z.string(), available: z.boolean() })) })
+      .parse(result.value);
+    return {
+      kind: "read",
+      profiles: list.providers.filter((one) => one.available).map((one) => one.provider),
+    } as const;
+  },
+});
+
+const selection = z.object({
+  provider: z.string(),
+  model: z.optional(z.string()),
+  thinking: z.optional(z.string()),
+});
+export const nextProfiles = data<Readonly<Record<string, z.infer<typeof selection>>>>({
+  label: "paseo.chat.nextProfiles",
+  initial: {},
+});
+
+/** Paseo changes profiles with a message. Choosing one never starts a turn. */
+export const planProfile = operation({
+  label: "paseo.chat.planProfile",
+  input: z.object({ agent: z.string(), choice: z.optional(selection) }),
+  depends: { next: nextProfiles.controller, picker: picker.controller },
+  run: ({ next, picker }, { input: { agent, choice } }) => {
+    const { [agent]: _prior, ...others } = next.get();
+    next.set(choice ? { ...others, [agent]: choice } : others);
+    if (picker.get()?.for === agent) picker.set(null);
   },
 });
 

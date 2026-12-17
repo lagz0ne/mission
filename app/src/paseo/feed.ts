@@ -10,6 +10,7 @@ import { agentCall, homes } from "./homes";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
+import { nextProfiles } from "./tune";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
@@ -1092,17 +1093,30 @@ export const turnOf = operation({
  */
 export const deliver = operation({
   label: "paseo.chat.deliver",
-  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()) }),
+  input: z.object({ agent: z.string(), text: z.string(), queue: z.optional(z.boolean()), composer:z.optional(z.boolean()) }),
   depends: {
+    next: nextProfiles.controller,
     send: bridge.api["agent.send"],
     call: bridge.api["daemon.call"],
     pictures: pictures.controller,
     turnOf,
   },
-  run: async ({ send, call, pictures, turnOf }, { input: { agent, text, queue } }) => {
+  run: async ({ send, call, pictures, turnOf, next }, { input: { agent, text, queue, composer } }) => {
     // an agent on another host (`homes`): each way goes to it, routed
     const { server, steer } = turnOf.run({ input: { agent } });
     const images = pictures.get()[agent] ?? [];
+    const choice = composer && Object.hasOwn(next.get(),agent) ? next.get()[agent] : undefined;
+    if(choice){
+      const options={provider:choice.provider,model:choice.model,thinkingOptionId:choice.thinking,text,images,activeTurnBehavior:"queue"};
+      const answer=await call.run({input:{method:"switchAgentProvider",args:[agent,options],server}});
+      if(answer.kind==="failed") return answer;
+      if(next.get()[agent]===choice){
+        const {[agent]:_sent,...rest}=next.get();
+        next.set(rest);
+      }
+      pictures.set({...pictures.get(),[agent]:[]});
+      return {kind:"sent"} as const;
+    }
     const behavior = queue ? "queue" : steer ? "steer" : undefined;
     if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
 
@@ -1130,6 +1144,7 @@ export const say = operation({
     agent: z.string().check(z.minLength(1)),
     text: z.string().check(z.minLength(1)),
     queue: z.optional(z.boolean()),
+    composer:z.optional(z.boolean()),
   }),
   depends: { deliver, running, agents },
   run: async ({ deliver, running, agents }, { input }) => {
