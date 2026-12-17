@@ -294,6 +294,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - GenUI replies use the plugin SDK through `src/paseo/relay.ts`. For a linked lead, check the agent's server
   at send time. Verify with the real button against a fake link in `app/tests/browser/genui.test.tsx` and
   the SDK calls in `app/tests/relay.test.ts`. The live sweep never sends a message.
+- To check a missing chat message, hold the reply to a linked send while a GenUI line grows. Check the
+  destination, steering behavior, request count and draft separately. A lost reply cannot establish that
+  the daemon rejected the message. Never retry automatically. Run the browser project through offload on
+  `tests/browser/stream-send.test.tsx` and `tests/browser/send-loss.test.tsx` with a simulated agent.
 - When a chat opens, distinguish the catalog still loading from a disabled plugin. Check the approved startup
   and failed startup cases in the GenUI browser test. Compare the first visible alert and first WebSocket close
   with the time of any deliberate reload. A failed telemetry upload alone does not prove a broken socket.
