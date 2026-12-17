@@ -11,6 +11,7 @@
 //   no flag: exit 0 only when every row passes. "move" (row 10 and a lead moved from B to C): not built yet.
 //   ready: check the link on home and B, missing on C, then disabled on B.
 //   peers: managed home and B, standalone C with the same working plugin.
+//   isolation: compare normal and isolated scripted ACP children on home and B.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -20,6 +21,7 @@
 // paseo-plugin.json there (its copy of src/mission into node_modules: Paseo refuses a symlink into src/).
 // What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -31,10 +33,15 @@ const toolsOnly = args.includes("tools");
 const viewsOnly = args.includes("views");
 const readyOnly = args.includes("ready");
 const peersOnly = args.includes("peers");
+const isolationOnly = args.includes("isolation");
 const linkOnly = args.includes("link");
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
 const allowFail = args.includes("--allow-fail"), installOnly = args.includes("install");
+if (isolationOnly && (viewsOnly || toolsOnly || peersOnly || research || linkOnly || readyOnly || installOnly)) {
+  console.error("Run isolation separately so both controls and both isolated launches are measured.");
+  process.exit(1);
+}
 if (args.includes("move")) { console.log("move: FAIL not built"); process.exit(1); }
 
 const ROOT = join(import.meta.dir, "..");
@@ -58,8 +65,8 @@ const evidenceDir = join(cache, "evidence");
 mkdirSync(evidenceDir, { recursive: true });
 // A reopened workspace can restore an earlier run's lead with the same mission
 // labels. Browser runs need fresh daemon records as well as fresh checkouts.
-const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly);
-const scratch = withViews || peersOnly ? mkdtempSync(join(cache, "run-")) : undefined;
+const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly || isolationOnly);
+const scratch = withViews || peersOnly || isolationOnly ? mkdtempSync(join(cache, "run-")) : undefined;
 const base = scratch ?? cache;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
@@ -68,6 +75,8 @@ const homes: Record<Name, string> = { home: join(base, "home"), b: join(base, "b
 const xdg = (n: Name) => join(base, "xdg", n);
 const cfgOf = (n: Name) => join(xdg(n), "mission", "config.json");
 const outOf = (n: Name) => join(base, "out", n);
+const codexHome = (n: Name) => join(base, "discovery", n, "codex");
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 // mission daemon starts its controller beside each daemon, in that config's ledger folder: B and C have their own
 const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: join(base, "ledgers-c") };
 const PLUGIN = join(base, "plugin");
@@ -83,7 +92,13 @@ const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
-const childEnv = (n: Name) => ({ PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n), MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "" });
+const childEnv = (n: Name) => ({
+  PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n),
+  MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "",
+  // Opening the board triggers Codex app-server discovery even for a scripted
+  // agent. Keep discovery state per scratch host and leave HOME as a tripwire.
+  ...(withViews ? { CODEX_HOME: codexHome(n) } : {}),
+});
 // The Mission binary pins one server version. Also probe the installed Paseo CLI in separate scratch homes.
 const daemon = (n: Name, word: string) => cliProbe || (peersOnly && n === "c")
   ? spawnSync(which("paseo"), ["daemon", word, "--home", homes[n]], { encoding: "utf8", timeout: 120_000, env: childEnv(n) })
@@ -121,12 +136,21 @@ for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writ
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
 for (const n of names) {
   mkdirSync(homes[n], { recursive: true, mode: 0o700 });
+  if (withViews) mkdirSync(codexHome(n), { recursive: true, mode: 0o700 });
+  const personal = join(base, "personal", n);
+  if (isolationOnly) {
+    mkdirSync(personal, { recursive: true, mode: 0o700 });
+    writeFileSync(join(personal, ".personal-marker"), crypto.randomUUID());
+  }
+  const probe = isolationOnly
+    ? { command: [NODE, PROBE, "--canary", outOf(n)], env: { HOME: personal, OPS_PERSONAL_MARKER: crypto.randomUUID() } }
+    : { command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) } };
   writeFileSync(join(homes[n], ".mission-daemon"), "This folder is the Paseo home of mission daemon.\n");
   writeFileSync(join(homes[n], "config.json"), JSON.stringify({
     version: 1,
     daemon: { listen: `unix://${join(homes[n], "paseo.sock")}`, relay: { enabled: false } },
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
-    agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: { probe: { extends: "acp", label: "Probe", command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) }, models: [{ id: "probe", label: "Probe", isDefault: true }] } } },
+    agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: { probe: { extends: "acp", label: "Probe", ...probe, models: [{ id: "probe", label: "Probe", isDefault: true }] } } },
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
 }
@@ -176,6 +200,15 @@ function stagePlugin(): string {
     cpSync(join(ROOT, f), join(PLUGIN, f), { verbatimSymlinks: true });
   }
   if (research) cpSync(join(ROOT, "test/ops/route-plugin.ts"), join(PLUGIN, "index.server.ts"));
+  // Supply a private root only in the temporary plugin entry. The normal
+  // daemon strips caller MISSION_* variables and must keep doing so.
+  if (isolationOnly) writeFileSync(join(PLUGIN, "index.server.ts"), `
+    import { startPlugin } from "./server/plugin.ts";
+    import { join } from "node:path";
+    export default function contribute(server) {
+      return startPlugin(server, { ...process.env, MISSION_ISOLATED_ROOT: join(process.env.PASEO_HOME, "lead-homes") });
+    }
+  `);
   for (const cmd of readJson(join(PLUGIN, "paseo-plugin.json"))?.build ?? []) {
     const r = spawnSync(cmd[0], cmd.slice(1), { cwd: PLUGIN, encoding: "utf8", timeout: 300_000 });
     note(`build ${cmd[0]} ${cmd[1]}`, `exit ${r.status}\n${r.stdout}${r.stderr}`);
@@ -190,6 +223,28 @@ let broke = "";
 /** the Mission plugin on each host: "running", or why not (the cause of rows that need it) */
 const plugin: Record<string, string> = { home: "not installed", B: "not installed" };
 const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no Mission plugin there (info line)");
+
+// A busy daemon can finish the install after the client has given up. Only
+// reconcile in fresh scratch homes, where this run is the only installer.
+async function installMission(client: {
+  installDirectoryPlugin(path: string): Promise<{ status: string }>;
+  listPlugins(): Promise<{ id: string; enabled: boolean; status: string }[]>;
+}) {
+  try { return await client.installDirectoryPlugin(PLUGIN); }
+  catch (error) {
+    if (!scratch || !String(error).includes("No response to plugin.directory.install.request")) throw error;
+    for (let i = 0; i < 30; i++) {
+      const row = (await client.listPlugins()).find(p => p.id === "mission");
+      if (row?.enabled && row.status === "running") {
+        print("info install reply timed out, confirmed Mission running on the fresh daemon");
+        return row;
+      }
+      if (row?.status === "failed") break;
+      await Bun.sleep(1000);
+    }
+    throw error;
+  }
+}
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string, views = false): Promise<void> {
@@ -211,6 +266,16 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     const w = await api.workspaces.open(ws);
     workspaceId = w.id ?? w;
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
+    if (isolationOnly) {
+      const control = await w.agents.create({ config: { provider: "probe/probe" }, title: "ordinary ACP control" });
+      try {
+        const session = await waitFile(join(outOf(host), control.id + "-session.json"), 60000);
+        note("control on " + H, session?.canary ?? "missing");
+        if (!session?.canary?.homeMarker || !session.canary.envMarker ||
+            session.canary.homeDigest !== digest(join(base, "personal", host))) throw new Error("ordinary ACP child did not see its own home and both markers");
+        print(H + " ordinary ACP child saw both personal markers");
+      } finally { await control.archive(); }
+    }
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
@@ -232,12 +297,28 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   const out = outOf(host), id = String(agent.id).replace(/[^A-Za-z0-9_-]/g, "_");
   const turn = async (word: string, arg: object): Promise<any> => {
     rmSync(join(out, `${id}-${word}.json`), { force: true });
-    try { const r = await agent.run(`${word} ${JSON.stringify(arg)}`, { timeoutMs: 120_000 } as never); keep(`turn ${word} on ${H}: ${(r as any)?.status}`); }
-    catch (e) { keep(`turn ${word} on ${H} threw: ${(e as Error).message}`); }
+    try {
+      const r = await agent.run(`${word} ${JSON.stringify(arg)}`, { timeoutMs: 120_000 } as never);
+      keep(`turn ${word} on ${H}: ${r?.status}`);
+      if (isolationOnly && r?.status !== "idle") throw new Error(H + " isolated turn did not finish");
+    } catch (e) {
+      if (isolationOnly) throw e;
+      keep(`turn ${word} on ${H} threw: ${(e as Error).message}`);
+    }
     return waitFile(join(out, `${id}-${word}.json`), 10_000);
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
+  if (isolationOnly) {
+    const expected = join(homes[host], "lead-homes", digest(JSON.stringify([id, "probe"])));
+    const seen = session?.canary;
+    if (seen?.homeMarker !== false || seen.envMarker !== false || seen.ownConfig !== true ||
+        session.env?.PASEO_HOME !== null || session.env?.PASEO_AGENT_ID !== id ||
+        seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(H + " isolated ACP environment mismatch");
+    if ((await turn("canary", {}))?.said !== "canary {}") throw new Error(H + " isolated ACP turn failed");
+    print(H + " isolated ACP child used its own home, saw neither marker and completed a turn");
+    return;
+  }
   if (views) {
     try {
       const { checkViews } = await import("./ops-views.ts");
@@ -443,14 +524,14 @@ run: try {
   const cause = (e: unknown): string => short((e as Error).message.replace(/^Request failed: /, "").replace(/^Build failed with 1 error:\s*error: /, "").replace(/ requestType=\S+ code=\S+$/, "").split(ROOT + "/").join(""), 140);
   const built = stagePlugin();
   if (built !== "") plugin.home = plugin.B = built;
-  else try { const p = await H.c.installDirectoryPlugin(PLUGIN); plugin.home = p.status === "running" ? "running" : `status ${p.status}`; }
+  else try { const p = await installMission(H.c); plugin.home = p.status === "running" ? "running" : `status ${p.status}`; }
   catch (e) { plugin.home = `its install failed: ${cause(e)}`; keep(`plugin on home: ${(e as Error).message}`); }
   let r: Awaited<ReturnType<typeof routedClient>> | null = null;
   try { r = await routedClient(H.c, sid.b); }
   catch (e) { plugin.B = `home's route to B failed: ${cause(e)}`; }
   if (r !== null && built !== "") await r.close();
   else if (r !== null) {
-    try { const p = await r.c.installDirectoryPlugin(PLUGIN); plugin.B = p.status === "running" ? "running" : `status ${p.status}`; }
+    try { const p = await installMission(r.c); plugin.B = p.status === "running" ? "running" : `status ${p.status}`; }
     catch (e) {
       const m = (e as Error).message;
       keep(`plugin on B through home's route: ${m}`);
@@ -495,12 +576,13 @@ run: try {
     if (!probed) throw new Error("row 8 did not pass on both hosts");
     break run;
   }
-  if (toolsOnly) {
+  if (toolsOnly || isolationOnly) {
     const route = await routedClient(H.c, sid.b);
     cleanup.unshift(["close terminal route", route.close]);
     if (await route.c.invokePluginRpc("mission", "mission.tools", {}) !== 1) throw new Error("missing tools capability");
     const remote = await H.api.hosts.client(sid.b);
     cleanup.unshift(["close the route to B", () => remote.dispose()]);
+    if (isolationOnly) await lead("home", H.api);
     await lead("b", remote, route.c, sid.b);
     if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
     probed = true;
@@ -510,7 +592,7 @@ run: try {
     const { hostReadiness, verifyPeers } = await import("../server/host-ready.ts");
     const c = await routedClient(H.c, sid.c);
     try {
-      const p = await c.c.installDirectoryPlugin(PLUGIN);
+      const p = await installMission(c.c);
       if (p.status !== "running" || await c.c.invokePluginRpc("mission", "mission.tools", {}) !== 1)
         throw new Error("standalone plugin not running");
       const sub = c.c.observePluginRpc("mission", "mission.link", { agent: "probe-" + crypto.randomUUID() },
@@ -641,7 +723,7 @@ run: try {
 } finally {
   for (const [what, f] of cleanup) await f().catch((e: Error) => {
     keep(`cleanup ${what}: ${e.message}`);
-    if (viewsOnly || peersOnly) { probed = false; broke ||= `cleanup ${what}: ${e.message}`; }
+    if (viewsOnly || peersOnly || isolationOnly) { probed = false; broke ||= `cleanup ${what}: ${e.message}`; }
   });
   for (const o of opened) await o.c.close().catch(() => {});
   await mcpServer.stop(true);
@@ -658,15 +740,17 @@ run: try {
 
 // Inspect the scratch home before discarding it. The full matrix reports
 // unexpected files even though only the evidence directory survives.
-const left = existsSync(fakeHome) ? readdirSync(fakeHome) : [];
+const left = existsSync(fakeHome) ? readdirSync(fakeHome) : ["(missing home)"];
+const cleanHome = left.length === 0;
+if (withViews) print("Codex discovery state present on: " + (names.filter(n => readdirSync(codexHome(n)).length).join(", ") || "none"));
 if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
-if (viewsOnly && left.length) print("info scratch HOME entries: " + left.join(", "));
+if (viewsOnly || isolationOnly) print(cleanHome ? "scratch HOME clean" : "FAIL scratch HOME entries: " + left.join(", "));
 
-if (research || linkOnly || readyOnly || toolsOnly || viewsOnly || peersOnly) {
+if (research || linkOnly || readyOnly || toolsOnly || viewsOnly || peersOnly || isolationOnly) {
   if (!probed) print("FAIL " + short(broke, 240));
   if (leftRunning.length) print("FAIL cleanup " + leftRunning.join(", "));
   print(`evidence: ${evidence}`);
-  process.exit(probed && !leftRunning.length ? 0 : 1);
+  process.exit(probed && !leftRunning.length && (!(viewsOnly || isolationOnly) || cleanHome) ? 0 : 1);
 }
 
 if (installOnly) {
@@ -689,7 +773,7 @@ for (let n = 1; n <= 10; n++) {
   print(`${n} ${r.name}: ${v}${detail ? " " + (v === "pass" && r.parts.every((p) => p.why === "") ? `(${r.parts.map((p) => p.host).join(", ")})` : detail) : ""}`);
 }
 if (leftRunning.length > 0) { allRan = false; print(`FAIL a scratch daemon may still run: ${leftRunning.join(", ")}`); }
-if (left.length > 0) { allRan = false; print(`FAIL the run wrote to its home folder: ${left.join(", ")}`); }
+if (!cleanHome) { allRan = false; print(`FAIL the run wrote to its home folder: ${left.join(", ")}`); }
 if (broke) print(`the run broke: ${short(broke, 200)}`);
 print(`evidence: ${evidence}`);
 process.exit(allRan && (allowFail || allPass) ? 0 : 1);

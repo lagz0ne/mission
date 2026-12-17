@@ -8,7 +8,10 @@ const { spawnSync } = require("node:child_process");
 const { existsSync, writeFileSync, mkdirSync } = require("node:fs");
 const { join, delimiter } = require("node:path");
 
-const OUT = process.env.OPS_PROBE_OUT || "";
+// The wrapper drops provider environment variables. Return these measurements
+// through a directory passed separately on the scripted provider command line.
+const canary = process.argv[2] === "--canary";
+const OUT = canary ? process.argv[3] : process.env.OPS_PROBE_OUT || "";
 const who = (process.env.PASEO_AGENT_ID || "noid").replace(/[^A-Za-z0-9_-]/g, "_");
 const put = (name, v) => { if (OUT === "") return; mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, who + "-" + name + ".json"), JSON.stringify(v, null, 2)); };
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
@@ -135,6 +138,12 @@ function onRequest(m) {
     sessions.set(sessionId, { cwd: p.cwd, mcpServers: servers });
     const known = new Set(["cwd", "mcpServers"]);
     put("session", {
+      ...(canary ? { canary: {
+        homeMarker: !!process.env.HOME && existsSync(join(process.env.HOME, ".personal-marker")),
+        envMarker: process.env.OPS_PERSONAL_MARKER !== undefined,
+        homeDigest: require("node:crypto").createHash("sha256").update(process.env.HOME || "").digest("hex"),
+        ownConfig: process.env.XDG_CONFIG_HOME === join(process.env.HOME || "", ".config"),
+      } } : {}),
       probePath: (process.env.PATH || "").split(delimiter).includes("/probe-path"),
       missionOnPath: onPath("mission") !== null, mcpServers: servers.map(shapeOf),
       // only whether a system prompt or _meta came, and whether it holds the rules: never their text

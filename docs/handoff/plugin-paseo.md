@@ -37,13 +37,15 @@ integrity. This supersedes the earlier standalone plugin target. Keep the existi
 Paseo transport. The default scratch matrix already starts Mission daemons. The
 `--paseo-cli` probe does not establish readiness for this path.
 
-Managed peer verification is local. A fresh `mission daemon start` records the new
+Managed peer verification reached main at 070bb58. A fresh `mission daemon start` records the new
 supervisor's PID and start time. Starting against an existing process never adopts it.
 The plugin compares the record with the daemon lock, socket and disabled skill sync.
 Doctor and the tab require this check, the linked skill, tool names, hook and RPC
 contract, the tools version and an actual link subscription. Each endpoint must match
 the caller's expectations independently. An older running daemon needs a scheduled
 restart with the new CLI and plugin before it can pass. Do not restart live daemons.
+Verify worker restarts in scratch before a switch. The digest covers tool names.
+Changes to a tool's input schema alone would need a separate compatibility check.
 
 For scratch cross-host starts only, set `MISSION_MANAGED_PEERS=1` on the command.
 `new` and `start` verify home and the target before minting a token or creating a
@@ -60,8 +62,14 @@ The human combined mission/isolated into this mission on 2026-12-17. The six ori
 commits through 94d91a2 are ancestors of main. Mission retired the isolated lead
 with no open streams. This is the only lead for both.
 Follow [the isolation criteria](../missions/isolated.md) and [original scratch findings](isolated.md).
-The scratch hook tests exercise provider names and a child environment. Actual launches
-still need verification on every harness, including custom providers. Check the session
+The scratch hook tests exercise provider names and a child environment. The isolation
+matrix also launches a scripted custom ACP provider in two local Mission daemons.
+An ordinary child on each side saw a marker file in its configured home and a marker
+variable. Both isolated leads saw neither marker, used their own expected home and
+completed a turn. The fixture sets the isolation root only in the staged plugin.
+The local lead lacked `mission` on PATH while the linked one had it. Check the local
+command and MCP grants under lead-kit. Neither reported a system prompt at session/new.
+Measure what ultimately reaches each harness, including resume and switch. Check the session
 after Paseo merges prompts, tools and MCP servers. Include OpenCode bridge settings,
 Pi discovery and history on a harness switch. Compare two hosts against the intended
 project and Mission context as well as each other. Verify every rotation account.
@@ -143,8 +151,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The File click fix and row 8 harness reached main at 1bc7105. Keep the managed
-  peer changes local pending approval. No deployment was requested.
+- The File click fix and row 8 harness reached main at 1bc7105. Keep the scratch
+  isolation proofs local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -156,6 +164,15 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 
 ## How
+- After building the CLI, run `bun run smoke:ops -- isolation` for the ordinary
+  control and isolated lead on home and B. Use a separate invocation for views.
+  A trace of the browser run showed Codex app-server creating `.codex` under
+  the shared scratch HOME. Browser runs now set a separate CODEX_HOME per host
+  for discovery. Both probes fail if any entry remains in the shared HOME.
+  These checks use no account credentials and prove no real account behavior.
+- If the mobile Queue assertion times out under load, run the entire app gate
+  with `VITEST_MAX_WORKERS=1 bunx tinker check --write` from app. This keeps all
+  eight browser groups and the original timeouts.
 - After `bun run build`, run `bun run smoke:ops -- peers` for two integrated daemons
   and a standalone Paseo with the same plugin in fresh scratch homes. Home must
   subscribe to B for a temporary lead ID without a broker. The standalone must
