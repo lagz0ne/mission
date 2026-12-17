@@ -76,6 +76,7 @@ paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
 paseo.chat.slashes.load failed writes{paseo.chat.unslashed}
+paseo.chat.turnOf value writes{}
 paseo.chat.warm warmed writes{paseo.chat.unlisted,paseo.chat.unslashed}
 paseo.composer.files.read failed writes{}
 paseo.host.rule value writes{}
