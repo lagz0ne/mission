@@ -2,6 +2,7 @@ import { capsule } from "@tinkered/core";
 
 import { agents, copyAgents } from "./chat";
 import { daemon } from "./daemon";
+import { farHomes } from "./far-homes";
 import { host } from "./host";
 import { approvalsKey, approve, launch, revoke, sync } from "./plugins";
 import { holdSpaces } from "./spaces";
@@ -36,10 +37,15 @@ export const paseo = capsule({
   hooks: {
     async start({ next, run, load, config }) {
       await next();
+
       // The agents, live from Mission's server; the board, asks and chats read them.
       await load(copyAgents, { role: "worker", explain: "Keeps the agents as the server says" });
+      // The leads on linked hosts: their chats go through their host (src/paseo/far-homes.ts).
+      await load(farHomes, { role: "worker", explain: "Routes each far lead's chat to its host" });
+
       // The workspaces, held, so a brief draws its workspace with its road at once (src/paseo/spaces.ts).
       await load(holdSpaces, { role: "worker", explain: "Holds the workspaces for the brief" });
+
       // Approved plugins start beside the first screen, which waits for no socket. No approval, no socket.
       if ((config.store.getItem(approvalsKey) ?? "[]") === "[]") return;
       void run(sync, {}, { role: "worker", explain: "Start the approved plugins" }).catch(

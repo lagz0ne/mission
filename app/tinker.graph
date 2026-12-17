@@ -346,7 +346,7 @@ view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOp
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{shell.setMenu}
-view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Paged reads{shell.panes.get} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
@@ -533,7 +533,7 @@ hook inspect.book#start reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.server#start reads{} writes{} runs{} wraps{} uses{inspect.listener}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
-hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy,paseo.spaces.held}
+hook paseo#start reads{} writes{} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy,paseo.chat.farHomes,paseo.spaces.held}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.far,paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptFolded,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
@@ -542,4 +542,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{178}
 outside scripts files{14} lines{3020}
-outside tests files{154} lines{28161}
+outside tests files{154} lines{28172}

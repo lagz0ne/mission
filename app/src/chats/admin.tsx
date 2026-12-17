@@ -1,8 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 
 import { LeadAdmin } from "@/board/life";
-import { buttonVariants } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import type { FarLead } from "@/paseo/far";
@@ -11,8 +9,8 @@ import type { FarLead } from "@/paseo/far";
 // functions should be moved to the current footer (actually, only the stop and retire or creating lead stuff)"): no
 // lead, start one; a lead, stop its turn; retire either way. They run as a mission's held menu does
 // (src/board/life.tsx, LeadAdmin). The worktree and the page are at the end of the brief (./brief-more.tsx).
-// A lead on a linked host (`mission start --host`, far.ts) is the mission's lead too: the foot says how it is and
-// where, and opens its chat on that host; it offers no second lead here.
+// A lead on a linked host (`mission start --host`, far.ts) is the mission's lead too: its chat shows in place
+// (mission-chat.tsx); the foot says only how it is and where, in one small line, and offers no second lead here.
 
 type Key = { project: string; slug: string };
 
@@ -51,7 +49,7 @@ const farWords: Readonly<Record<string, string>> = {
   closed: "The lead sleeps",
 };
 
-/** A lead on a linked host: how it is and on which host (not known while the host is out of reach), and its chat. */
+/** A lead on a linked host: how it is and on which host (not known while the host is out of reach). */
 function FarFoot({ lead }: { lead: FarLead }) {
   const status = lead.agent.status;
   const words = lead.stale
@@ -62,17 +60,10 @@ function FarFoot({ lead }: { lead: FarLead }) {
     <div data-admin-lead data-far-lead={lead.server} className="flex min-w-0 items-center gap-3">
       <span
         data-lead-word={lead.stale ? "unknown" : status}
-        className="min-w-0 flex-1 truncate text-sm text-foreground"
+        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
       >
         {words}
       </span>
-      <Link
-        to="/hosts/$server/a/$agent"
-        params={{ server: lead.server, agent: lead.agent.id }}
-        className={buttonVariants({ variant: "plain", className: "shrink-0" })}
-      >
-        Open its chat
-      </Link>
     </div>
   );
 }

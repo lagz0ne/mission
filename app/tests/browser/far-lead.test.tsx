@@ -1,5 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
+import { homes } from "@/paseo/homes";
+
 import { leg, mission, openMission } from "./mission-screen";
 
 // A lead that runs on a linked host (`mission start --host`; make-mission-works-cross-hosts, Done when 4): the home
@@ -15,20 +17,33 @@ test("the board shows a lead on a linked host as one here: its state, not no lea
   const said = (slug: string) => document.querySelector(`[data-lead-of='${slug}']`)?.textContent;
   await expect.poll(() => said("zero-issues")).toBe("zero-issues, lead running");
   expect(said("idle-one")).toBe("idle-one, no lead");
+  // where it runs, small beside its name (the human, 12-17: "very subtle"); a lead here, or none, says nothing
+  const host = (slug: string) => document.querySelector(`[data-mission='mission/${slug}'] [data-lead-host]`);
+  expect(host("zero-issues")?.textContent).toBe("lead on far");
+  expect(host("idle-one")).toBeNull();
   await screen.close();
 });
 
-test("a far lead's mission page: the foot says how the lead is and on which host, opens its chat there, and offers no second lead", async () => {
+test("a far lead's mission page: its chat shows in place, read through its host; the foot says only how it is and where, and offers no second lead", async () => {
   const screen = await openMission("/m/mission/zero-issues", {
     missions: [mission("zero-issues", [leg("build", "now")])],
     farLeads: { "zero-issues": "running" },
+    timelines: {
+      "far-zero-issues": [
+        { seqStart: 1, timestamp: "2026-12-17T00:00:00Z", item: { type: "assistant_message", text: "Built on far." } },
+      ],
+    },
   });
+
+  // the human, 12-17: "i should not care where it is, i just want to always talk to the chat lead"
+  const pane = () => document.querySelector("[data-chat-pane]");
+  await expect.poll(() => pane()?.textContent ?? "").toContain("Built on far.");
+  expect(screen.tab.controller(homes).get()["far-zero-issues"]).toBe("srv-far");
 
   const foot = () => document.querySelector("[data-admin='mission/zero-issues'] [data-far-lead]");
   await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.textContent).toBe("The lead works on far");
   expect(foot()?.getAttribute("data-far-lead")).toBe("srv-far");
-  expect(foot()?.querySelector("a")?.getAttribute("href")).toBe("/hosts/srv-far/a/far-zero-issues");
-  expect(foot()?.querySelector("a")?.textContent).toBe("Open its chat");
+  expect(foot()?.querySelector("a")).toBeNull();
 
   // no Actions menu, so no Start a lead: the mission has its lead, there
   expect(document.querySelector("[data-admin='mission/zero-issues']")?.textContent).not.toContain("Actions");

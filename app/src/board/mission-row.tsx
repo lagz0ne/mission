@@ -315,9 +315,9 @@ function Key({
     if (there === undefined) return "";
 
     const status = there.stale ? "unknown" : there.agent.status;
-    return `${status} ${there.agent.terminal ? "terminal" : ""}`;
+    return `${status} ${there.agent.terminal ? "terminal" : ""} ${there.host}`;
   });
-  const [listed = "", waits = ""] = lead.split(" ");
+  const [listed = "", waits = "", ...at] = lead.split(" ");
   const known = useData(bridge.live.reach, (reach) => reach === "on");
   // a lead already listed keeps its look through a short drop of Paseo; only none listed while out of reach is unknown
   const status = listed === "" && !known ? "unknown" : listed;
@@ -341,6 +341,25 @@ function Key({
         ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />
+      <Where host={at.join(" ")} />
+    </span>
+  );
+}
+
+/**
+ * Where a mission's lead runs, when not here (the human, 12-17: "an indicator of where the server is, very subtle"): the
+ * linked host's name, small and muted, as the marks are; a lead here, or none, shows nothing. Under the line's link.
+ */
+function Where({ host }: { host: string }) {
+  if (host === "") return null;
+
+  return (
+    <span
+      data-lead-host={host}
+      className="pointer-events-none max-w-24 shrink-0 truncate font-mono text-[10px] text-muted-foreground/70"
+    >
+      <span className="sr-only">lead on </span>
+      {host}
     </span>
   );
 }

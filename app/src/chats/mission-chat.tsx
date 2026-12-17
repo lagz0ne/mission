@@ -24,8 +24,10 @@ import { AdminFailed, NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
+import { homes } from "@/paseo/homes";
 import { marks, toggleFind } from "@/paseo/find";
 import {
   activeDays,
@@ -747,18 +749,31 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
   );
 }
 
-/** A mission: with a lead, its chat first and its brief beside it; with none, its brief. */
+/**
+ * A mission: with a lead, its chat first and its brief beside it; with none, its brief. A lead on a linked host (far.ts)
+ * is its lead as one here is: its chat shows in place, read and sent through that host once `homes` names it
+ * (far-homes.ts), so the chat never reads here first (the human, 12-17: "i just want to always talk to the chat lead").
+ */
 export function MissionChat({ project, slug }: Key) {
-  const lead = useData(
-    agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.id ?? "",
-  );
+  const far = useData(bridge.live.farLeads.where({}));
+  const routed = useData(homes);
+  const lead = useData(agents, (list) => {
+    const here = list.find(
+      (agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug,
+    );
+    if (here) return here.id;
+
+    const there = [...far].find(
+      (one) =>
+        one.agent.labels.role === "lead" &&
+        one.agent.labels.project === project &&
+        one.agent.labels.mission === slug,
+    );
+    return there && routed[there.agent.id] === there.server ? there.agent.id : "";
+  });
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const brief = useRun(setChat);
