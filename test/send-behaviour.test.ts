@@ -102,3 +102,15 @@ test("mission send: a far lead, a home lead and a sender on a host queue; the hu
   ]);
 });
 
+test("mission send says queued only when the target runs; to an idle one it says what the bash CLI said", async () => {
+  const running = await sendAs("running", [{ text: "hi", agentId: "home-lead-1" }]);
+  expect(running.said.out).toContain("queued");
+  expect(running.said.out).toContain("Queued, not delivered yet.");
+  for (const who of [{ text: "hi", agentId: "home-lead-1" }, { text: "hi", agentId: "", sender: "tick" }]) {
+    const idle = await sendAs("idle", [who]);
+    expect(idle.sent[0]?.opts.activeTurnBehavior).toBe("queue");
+    expect(idle.said.out).toContain("Message sent, not waiting for completion");
+    expect(idle.said.out).not.toContain("queued");
+    expect(idle.said.out).not.toContain("idle");
+  }
+});

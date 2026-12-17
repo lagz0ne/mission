@@ -343,8 +343,10 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   }
   // an agent's message waits for the end of the running turn; the human's message joins it
   const r = await P.send(to, msg, { steer: !c.agentId, from: c.agentId });
-  c.w(table(SEND, { agentId: to, status: r.deliveryStatus ?? "sent",
-    message: r.deliveryStatus !== "queued" ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+  // Paseo 0.21 says "queued" to an idle agent too (its guidance says "is idle"): that one is sent, as the bash CLI said
+  const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
+  c.w(table(SEND, { agentId: to, status: waits ? "queued" : "sent",
+    message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
 }
 
 const STATUS_W = [7, 24, 8, 8, 4, 6, 6];

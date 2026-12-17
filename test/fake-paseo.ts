@@ -32,7 +32,13 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
       st.agents.push({ id: out, title: call.title ?? null, status: "running", labels: call.labels ?? {}, metadata: {}, workspaceId: w.id, cwd: w.dir, createdAt: now, background: false, archivedAt: null });
       break;
     }
-    case "send": { const a = agent(call.to); out = a.status === "running" && !call.steer ? { deliveryStatus: "queued", guidance: "Message queued: the agent reads it when its turn ends" } : {}; break; }
+    // as Paseo 0.21.3 answers (agent-messages/guidance.js): a queued message is "queued" to an idle agent too
+    case "send": {
+      const a = agent(call.to);
+      out = call.steer ? {} : { deliveryStatus: "queued", guidance: a.status === "running" ? "Message queued: the agent reads it when its turn ends"
+        : call.from ? "Queued. The agent is idle, so your message starts a turn in about 2 seconds." : "The agent is idle, so your message starts a turn now." };
+      break;
+    }
     case "update": { const a = agent(call.id); if (call.name) a.title = call.name; Object.assign(a.labels, call.labels ?? {}); break; }
     case "agent-meta": Object.assign(agent(call.id).metadata, call.metadata); break;
     case "archive": agent(call.id).archivedAt = now; out = now; break;

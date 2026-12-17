@@ -678,8 +678,11 @@ export const cmdSend = operation({
     // for its end (queue: server/daemon-port.ts)
     const human = !agentId && !d.caller.sender;
     const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
-    h.say(t.table(TABLES.SEND, { agentId: to, status: r.deliveryStatus ?? "sent",
-      message: r.deliveryStatus !== "queued" ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+    // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
+    // turn now): that one is sent, as the bash CLI said
+    const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
+    h.say(t.table(TABLES.SEND, { agentId: to, status: waits ? "queued" : "sent",
+      message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
   },
 });
 
