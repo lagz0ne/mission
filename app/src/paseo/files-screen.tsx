@@ -210,7 +210,7 @@ export function WorkspaceFile({
 }
 
 /** The file as read: its text, or why it does not show; `line` marked (0: none). */
-function FileBody({
+export function FileBody({
   host,
   dir,
   path,

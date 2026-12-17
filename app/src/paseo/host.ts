@@ -76,9 +76,11 @@ export const host = resource({
     function useGenuiRpc(contract: PluginRpcContract) {
       const { React, sdkClient, query } = rt.libs;
       const invoke = sdkClient.useRpc(contract);
-      const last = React.useRef<{ invoke: typeof invoke; key: string; answer: Promise<unknown> } | null>(
-        null,
-      );
+      const last = React.useRef<{
+        invoke: typeof invoke;
+        key: string;
+        answer: Promise<unknown>;
+      } | null>(null);
 
       const changes = React.useCallback(
         (input: unknown) => {
@@ -86,7 +88,8 @@ export const host = resource({
           const { refresh, ...request } = input;
           const key = query.hashKey([request]);
           const previous = last.current;
-          if (!refresh && previous?.invoke === invoke && previous.key === key) return previous.answer;
+          if (!refresh && previous?.invoke === invoke && previous.key === key)
+            return previous.answer;
 
           const answer = invoke(input).catch(() => ({
             ok: false,
@@ -281,7 +284,7 @@ export const host = resource({
         const kit = { ...rt.kit, ...self.kitHooks() };
         const modules: Record<string, unknown> = {
           react: rt.libs.React,
-          "react/jsx-runtime": rt.libs.jsxRuntime,
+          "react/jsx-runtime": installation.plugin === "genui" ? rt.genuiJsx : rt.libs.jsxRuntime,
           "react-native": native,
           zod: rt.libs.zod,
           "@tanstack/react-query": rt.libs.query,

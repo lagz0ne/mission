@@ -3,8 +3,8 @@ import type { PluginHostProps } from "@getpaseo/plugin/client";
 import * as sdkClient from "@getpaseo/plugin/client";
 import * as sdkHost from "@getpaseo/plugin/client/host";
 import * as query from "@tanstack/react-query";
-import { CatchBoundary, type ErrorComponentProps } from "@tanstack/react-router";
-import { useData, useResource } from "@tinkered/react";
+import { CatchBoundary, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { Bot, Folder } from "lucide-react";
 import { DynamicIcon, iconNames } from "lucide-react/dynamic";
 import * as React from "react";
@@ -29,6 +29,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { dark } from "@/shell/state";
 
+import { openFile } from "./files";
+import { FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
 
@@ -36,6 +38,54 @@ import type { Installation } from "./state";
 
 /** The modules a plugin's `require` hands out: Mission's own copies, so React and the SDK are one each. */
 export const libs = { React, jsxRuntime, rnw, zod, query, sdk, sdkClient, sdkHost, toast };
+
+/** GenUI's web block assumes a Paseo workspace URL. Give its file callback the same
+ * chat, folder, panel and host as a Markdown link, even on a mission page. */
+function AgentBlock({ part, values }: { part: React.ElementType; values: object }) {
+  const from = React.use(LinkFrom);
+  const folder = React.use(LinkFolder);
+  const beside = React.use(FilePanelHere);
+  const links = useResource(paseoLinks);
+  const show = useRun(openFile);
+  const router = useRouter();
+  const open = (name: string, at?: number) => {
+    const mark = at && at > 0 ? `:${Math.round(at)}` : "";
+    const place = links.filePlace(encodeURIComponent(name) + mark, from, folder);
+    if (place.kind === "none") return toast.error(place.note);
+    if (place.kind !== "file") return;
+    if (!beside) return router.history.push(place.to);
+    const { agent, space, host, path, line } = place;
+    show.run({ input: { agent, space, host, path, line } });
+  };
+  return jsxRuntime.jsx(part, { ...values, openFile: open });
+}
+
+// Only the chat spec has an openFile callback and an agent scope. Leave gallery
+// previews, hosted apps and all other JSX alone.
+const chatJsx =
+  (draw: typeof jsxRuntime.jsx): typeof jsxRuntime.jsx =>
+  (part, props, key) => {
+    if (
+      props &&
+      typeof props === "object" &&
+      "openFile" in props &&
+      typeof props.openFile === "function" &&
+      "scope" in props &&
+      props.scope &&
+      typeof props.scope === "object" &&
+      "agentId" in props.scope &&
+      typeof props.scope.agentId === "string"
+    ) {
+      return <AgentBlock key={key} part={part} values={props} />;
+    }
+    return draw(part, props, key);
+  };
+
+export const genuiJsx = {
+  ...jsxRuntime,
+  jsx: chatJsx(jsxRuntime.jsx),
+  jsxs: chatJsx(jsxRuntime.jsxs),
+};
 
 type IconProps = { name?: string; icon?: unknown; size?: number; color?: string };
 

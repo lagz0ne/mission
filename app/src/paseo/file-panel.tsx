@@ -5,8 +5,9 @@ import { Maximize2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
+import { bridge } from "./bridge";
 import { closeFile, filePanel, type FileView } from "./files";
-import { WorkspaceFile } from "./files-screen";
+import { FileBody, WorkspaceFile } from "./files-screen";
 
 // A file an agent names, beside its chat, as Paseo's app opens it in a pane (p-file-link): a sheet on the right, at the
 // bottom on a phone, as the sub-agent's panel (subagent-panel.tsx). Its path is its title; Open full is its own page, at
@@ -41,6 +42,11 @@ export function FilePanel({ agent }: { agent: string }) {
 /** The file the panel shows: its path and Open full (which shuts the panel), then its text, at its line. */
 function Shown({ view }: { view: FileView }) {
   const close = useRun(closeFile);
+  // Opening a mission directly never visits the host's workspace list. File links
+  // in the lead's chat are relative to the checkout the lead runs in.
+  const lead = useData(bridge.live.farLeads.of({ id: view.agent }));
+  const dir =
+    lead?.server === view.host && lead.agent.workspaceId === view.space ? lead.agent.cwd : "";
   return (
     <>
       <SheetHeader className="flex-row items-center gap-2 border-b pr-12">
@@ -57,7 +63,11 @@ function Shown({ view }: { view: FileView }) {
         </Link>
       </SheetHeader>
       <div data-file-scroll className="min-h-0 flex-1 overflow-auto">
-        <WorkspaceFile space={view.space} host={view.host} path={view.path} line={view.line} />
+        {dir ? (
+          <FileBody host={view.host} dir={dir} path={view.path} line={view.line} />
+        ) : (
+          <WorkspaceFile space={view.space} host={view.host} path={view.path} line={view.line} />
+        )}
       </div>
     </>
   );

@@ -67,7 +67,7 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## Next steps
 1. Coordinate any app deploy with mission/app. Keep the old launcher until the switch.
-2. b-skill is local. hostStart already sends the checkout-specific rules in the provider session.
+2. b-skill reached main at eae3b32. hostStart sends the checkout-specific rules in the provider session.
    The plugin appends the Mission skill and includes it in the mission_rules description for ACP.
    Setup still writes the same skill file. The branch includes the orchestration rules, stamp and
    goldens from 103786b on main. Compiled remote rules include the new guidance and the assigned checkout.
@@ -76,22 +76,28 @@ The older terminal path still handles checks outside a linked call, including ma
    An older registration can use the last host step when its name or server ID matches. With no
    matching assignment, rules retains its existing behavior. No ledger format change.
    The scratch ACP probe compares the rules from the shell and the tool on the remote worktree.
-3. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
+3. b-views is local. The pinned GenUI web block needs a file callback for Mission's routes.
+   Resolve the path in the chat's checkout and open its file panel. A mission page can open
+   before anyone has visited the host's workspace list. Use the linked lead's own directory.
+   The browser fixture uses the real plugin client with a fake daemon link. Follow the
+   GenUI Send release for the relay changes and strict checkout capture guard.
+4. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The b-skill changes are local pending approval to push and start b-views.
+- The human approved shipping b-skill and starting b-views on 12-17.
 - Keep live changes for ask-switch.
 
 ## Traps
-- A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
-  the chat until row 8 is fixed. Cause: genui `client/web.ts:201-202` vs `app/src/routes.tsx:207`.
+- The GenUI web callback assumes a Paseo workspace URL. Recheck File and Snippet clicks
+  when refreshing the bundle. The app gives only the GenUI chat block a different callback.
 - Do not `find /`: it ran 10 min. The Paseo packages are under the global `@getpaseo/cli` node_modules.
 - Run `bun install` in a fresh worktree. Run one Bun suite at a time. Tests share a folder lock in test/world.ts.
 - The ops test takes 80-110 s; a check's run limit is 90 s. Close its streams with
   `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
 
 ## How
+- In app, run `node node_modules/.bin/vp test run --project browser tests/browser/genui-files.test.tsx`.
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.

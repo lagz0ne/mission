@@ -316,9 +316,10 @@ export const paseoLinks = resource({
      * list (an own key only).
      */
     const agentOf = (id: string, host: string) => {
-      const away = [...leads.get()].map((one) => one.agent);
+      if (!host) return agents.get().find((agent) => agent.id === id);
+      const away = [...leads.get()].filter((one) => one.server === host).map((one) => one.agent);
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
-      return [...agents.get(), ...away, ...theirs].find((agent) => agent.id === id);
+      return [...away, ...theirs].find((agent) => agent.id === id);
     };
 
     /**
@@ -382,6 +383,7 @@ export const paseoLinks = resource({
     };
 
     return {
+      filePlace,
       place: (href: string, from: string, origin: string, folder = ""): Place => {
         const kind = kinds.find(([pattern]) => pattern.test(href))?.[1] ?? "name";
         const by: Readonly<Record<string, () => Place>> = {
