@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import { createScope } from "@tinkered/core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mcpTool } from "../cmds/mcp.ts";
+import { serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
+import { mcpListOf } from "../server/mcp-list.ts";
+import { missionLink } from "../server/mission-link.ts";
+import { pluginMcp } from "../server/plugin-mcp.ts";
+import { linkedMcp } from "../server/linked-mcp.ts";
+
+test("an idle event stream ends when the plugin loses the downstream client", async () => {
+  const link = linkedMcp(25);
+  const lead = { agentId: "b", serverId: "b", mission: "ops/probe", at: "now" };
+  let closed!: () => void;
+  const ended = new Promise<void>(done => { closed = done; });
+  const server = createServer((req, res) => {
+    const key = req.headers.authorization?.slice(7) ?? "";
+    expect(link.take(key, "other")).toBeUndefined();
+    expect(link.take(key, "probe")?.lead).toBe(lead);
+    expect(link.take(key, "probe")).toBeUndefined();
+    res.once("close", closed);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write("data: first\n\n");
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("missing port");
+    let received = false;
+    const pending = link.forward(addr.port, lead, {
+      name: "probe", method: "GET", headers: {}, body: "", stream: crypto.randomUUID(),
+    }, () => true, async ({ frame }) => {
+      if ("data" in frame) received = true;
+      return !("alive" in frame && received);
+    });
+    await expect(pending).rejects.toThrow();
+    await ended;
+    expect(received).toBe(true);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("plugin MCP keeps sessions and SSE, rechecks grants, and closes on archive", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "plugin-mcp-"));
+  const tokens = tokenStore(join(dir, "tokens.json"));
+  const lead = { agentId: "agent-b", serverId: "b", mission: "ops/probe", plugin: "mission" };
+  tokens.mint(lead);
+  let missions = ["ops/*"];
+  const seen: unknown[] = [];
+  const scope = await createScope({ capsules: [mcpTool] }).ready;
+  const home = await serveLeadMcp({ tokens, scope, mcp: () => mcpListOf({ mcp: {
+    probe: { host: "home", url: "http://127.0.0.1:3001/mcp", missions },
+    other: { host: "home", url: "http://127.0.0.1:3002/mcp", missions: ["other/*"] },
+  } }), async route(server, who, req, res) {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen.push([server.name, who.mission, req.method, req.headers.authorization, req.headers.cookie, req.headers["mcp-session-id"], body]);
+    if (req.method === "DELETE") { res.writeHead(204).end(); return; }
+    res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "session" });
+    res.write("data: first\n\n");
+    res.end("data: " + "x".repeat(90000) + "\n\n");
+  } });
+  const link = missionLink(3000);
+  const plugin = pluginMcp(link.call);
+  const stop = new AbortController();
+  link.attach(lead.agentId, async call => {
+    const result = await home.linked(lead, call, plugin.receive);
+    link.reply(lead.agentId, call.id, result);
+  }, stop.signal);
+  try {
+    const servers = await plugin.open(lead.agentId);
+    expect(Object.keys(servers)).toEqual(["probe"]);
+    const { url, headers } = servers.probe;
+    expect((await fetch(url)).status).toBe(403);
+    expect((await fetch(url.replace("/probe", "/other"), { headers })).status).toBe(403);
+    const res = await fetch(url, { method: "POST", headers: { ...headers, cookie: "private" }, body: "hello" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("mcp-session-id")).toBe("session");
+    expect(await res.text()).toBe("data: first\n\ndata: " + "x".repeat(90000) + "\n\n");
+    expect((await fetch(url, { method: "DELETE", headers: { ...headers, "mcp-session-id": "session" } })).status).toBe(204);
+    missions = ["other/*"];
+    expect((await fetch(url, { headers })).status).toBe(403);
+    expect(seen).toEqual([
+      ["probe", lead.mission, "POST", undefined, undefined, undefined, "hello"],
+      ["probe", lead.mission, "DELETE", undefined, undefined, "session", ""],
+    ]);
+    stop.abort();
+    expect((await fetch(url, { headers })).status).toBe(502);
+    plugin.archive(lead.agentId);
+    await expect(fetch(url, { headers })).rejects.toThrow();
+  } finally {
+    stop.abort();
+    plugin.close();
+    await home.close();
+    await scope.close();
+    rmSync(dir, { recursive: true });
+  }
+});

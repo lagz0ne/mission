@@ -52,17 +52,24 @@ export function missionLink(timeoutMs = 120_000) {
     signal.addEventListener("abort", close, { once: true });
     return close;
   }
-  function call(agent: string, tool: string, input: Call["input"], check?: Check): Promise<Result> {
+  function call(agent: string, tool: string, input: Call["input"], check?: Check,
+    stream?: { refresh?: () => void }): Promise<Result> {
     const session = sessions.get(agent);
     if (!session) return Promise.resolve({ isError: true, text: "mission: home disconnected, call not sent.\n" });
     const id = randomUUID();
     return new Promise(resolve => {
       const finish = (r: Result) => {
         clearTimeout(timer);
+        if (stream) delete stream.refresh;
         session.pending.delete(id);
         resolve(r);
       };
-      const timer = setTimeout(() => finish(lost), timeoutMs);
+      // Discovery runs inside agent.open.before. A stalled home must not hold up the whole launch.
+      let timer = setTimeout(() => finish(lost), tool === "mcp.list" ? Math.min(timeoutMs, 3000) : timeoutMs);
+      if (stream) stream.refresh = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(lost), timeoutMs);
+      };
       session.pending.set(id, { finish, check });
       try { void session.push({ id, tool, input }).catch(() => finish(lost)); }
       catch { finish(lost); }

@@ -104,7 +104,7 @@ const mcpServer = Bun.serve({
 const missionCfg = (n: "home" | "b" | "c") => ({
   projects: n === "c" ? {} : { ops: wsOf(n) }, ledgerDir: ledgers[n], daemon: "own",
   // row 6: an MCP server granted to the mission's project, on home's loopback (no login in it)
-  mcp: { [GRANTED]: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/mcp`, missions: ["ops/*"] } },
+  mcp: toolsOnly && n !== "home" ? {} : { [GRANTED]: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/mcp`, missions: ["ops/*"] } },
 });
 for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writeFileSync(cfgOf(n), JSON.stringify(missionCfg(n), null, 2)); }
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
@@ -179,12 +179,23 @@ const pluginWhy = (H: string): string => (plugin[H] === "running" ? "" : "; no M
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string): Promise<void> {
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
+  const agentId = crypto.randomUUID();
+  if (linkedHost) {
+    const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
+    const store = tokenStore(leadTokensFile(ledgers.home));
+    const state = join(ledgers.home, ".lead-mcp.json");
+    const registration = store.mint({ agentId, mission: MISSION, serverId: linkedHost, name: "b" });
+    store.setPlugin(registration, "mission");
+    cleanup.unshift(["remove test lead registration", async () => { store.revoke(l => l.agentId === agentId); }]);
+    for (let i = 0; i < 100 && !readJson(state)?.linked?.includes(agentId); i++) await Bun.sleep(200);
+    if (!readJson(state)?.linked?.includes(agentId)) throw new Error("controller did not link lead");
+  }
   let agent: any, workspaceId: string;
   try {
     const w = await api.workspaces.open(ws);
     workspaceId = w.id ?? w;
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    agent = await w.agents.create({ config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     mark(1, H, "FAIL", why); for (const r of [2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
@@ -192,16 +203,6 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   }
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
-  if (linkedHost) {
-    const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
-    const store = tokenStore(leadTokensFile(ledgers.home));
-    const state = join(ledgers.home, ".lead-mcp.json");
-    const registration = store.mint({ agentId: agent.id, mission: MISSION, serverId: linkedHost, name: "b" });
-    store.setPlugin(registration, "mission");
-    cleanup.unshift(["remove test lead registration", async () => { store.revoke(l => l.agentId === agent.id); }]);
-    for (let i = 0; i < 100 && !readJson(state)?.linked?.includes(agent.id); i++) await Bun.sleep(200);
-    if (!readJson(state)?.linked?.includes(agent.id)) throw new Error("controller did not link lead");
-  }
   if (route && !linkedHost) {
     const { serveLead } = await import("../server/link-home.ts");
     const { loadConfig } = await import("../server/core/config.ts");
@@ -233,6 +234,9 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     return;
   }
   if (linkedHost) {
+    const granted = tools?.servers?.find((s: any) => s.name === GRANTED);
+    if (granted?.calls?.[PING]?.text !== "pong") throw new Error("linked MCP ping failed: " + short(JSON.stringify(granted ?? "missing")));
+    print("linked MCP: listed the granted tool and got pong from home");
     const result = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"));
     const { LINK_TOOLS } = await import("../shared/lead-tools.ts");
     const expected = LINK_TOOLS.map(t => "mission_" + t.name);
@@ -270,6 +274,16 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
       throw new Error("workspace terminal did not read home through the plugin");
     }
     print("workspace terminal reads home through the same command");
+    // The session is still open. A changed grant at home must stop the very next call.
+    const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
+    try {
+      const changed = JSON.parse(before);
+      changed.mcp[GRANTED].missions = ["other/*"];
+      writeFileSync(cfg, JSON.stringify(changed));
+      const denied = await turn("revoked", { name: GRANTED });
+      if (!denied?.error?.includes("HTTP 403")) throw new Error("lost grant did not return 403");
+      print("linked MCP: home revoked the grant and the next request returned 403");
+    } finally { writeFileSync(cfg, before); }
     const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
     tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
     const active = () => readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id);

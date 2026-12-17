@@ -56,6 +56,7 @@ async function doTools(s, arg) {
       row.tools = ((await call("tools/list", {})).tools || []).map((t) => t.name);
       const has = (n) => row.tools.includes(n);
       const tool = async (name, args) => { try { const r = await call("tools/call", { name, arguments: args }); row.calls[name] = { isError: !!r.isError, text: textOf(r) }; } catch (e) { row.calls[name] = { error: e.message }; } };
+      if (arg.linked && has("probe_ping")) await tool("probe_ping", {});
       if (has("mission_road")) await tool("mission_road", { mission: arg.mission });
       if (has("mission_log")) await tool("mission_log", { mission: arg.mission, stream: "-", text: "probe note " + arg.nonce });
       if (arg.linked && has("mission_note")) {
@@ -104,6 +105,10 @@ async function prompt(id, p) {
   try {
     if (!s) res = { error: "no such session" };
     else if (word === "tools") res = await doTools(s, arg);
+    else if (word === "revoked") {
+      await mcp(s.mcpServers.find(server => server.name === arg.name));
+      res = { error: "still allowed" };
+    }
     else if (word === "shim") res = doShim(s, arg);
     else if (word === "commit") res = doCommit(s, arg);
     else res = { said: text.slice(0, 200) };

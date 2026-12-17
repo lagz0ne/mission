@@ -156,7 +156,7 @@ outside . files{3} lines{24}
 outside app files{413} lines{62660}
 outside bin files{5} lines{330}
 outside client files{2} lines{109}
-outside scripts files{35} lines{3247}
-outside server files{56} lines{6381}
+outside scripts files{35} lines{3260}
+outside server files{58} lines{6574}
 outside shared files{2} lines{66}
-outside test files{89} lines{10263}
+outside test files{90} lines{10369}

@@ -2,6 +2,7 @@
 import { watchFile, unwatchFile } from "node:fs";
 import { tokenStore, type Lead } from "./lead-tokens.ts";
 import { serveLead } from "./link-home.ts";
+import { frames } from "./linked-mcp.ts";
 import { routedClient } from "./tunnel-client.ts";
 import type { LeadMcp } from "./lead-mcp.ts";
 
@@ -38,7 +39,8 @@ export function watchLinkedLeads(file: string, daemon: () => Promise<Connection>
       host = await route(origin.c, lead.serverId);
       if (!current()) return host.close();
       release = await serveLead(host.c, { agent, mission: lead.mission, plugin,
-        dispatch: call => server.linked(lead, call) }, lost);
+        dispatch: call => server.linked(lead, call, async message =>
+          current() && await host?.c.invokePluginRpc(plugin, frames.name, message) === true) }, lost);
       if (!current()) return release();
       ready.add(agent);
       changed([...ready]);

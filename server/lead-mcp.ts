@@ -14,6 +14,7 @@ import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, toolList, VERSIONS } from "../cmds/mcp.ts";
 import { watchLinkedLeads } from "./linked-leads.ts";
+import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
@@ -42,7 +43,7 @@ export interface LeadMcpOptions {
 }
 export interface LeadMcp {
   port: number;
-  linked(lead: Pick<Lead, "agentId" | "serverId" | "mission">, call: Call): Promise<{ text: string; isError: boolean; run?: { out: string; err: string; exit: number | null } }>;
+  linked(lead: Pick<Lead, "agentId" | "serverId" | "mission">, call: Call, deliver?: Deliver): Promise<{ text: string; isError: boolean; run?: { out: string; err: string; exit: number | null } }>;
   close(): Promise<void>;
 }
 
@@ -458,6 +459,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     req.on("end", () => done(Buffer.concat(parts).toString("utf8")));
     req.on("error", () => done(null));
   });
+  const linkedHttp = linkedMcp();
   const server = createServer(async (req, res) => {
     try {
       // a page of a browser on this machine must not reach the tools (DNS rebinding): only a local host, no other origin
@@ -468,7 +470,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       if (path !== "/mcp" && served === null) { send(res, 404, { error: "no such path: /mcp, or /s/<name> for an MCP server of Mission's config" }); return; }
       if (served === null && req.method !== "POST") { send(res, 405, { error: "POST only" }, { allow: "POST" }); return; }
       const auth = req.headers.authorization ?? "", token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-      const lead = o.tokens.find(token), still = (): boolean => o.tokens.find(token) !== null;
+      const local = served === null ? undefined : linkedHttp.take(token, served);
+      const lead = local ? (local.still() ? local.lead : null) : o.tokens.find(token);
+      const still = local?.still ?? (() => o.tokens.find(token) !== null);
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
       // an MCP server of the config: the token's mission must be granted, at each call (docs/research/controller.md part 6)
       if (served !== null) {
@@ -512,12 +516,17 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   const port = addr !== null && typeof addr === "object" ? addr.port : 0;
   return {
     port,
-    async linked(binding, call) {
+    async linked(binding, call, deliver) {
       const reject = (text: string) => ({ text, isError: true });
       const match = (l: Lead) => l.kind !== "sender" && !!l.plugin && l.agentId === binding.agentId &&
         l.serverId === binding.serverId && l.mission === binding.mission;
       const lead = o.tokens.has(match);
       if (!lead) return reject("mission: lead is no longer active");
+      if (call.tool === "mcp.http" && deliver) {
+        const still = () => !!o.tokens.has(l => match(l) && l.at === lead.at);
+        return linkedHttp.forward(port, lead, call.input, still, deliver)
+          .catch(() => reject("mission: linked MCP request failed"));
+      }
       if (call.tool === "mcp.list") {
         if (Object.keys(call.input).length) return reject("mission: mcp.list takes no arguments");
         const servers = o.mcp ? grantedTo(o.mcp(), lead.mission) : [];

@@ -17,6 +17,8 @@ import { LINK_TOOLS } from "../shared/lead-tools.ts";
 import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
 import { registerLink } from "./mission-link.ts";
+import { frames } from "./linked-mcp.ts";
+import { pluginMcp } from "./plugin-mcp.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
 
@@ -109,13 +111,15 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const drop = (): void => { const old = link; link = null; void old?.then(shut).catch(() => {}); for (const h of [...retired]) shut(h); };
 
   const linked = registerLink(server);
+  const mcp = pluginMcp(linked.call);
+  server.handle(frames, mcp.receive);
   const local = pluginChecks();
   const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
   const shim = pluginShim(call, linked.connected);
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });
-  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { local.archive(agent.id); shim.archive(agent.id); });
+  const offArchive = server.addHook("agent.archive.after", async ({ agent }) => { local.archive(agent.id); shim.archive(agent.id); mcp.archive(agent.id); });
   const offTerminal = server.addHook("terminal.create.before", async ({ request }) => {
     const dir = shim.workspace(request.workspaceId);
     if (dir) return { ...request, env: withCommand(request.env, dir) };
@@ -154,15 +158,20 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
         const tools = [...request.tools, ...linkedTools];
+        const grants = await mcp.open(request.agentId).catch(() => {
+          console.warn("mission: linked MCP discovery failed");
+          return {};
+        });
+        const mcpServers = { ...request.mcpServers, ...grants };
         try {
           const dir = await shim.open(request.agentId, request.workspaceId);
           const shell = loginEnv();
           const path = [dir, request.env?.PATH, env.PATH, shell.PATH].filter(Boolean).join(":");
           local.bind(request.agentId, request.cwd, { ...shell, PATH: path, PASEO_HOME: env.PASEO_HOME });
-          return { ...request, tools, env: withCommand(request.env, dir) };
+          return { ...request, tools, mcpServers, env: withCommand(request.env, dir) };
         } catch (err) {
           console.warn("mission: shell command unavailable", err);
-          return { ...request, tools };
+          return { ...request, tools, mcpServers };
         }
       }
       const cfg = config();
@@ -214,5 +223,5 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (n === 0) console.warn(`mission: no project in the config file ${configPath(env)}: no agent gets the tools`);
     else console.log(`mission: ${TOOLS.length} tools for the agents of ${n} project${n === 1 ? "" : "s"}`);
   } catch (err) { console.error(`mission: ${(err as Error).message}`); }
-  return () => { gone = true; off(); offTurn(); offTerminal(); offArchive(); shim.close(); stopSocket(); drop(); };
+  return () => { gone = true; off(); offTurn(); offTerminal(); offArchive(); mcp.close(); shim.close(); stopSocket(); drop(); };
 }
