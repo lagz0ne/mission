@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { KeyRound, LogIn, RotateCw } from "lucide-react";
 
-import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { SettingsCard, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +22,7 @@ import {
 } from "./profiles";
 import { Usage } from "./usage";
 
-// Settings > Profiles: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
+// Settings > Accounts: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
 // and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
 
 /** The profiles, read as Settings shows them, and again on a tap. */
@@ -31,14 +31,22 @@ export function ProfilesSection() {
   const kit = useResource(profilesKit);
   const list = useData(profileList);
   const read = useRun(readProfiles);
+
+  const inactive = list.profiles.filter(
+    (profile) =>
+      !profile.custom &&
+      (!profile.enabled || profile.status === "unavailable") &&
+      profile.signedIn !== "yes" &&
+      !rows.some((row) => row.provider === profile.id),
+  );
   return (
     <SettingsSection
-      title="Profiles"
-      info="Who each agent provider signs in as. A profile is one of Paseo's providers, or one built on Claude or Codex with a sign-in of its own."
+      title="Accounts"
+      info="Check usage and sign in on this server. Add a profile for a separate Claude or Codex account."
       trailing={
         <Tip label="Read the profiles again">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label="Read the profiles again"
             disabled={list.state === "loading"}
@@ -49,17 +57,31 @@ export function ProfilesSection() {
         </Tip>
       }
     >
-      <div ref={kit.shows} data-profiles className="contents">
+      <div ref={kit.shows} data-profiles className="contents [overflow-wrap:anywhere]">
         {list.state === "failed" ? (
           <p role="alert" className="text-xs text-destructive">
             Could not read the profiles: {list.error}
           </p>
         ) : null}
         <SettingsCard>
-          {list.profiles.map((one) => (
-            <ProfileRow key={one.id} profile={one} rows={rows} />
-          ))}
+          {list.profiles
+            .filter((one) => !inactive.includes(one))
+            .map((one) => (
+              <ProfileRow key={one.id} profile={one} rows={rows} />
+            ))}
           <AddProfile />
+          {inactive.length ? (
+            <details>
+              <summary className="cursor-pointer px-3 py-3 text-sm font-medium text-muted-foreground">
+                Inactive providers ({inactive.length})
+              </summary>
+              <div className="divide-y border-t">
+                {inactive.map((one) => (
+                  <ProfileRow key={one.id} profile={one} rows={rows} />
+                ))}
+              </div>
+            </details>
+          ) : null}
         </SettingsCard>
         {list.hosts.map((one) => (
           <HostAccounts key={one.serverId} host={one} />
@@ -79,21 +101,26 @@ function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[
     .filter(Boolean)
     .join(" · ");
   return (
-    <>
-      <div data-profile={profile.id}>
-        <SettingsRow label={profile.label} hint={hint || undefined}>
-          <span className="flex items-center gap-2">
+    <div className="min-w-0 py-3">
+      <div
+        data-profile={profile.id}
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3"
+      >
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium">{profile.label}</h3>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            {hint ? <span>{hint}</span> : null}
             <SignedIn profile={profile} />
-            {profile.base === "claude" || profile.base === "codex" ? (
-              <SignIn profile={profile} />
-            ) : null}
-          </span>
-        </SettingsRow>
+          </div>
+        </div>
+        {profile.base === "claude" || profile.base === "codex" ? (
+          <SignIn profile={profile} />
+        ) : null}
       </div>
-      <Usage id={profile.id} usage={profile.usage} />
+      <Usage id={profile.id} usage={profile.usage} meters />
       <AccountUse provider={profile.id} rows={rows} />
       <TokenForm profile={profile} />
-    </>
+    </div>
   );
 }
 
@@ -121,15 +148,18 @@ function HostAccounts({ host }: { host: HostUsage }) {
     <div data-host-accounts={host.serverId} className="contents">
       <p className="px-1 pt-2 text-xs font-medium text-muted-foreground">Accounts on {host.name}</p>
       <SettingsCard>
+        <p className="hidden px-3 py-3 text-xs text-muted-foreground only:block">
+          No accounts reported.
+        </p>
         {host.note ? <p className="px-3 py-2 text-xs text-destructive">{host.note}</p> : null}
         {view?.out ? <p className="px-3 py-2 text-xs text-destructive">Host offline</p> : null}
         {[
           ...host.accounts,
           ...extra.map((id) => ({ id, plan: "", windows: [], note: "Usage unavailable" })),
         ].map((one) => (
-          <div key={one.id} data-host-account={one.id}>
-            <SettingsRow label={one.id} />
-            <Usage id={`${host.serverId}/${one.id}`} usage={one} />
+          <div key={one.id} data-host-account={one.id} className="min-w-0 py-3">
+            <h3 className="px-3 text-sm font-medium">{one.id}</h3>
+            <Usage id={`${host.serverId}/${one.id}`} usage={one} meters />
             <AccountUse provider={one.id} server={host.serverId} rows={rows} />
           </div>
         ))}
@@ -138,15 +168,17 @@ function HostAccounts({ host }: { host: HostUsage }) {
   );
 }
 
-/** Whether a profile's CLI is signed in, and how; a dash when Mission cannot tell. */
+/** Show unknown sign-in only for ready providers. Others already show why they are inactive. */
 function SignedIn({ profile }: { profile: Profile }) {
-  if (profile.signedIn === "") return <span className="text-xs text-muted-foreground">—</span>;
+  if (profile.signedIn === "") {
+    return profile.enabled && profile.status === "ready" ? <span>Sign-in unknown</span> : null;
+  }
 
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span className="flex min-w-0 items-center gap-1.5">
       <span
         aria-hidden="true"
-        className={`size-2 rounded-full ${profile.signedIn === "yes" ? "bg-leg-done" : "bg-destructive"}`}
+        className={`size-2 shrink-0 rounded-full ${profile.signedIn === "yes" ? "bg-leg-done" : "bg-destructive"}`}
       />
       {profile.signedIn === "yes"
         ? `signed in${profile.how ? ` · ${profile.how}` : ""}`
@@ -178,31 +210,25 @@ function AddProfile() {
           .then((done) => done.kind === "added" && form.reset());
       }}
     >
-      <div className="flex gap-2 max-sm:flex-col">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
         <Input
           name="label"
           required
           aria-label="Profile name"
           placeholder="Name, such as Work"
           autoComplete="off"
-          className="sm:flex-[2]"
+          className="max-sm:col-span-2 max-sm:h-10"
         />
         <select
           name="base"
           aria-label="Built on"
           defaultValue="claude"
-          className="h-8 rounded-md border bg-transparent px-2 text-sm sm:flex-1"
+          className="h-8 min-w-0 rounded-md border bg-transparent px-2 text-sm max-sm:h-10 max-sm:text-base"
         >
           <option value="claude">Claude</option>
           <option value="codex">Codex</option>
         </select>
-        <Button
-          type="submit"
-          size="sm"
-          variant="primary"
-          className="h-8 self-start max-sm:self-end"
-          disabled={add.status === "pending"}
-        >
+        <Button type="submit" variant="primary" disabled={add.status === "pending"}>
           {add.status === "pending" ? <Spinner /> : null}
           Add profile
         </Button>
@@ -239,10 +265,10 @@ function SignIn({ profile }: { profile: Profile }) {
   const why = said?.kind === "refused" ? said.why : said?.kind === "failed" ? said.error : "";
   return (
     <>
-      <Tip label={why || `Sign in to ${profile.label}`}>
+      <Tip label={`Sign in to ${profile.label}`}>
         <Button
-          size="icon-sm"
-          variant="ghost"
+          variant="plain"
+          className="max-sm:px-2 max-sm:text-xs"
           aria-label={`Sign in to ${profile.label}`}
           disabled={signIn.status === "pending"}
           onClick={() =>
@@ -257,11 +283,12 @@ function SignIn({ profile }: { profile: Profile }) {
             )
           }
         >
-          {signIn.status === "pending" ? <Spinner /> : <LogIn />}
+          {signIn.status === "pending" ? <Spinner /> : <LogIn className="max-sm:hidden" />}
+          {profile.signedIn === "yes" ? "Sign in again" : "Sign in"}
         </Button>
       </Tip>
       {why ? (
-        <span role="alert" className="sr-only">
+        <span role="alert" className="w-full text-xs text-destructive">
           {why}
         </span>
       ) : null}
@@ -274,9 +301,12 @@ function TokenForm({ profile }: { profile: Profile }) {
   if (!profile.custom || (profile.base !== "claude" && profile.base !== "codex")) return null;
 
   return (
-    <details data-token={profile.id} className="px-3 py-2 text-xs">
-      <summary className="cursor-pointer text-muted-foreground select-none">
-        Long-term token for {profile.label}
+    <details data-token={profile.id} className="mt-1 px-3 text-xs">
+      <summary
+        aria-label={`Long-term token for ${profile.label}`}
+        className="cursor-pointer py-1 text-muted-foreground select-none max-sm:py-3 max-sm:text-sm"
+      >
+        Long-term token
       </summary>
       <TokenFields profile={profile} base={profile.base} />
     </details>
@@ -321,17 +351,11 @@ function TokenFields({ profile, base }: { profile: Profile; base: "claude" | "co
           placeholder={tokenWords[base].holder}
           autoComplete="off"
           spellCheck={false}
-          className="sm:flex-1"
+          className="max-sm:h-10 sm:flex-1"
         />
-        <span className="flex gap-2 self-start max-sm:self-end">
+        <span className="flex flex-wrap justify-end gap-2">
           {base === "claude" ? <MakeToken profile={profile} /> : null}
-          <Button
-            type="submit"
-            size="sm"
-            variant="primary"
-            className="h-8"
-            disabled={save.status === "pending"}
-          >
+          <Button type="submit" variant="primary" disabled={save.status === "pending"}>
             {save.status === "pending" ? <Spinner /> : null}
             Save token
           </Button>
@@ -372,9 +396,7 @@ function MakeToken({ profile }: { profile: Profile }) {
       <Tip label={why || "Runs claude setup-token in a terminal"}>
         <Button
           type="button"
-          size="sm"
           variant="ghost"
-          className="h-8"
           aria-label={`Make a token for ${profile.label}`}
           disabled={make.status === "pending"}
           onClick={() =>
@@ -394,7 +416,7 @@ function MakeToken({ profile }: { profile: Profile }) {
         </Button>
       </Tip>
       {why ? (
-        <span role="alert" className="sr-only">
+        <span role="alert" className="w-full text-destructive">
           {why}
         </span>
       ) : null}

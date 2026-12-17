@@ -1,37 +1,96 @@
-import type { AccountUsage } from "./contract";
+import type { AccountUsage, UsageWindow } from "./contract";
 
 /**
  * How much of its plan an account has used, as the daemon reports it: each window, how full, and when it resets (in
  * this device's time); a full one in red. Or why Mission cannot say. Nothing when the daemon reports nothing.
  */
-export function Usage({ id, usage }: { id: string; usage: AccountUsage }) {
+export function Usage({
+  id,
+  usage,
+  meters = false,
+}: {
+  id: string;
+  usage: AccountUsage;
+  meters?: boolean;
+}) {
   const { plan, windows, note } = usage;
   if (windows.length === 0 && !note && !plan) return null;
 
+  const style = meters
+    ? {
+        body: "mt-2 grid gap-x-4 gap-y-2 px-3 text-xs text-muted-foreground sm:grid-cols-2",
+        plan: "col-span-full w-fit max-w-full rounded bg-muted px-1.5 py-0.5 font-medium text-foreground",
+        note: "col-span-full text-destructive",
+      }
+    : {
+        body: "flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground",
+        plan: undefined,
+        note: "text-destructive",
+      };
   return (
-    <p
-      data-usage={id}
-      className="flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground"
-    >
-      {plan ? <span>{plan}</span> : null}
+    <p data-usage={id} className={style.body}>
+      {plan ? <span className={style.plan}>{plan}</span> : null}
       {windows.map((window) => (
-        <span
-          key={window.id}
-          data-window={window.id}
-          className={(window.usedPct ?? 0) >= 100 ? "text-destructive" : undefined}
-        >
-          {window.label} {window.usedPct === null ? "—" : `${Math.round(window.usedPct)}%`}
-          {window.resetsAt && Number.isFinite(Date.parse(window.resetsAt))
-            ? ` · resets ${new Date(window.resetsAt).toLocaleString([], {
-                weekday: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}`
-            : ""}
-        </span>
+        <WindowUsage key={window.id} item={window} meter={meters} />
       ))}
-      {note ? <span className="text-destructive">{note}</span> : null}
+      {note ? <span className={style.note}>{note}</span> : null}
     </p>
+  );
+}
+
+/** Limits stay compact in the chat ring. Account Settings has room for the relative usage. */
+function WindowUsage({ item, meter }: { item: UsageWindow; meter: boolean }) {
+  const { label, usedPct, resetsAt } = item;
+  const reset = Number.isFinite(Date.parse(resetsAt))
+    ? new Date(resetsAt).toLocaleString([], {
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  const full = (usedPct ?? 0) >= 100;
+  const percent = usedPct === null ? "—" : `${Math.round(usedPct)}%`;
+  return (
+    <span data-window={item.id} className={full ? "text-destructive" : undefined}>
+      {meter ? (
+        <UsageMeter item={item} reset={reset} percent={percent} />
+      ) : (
+        `${label} ${percent}${reset ? " · resets " + reset : ""}`
+      )}
+    </span>
+  );
+}
+
+function UsageMeter({
+  item,
+  reset,
+  percent,
+}: {
+  item: UsageWindow;
+  reset: string;
+  percent: string;
+}) {
+  const { label, usedPct } = item;
+  const full = usedPct !== null && usedPct >= 100;
+  return (
+    <>
+      <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 tabular-nums">
+        <span className="font-medium text-foreground">
+          {label} <span className={full ? "text-destructive" : undefined}>{percent}</span>
+        </span>
+        {reset ? <span> resets {reset}</span> : null}
+      </span>
+      {usedPct !== null ? (
+        <span aria-hidden="true" className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+          <span
+            className={
+              full ? "block h-full bg-destructive" : "block h-full rounded-full bg-primary"
+            }
+            style={{ width: `${Math.max(0, Math.min(100, usedPct))}%` }}
+          />
+        </span>
+      ) : null}
+    </>
   );
 }
 

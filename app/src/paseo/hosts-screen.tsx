@@ -50,10 +50,10 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
         hint={hint}
         error={said?.kind === "failed" ? said.error : host.error?.message}
       >
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-3 max-sm:w-full">
           <span
             data-host-status={host.status}
-            className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
+            className="mr-auto flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
           >
             <span aria-hidden="true" className={cn("size-2 rounded-full", dots[host.status])} />
             {host.status}
@@ -70,7 +70,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
               <AlertDialogTrigger
                 render={
                   <Button
-                    size="icon-sm"
+                    size="icon"
                     variant="ghost"
                     aria-label={`Remove ${name}`}
                     disabled={busy}
@@ -82,7 +82,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
             </Tip>
             <AlertDialogContent size="sm">
               <AlertDialogHeader>
-                <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+                <AlertDialogTitle className="wrap-anywhere">Remove {name}?</AlertDialogTitle>
                 <AlertDialogDescription>
                   Paseo lets it go and forgets it. Its agents and files stay on it; add it again any
                   time.
@@ -113,7 +113,7 @@ function OpenHost({ host, name }: { host: Host; name: string }) {
         to="/hosts/$server"
         params={{ server: host.serverId }}
         aria-label={`Open ${name}`}
-        className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+        className={buttonVariants({ size: "icon", variant: "ghost" })}
       >
         <ChevronRight />
       </Link>
@@ -133,11 +133,14 @@ function AddHost() {
         event.preventDefault();
         const form = event.currentTarget;
         const fields = new FormData(form);
+        const connection = fields.get("connection");
+        const label = fields.get("label");
+
         void add
           .runAsync({
             input: {
-              connection: String(fields.get("connection") ?? ""),
-              label: String(fields.get("label") ?? ""),
+              connection: typeof connection === "string" ? connection : "",
+              label: typeof label === "string" ? label : "",
             },
           })
           .then((done) => done.kind === "added" && form.reset());
@@ -150,20 +153,19 @@ function AddHost() {
           aria-label="Connection"
           placeholder="ssh://host or pairing link"
           autoComplete="off"
-          className="flex-[2]"
+          className="max-sm:h-10 sm:flex-[2]"
         />
         <Input
           name="label"
           aria-label="Name"
           placeholder="Name (optional)"
           autoComplete="off"
-          className="flex-1"
+          className="max-sm:h-10 sm:flex-1"
         />
         <Button
           type="submit"
-          size="sm"
           variant="primary"
-          className="h-8 self-start max-sm:self-end"
+          className="self-start max-sm:w-full"
           disabled={add.status === "pending"}
         >
           {add.status === "pending" ? <Spinner /> : null}
@@ -186,11 +188,11 @@ export function HostsSection() {
   return (
     <SettingsSection
       title="Hosts"
-      info="The machines this Paseo reaches, as in Paseo's app. Add one by ssh://host or the link `paseo pair` prints on it: both prove which Paseo answers, so a plain host:port is refused."
+      info="Connect to another Paseo using ssh://host or a pairing link from `paseo pair`. A plain host and port won’t work."
       trailing={
         <Tip label="Read the hosts again">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label="Read the hosts again"
             disabled={list.state === "loading"}

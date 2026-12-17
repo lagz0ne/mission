@@ -271,6 +271,12 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- Mobile Settings checks run from `app` with
+  `offload -- bun --bun vp test run --project browser tests/browser/settings-mobile.test.tsx tests/browser/hosts.test.tsx tests/browser/profiles.test.tsx tests/browser/working.test.tsx tests/browser/back-swipe.test.tsx`.
+  At 320 and 390 px, check long host addresses against the switch and remove button, then use the Accounts
+  shortcut and expand the token form without submitting it. Check a linked account and its usage windows.
+  A page can have no horizontal scroll and still paint the address under the buttons. Keep custom profiles
+  editable when their providers go offline. Only unused, inactive built-ins belong in the folded group.
 - For a remote lead reporting missing ledger updates, compare `mission ledger <project>/<slug>` at home
   with the same command on the linked machine. A successful close followed by a failed check still closes
   the stream. A lead on the older HTTP launcher can write and read the road yet get "ledger runs at home

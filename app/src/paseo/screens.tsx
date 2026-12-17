@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useRun, useResource } from "@tinkered/react";
-import { ChevronRight } from "lucide-react";
-import { lazy, Suspense, type ReactNode } from "react";
+import { ArrowDown, ChevronRight } from "lucide-react";
+import { lazy, Suspense, useRef, type ReactNode } from "react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -162,13 +162,13 @@ function PluginRow({ id }: { id: string }) {
               key={item.id}
               to="/settings/plugins/$plugin/$screen"
               params={{ plugin: id, screen: item.id }}
-              className="flex min-h-11 items-center justify-between px-3 pl-6 text-sm hover:bg-accent"
+              className="flex min-h-11 items-center justify-between gap-3 py-2 pr-3 pl-6 text-sm hover:bg-accent"
             >
               {/* A screen named as its plugin is the plugin's settings: say so, not the name again. */}
               {one.installation.i18n.resolve(item.title) === plugin.name
                 ? "Settings"
                 : one.installation.i18n.resolve(item.title)}
-              <ChevronRight className="size-3.5 text-muted-foreground" />
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
             </Link>
           ))
         : null}
@@ -267,6 +267,7 @@ function FaceSelect<Face extends keyof typeof faceNames>(props: {
 
 /** Settings: the plugins the daemon runs, and which may run their code in this tab. */
 export function SettingsScreen() {
+  const accounts = useRef<HTMLDivElement>(null);
   const plugins = useData(installed, (all) => all.map((one) => one.id).join("\n"));
   const state = useData(reach);
   const isDark = useData(dark);
@@ -282,7 +283,20 @@ export function SettingsScreen() {
 
   return (
     <BackSwipe>
-      <TopBar>
+      <TopBar
+        actions={
+          <Button
+            variant="ghost"
+            onClick={() => {
+              accounts.current?.focus({ preventScroll: true });
+              accounts.current?.scrollIntoView({ block: "start" });
+            }}
+          >
+            Accounts
+            <ArrowDown aria-hidden="true" />
+          </Button>
+        }
+      >
         <Heading>Settings</Heading>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto px-6 py-6 max-sm:px-4">
@@ -361,7 +375,15 @@ export function SettingsScreen() {
             </SettingsCard>
           </SettingsSection>
           <HostsSection />
-          <ProfilesSection />
+          <div
+            ref={accounts}
+            role="region"
+            aria-label="Accounts"
+            tabIndex={-1}
+            className="scroll-mt-3"
+          >
+            <ProfilesSection />
+          </div>
           <SettingsSection
             title="Plugins"
             info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."

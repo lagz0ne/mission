@@ -19,14 +19,15 @@ export function AccountUse({
 
   const missions = matches.filter((row) => row.labels.role === "lead").length;
   const chats = matches.length - missions;
-  const style = "flex min-h-9 items-center justify-between gap-2 rounded px-2 hover:bg-muted";
+  const style =
+    "flex min-h-10 min-w-0 items-center justify-between gap-2 rounded px-2 py-1 hover:bg-muted max-sm:flex-col max-sm:items-start max-sm:justify-center max-sm:gap-0.5";
 
   return (
     <details
       data-account-use={server ? server + "/" + provider : provider}
-      className="px-3 pb-2 text-xs"
+      className="mt-1 px-3 text-xs"
     >
-      <summary className="cursor-pointer py-1 font-medium">
+      <summary className="cursor-pointer py-1 font-medium max-sm:py-3 max-sm:text-sm">
         {[
           missions && missions + " mission" + (missions === 1 ? "" : "s"),
           chats && chats + " chat" + (chats === 1 ? "" : "s"),
@@ -37,9 +38,9 @@ export function AccountUse({
       <div className="max-h-64 overflow-y-auto">
         {matches.map((row) => {
           const { project, mission, role } = row.labels;
-          const model = (
-            <span className="max-w-1/2 truncate text-muted-foreground">{row.model}</span>
-          );
+          const model = row.model ? (
+            <span className="text-muted-foreground sm:max-w-1/2">{row.model}</span>
+          ) : null;
           if (role === "lead" && project && mission) {
             return (
               <Link
@@ -48,7 +49,7 @@ export function AccountUse({
                 to="/m/$project/$slug"
                 params={{ project, slug: mission }}
               >
-                <span className="truncate">
+                <span>
                   {project}/{mission}
                 </span>
                 {model}
@@ -56,7 +57,7 @@ export function AccountUse({
             );
           }
 
-          const name = <span className="truncate">{row.title || row.id}</span>;
+          const name = <span>{row.title || row.id}</span>;
           return server ? (
             <Link
               key={row.id}

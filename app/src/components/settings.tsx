@@ -7,8 +7,8 @@ type SectionProps = { title: string; info?: string; trailing?: ReactNode; childr
 /** A titled group of settings. */
 export function SettingsSection({ title, info, trailing, children }: SectionProps) {
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-4">
+    <section className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+      <div className="flex items-center justify-between gap-4">
         <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
         {trailing}
       </div>
@@ -30,11 +30,11 @@ export type SettingsRowProps = {
   children?: ReactNode;
 };
 
-/** One setting: its label, a hint or an error under it, its control on the right. */
+/** Let wider controls move below the label when there isn't room to read both. */
 export function SettingsRow({ label, hint, error, children }: SettingsRowProps) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
-      <div className="min-w-0">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2 wrap-anywhere [&>select]:max-w-full max-sm:[&>input]:h-10 max-sm:[&>input]:max-w-full max-sm:[&>select]:h-10 max-sm:[&>select]:text-base max-sm:[&>button[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=switch]]:after:-inset-y-3">
+      <div className="min-w-0 flex-[1_1_10rem]">
         <div className="text-sm">{label}</div>
         {hint ? <div className="text-xs text-muted-foreground">{hint}</div> : null}
         {error ? <div className="text-xs text-destructive">{error}</div> : null}

@@ -11,6 +11,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
 
 import { fsModule } from "@/paseo/own.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
@@ -109,6 +110,85 @@ const answers: Record<string, unknown> = {
   listHosts: { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] },
 };
 
+test("phone account controls fit long names, linked limits and expanded token forms", async () => {
+  const label = "EngineeringDesignAndIllustrationInternational";
+  const long = "claude-engineeringdesignandillustrationinternational";
+
+  const reports: Record<string, unknown> = {
+    ...answers,
+    getProvidersSnapshot: {
+      entries: [
+        { provider: "work", label, status: "unavailable", enabled: true, source: "custom" },
+      ],
+    },
+    listProviderUsage: {
+      providers: usage.providers.map((entry) => ({
+        ...entry,
+        providerId: entry.providerId === "claude" ? long : entry.providerId,
+      })),
+    },
+  };
+  const fake = fakeLink([], false, { call: async (method) => reports[method] ?? config });
+  const run = async () => ({ code: 0, out: '{"loggedIn":false}' });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  host.style.paddingInline = "16px";
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <RouterProvider router={routed()} />
+        </ScopeProvider>,
+      ),
+    );
+    await expect
+      .poll(() => host.querySelector(`[data-usage='srv_box/${long}']`)?.textContent)
+      .toContain("100%");
+
+    // A custom account must stay editable even while its provider is unavailable.
+    expect(host.querySelector("[data-profile='work']")?.closest("details")).toBeNull();
+    host.querySelector<HTMLElement>("[data-token] summary")?.click();
+    expect(host.querySelector("[data-token][open]")).not.toBeNull();
+
+    for (const width of [320, 390]) {
+      await browser.viewport(width, 840);
+      expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+      const sign = host.querySelector(`[aria-label='Sign in to ${label}']`);
+      if (!sign) throw new Error("missing sign-in button");
+
+      const title = [...host.querySelectorAll("[data-profile] *")].find(
+        (node) => node.textContent === label,
+      );
+      if (!title) throw new Error("missing account name");
+
+      expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+        sign.getBoundingClientRect().left,
+      );
+
+      for (const control of host.querySelectorAll("input, button, select, summary")) {
+        const rect = control.getBoundingClientRect();
+        expect(rect.height, control.outerHTML).toBeGreaterThanOrEqual(40);
+        expect(rect.left).toBeGreaterThanOrEqual(16);
+        expect(rect.right).toBeLessThanOrEqual(width - 16);
+      }
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await live.close();
+  }
+});
+
 test("Settings lists the profiles as it shows, says how each signs in, and reads them again on a tap", async () => {
   const asked: string[] = [];
   const down = { now: false };
@@ -183,7 +263,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   );
 
   const row = (id: string) => host.querySelector(`[data-profile='${id}']`)?.textContent;
-  await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth_token");
+  await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth_tokenSign in again");
   const links = (key: string) =>
     [...host.querySelectorAll(`[data-account-use="${key}"] a`)]
       .map((a) => a.getAttribute("href"))
@@ -192,9 +272,13 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => links("srv_box/claude"))
     .toEqual(["/hosts/srv_box/a/there", "/m/mission/far"]);
-  expect(row("work")).toBe("Claude (work)on claudesigned out");
-  expect(row("gemini")).toBe("Geminiunavailable—");
-  expect(row("opencode")).toBe("OpenCodeoff—");
+  expect(row("work")).toBe("Claude (work)on claudesigned outSign in");
+  const inactive = host.querySelector("[data-profile='gemini']")?.closest("details");
+  expect(inactive?.open).toBe(false);
+  inactive?.querySelector("summary")?.click();
+  expect(inactive?.open).toBe(true);
+  expect(row("gemini")).toBe("Geminiunavailable");
+  expect(row("opencode")).toBe("OpenCodeoff");
 
   // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
   const at = (iso: string) =>
@@ -203,7 +287,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   const tone = (id: string, window: string) =>
     host.querySelector(`[data-usage='${id}'] [data-window='${window}']`)?.className;
   expect(used("claude")).toBe(
-    `Max 20x5-hour 100% · resets ${at("2026-12-16T09:10:00Z")}Weekly 54% · resets ${at("2026-12-20T07:00:00Z")}`,
+    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54% resets ${at("2026-12-20T07:00:00Z")}`,
   );
   expect(tone("claude", "five_hour")).toBe("text-destructive");
   expect(tone("claude", "weekly")).toBe("");
@@ -215,7 +299,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   const box = host.querySelector("[data-host-accounts='srv_box']")?.textContent;
   expect(box).toContain("Accounts on box");
   expect(used("srv_box/claude")).toBe(
-    `Max 20x5-hour 100% · resets ${at("2026-12-16T09:10:00Z")}Weekly 54% · resets ${at("2026-12-20T07:00:00Z")}`,
+    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54% resets ${at("2026-12-20T07:00:00Z")}`,
   );
 
   // a tap reads them again; a daemon that does not answer says why, and what was read stays
@@ -226,7 +310,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toBe("Could not read the profiles: Paseo is down");
-  expect(row("claude")).toBe("Claudesigned in · oauth_token");
+  expect(row("claude")).toBe("Claudesigned in · oauth_tokenSign in again");
   expect(asked.filter((one) => one === "getProvidersSnapshot")).toHaveLength(2);
 
   await act(async () => root.unmount());
@@ -314,7 +398,7 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
   await act(async () => form.requestSubmit());
   await expect
     .poll(() => host.querySelector("[data-profile='codex-gpt']")?.textContent)
-    .toBe("GPTon codexsigned out");
+    .toBe("GPTon codexsigned outSign in");
   const folder = "/.local/share/mission/profiles/codex-gpt";
   expect(made).toEqual([folder]);
   expect(patched).toEqual([
