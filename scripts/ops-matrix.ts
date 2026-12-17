@@ -498,7 +498,7 @@ run: try {
 } finally {
   for (const [what, f] of cleanup) await f().catch((e: Error) => keep(`cleanup ${what}: ${e.message}`));
   for (const o of opened) await o.c.close().catch(() => {});
-  mcpServer.stop(true);
+  await mcpServer.stop(true);
   for (const n of names) {
     let r = daemon(n, "stop");
     if (r.status !== 0) { keep(`daemon ${n} stop -> ${r.status}, again`); r = daemon(n, "stop"); }

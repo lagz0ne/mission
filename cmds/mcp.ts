@@ -23,7 +23,6 @@ export const INSTRUCTIONS = "The mission tools: the road, the ledger and the cla
   + "A fact you learn goes on its leg with note. Talk to another lead with send. The lead rules of a mission: rules.";
 
 import { LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
-export { TOOLS };
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */

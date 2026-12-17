@@ -10,7 +10,8 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { exits } from "@tinkered/cli/test";
 
-import { INSTRUCTIONS, mcpTool, type Msg, type Run, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { INSTRUCTIONS, mcpTool, type Msg, type Run, VERSIONS } from "../cmds/mcp.ts";
+import { TOOLS } from "../shared/lead-tools.ts";
 
 /** a scope of the server's own, with a made-up run, and the answers to write when given */
 const scoped = (run: Run, write?: (s: string) => void) => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), mcpTool], presets: [preset(mcpTool.runner, () => run), ...(write ? [preset(mcpTool.wire, () => ({ write, flushed: () => Promise.resolve() }))] : [])] }).ready;

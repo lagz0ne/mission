@@ -12,10 +12,10 @@ import { resolve } from "node:path";
 
 import { createScope } from "@tinkered/core";
 
-import { mcpTool, type Msg, toolList, TOOLS, VERSIONS } from "../cmds/mcp.ts";
+import { mcpTool, type Msg, toolList, VERSIONS } from "../cmds/mcp.ts";
 import { watchLinkedLeads } from "./linked-leads.ts";
 import type { Call } from "./mission-link.ts";
-import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
