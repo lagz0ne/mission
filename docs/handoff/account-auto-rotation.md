@@ -1,6 +1,6 @@
 # Handoff: account-auto-rotation
 
-Written 2026-12-16 by 9f79942. Repo: `~/dev/mission`. Mission page: `docs/missions/account-auto-rotation.md`.
+Written 2026-12-16, updated 2026-12-17 by 9f79942. Repo: `~/dev/mission`. Mission page: `docs/missions/account-auto-rotation.md`.
 Leads so far: 9f79942. Do not resume them.
 
 ## Goal
@@ -13,22 +13,37 @@ room, and Mission's app shows each account's usage. Way: expiry and reset (the h
 - move: the controller (`mission lead-mcp`, server/rotation.ts) moves an out lead after its turn (182a41b), keeping
   its mode and thinking (1b9212e). Graph counts: a33f827.
 - tokens: a daemon status other than "available" (a token that failed) counts as out; the row shows the error.
+- hosts: the leads run on linked hosts, not on Mission's daemon. The app reads each host's usage (5 s each); the keeper
+  looks at each online host with its own accounts, and moves only leads with a ledger here (e866db5, 4f4e121, 54d9f66).
+- limit: a sign-in by token shows no usage in Paseo. The human (12-17): do not worry about usage there; watch the
+  out-of-token error, switch, go on (like `work token guard`). The keeper reads a lead's lastError ("You've hit your
+  session limit · resets 3pm (UTC)"): that account is out until the reset; the lead moves; a lead that waits on it is
+  told to go on after the reset (c45f126, 7ed05b7). The keeper keeps what it saw per host id (3d6f620).
+- live: rotation is in the mission config (4 accounts, switchAt 95) since 12-17 00:55, with 7ed05b7 deployed.
 
 ## In flight
-In the ledger: `mission ledger mission/account-auto-rotation --verify`. First: ask-live (waits on the human).
+In the ledger: `mission ledger mission/account-auto-rotation --verify`. 3d6f620: deploy asked (mission/migrate-to-smith).
 
 ## Next steps
-1. allout: every account out: say until when on the road too (today: at `mission new`, in the app, in the chat).
-2. After the human's yes on ask-live: deploy bin and app to smith (via mission/migrate-to-smith's way), add
-   `"rotation": { "accounts": ["claude", "<2nd profile id>"], "switchAt": 95 }` to the config.
-3. proof: Settings > Profiles screenshot with 2 accounts; a test lead with switchAt below its used % moves
-   (timeline shows the provider switch, the lead keeps its MCP tools and mode).
-4. ship: cross-review, free claims (server/rotation.ts, src/mission/accounts.ts, tests).
+1. proof: wait for a real usage-limit stop; the controller log shows "lead-mcp: accounts: <account> on <host> hit its
+   usage limit", then a move or a "goes on" line. A live switch costs a cold cache, so no forced test.
+2. allout: every account out: say until when on the road too (today: at `mission new`, in the app, in the chat).
+3. ship: free claims (server/rotation.ts, src/mission/accounts.ts, src/mission/types.ts, server/core/port.ts,
+   server/daemon-port.ts, tests).
 
 ## Waiting on the human
-- ask-live: a 2nd Claude account, yes to deploy, yes to the config's rotation. Pick: yes to all.
+- Nothing.
 
 ## Traps
+- Paseo does not read usage for a profile with CLAUDE_CODE_OAUTH_TOKEN (provider-env.js: a foreign login, never probed).
+- A limit text has only a time ("resets 3pm"): the keeper reads it from the agent's updatedAt (limitReset in
+  src/mission/accounts.ts). An updatedAt more than 19 h after the error reads the wrong day.
+- `mission new` picks an account by usage only: it does not know the limits the keeper saw. A lead put on an out token
+  account stops on its first turn, then moves.
+- The keeper's limits live in memory: a controller restart forgets them; the next stop finds them again.
+- The `claude setup-token` screen takes Enter only as a lone "\r" (typeTerminal), not with the keys.
+- The core stamp: run `bun scripts/stamp.ts` after a change in server/core; `--check` proves it.
+- A push can be refused when main moved: rebase, run `tinker check --write` again (graph), push, read "-> main".
 - A switch of account is a new Paseo session with a handoff of the timeline tail: the cache is cold. Never move back.
 - Paseo's switch drops mode and thinking unless given (agent-manager.js:466).
 - The bin builds its Config in cmds/mission.ts, not only in server/core/config.ts: a new config word needs both.
@@ -40,7 +55,7 @@ In the ledger: `mission ledger mission/account-auto-rotation --verify`. First: a
 - Usage on a daemon (read only): `bun scripts/usage-probe.ts [paseo home]` (default the smith home).
 - Root check: `bunx tinker check --write`. App: `cd app && bun run check:plain`; tests alone: `bun --bun vp test run <file>`.
 - Ship: `git worktree add --detach ~/.cache/acr-ship origin/main`, cherry-pick, link node_modules (root and app),
-  `tinker check --write` in both, push HEAD:main. tests/binary.test.ts fails there (linked node_modules): run it in
+  run `bun scripts/embed-client.ts` before the app check, `tinker check --write` in both, push HEAD:main. tests/binary.test.ts fails there (linked node_modules): run it in
   the main checkout.
 
 ## Start here
