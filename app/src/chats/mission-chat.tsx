@@ -171,8 +171,8 @@ function Road({ project, slug }: Key) {
 
 /**
  * One group of the road, its name and count over its lines; all but the last `keep` fold into one line ("earlier", or
- * "done" when all of them fold). None: no group. In progress, the legs past the first `next` not yet started (but those
- * on the branch of a leg that moves now) fold into one line at the foot. The legs under a leg (mission/depth, 12-14:
+ * "done" when all of them fold). None: no group. In progress, the branches past the first `next` with no leg that moves
+ * now fold into one line at the foot, each whole. The legs under a leg (mission/depth, 12-14:
  * `--under`) follow it on a branch, when it is in the same group.
  */
 function RoadGroup({
@@ -193,18 +193,17 @@ function RoadGroup({
   if (group.length === 0) return null;
 
   const here = new Set(group.map((one) => one.leg));
-  const legs = group
+  // each top leg with the legs on its branch: they stay together, drawn or folded
+  const branches = group
     .filter((one) => !one.under || !here.has(one.under))
-    .flatMap((one) => [one, ...group.filter((under) => under.under === one.leg)]);
+    .map((one) => [one, ...group.filter((under) => under.under === one.leg)]);
+  const legs = branches.flat();
   const cut = Math.max(0, legs.length - keep);
-  // what moves now, and the legs on its branch; of the rest, the first `next` stay
-  const now = new Set(legs.filter((leg) => leg.state === "now").map((leg) => leg.leg));
-  const rest = legs.slice(cut).filter((leg) => !now.has(leg.leg) && !now.has(leg.under ?? ""));
-  const later = new Set(rest.slice(next).map((leg) => leg.leg));
+  // a branch that moves now stays; of the others, the first `next` stay and the rest fold
+  const waiting = branches.filter((branch) => !branch.some((leg) => leg.state === "now"));
+  const later = new Set(waiting.slice(next).flatMap((branch) => branch.map((leg) => leg.leg)));
   const drawn = legs.slice(cut).filter((leg) => !later.has(leg.leg));
   const moved = legs.filter((leg) => later.has(leg.leg));
-  const seen = new Set(drawn.map((leg) => leg.leg));
-  const folded = new Set(later);
   return (
     <div data-group={name}>
       <h3 className="flex items-baseline gap-2 px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">
@@ -234,7 +233,7 @@ function RoadGroup({
           </li>
         ) : null}
         {drawn.map((leg) => (
-          <RoadLeg key={leg.leg} leg={leg} all={all} branch={seen.has(leg.under ?? "")} />
+          <RoadLeg key={leg.leg} leg={leg} all={all} branch={here.has(leg.under ?? "")} />
         ))}
         {moved.length > 0 ? (
           <li>
@@ -249,7 +248,7 @@ function RoadGroup({
               </summary>
               <ol>
                 {moved.map((leg) => (
-                  <RoadLeg key={leg.leg} leg={leg} all={all} branch={folded.has(leg.under ?? "")} />
+                  <RoadLeg key={leg.leg} leg={leg} all={all} branch={here.has(leg.under ?? "")} />
                 ))}
               </ol>
             </details>
