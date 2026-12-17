@@ -290,6 +290,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
 - GenUI replies use the plugin SDK through `src/paseo/relay.ts`. For a linked lead, check the agent's server
   at send time. Verify with the real button against a fake link in `app/tests/browser/genui.test.tsx` and
   the SDK calls in `app/tests/relay.test.ts`. The live sweep never sends a message.
+- When a chat opens, distinguish the catalog still loading from a disabled plugin. Check the approved startup
+  and failed startup cases in the GenUI browser test. Compare the first visible alert and first WebSocket close
+  with the time of any deliberate reload. A failed telemetry upload alone does not prove a broken socket.
+- Check Queue and Terminals from the phone menu as well as from a direct URL. Delay the route asset and the
+  first data read separately. The title, back control and loading message should stay visible during both.
 - New mission on a linked server needs the app's matching CLI. In the release worktree root run
   `bun install --frozen-lockfile --linker hoisted && bun run build`, then
   `printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env`. Build the app and AOT as above.
