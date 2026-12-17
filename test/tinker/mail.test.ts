@@ -3,15 +3,22 @@
 import { expect, test } from "bun:test";
 
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope } from "@tinkered/core";
+import { capsule, createScope, operation } from "@tinkered/core";
 
-import { mailBlock, mailOf, mailWindows, planMail } from "../../src/mission/mail.ts";
+import { mailBlock, type MailState, mailOf, mailWindows, type Note, planMail } from "../../src/mission/mail.ts";
 import type { Line } from "../../src/mission/types.ts";
 
 const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
 const W = 15 * 60_000;
 const msg = (id: string, min: number, cls = "fold", more: Record<string, unknown> = {}): Line => ({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from: "q/other", cls, text: `note ${id}`, ...more });
-const probe = capsule({ label: "probe.mail", exports: { mailOf, mailWindows, planMail, mailBlock } });
+// the probe runs each operation through one of its own: an operation belongs to the one capsule that exports it, and the
+// app's capsule reaches these too (a bare export here fails the app in the same test process with CapsuleMissing)
+const probe = capsule({ label: "probe.mail", exports: {
+  mailOf: operation({ label: "probe.mail.of", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) }),
+  mailWindows: operation({ label: "probe.mail.windows", depends: { mailWindows }, run: ({ mailWindows }, { input }: { input: { notes: readonly Note[]; windowMs: number } }) => mailWindows.run({ input }) }),
+  planMail: operation({ label: "probe.mail.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) }),
+  mailBlock: operation({ label: "probe.mail.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number } }) => mailBlock.run({ input }) }),
+} });
 const scope = async () => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), probe] }).ready;
 const look = async (lines: Line[], min: number, mode = "on") => {
   const s = await scope();
