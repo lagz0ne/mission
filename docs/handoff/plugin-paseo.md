@@ -23,24 +23,26 @@ and the next lead goes on from the central ledger, road, notes and this file, lo
   The scripted ACP lead got PATH and listed the test MCP tool. The plugin exposes registerProvider.
   The test uses the scripted provider from the daemon config. It needs no model.
 
+- The link test (9108f9c) passed on scratch servers. Research and b-link reached main at 1a2cb30.
+- Host readiness (b05c68a) reached main at 5fe00fd. Doctor and the tab report the same link states.
+  They use a temporary subscription. They support mission and mission-test.
+
 ## In flight
-The human approved research and b-link on 2026-12-17. Both are on main at 1a2cb30.
-The link test (9108f9c) binds a remote lead to home with serveLead in server/link-home.ts.
-Only a lead with the label missionLink=home uses the link. The test sets that label.
-The plugin sends road, log, open and rules to home. The open check runs once in the lead folder.
-Home uses its own agent and mission binding. A lost reply gives an unknown result. Check the ledger before retrying.
+Home watches the lead records it owns. The plugin offers the 13 lead tools and two reads, ledger and leg_show.
+The controller checks the lead again before it runs a command. It uses the same permissions and queue as remote MCP.
+On start, the host must report tool version 1. Home must confirm a subscription for the new lead ID.
+Only then does start set missionLink=home and omit the mission MCP entry. Older hosts keep the broker.
+The controller test uses a scripted lead on a scratch server. The remote start test uses a fake Paseo.
+No live activation or upgrade in this round.
 
 ## Next steps
-1. Host readiness (b05c68a) passed locally. Doctor and the tab report the same link states.
-   The check uses a temporary subscription. It supports mission and mission-test. It does not run a lead.
-   Keep the broker path for existing leads.
-2. Connect serveLead to the controller and lead start (b-tools). Select the installed plugin ID.
-   The normal start path does not set the label or open a subscription yet.
-3. Cover the other tools, checks on close and verify, and reconnects in the later legs.
-   The current call limit is 120 seconds. The test uses a short check.
+1. b-shim puts the mission command on PATH. The current shell and server grants still need the broker.
+2. b-checks covers checks on the host through the plugin. Today the controller uses the existing remote check runner.
+3. b-cut covers lost links and stored results. The plugin call limit is 120 seconds.
+   A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Ask before pushing b-ready to main. Keep live activation for ask-switch.
+- Ask before pushing b-tools to main. Keep live changes for ask-switch.
 
 ## Traps
 - A genui File link fails in Mission's app ("blinks, then not found"), relative or absolute: show a file as text in
@@ -54,10 +56,11 @@ Home uses its own agent and mission binding. A lost reply gives an unknown resul
 - Run `bun run build`, then `bun run smoke:ops -- research`. Add `--paseo-cli` for the installed CLI.
 - Run `bun run smoke:ops -- link` for rows 2 and 4 with a remote lead. Use separate runs for each mode.
 - Run `bun run build` then `bun run smoke:ops -- ready` to compare the tab and doctor on three scratch servers.
+- Run `bun run smoke:ops -- tools` after a build to check automatic controller links, reads, writes and retirement.
 - Ship with `git fetch`, `git rebase origin/main`, `git push origin HEAD:main`.
 
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-ready`.
+4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo b-tools`.
