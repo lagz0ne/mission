@@ -8,6 +8,7 @@
         "@getpaseo/client": "0.21.0",
         "@getpaseo/protocol": "0.21.0",
         "@tinkered/core": "0.48.0",
+        "mission-core": "0.0.0",
       },
       "devDependencies": {
         "@getpaseo/plugin": "0.17.6",
@@ -24,6 +25,10 @@
         "vite-plus": "1.0.0",
         "zod": "^4.4.3",
       },
+    },
+    "src/mission": {
+      "name": "mission-core",
+      "version": "0.0.0",
     },
   },
   "packages": {
@@ -742,6 +747,8 @@
     "mime-types": ["mime-types@3.0.2", "", { "dependencies": { "mime-db": "^1.54.0" } }, "sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A=="],
 
     "minimatch": ["minimatch@3.1.5", "", { "dependencies": { "brace-expansion": "^1.1.7" } }, "sha512-VgjWUsnnT6n+NUk6eZq77zeFdpW2LWDzP6zFGrCbHXiYNul5Dzqk2HHQ5uFH2DNW5Xbp8+jVzaeNt94ssEEl4w=="],
+
+    "mission-core": ["mission-core@workspace:src/mission"],
 
     "mkdirp": ["mkdirp@1.0.4", "", { "bin": { "mkdirp": "bin/cmd.js" } }, "sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw=="],
 

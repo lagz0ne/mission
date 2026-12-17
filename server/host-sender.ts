@@ -3,7 +3,7 @@
 // mission command (server/lead-shim.ts), as a start puts a lead's: through a Paseo terminal there (server/term-run.ts).
 // The token goes on stdin, never in a command line or a log. There, `mission send <project>/<slug> "<text>"` goes home
 // through the broker there; the lead gets it as "From <name> on host <host>: ".
-import type { Config } from "../src/mission/types.ts";
+import type { Config } from "mission-core/types.ts";
 import { daemonClient, hostLink, portOn } from "./daemon-port.ts";
 import { knownHosts, termOpener } from "./host-start.ts";
 import { findHost } from "./host-list.ts";

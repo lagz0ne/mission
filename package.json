@@ -16,7 +16,11 @@
     "server/",
     "shared/",
     "bin/",
-    "hooks/"
+    "hooks/",
+    "src/mission/"
+  ],
+  "workspaces": [
+    "src/mission"
   ],
   "scripts": {
     "test": "bun test",
@@ -47,7 +51,8 @@
   "dependencies": {
     "@getpaseo/client": "0.21.0",
     "@getpaseo/protocol": "0.21.0",
-    "@tinkered/core": "0.48.0"
+    "@tinkered/core": "0.48.0",
+    "mission-core": "0.0.0"
   },
   "bin": {
     "mission": "bin/mission",

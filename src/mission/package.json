@@ -1,0 +1,7 @@
+{
+  "name": "mission-core",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The mission core: ledger, road, leads. The plugin's server reaches it by this name (Paseo builds no module outside client/ server/ shared/)."
+}

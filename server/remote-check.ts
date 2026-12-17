@@ -5,7 +5,7 @@
 // ledger names it <host>:<path>. A host that cannot be reached runs nothing: that is no result, neither ok nor fail.
 // Trust: commands from a ledger here then run on that host, as that lead's checks. This machine can already start agents
 // there through Paseo's host link (Settings > Hosts), so this adds no trust that was not there.
-import type { CheckRun, Host, PaseoPort } from "../src/mission/types.ts";
+import type { CheckRun, Host, PaseoPort } from "mission-core/types.ts";
 import { SHIM_BIN } from "./lead-shim.ts";
 
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g;

@@ -8,9 +8,9 @@
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "../src/mission/accounts.ts";
-import { cfg } from "../src/mission/deps.ts";
-import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
+import { type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "mission-core/accounts.ts";
+import { cfg } from "mission-core/deps.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 const moves = operation({
   label: "rotation.moves",

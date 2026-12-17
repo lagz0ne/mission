@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { bothPort, LEAD_POINTER } from "./both-port.ts";
 import { type Config, configPath } from "./core/config.ts";
-import type { LeadSession, RunRequest as LeadRun } from "../src/mission/types.ts";
+import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
 import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {

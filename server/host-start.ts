@@ -4,7 +4,7 @@
 // running lead MCP's state file), and a token for the new lead. The lead's session has the mission tools as an HTTP MCP server at that port.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/types.ts";
+import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
 import { daemonClient, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
