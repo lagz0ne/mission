@@ -296,7 +296,7 @@ test("an error that names a duplicate is no proof: the block goes again with the
   const b = x.lines().find((l) => l.kind === "batch");
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id], ["b", b?.id]]);
   x.w.min = 60; expect(await k.look()).toBe(0);
-  expect(x.sent.map((s) => s.how.messageId)).toEqual([b?.id, b?.id]);
+  expect(x.sent.map((s) => s.how.messageId)).toEqual([String(b?.id), String(b?.id)]);
 });
 
 test("no answer is no proof: a listing that fails, or a daemon not reached, voids nothing", async () => {
