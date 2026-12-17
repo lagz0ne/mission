@@ -290,7 +290,7 @@ shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& 
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 shell.update.choose exits{go,late,same,tried,unkept} faults{} reads{} writes{} calls{} uses{shell.build.own} tree{|| if || if if catch} own{6} depth{1} reach{0} weight{6}
-shell.wake.check exits{alive,dead} faults{?,?} reads{} writes{} calls{?,slot:shell.wake.drop} uses{} tree{fn if if ? .then .then fn(.then .then) && if || if slot:shell.wake.drop} own{6} depth{2} reach{1} weight{6}
+shell.wake.check exits{alive,dead} faults{?,?} reads{shell.wake.pongRounds.get} writes{shell.wake.pongRounds.set} calls{?,slot:shell.wake.drop} uses{} tree{fn if if fn(|| && ?:) fn(|| if if) ? .then fn(.then .then) && if || if slot:shell.wake.drop} own{15} depth{2} reach{1} weight{15}
 shell.wake.pong exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 terms.end.do exits{written} faults{} reads{} writes{} calls{terms.write} uses{} tree{terms.write} own{0} depth{3} reach{8} weight{32}
@@ -559,5 +559,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{14} lines{3041}
-outside tests files{159} lines{29716}
+outside scripts files{14} lines{3047}
+outside tests files{159} lines{29922}
