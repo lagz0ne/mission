@@ -1,5 +1,5 @@
-// A retire takes back a far lead's token, then removes its file on the host: by ssh where the config has it, else by a
-// terminal there (server/host-start.ts hostLeads revokeLeads, leg b-term-retire).
+// A retire takes back a far lead's token, then removes its file on the host by a terminal there (server/host-start.ts
+// hostLeads revokeLeads, leg b-term-retire). A config that still names ssh for a host changes nothing (b-drop-ssh).
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,31 +21,26 @@ function setup(): { dir: string; cfg: string } {
 }
 
 describe("revokeLeads", () => {
-  test("a host with no ssh: the file goes by a terminal there; one with ssh: by ssh", async () => {
-    const { dir, cfg } = setup(), opened: string[] = [], scripts: string[] = [], sshTo: string[] = [];
+  test("each host's files go by a terminal there, also a host whose config still names ssh", async () => {
+    const { dir, cfg } = setup(), opened: string[] = [], scripts: string[] = [];
     let closed = 0;
-    const ssh = (dest: string, script: string) => { sshTo.push(dest + " " + script); return { code: 0, out: "mission-shim-ok" }; };
     const hostTerm = async (sid: string) => {
       opened.push(sid);
       return { run: async (script: string) => { scripts.push(script); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
     };
-    const h = hostLeads({} as Host, dir, cfg, undefined, ssh as never, undefined, hostTerm as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, hostTerm as never);
     expect(await h.revokeLeads?.("p/x")).toBe(2);
-    expect(opened).toEqual(["srv_far"]);
-    expect(scripts.length).toBe(1);
-    expect(scripts[0]).toContain(FAR + ".json");
-    expect(scripts[0]).not.toContain(NEAR);
-    expect(closed).toBe(1);
-    expect(sshTo.length).toBe(1);
-    expect(sshTo[0]).toStartWith("near-dest ");
-    expect(sshTo[0]).toContain(NEAR);
+    expect(opened.sort()).toEqual(["srv_far", "srv_near"]);
+    expect(scripts.length).toBe(2);
+    expect(scripts.find((s) => s.includes(FAR + ".json"))).not.toContain(NEAR);
+    expect(scripts.find((s) => s.includes(NEAR + ".json"))).not.toContain(FAR);
+    expect(closed).toBe(2);
     expect(h.farLeadOf?.("p/x")).toBeNull();
   });
 
   test("a terminal that fails: the tokens are gone all the same, and the retire goes on", async () => {
     const { dir, cfg } = setup();
-    const ssh = () => ({ code: 0, out: "mission-shim-ok" });
-    const h = hostLeads({} as Host, dir, cfg, undefined, ssh as never, undefined, (async () => { throw new Error("no workspace"); }) as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, (async () => { throw new Error("no workspace"); }) as never);
     expect(await h.revokeLeads?.("p/x")).toBe(2);
     expect(h.farLeadOf?.("p/x")).toBeNull();
   });
@@ -53,19 +48,18 @@ describe("revokeLeads", () => {
   test("a terminal whose run hangs is closed when the wait ends", async () => {
     const { dir, cfg } = setup();
     let closed = 0;
-    const ssh = () => ({ code: 0, out: "mission-shim-ok" });
     const hostTerm = async () => ({ run: () => new Promise<never>(() => {}), close: async () => { closed++; } });
-    const h = hostLeads({} as Host, dir, cfg, undefined, ssh as never, undefined, hostTerm as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, hostTerm as never);
     const t0 = Date.now();
     expect(await h.revokeLeads?.("p/x")).toBe(2);
     expect(Date.now() - t0).toBeLessThan(17_000);
-    expect(closed).toBe(1);
+    // one terminal for each host, each closed
+    expect(closed).toBe(2);
   }, 20_000);
 
   test("no way to the host's terminals: the tokens go, no wait", () => {
     const { dir, cfg } = setup();
-    const ssh = () => ({ code: 0, out: "mission-shim-ok" });
-    const h = hostLeads({} as Host, dir, cfg, undefined, ssh as never);
+    const h = hostLeads({} as Host, dir, cfg);
     expect(h.revokeLeads?.("p/x")).toBe(2);
   });
 });

@@ -69,11 +69,18 @@ describe("a start on a host from the list (hostLead)", () => {
     await plan.revoke();
   });
 
-  test("refusals: its link down, no clone, a label that is no name, an ssh host with no fixed port, an unknown host", () => {
+  test("a host whose config still names ssh: the ssh word is left out, the host goes by its broker", async () => {
+    state({ viassh: { serverId: "srv_s", remotePort: LEAD_PORT } });
+    const plan = go("viassh");
+    expect([plan.name, plan.serverId, plan.mcp.url, plan.install]).toEqual(["viassh", "srv_s", `http://127.0.0.1:${LEAD_PORT}/mcp`, undefined]);
+    await plan.revoke();
+  });
+
+  test("refusals: its link down, no clone, a label that is no name, an unknown host", () => {
     state({});
     expect(() => go("box")).toThrow("the link to box is down");
     expect(() => go("srv_9")).toThrow("has no clone of p");
-    expect(() => go("viassh")).toThrow("needs a fixed tunnel port");
+    expect(() => go("viassh")).toThrow("the link to viassh is down");
     expect(() => go("nope")).toThrow("the hosts are Big Box, box, viassh");
   });
 });

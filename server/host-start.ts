@@ -1,14 +1,14 @@
 // A lead started on another host (docs/research/hosts.md, picks: the ledger stays here, reached over MCP with a token
-// per lead through the ssh tunnel; the human clones each repo once per host). What mission start needs for it: the
-// host's serverId and its clone of the project (the config file), the tunnel's port there (the running lead MCP's state
-// file), and a token for the new lead. The lead's session has the mission tools as an HTTP MCP server at that port.
+// per lead through Paseo's host link and a broker there; the human clones each repo once per host). What mission start
+// needs for it: the host's serverId and its clone of the project (the config file), the broker's port there (the
+// running lead MCP's state file), and a token for the new lead. The lead's session has the mission tools as an HTTP MCP server at that port.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "../src/mission/types.ts";
 import { daemonClient, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
-import { installShim, installShimVia, removeLeadFiles, removeLeadFilesVia, SHIM_PATH, type SshRun, sshRun } from "./lead-shim.ts";
+import { installShimVia, removeLeadFilesVia, SHIM_PATH } from "./lead-shim.ts";
 import { type TermRun, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
 
@@ -46,7 +46,6 @@ export function termOpener(cfg: Config, env: Record<string, string | undefined> 
 }
 import type { Lead } from "./lead-tokens.ts";
 import { findHost, type HostEntry, hostWordsOf, joinHosts } from "./host-list.ts";
-import { hostsOf } from "./lead-tunnel.ts";
 import { grantedTo, mcpServersOf } from "./mcp-list.ts";
 import type { Member } from "./many-port.ts";
 
@@ -59,7 +58,6 @@ export const HANDOFF_PROBE = [
   'elif git cat-file -e "main:$f" 2>/dev/null; then at=main; fi',
   'echo "mission-handoff at=$at remote=$remote"',
 ].join("\n");
-const q = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 /** What HANDOFF_PROBE said; an Error with its output when it said nothing that reads. */
 export function handoffOf(out: string): { at: "" | "file" | "origin/main" | "main"; remote: boolean } {
   const m = /mission-handoff at=(file|origin\/main|main|) remote=(yes|no)/.exec(out);
@@ -67,7 +65,7 @@ export function handoffOf(out: string): { at: "" | "file" | "origin/main" | "mai
   return { at: (m[1] ?? "") as "" | "file" | "origin/main" | "main", remote: m[2] === "yes" };
 }
 
-/** The MCP entry of a lead on another host: the lead MCP through the tunnel, with its token. */
+/** The MCP entry of a lead on another host: the lead MCP through the broker there, with its token. */
 export interface HttpMcp { type: "http"; url: string; headers: Record<string, string> }
 
 export type HostLead = HostLeadPlan & { mcp: HttpMcp };
@@ -75,48 +73,40 @@ export type HostLead = HostLeadPlan & { mcp: HttpMcp };
 /** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
-export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; ssh?: SshRun; term?: TermOpen }): HostLead {
+export function hostLead(o: { ledgerDir: string; configFile: string; mission: string; project: string; host: string; taken: string[]; agentId?: string; term?: TermOpen }): HostLead {
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
   // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
   const h = findHost(knownHosts(o.ledgerDir, o.configFile), o.host, st.paseo !== undefined);
   const repo = h.projects[o.project];
   if (!repo) throw new Error(`host ${h.name} has no clone of ${o.project} in the config: clone it there once, then add hosts.${h.name}.projects.${o.project} = "<its path there>"`);
-  // the lead's url holds the port: an ssh tunnel that came back on another port would leave it without its tools (a
-  // broker host takes the config's port, else LEAD_PORT)
-  const viaSsh = h.ssh !== "" ? hostsOf(o.configFile).find((x) => x.name === h.name) : undefined;
-  if (h.ssh !== "" && !viaSsh) throw new Error(`host ${h.name} has ssh in the config, but the controller does not tunnel to it: give hosts.${h.name} its serverId (${h.serverId}) and an ssh destination that does not start with -, or drop ssh to reach it through Paseo`);
-  if (viaSsh && !viaSsh.port) throw new Error(`host ${h.name} needs a fixed tunnel port for its leads: add hosts.${h.name}.port (a free port there, such as 47100), restart the controller (mission daemon stop, then start), then start the lead again`);
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(h.name)) throw new Error(`a host name is letters, digits, . _ - (not ${h.name}): name it so in the config (hosts.<name>.serverId = its serverId)`);
+  // the lead's url holds the port: the broker there takes the config's port, else LEAD_PORT
   const port = st.hosts[h.name]?.remotePort ?? 0;
-  if (port === 0) throw new Error(h.ssh !== "" ? `the tunnel to ${h.name} is down (the controller is trying again): check ssh ${h.ssh}, then start the lead again` : `the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
+  if (port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
-  const url = `http://127.0.0.1:${port}/mcp`, ssh = o.ssh ?? sshRun;
+  const url = `http://127.0.0.1:${port}/mcp`;
   let put = false;
-  // the mission command and the token: by ssh to an ssh host, else through a terminal there (no ssh); none when this
-  // command line has no way to the host's terminals (the lead has the MCP tools only)
+  // the mission command and the token: through a terminal there; none when this command line has no way to the host's
+  // terminals (the lead has the MCP tools only)
   const term = o.term;
   let termAt: { cwd: string; workspaceId: string } | null = null;
   const lead = (cwd: string) => ({ agentId, url, token, mission: o.mission, cwd });
-  const install = h.ssh !== ""
-    ? { install: (cwd: string) => { put = true; installShim(ssh, h.ssh, lead(cwd)); return SHIM_PATH; } }
-    : term ? { install: async (cwd: string, workspaceId?: string) => {
-      if (!workspaceId) throw new Error("no workspace on the host for its terminal");
-      const t = await term(h.serverId, cwd, workspaceId);
-      // where, before it runs: a run that fails half-way may have left the token file, and revoke removes it
-      termAt = { cwd, workspaceId };
-      try { put = true; await installShimVia(t.run, lead(cwd)); } finally { await t.close(); }
-      return SHIM_PATH;
-    } } : {};
+  const install = term ? { install: async (cwd: string, workspaceId?: string) => {
+    if (!workspaceId) throw new Error("no workspace on the host for its terminal");
+    const t = await term(h.serverId, cwd, workspaceId);
+    // where, before it runs: a run that fails half-way may have left the token file, and revoke removes it
+    termAt = { cwd, workspaceId };
+    try { put = true; await installShimVia(t.run, lead(cwd)); } finally { await t.close(); }
+    return SHIM_PATH;
+  } } : {};
   // the handoff on the host, for a start whose home has no clone of the project (the human's yes 12-16)
-  const handoff = h.ssh !== ""
-    ? { handoff: async (cwd: string, _w: string, slug: string) => handoffOf(ssh(h.ssh, `cd ${q(cwd)} && sh -s -- ${q(slug)}`, HANDOFF_PROBE).out) }
-    : term ? { handoff: async (cwd: string, workspaceId: string, slug: string) => {
-      const t = await term(h.serverId, cwd, workspaceId);
-      try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
-    } } : {};
+  const handoff = term ? { handoff: async (cwd: string, workspaceId: string, slug: string) => {
+    const t = await term(h.serverId, cwd, workspaceId);
+    try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
+  } } : {};
   // each MCP server of the config granted to the mission, at the controller's door with the same token (part 6)
   const servers: Record<string, HttpMcp> = {};
   for (const sv of grantedTo(mcpServersOf(o.configFile), o.mission)) servers[sv.name] = { type: "http", url: `http://127.0.0.1:${port}/s/${sv.name}`, headers: { Authorization: `Bearer ${token}` } };
@@ -129,7 +119,6 @@ export function hostLead(o: { ledgerDir: string; configFile: string; mission: st
     revoke: () => {
       store.revoke((l) => l.agentId === agentId && l.mission === o.mission);
       if (!put) return;
-      if (h.ssh !== "") { removeLeadFiles(ssh, h.ssh, [agentId]); return; }
       // best effort, 15 s at most: a file left behind gets home's 401, and the command there removes it
       const at = termAt;
       if (!term || !at) return;
@@ -195,7 +184,7 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, ssh: SshRun = sshRun, term?: TermOpen, hostTerm?: HostTerm): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
@@ -208,26 +197,21 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
     park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
-    // 401 and the mission command there removes it. A host with ssh in the config: by ssh; one with none: by a terminal
-    // there (hostTerm), 15 s at most
+    // 401 and the mission command there removes it. By a terminal there (hostTerm), 15 s at most
     revokeLeads: (mission) => {
       const gone: Lead[] = [];
       store().has((x) => { if (x.mission === mission) gone.push(x); return false; });
       const n = store().revoke((x) => x.mission === mission);
-      const marks = offlineMarks(ledgerDir), bySsh = hostsOf(configFile), byTerm: [string, string[]][] = [];
+      const marks = offlineMarks(ledgerDir), byTerm: [string, string[]][] = [];
       for (const sid of new Set(gone.map((x) => x.serverId))) {
         const ids = gone.filter((x) => x.serverId === sid).map((x) => x.agentId);
-        // a host whose daemon did not answer lately: no wait; its file gets 401 later. An ssh failure marks nothing:
-        // the marks are of the daemon link, another way in (Fable 12-15)
+        // a host whose daemon did not answer lately: no wait; its file gets 401 later
         if (marks.down(sid)) continue;
-        const h = bySsh.find((x) => x.serverId === sid);
-        if (h) removeLeadFiles(ssh, h.ssh, ids);
-        else if (hostTerm) byTerm.push([sid, ids]);
+        if (hostTerm) byTerm.push([sid, ids]);
       }
-      // the terminals after every ssh removal (those block), so a slow ssh host takes none of their time (codex review)
       return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
     },
-    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ssh, ...(term ? { term } : {}) }),
+    hostLead: (o) => hostLead({ ledgerDir, configFile, ...o, ...(term ? { term } : {}) }),
     ...(reach ? { reachable: reach } : {}),
   };
 }

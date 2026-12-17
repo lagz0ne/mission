@@ -226,8 +226,8 @@ else {
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), undefined, termOpener(cfg, env),
-      // a retire's token files on a host with no ssh go by a terminal there (server/host-sender.ts senderTerm)
+    factory: ({ b }) => hostLeads(remoteChecks(b, within), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
+      // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env)),
   });
   const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });

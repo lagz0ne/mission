@@ -3,7 +3,8 @@
 // and a token; a second start is refused while the token holds; a start that fails takes its token back; retire while
 // B answers archives the lead there, and one whose archive fails there says to archive it by hand; retire with B
 // offline takes the token back, says the lead there was not archived and ends as a retire that did not finish; start
-// --host here goes back to this machine. The token is never printed.
+// --host here goes back to this machine. The command and the token reach B through a terminal there (Paseo's host
+// link; no ssh). The token is never printed.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,9 +18,8 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { disk } from "../../cmds/host.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
-import { hostLeads } from "../../server/host-start.ts";
+import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
-import type { SshRun } from "../../server/lead-shim.ts";
 import { leadTokensFile } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -44,16 +44,23 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
     const cfgFile = join(dir, "config.json");
-    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
-    // the lead MCP runs here, with the tunnel to B on port 4567 there
+    writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
+    // the lead MCP runs here, with the broker on B on port 4567 there
     writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
     const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
     for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
-    // ssh to B: the mission command and the lead's token go there at start, its file goes at retire (server/lead-shim.ts)
-    const sshCalls: { dest: string; script: string; input: string }[] = [];
-    const ssh: SshRun = (dest, script, input) => { sshCalls.push({ dest, script, input }); const down = !!loadState(bState).fail?.read; return { code: down ? 255 : 0, out: down ? "ssh: connect to host hostb: timed out" : "mission-shim-ok" }; };
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, ssh) });
+    // a terminal on B: the mission command and the lead's token go there at start (term, in the lead's workspace), its
+    // file goes at retire (hostTerm); a B that is offline opens none (server/lead-shim.ts *Via)
+    const termCalls: { serverId: string; cwd: string; workspaceId: string; script: string; input: string }[] = [];
+    let closed = 0;
+    const open = async (serverId: string, cwd: string, workspaceId: string) => {
+      if (loadState(bState).fail?.read) throw new Error("host srv-b does not answer");
+      return { run: async (script: string, _args: string[], input: string) => { termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
+    };
+    const term: TermOpen = open;
+    const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -82,10 +89,13 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(loadState(homeState).calls.filter((c) => c.op === "run")).toEqual([]);
     expect(tokens()).toEqual([expect.objectContaining({ mission: "gamma/far", agentId: bRun?.session?.agentId })]);
     expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).toContain('"text":"host: hostb (worktree ');
-    // the mission command and the token file went to B on ssh's stdin, never in a command line; the lead is told where
-    expect(sshCalls.length).toBe(1);
-    const put = sshCalls[0], leadFile = JSON.parse(put?.input.split("\n")[0] ?? "{}");
-    expect(put?.dest).toBe("hostb");
+    // the mission command and the token file went to B on a terminal's stdin, never in its script; the lead is told where
+    expect(termCalls.length).toBe(1);
+    const put = termCalls[0], leadFile = JSON.parse(put?.input.split("\n")[0] ?? "{}");
+    expect(put?.serverId).toBe("srv-b");
+    expect(put?.workspaceId).not.toBe("");
+    expect(put?.cwd).toContain("m-far");
+    expect(closed).toBe(1);
     expect(leadFile).toMatchObject({ url: "http://127.0.0.1:4567/mcp", token: auth.slice("Bearer ".length), mission: "gamma/far" });
     expect(String(leadFile.cwd)).toContain("m-far");
     expect(put?.input).toContain("The mission command on another host");
@@ -105,8 +115,9 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     said_all.push(s3.out);
     expect(s3.code).not.toBe(0);
     expect(tokens().map((x) => x.mission)).toEqual(["gamma/far"]);
-    // its file on B goes too
-    expect(sshCalls.at(-1)?.script).toContain("rm -f");
+    // its file on B goes too, by a terminal in the workspace it was put from
+    expect(termCalls.at(-1)?.script).toContain("rm -f");
+    expect(termCalls.at(-1)?.workspaceId).not.toBe("");
 
     // retire while B answers and its lead is live there (idle): archived on B, the retire ends well. The run on a real
     // host found it ended with a silent exit 1, as dirtyOf looked here for an agent record of the lead there.
@@ -117,7 +128,8 @@ test("a lead on host B: start, refused twice, a failed start, retire with B offl
     expect(loadState(bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toContain(bRun?.session?.agentId);
     expect(rL.out).toContain("retired gamma/far");
     expect(tokens()).toEqual([]);
-    expect(sshCalls.at(-1)?.script).toContain(`${String(bRun?.session?.agentId)}.json`);
+    expect(termCalls.at(-1)?.script).toContain(`${String(bRun?.session?.agentId)}.json`);
+    expect(termCalls.at(-1)?.serverId).toBe("srv-b");
     const sL = await run("start", "gamma/far");
     said_all.push(sL.out);
     expect(sL.code).toBe(0);
@@ -201,22 +213,26 @@ test("no clone at home: start --host reads the handoff on the host's clone; a cl
     git(bRepo, "init", "-q", "-b", "master");
     writeFileSync(join(bRepo, "docs", "handoff", "far.md"), "# Handoff: far\n");
     git(bRepo, "add", "."); git(bRepo, "commit", "-q", "-m", "one");
-    // home's config names the project, but home has no clone of it
+    // home's config names the project, but home has no clone of it; an old ssh word for B is left out (b-drop-ssh)
     const cfgFile = join(dir, "config.json");
     writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: join(dir, "not-here") }, ledgerDir: led, hosts: { hostb: { ssh: "hostb", serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
     writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
     const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
     for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
-    // ssh to B: the probe runs there (here, in B's folders); the install and the removal only say ok
+    // a terminal on B: the probe runs there (here, in B's folder, with the slug as $1); the install and the removal only
+    // say ok
     const probes: string[] = [];
-    const ssh: SshRun = (_dest, script, input) => {
-      if (!input.includes("mission-handoff")) return { code: 0, out: "mission-shim-ok" };
-      probes.push(script);
-      const r = spawnSync("sh", ["-c", script], { input, encoding: "utf8" });
-      return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() };
-    };
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => true, ssh) });
+    const term: TermOpen = async (_serverId, cwd) => ({
+      run: async (script, args) => {
+        if (!script.includes("mission-handoff")) return { code: 0, out: "mission-shim-ok" };
+        probes.push(cwd);
+        const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8" });
+        return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() };
+      },
+      close: async () => {},
+    });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => true, term) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -237,7 +253,7 @@ test("no clone at home: start --host reads the handoff on the host's clone; a cl
     expect(loadState(bState).calls.filter((c) => c.op === "wt-create")).toEqual([]);
     expect(loadState(bState).calls.find((c) => c.op === "ws-create")).toMatchObject({ dir: bRepo });
     expect(s1.out).toContain(`Works in the main folder ${bRepo} on host hostb`);
-    expect(probes.length).toBe(1);
+    expect(probes).toEqual([bRepo]);
     const bRun = loadState(bState).calls.find((c) => c.op === "run");
     expect(String(bRun?.prompt ?? "")).toContain("You work in the main folder of the clone on this host");
     expect(String(bRun?.prompt ?? "")).not.toContain("git fetch origin main");
