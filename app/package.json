@@ -12,7 +12,7 @@
     "check:tests": "bun scripts/check-no-tests.ts dist/client-meta.json dist/meta.json",
     "start": "dist/server",
     "typecheck": "bun scripts/embed-client.ts && bun --bun tsc --noEmit",
-    "test": "bun --bun vp test",
+    "test": "sh scripts/test.sh",
     "check": "bun run typecheck && bun run test && bun run build",
     "check:style": "bun --bun vp check",
     "check:plain": "bun scripts/embed-client.ts && tinker check"

@@ -160,7 +160,7 @@ export default defineConfig({
       },
       {
         // The page's modules, in a real Chromium.
-        plugins: [react()],
+        // The browser project inherits the React plugin from the root config.
         resolve: { alias },
         // Found up front, so a first run does not reload the page mid-test.
         optimizeDeps: {
