@@ -85,8 +85,15 @@ test("the block: the count by class, then each note first in first out, with its
       '  answer: mission send q/far "..."',
     ].join("\n"));
     expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
-    // to a reporter: its plain send is the human's word, so the answer it is shown is its own (--ask)
-    expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y")] } }))
-      .toBe('Mailbox: 2 notes (2 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..." --ask\ntick, 1 min ago: y');
+    // to a reporter: its plain send is the human's word, so the answer it is shown is its own (--ask); a lead of another
+    // project hears from it through that project's reporter, as mission send allows
+    expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y"), n("c", 0, "p/x", "fold", "z"), n("d", 0, "q/reporter", "fold", "w")] } }))
+      .toBe([
+        "Mailbox: 4 notes (4 fold)",
+        "q/other, 1 min ago: x", '  answer: mission send q/reporter "..." --ask',
+        "tick, 1 min ago: y",
+        "p/x, 1 min ago: z", '  answer: mission send p/x "..." --ask',
+        "q/reporter, 1 min ago: w", '  answer: mission send q/reporter "..." --ask',
+      ].join("\n"));
   } finally { await s.close(); }
 });
