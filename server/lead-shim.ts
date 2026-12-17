@@ -96,7 +96,7 @@ echo "mission: this host needs node 18 or later, or bun, on PATH for the mission
 exit 127`;
 
 /** Shared by the broker launcher and the socket launcher. */
-export const SHIM_PARSE = String.raw`const READS = ["road", "who", "rules"];
+export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "who", "rules"];
 const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send", "term", "terms"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
@@ -118,7 +118,7 @@ function parse(argv) {
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
   const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
-  const bools = { road: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
+  const bools = { road: ["--all"], ledger: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
   for (let i = 0; i < rest.length; i++) {
@@ -132,6 +132,7 @@ function parse(argv) {
   }
   const n = (lo, hi, use) => { if (p.length < lo || p.length > hi) stop("usage: mission " + cmd + " " + use + " (quote a text with spaces)", 2); };
   switch (cmd) {
+    case "ledger":
     case "road": n(1, 1, "<project>/<slug> [--all]"); return { mission: p[0], ...(f["--all"] ? { all: true } : {}) };
     case "leg": {
       n(3, 4, "<project>/<slug> <leg> done|now|next|ask|cut [\"<what>\"] [--after <leg>] [--under <leg>] [--waits <leg>,<leg>]");
@@ -248,7 +249,7 @@ async function main(argv) {
   const args = parse(argv);
   const { lead, byId, sender } = callerOf(cmd);
   if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
-  if (WRITES.includes(cmd) && !byId && !sender) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: road, who and rules, or run it at home", 1);
+  if (WRITES.includes(cmd) && !byId && !sender) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
   const read = READS.includes(cmd), ms = read ? READ_MS : 900000;

@@ -271,6 +271,15 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- For a remote lead reporting missing ledger updates, compare `mission ledger <project>/<slug>` at home
+  with the same command on the linked machine. A successful close followed by a failed check still closes
+  the stream. A lead on the older HTTP launcher can write and read the road yet get "ledger runs at home
+  only". Both the home controller and the shared remote launcher need the read support. Restarting the web
+  app does not update either. The lead may list its own streams and add `--all` for closed ones.
+  Keep `--verify` at home because it runs commands. Check on a scratch ledger with
+  `offload -- bun test test/lead-shim.test.ts test/lead-mcp.test.ts test/lead-mcp-e2e.test.ts test/mcp.test.ts test/plugin-shim.test.ts test/host-sender.test.ts`.
+- Install frozen dependencies in both the root and `app` before the root Tinker check. The browser
+  operations script imports Playwright from the app.
 - The human confirmed on 12-17 that Tinker rules apply strictly. Workers use `bunx tinker skill list` and
   `bunx tinker skill load @tinkered/core#core`, then the CLI skill for the area they touch. For operations or
   test changes, run `offload -- bunx tinker check --write` in each affected package (root and app here).

@@ -129,11 +129,13 @@ describe("the token store", () => {
 });
 
 describe("what a lead may do", () => {
-  test("initialize and tools/list as mission mcp gives them", async () => {
+  test("initialize and list a remote lead's tools including ledger", async () => {
     const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json() as { result: { serverInfo: { name: string } } };
     expect(init.result.serverInfo.name).toBe("mission");
     const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json() as { result: { tools: { name: string }[] } };
     expect(list.result.tools.map((t) => t.name)).toContain("open");
+    expect(list.result.tools.map((t) => t.name)).toContain("ledger");
+    expect(list.result.tools.map((t) => t.name)).not.toContain("leg_show");
   });
   test("a write to its own mission runs as the token's agent, whatever the caller says", async () => {
     ran.length = 0;
@@ -161,11 +163,15 @@ describe("what a lead may do", () => {
     expect(ran).toEqual([]);
     expect((await call("log", { mission: "proj/remote", stream: "-", text: "a note about the worktree" })).result.isError).toBe(false);
   });
-  test("send goes to another lead; a read of another mission is fine", async () => {
+  test("send and road reach another mission, ledger only reads this lead's own streams", async () => {
     ran.length = 0;
     expect((await call("send", { mission: "proj/other", text: "hello" })).result.isError).toBe(false);
     expect((await call("road", { mission: "proj/other" })).result.isError).toBe(false);
-    expect(ran.map((r) => r.argv[0])).toEqual(["send", "road"]);
+    for (const args of [{ mission: "proj/other" }, { mission: "proj/remote", verify: true }, { mission: "proj/remote", all: "yes" }, { mission: "../remote" }, {}]) {
+      expect((await call("ledger", args)).result.isError).toBe(true);
+    }
+    expect((await call("ledger", { mission: "proj/remote", all: true })).result.isError).toBe(false);
+    expect(ran.map((r) => r.argv)).toEqual([["send", "proj/other", "hello"], ["road", "proj/other"], ["ledger", "proj/remote", "--all"]]);
   });
   test("a call that runs a check goes to the CLI (it runs the check on the lead's host)", async () => {
     ran.length = 0;

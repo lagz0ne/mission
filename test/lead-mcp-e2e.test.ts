@@ -48,6 +48,9 @@ test("a remote lead writes its own mission through the lead MCP, as the token na
   expect((await call("note", { mission: "demo/one", leg: "build", text: "found: it works from B" })).isError).toBe(false);
   const road = await call("road", { mission: "demo/one" });
   expect(road.text).toContain("the build");
+  const ledger = await call("ledger", { mission: "demo/one" });
+  expect(ledger.isError).toBe(false);
+  expect(ledger.text).toContain("started next: more");
   const lines = readFileSync(join(ledgers, "demo", "one.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(lines.filter((l) => l.stream === "s1").map((l) => l.by)).toEqual(["paseo-remote-@hostb", "paseo-remote-@hostb"]);
 }, 60_000);

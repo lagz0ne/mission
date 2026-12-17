@@ -45,8 +45,11 @@ export const TOOLS: Tool[] = [
     required: [], writes: true },
 ];
 
-// The plugin can read the ledger and leg notes without a shell. Verification runs separately.
-export const LINK_TOOLS: Tool[] = [...TOOLS,
+// Remote leads can list their own streams. Verification runs separately.
+export const HTTP_TOOLS: Tool[] = [...TOOLS,
   { name: "ledger", description: "Read this mission's ledger.", props: { mission, all: { type: "boolean", description: "include closed streams" } }, required: ["mission"], writes: false },
+];
+
+export const LINK_TOOLS: Tool[] = [...HTTP_TOOLS,
   { name: "leg_show", description: "Read the notes and streams of a leg.", props: { mission, leg: { type: "string", description: "leg name" }, all: { type: "boolean", description: "include all notes" } }, required: ["mission", "leg"], writes: false },
 ];

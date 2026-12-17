@@ -461,7 +461,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (stop.signal.aborted) return Promise.resolve(null);
         // a write that waited behind another while a retire took the token back: not made, nor a send as nobody
         if (!still()) return Promise.resolve({ jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: "mission: this lead's token is taken back (the lead is retired): not run" }], isError: true } });
-        return scope.run(mcpTool.handle, { input: { m: run.m, env: run.env, signal: stop.signal, linked } });
+        return scope.run(mcpTool.handle, { input: { m: run.m, env: run.env, signal: stop.signal, transport: linked ? "plugin" : "http" } });
       };
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it

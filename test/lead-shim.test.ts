@@ -71,6 +71,8 @@ test("each lead command goes to its tool and comes back as the same words", asyn
   const cases: [string[], string[]][] = [
     [["road", "proj/remote"], ["road", "proj/remote"]],
     [["road", "proj/remote", "--all"], ["road", "proj/remote", "--all"]],
+    [["ledger", "proj/remote"], ["ledger", "proj/remote"]],
+    [["ledger", "proj/remote", "--all"], ["ledger", "proj/remote", "--all"]],
     [["leg", "proj/remote", "build", "now", "the build", "--after", "plan", "--waits", "a,b"], ["leg", "proj/remote", "build", "now", "the build", "--after", "plan", "--waits", "a,b"]],
     [["leg", "proj/remote", "build", "done"], ["leg", "proj/remote", "build", "done", ""]],
     [["leg", "proj/remote", "x", "next", "w", "--under", "", "--waits", ""], ["leg", "proj/remote", "x", "next", "w", "--under", "", "--waits", ""]],
@@ -158,6 +160,8 @@ test("what runs at home only, and words it cannot map, run nothing", async () =>
   expect(two.code).toBe(2);
   const flag = await shim(["road", "proj/remote", "--verify"]);
   expect(flag.code).toBe(2);
+  expect((await shim(["ledger", "proj/remote", "--verify"])).code).toBe(2);
+  expect((await shim(["ledger", "proj/other"])).code).toBe(1);
   expect(ran).toEqual([]);
 });
 

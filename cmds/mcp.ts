@@ -22,13 +22,19 @@ export const INSTRUCTIONS = "The mission tools: the road, the ledger and the cla
   + "Claim a file before you change it. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Talk to another lead with send. The lead rules of a mission: rules.";
 
-import { LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
+import { HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */
 const listed: { name: string; description: string; inputSchema: { type: "object"; properties: Tool["props"]; required: string[] } }[] = [];
-for (const t of TOOLS) listed.push({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } });
+const httpList: typeof listed = [];
+for (const t of HTTP_TOOLS) {
+  const entry = { name: t.name, description: t.description, inputSchema: { type: "object" as const, properties: t.props, required: t.required } };
+  httpList.push(entry);
+  if (TOOLS.includes(t)) listed.push(entry);
+}
 export const toolList: readonly (typeof listed)[number][] = listed;
+const tools = { stdio: TOOLS, http: HTTP_TOOLS, plugin: LINK_TOOLS };
 
 export interface Ran { code: number | null; out: string; err: string }
 /** Runs this program with these words; the signal ends it. env: who asks, over this process's own (the HTTP server of
@@ -179,7 +185,7 @@ const runner = resource({
 const handle = operation({
   label: "mcp.handle",
   depends: { words, argv, wrong, runner },
-  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; linked?: boolean }>): Promise<object> => {
+  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; transport?: keyof typeof tools }>): Promise<object> => {
     const { m, env, signal } = input, { str, reply, error, said, isRecord } = d.words;
     switch (m.method) {
       case "initialize": {
@@ -187,9 +193,9 @@ const handle = operation({
         return reply(m.id, { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "mission", version: pkg.version }, instructions: INSTRUCTIONS });
       }
       case "ping": return reply(m.id, {});
-      case "tools/list": return reply(m.id, { tools: toolList });
+      case "tools/list": return reply(m.id, { tools: input.transport === "http" ? httpList : toolList });
       case "tools/call": {
-        const t = (input.linked ? LINK_TOOLS : TOOLS).find((x) => x.name === m.params?.name);
+        const t = tools[input.transport ?? "stdio"].find((x) => x.name === m.params?.name);
         if (!t) return error(m.id, -32602, `no tool ${String(m.params?.name)}`);
         const raw = m.params?.arguments ?? {};
         if (!isRecord(raw)) return error(m.id, -32602, "arguments must be an object");
@@ -365,11 +371,12 @@ const refusal = operation({
       return { kind: "ok" };
     }
     if (m.method !== "tools/call") return { kind: "ok" };
-    const t = TOOLS.find((x) => x.name === m.params?.name);
+    const t = HTTP_TOOLS.find((x) => x.name === m.params?.name);
     if (!t) return { kind: "ok" };
     if ("mission" in a && (typeof a.mission !== "string" || !MISSION_KEY.test(a.mission))) return { kind: "badMission", text: "mission: a mission is <project>/<slug>, letters, digits, . _ -" };
     // term and terms name no mission: they act for the caller's own, which the command takes from the token (callerMission)
     const own = t.name === "term" || t.name === "terms";
+    if (t.name === "ledger" && a.mission !== lead.mission) return { kind: "notOwn", text: `mission: a lead reads only its own ledger, ${lead.mission}` };
     if (t.writes && t.name !== "send" && !own && a.mission !== lead.mission) return { kind: "notOwn", text: `mission: a lead on host ${lead.name ?? lead.serverId} writes only its own mission, ${lead.mission}` };
     if (t.name === "log" && a.stream === "-" && typeof a.text === "string" && TOOL_LINES.test(a.text)) return { kind: "toolLine", text: "mission: worktree, checkout, run and host lines of the mission note are the tool's own" };
     return { kind: "ok" };
