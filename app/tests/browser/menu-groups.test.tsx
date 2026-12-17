@@ -310,7 +310,7 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
   await second.close();
 });
 
-test("a folded group still shows the missions that wait on you, and its head counts them in the red", async () => {
+test("a folded group hides the missions that wait on you, and its head counts them in the red", async () => {
   // a project folded once that has no missions now: dropped at the next write
   localStorage.setItem("mission.folded", JSON.stringify(["gone"]));
   const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
@@ -327,12 +327,12 @@ test("a folded group still shows the missions that wait on you, and its head cou
   // open, the head is its name alone
   expect(head("alpha")?.getAttribute("aria-label")).toBeNull();
 
-  // folded: the open mission (b) and the one that asks (c) stay; the head says how many, and how many ask
+  // Folded, only the open mission stays. The head counts hidden asks.
   await act(async () => {
     const one = head("alpha");
     if (one instanceof HTMLElement) one.click();
   });
-  await expect.poll(() => shown("alpha")).toEqual(["b", "c"]);
+  await expect.poll(() => shown("alpha")).toEqual(["b"]);
   const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
   expect(asks?.textContent).toBe("1");
   expect(getComputedStyle(asks ?? document.body).color).toBe(computed("text-signal-text").color);
@@ -445,9 +445,9 @@ test("a held key does not flap a group open and shut: the fold takes the first p
   await close();
 });
 
-test("in a folded group, Alt+Shift+↑/↓ steps over the hidden lines: the line moves past the next one seen, focus stays", async () => {
+test("in a folded group, Alt+Shift+↑/↓ leaves the order and focus alone", async () => {
   localStorage.removeItem("mission.folded");
-  // alpha: a, b (open), c, d (asks); folded, b and d show, a and c are hidden
+  // alpha: a, b (open), c, d (asks); folded, only b shows
   const { element, close } = await open([
     mission("alpha", "c"),
     { ...mission("alpha", "d"), state: "ask" },
@@ -469,72 +469,21 @@ test("in a folded group, Alt+Shift+↑/↓ steps over the hidden lines: the line
     .toBe("ask");
   expect(items()).toEqual(["a", "b", "c", "d"]);
   await act(async () => toggle()?.click());
-  await expect.poll(shown).toEqual(["b", "d"]);
+  await expect.poll(shown).toEqual(["b"]);
 
-  // ↓ on b: it goes under d, the next line seen, not under the hidden c
   const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
   link?.focus();
   await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
-  await expect.poll(items).toEqual(["a", "c", "d", "b"]);
-  expect(shown()).toEqual(["d", "b"]);
-  expect(document.activeElement).toBe(link);
-
-  // ↓ again on b: no line seen under it, so nothing moves; ↑ goes over d again, past the hidden c
-  await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
+  expect(items()).toEqual(["a", "b", "c", "d"]);
   await userEvent.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
-  await expect.poll(items).toEqual(["a", "c", "b", "d"]);
-  expect(shown()).toEqual(["b", "d"]);
+  expect(items()).toEqual(["a", "b", "c", "d"]);
   expect(document.activeElement).toBe(link);
   await close();
 });
 
-test("a folded group's keys on a browser without checkVisibility (Safari before 17.4): a plain key throws nothing, Alt+Shift+↓ still steps over the hidden lines", async () => {
+test("in a folded group, Alt+Shift+↑/↓ does nothing while a mission retires", async () => {
   localStorage.removeItem("mission.folded");
-  // alpha: a, b (open), c, d (asks); folded, b and d show, a and c are hidden
-  const { element, close } = await open([
-    mission("alpha", "c"),
-    { ...mission("alpha", "d"), state: "ask" },
-  ]);
-  const items = () =>
-    [...element.querySelectorAll("[data-group-of='alpha'] [data-mission]")].map(
-      (one) => one.getAttribute("data-mission")?.split("/")[1],
-    );
-  const toggle = () =>
-    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
-  await expect
-    .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
-      timeout: 5000,
-    })
-    .toBe("ask");
-  await act(async () => toggle()?.click());
-  await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
-
-  const had = Object.getOwnPropertyDescriptor(Element.prototype, "checkVisibility");
-  Reflect.deleteProperty(Element.prototype, "checkVisibility");
-  const thrown: unknown[] = [];
-  const caught = (event: ErrorEvent) => thrown.push(event.error);
-  window.addEventListener("error", caught);
-  try {
-    const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
-    link?.focus();
-    await userEvent.keyboard("x");
-    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
-    expect(thrown).toEqual([]);
-
-    // ↓ on b: it goes under d, the next line seen, not under the hidden c
-    await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
-    await expect.poll(items).toEqual(["a", "c", "d", "b"]);
-    expect(thrown).toEqual([]);
-  } finally {
-    window.removeEventListener("error", caught);
-    if (had) Object.defineProperty(Element.prototype, "checkVisibility", had);
-  }
-  await close();
-});
-
-test("in a folded group, Alt+Shift+↑/↓ goes by the lines the menu shows: a retired one still fading out is not one", async () => {
-  localStorage.removeItem("mission.folded");
-  // alpha: a, b (open), c, d (asks); folded, b and d show
+  // alpha: a, b (open), c, d (asks); folded, only b shows
   const d = { ...mission("alpha", "d"), state: "ask" as const };
   const { element, write, close } = await open([mission("alpha", "c"), d]);
   const items = () =>
@@ -553,8 +502,7 @@ test("in a folded group, Alt+Shift+↑/↓ goes by the lines the menu shows: a r
   const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
   link?.focus();
 
-  // d retires: its row fades out a moment (auto-animate keeps it in the list), seen, but no longer the menu's; ↓ on b
-  // has no line under it, so nothing moves (not b to the top, past a place d no longer has)
+  // A retiring mission must not change the order.
   await act(async () => write.set({ ...d, retired: "2026-12-14T07:00:00Z" }));
   expect(element.querySelector("[data-mission='alpha/d']")).not.toBeNull();
   await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");

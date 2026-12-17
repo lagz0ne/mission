@@ -60,9 +60,8 @@
   }
 }
 
-/* A folded group of the missions menu (src/chats/menu-groups.tsx): its lines hidden, but the open mission's and those
-   that wait on you (data-state="ask", src/board/mission-row.tsx). */
-[data-folded] > [data-mission]:not([data-state="ask"]):not(:has([aria-current="page"])) {
+/* Only the open mission stays visible in a folded group. */
+[data-folded] > [data-mission]:not(:has([aria-current="page"])) {
   display: none;
 }
 

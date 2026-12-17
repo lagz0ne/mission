@@ -59,14 +59,6 @@ const moves = resource({
           event.clientY < box.top + box.height / 2 ? "before" : "after",
         );
       },
-      /**
-       * Whether a line shows: checkVisibility where the browser has it (Safari from 17.4), else the display a folded
-       * group's hidden line gets (style.css sets it to none).
-       */
-      seen: (line: Element) =>
-        typeof line.checkVisibility === "function"
-          ? line.checkVisibility()
-          : getComputedStyle(line).display !== "none",
       /** Where a slug goes, past `target` (after it, or before), in the full list without it. */
       place: (full: readonly string[], moved: string, target: string, after: boolean) =>
         full.filter((one) => one !== moved).indexOf(target) + Number(after),
@@ -145,19 +137,14 @@ function ProjectLines({
         move.run({ input: { project, slug: moved, to: kit.place(full, moved, slug, after) } });
       }}
       onKeyDown={(event: KeyboardEvent) => {
+        // A folded group has at most one visible mission.
+        if (shut) return;
         const by = { ArrowUp: -1, ArrowDown: 1 }[event.key] ?? 0;
         if (!by || !event.altKey || !event.shiftKey) return;
 
         const { slug } = kit.lineOf(event);
-        // folded, it steps over the lines style.css hides: a move past one changes nothing seen. Only the lines the
-        // menu shows count: a row auto-animate still fades out (a retired mission) is not one
-        const lines = Array.from(event.currentTarget.querySelectorAll("[data-mission]"));
-        const visible = new Set(
-          lines.filter(kit.seen).map((one) => kit.lineOf({ target: one }).slug),
-        );
-        const seen = shut ? shown.filter((one) => visible.has(one)) : shown;
-        const at = seen.indexOf(slug);
-        const next = at < 0 ? undefined : seen[at + by];
+        const at = shown.indexOf(slug);
+        const next = at < 0 ? undefined : shown[at + by];
         if (!next) return;
 
         event.preventDefault();
@@ -260,7 +247,7 @@ function FoldToggle({
           {count}
         </span>
       ) : null}
-      {/* folded, how many of its missions wait on you, in the red as text (their lines still show) */}
+      {/* folded, how many of its missions wait on you, in the red as text */}
       {shut && asks > 0 ? (
         <span data-group-asks className="shrink-0 text-signal-text tabular-nums">
           {asks}
