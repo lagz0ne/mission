@@ -171,6 +171,7 @@ const signIn = (path) => path === "/login" || path.startsWith("/oauth2/");
 // old one as its start files are pruned. Share one attempt across missing dependencies, bounded as in
 // shell.stale.refresh. On failure the caller still gets the original 404.
 let refreshing;
+
 const beforeReload = async () => {
   const signal = AbortSignal.timeout(2000);
   const limit = new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
