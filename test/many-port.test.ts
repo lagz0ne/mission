@@ -37,6 +37,15 @@ describe("reads over N", () => {
       expect((await port.workspaces("all")).map((x) => x.id)).toEqual(["wks_h", "wks_b", "wks_c"]);
     } finally { t.done(); }
   });
+  test("one workspace two members list (the home through its link, the host's own daemon) is read once", async () => {
+    const t = three();
+    try {
+      // B's daemon lists C's workspace too: the home reaches C through a link, and C is also a member of its own
+      writeFileSync(t.f.b, JSON.stringify({ ...loadState(t.f.b), workspaces: [space("wks_b"), space("wks_c")] }));
+      const { port } = manyPort(t.H, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+      expect((await port.workspaces("all")).map((x) => x.id)).toEqual(["wks_h", "wks_b", "wks_c"]);
+    } finally { t.done(); }
+  });
   test("a host that does not answer: the others are read, it is named offline, and an answer clears it", async () => {
     const t = three();
     try {

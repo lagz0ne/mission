@@ -60,6 +60,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   const agentAt = (id: string) => holder(agentsAt, id, allAgents);
   const spaceAt = (id: string) => holder(spacesAt, id, allSpaces);
   const planAt = (id: string) => holder(plansAt, id, allPlans);
+  /** each id once, the first that gives it (the home first) */
+  const once = <T extends { id: string }>(xs: T[]): T[] => xs.filter((x, i) => xs.findIndex((y) => y.id === x.id) === i);
   const noTerminals = (): Error => new Error("this daemon has no terminals");
   const port: PaseoPort = {
     agents: async (view: View) => {
@@ -70,8 +72,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       // "ls": the newest first across all, as one daemon gives it; the same time keeps the order (the home first)
       return flat.map((x, i) => ({ x, i })).sort((p, q) => Date.parse(q.x.createdAt) - Date.parse(p.x.createdAt) || p.i - q.i).map((e) => e.x);
     },
-    workspaces: async (view) => (await read(spacesAt, (p) => p.workspaces(view))).flat(),
-    schedules: async () => (await read(plansAt, allPlans)).flat(),
+    // a workspace or a schedule comes from two members the same way an agent does (above): keep each id once, as the
+    // first member gives it. Twice, a mission's one workspace read as two, and retire stopped (mission/bugee, b-retire-dup)
+    workspaces: async (view) => once((await read(spacesAt, (p) => p.workspaces(view))).flat()),
+    schedules: async () => once((await read(plansAt, allPlans)).flat()),
     // the whole request goes on: a lead on Mission's daemon carries its session in it (server/daemon-port.ts)
     run: async (req) => { const p = await spaceAt(req.workspace); return p.run(req).then(made(agentsAt, p, (id: string) => id)); },
     send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
