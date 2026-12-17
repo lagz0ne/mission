@@ -90,6 +90,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     pauseSchedule: async (id) => (await planAt(id)).pauseSchedule(id),
     // the accounts of the home: a lead starts there, and its usage is the home's to say
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
+    // the daemon of one host, for a start there that picks the account (src/mission/lead-cmds.ts hostStart)
+    host: async (serverId) => hostAt(serverId),
     // a move goes to the daemon that holds the agent
     switchProvider: async (id, to, text) => {
       const p = await agentAt(id);

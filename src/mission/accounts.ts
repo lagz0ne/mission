@@ -101,7 +101,7 @@ export interface AccountRoom { id: string; out: boolean; room: number | null; ba
 export const accountRooms = operation({
   label: "account.rooms",
   depends: { cfg },
-  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[] }>): AccountRoom[] => {
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): AccountRoom[] => {
     const rot = d.cfg.rotation;
     if (!rot) return [];
 
@@ -120,7 +120,8 @@ export const accountRooms = operation({
       return { id, out: full.length > 0, room: known.length === 0 ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
     };
     // a turn that stopped on the usage limit: out until its reset, also when the daemon says nothing of the account
-    return rot.accounts.map((id) => {
+    // have: the accounts the daemon has (a host has only some of them); none said: all
+    return rot.accounts.filter((id) => !input.have || input.have.includes(id)).map((id) => {
       const r = room(id);
       const hit = Math.max(0, ...(input.limits ?? []).filter((l) => l.id === id && l.until > input.now).map((l) => l.until));
       if (hit === 0) return r;
@@ -138,8 +139,8 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms },
-  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): { provider: string; why: string } => {
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
+  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): { provider: string; why: string } => {
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     if (rooms.length === 0) return { provider: input.lead, why: "" };
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)

@@ -199,6 +199,9 @@ export interface PaseoPort {
   usage?(): Promise<PortUsage[]>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
+   *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
+  host?(serverId: string): Promise<PaseoPort>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
   switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;

@@ -4,7 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { pickAccount } from "./accounts.ts";
+import { pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
@@ -428,7 +428,7 @@ const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, takeover, mtag, git: worktreeGit },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, takeover, mtag, git: worktreeGit, pickAccount, turnLimits },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
@@ -501,9 +501,31 @@ export const hostStart = operation({
       const first = catchUp + (prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt${source}` : prompt);
       // the MCP servers granted to the mission go beside the mission tools, at the controller's door (/s/<name>)
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { ...plan.servers, ...(plan.linked ? {} : { mission: plan.mcp }) } };
+      // the account with the most room there, when the config has a rotation: that host's accounts, its usage, and the
+      // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
+      let provider = c.lead;
+      if (c.rotation) {
+        // a read that fails is said; with no list of the host's accounts the pick could name one it does not have: the
+        // config's lead then, as before
+        const miss: string[] = [], now = clock.currentTimeMillis();
+        const T = await P.host?.(plan.serverId).catch(() => null);
+        if (!T) miss.push("its daemon");
+        const [usage, agents, have] = T ? await Promise.all([
+          T.usage ? T.usage().catch(() => { miss.push("its usage"); return null; }) : null,
+          T.agents("all").catch((): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return []; }),
+          T.providers?.().catch(() => null) ?? null,
+        ]) : [null, [], null];
+        if (T && !have?.length) miss.push("its accounts");
+        if (miss.length > 0) h.err(`mission: could not read ${miss.join(", ")} on host ${name}${!T || miss.includes("its accounts") ? `: the lead starts on ${c.lead}` : ": the account is picked without it"}\n`);
+        if (T && have?.length) {
+          const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have } });
+          if (account.why !== "") h.err(`mission: ${account.why}\n`);
+          provider = account.provider;
+        }
+      }
       made = plan.agentId;
       let id = "";
-      try { id = await P.run({ workspace: w, provider: c.lead, mode: c.mode, thinking: c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
+      try { id = await P.run({ workspace: w, provider, mode: c.mode, thinking: c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it
