@@ -5,6 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import type { Bundle, Host } from "@/paseo/host";
+import { approvalsKey } from "@/paseo/plugins";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -76,9 +77,56 @@ async function start(daemon: Daemon, host: Host, store = memoryStore()) {
   return { backend, live, store };
 }
 
-test("sync lists the daemon's plugins and starts none without an approval", async () => {
+test("only Generative UI starts by default on a fresh device, and turning it off survives a reload", async () => {
   const fake = fakeHost();
-  const { backend, live } = await start(fakeDaemon(), fake.host);
+  const daemon = fakeDaemon();
+  daemon.catalog = async () => [genui, { ...genui, id: "other" }];
+  const { backend, live, store } = await start(daemon, fake.host);
+
+  await expect.poll(() => fake.started).toEqual(["genui"]);
+  expect(live.resolve(backend.approved).get()).toEqual(["genui"]);
+  expect(await live.run(backend.revoke, { input: "genui" })).toEqual({
+    kind: "revoked",
+    plugin: "genui",
+  });
+  await live.close();
+
+  const next = await start(daemon, fake.host, store);
+  expect(await next.live.run(next.backend.sync)).toEqual({
+    kind: "synced",
+    plugins: 2,
+    running: 0,
+  });
+  expect(next.live.resolve(next.backend.approved).get()).toEqual([]);
+  expect(fake.started).toEqual(["genui"]);
+  await next.live.close();
+});
+
+test("a slow catalog cannot start a plugin after its approval was revoked", async () => {
+  const fake = fakeHost();
+  const daemon = fakeDaemon();
+  const catalog = Promise.withResolvers<Bundle[]>();
+  daemon.catalog = () => catalog.promise;
+  const { backend, live } = await start(daemon, fake.host, memoryStore({ [approvalsKey]: "[]" }));
+  const pending = live.run(backend.approve, { input: "genui" });
+  await expect.poll(() => live.resolve(backend.approved).get()).toEqual(["genui"]);
+  expect(await live.run(backend.revoke, { input: "genui" })).toEqual({
+    kind: "revoked",
+    plugin: "genui",
+  });
+  catalog.resolve([genui]);
+  expect(await pending).toEqual({ kind: "synced", plugins: 2, running: 0 });
+  expect(fake.started).toEqual([]);
+  await live.close();
+});
+
+test("sync lists the daemon's plugins and respects an explicit opt-out", async () => {
+  const fake = fakeHost();
+  const { backend, live } = await start(
+    fakeDaemon(),
+    fake.host,
+    memoryStore({ [approvalsKey]: "[]" }),
+  );
 
   expect(await live.run(backend.sync)).toEqual({ kind: "synced", plugins: 2, running: 0 });
   expect(live.resolve(backend.reach).get()).toBe("on");
@@ -115,7 +163,11 @@ test("sync says when the daemon is out of reach", async () => {
 
 test("an approval is kept on the device and starts the plugin; a revoke stops it", async () => {
   const fake = fakeHost();
-  const { backend, live, store } = await start(fakeDaemon(), fake.host);
+  const { backend, live, store } = await start(
+    fakeDaemon(),
+    fake.host,
+    memoryStore({ [approvalsKey]: "[]" }),
+  );
 
   expect(await live.run(backend.approve, { input: "genui" })).toEqual({
     kind: "synced",

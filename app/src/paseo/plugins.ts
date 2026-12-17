@@ -49,9 +49,8 @@ export const sync = operation({
     reach: reach.controller,
   },
   run: async ({ daemon, store, launch, installed, approved, reach }) => {
-    const parsed = ids.safeParse(JSON.parse(store.getItem(approvalsKey) ?? "[]"));
-    const allowed = parsed.success ? parsed.data : [];
-    approved.set(allowed);
+    const parsed = ids.safeParse(JSON.parse(store.getItem(approvalsKey) ?? '["genui"]'));
+    approved.set(parsed.success ? parsed.data : []);
 
     const answer = await Promise.all([daemon.catalog(), daemon.plugins()]).catch((error: unknown) =>
       String(error),
@@ -73,6 +72,8 @@ export const sync = operation({
       })),
     );
 
+    // The user can turn a plugin off while the catalog is in flight.
+    const allowed = approved.get();
     const ready = catalog.flatMap((entry) =>
       allowed.includes(entry.id) && entry.clientBundle && entry.clientBundleHash
         ? [

@@ -46,8 +46,8 @@ export const paseo = capsule({
       // The workspaces, held, so a brief draws its workspace with its road at once (src/paseo/spaces.ts).
       await load(holdSpaces, { role: "worker", explain: "Holds the workspaces for the brief" });
 
-      // Approved plugins start beside the first screen, which waits for no socket. No approval, no socket.
-      if ((config.store.getItem(approvalsKey) ?? "[]") === "[]") return;
+      // A new browser starts Generative UI alongside the first screen. An explicit empty list opts out.
+      if (config.store.getItem(approvalsKey) === "[]") return;
       void run(sync, {}, { role: "worker", explain: "Start the approved plugins" }).catch(
         () => undefined,
       );
