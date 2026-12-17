@@ -2,17 +2,20 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { lfile, split } from "./ctx.ts";
-import { host } from "./deps.ts";
+import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLines } from "./ledger.ts";
+import { mailOf, mailWindows } from "./mail.ts";
 import { age } from "./news-card.ts";
 import { text } from "./text.ts";
 
 /** inbox <project>/<slug>: each msg line of its ledger that has no delivered line, the oldest first: who sent it, its
- *  class, its age and its text on one line. */
+ *  class, its age and its text on one line; a note in a delivery Paseo has not taken says so. Then when the next delivery
+ *  goes: the close of the first window (mediator on), or at the next look of the mediator (any other mode: the kill
+ *  switch sends what is held). */
 export const cmdInbox = operation({
   label: "cmd.inbox",
-  depends: { host: host.required, text, split, lfile, readLines, age },
+  depends: { cfg, host: host.required, text, split, lfile, readLines, age, mailOf, mailWindows },
   run: (d, { input: a }: Operation.Ctx<string[]>): void => {
     const t = d.text, h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`;
     if (a.length > 1) throw new Die(`unknown: ${a[1] ?? ""}`);
@@ -20,7 +23,17 @@ export const cmdInbox = operation({
     const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
     const wait = lines.filter((l) => l.kind === "msg" && !done.has(t.S(l.id)));
     if (wait.length === 0) { h.say(`inbox ${key}: nothing waits`); return; }
+    const st = d.mailOf.run({ input: lines }), sending = new Map(st.open.flatMap((b) => b.members.map((x) => [x, b.id] as const)));
     h.say(`inbox ${key}: ${wait.length} ${wait.length === 1 ? "message waits" : "messages wait"}, the oldest first`);
-    for (const l of wait) h.say(`  ${d.age.run({ input: l.t })} ago · from ${t.S(l.from)} · ${t.S(l.cls)}: ${t.oneLine(l.text, 160)}`);
+    for (const l of wait) {
+      const b = sending.get(t.S(l.id));
+      h.say(`  ${d.age.run({ input: l.t })} ago · from ${t.S(l.from)} · ${t.S(l.cls)}${b ? ` · in delivery ${b.slice(0, 8)}, not taken yet` : ""}: ${t.oneLine(l.text, 160)}`);
+    }
+    const held = st.pending.filter((n) => n.cls === "fold" || n.cls === "fyi");
+    if (st.open.length > 0) h.say(`${st.open.length === 1 ? "a delivery waits" : `${st.open.length} deliveries wait`} for Paseo: the mediator sends it again, as it was`);
+    if (held.length === 0) return;
+    if (d.cfg.mediator !== "on") { if (held.some((n) => n.cls === "fold")) h.say("the mediator is not on: it sends the held fold notes at its next look; fyi notes stay"); return; }
+    const w = d.mailWindows.run({ input: { notes: held, windowMs: (d.cfg.mediatorWindow ?? 15) * 60_000 } })[0];
+    h.say(w ? `next delivery to ${key}: when its window closes, ${t.iso(w.close).slice(11, 16)} UTC` : "fyi notes only: they go with the next delivery, which a fold note opens");
   },
 });

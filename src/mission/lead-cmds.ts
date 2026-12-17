@@ -7,10 +7,11 @@ import { activeClaims } from "./claims.ts";
 import { pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
-import { caller, cfg, host, paseo } from "./deps.ts";
+import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
-import { hasData, lstate, readLedger } from "./ledger.ts";
+import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, missionPage } from "./ledger-cmds.ts";
+import { mailOf, mailWindows } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
@@ -685,7 +686,7 @@ export const cmdNew = operation({
  *  is worth its turn now (docs/missions/mission-mediator.md). Both go at once today, as every send. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile, readLines, mailOf, mailWindows, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, m = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -721,22 +722,35 @@ export const cmdSend = operation({
     // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
     // for its end (queue: server/daemon-port.ts)
     const human = !agentId && !d.caller.sender;
-    // shadow (the config word mediator): the receiver's ledger keeps each message before it goes, and its delivery after;
-    // it still goes at once. cls: what the mediator would do with it: the human's word and --now go at once, --fyi waits
-    // for the next delivery, the rest folds into one delivery a window
-    const shadow = d.cfg.mediator === "shadow", file = d.lfile.run({ input: m }), id = shadow ? crypto.randomUUID() : "";
-    if (shadow) {
-      const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
-      const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
-      // a line that cannot be written stops no message: shadow only watches (codex 12-17)
-      try { d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, shadow: true } } }); }
-      catch (e) { h.err(`mission: shadow: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
+    // the config word mediator (docs/missions/mission-mediator.md): shadow and on keep each message in the receiver's
+    // ledger before it goes, and its delivery after. cls: the human's word and --now go at once; --fyi waits for the next
+    // delivery; the rest folds into one delivery a window. on holds fold and fyi for the mediator (server/mediator.ts);
+    // shadow sends them at once too, and its lines are never sent again
+    const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
+    const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
+    const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
+    const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}) };
+    if (mode === "on" && (cls === "fold" || cls === "fyi")) {
+      // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
+      const held = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending;
+      try { d.append.run({ input: { file, line } }); }
+      catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
+      // the window this note is in: the last one, as it is the newest note
+      const w = d.mailWindows.run({ input: { notes: [...held, { id, at, from, cls, text: txt }], windowMs: (d.cfg.mediatorWindow ?? 15) * 60_000 } }).at(-1);
+      h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: cls === "fold" && w ? `goes with the next delivery, by ${t.iso(w.close).slice(11, 16)} UTC`
+        : "goes with the next delivery, or waits in mission inbox" }));
+      return;
+    }
+    if (keep) {
+      // a line that cannot be written stops no message that goes at once (codex 12-17)
+      try { d.append.run({ input: { file, line } }); }
+      catch (e) { h.err(`mission: ${mode}: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
     }
     const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
     // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
-    if (shadow) {
+    if (keep) {
       try { d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "delivered", id, ...(r.messageId ? { paseo: r.messageId } : {}) } } }); }
-      catch (e) { h.err(`mission: shadow: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+      catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
     }
     // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
     // turn now): that one is sent, as the bash CLI said
