@@ -84,6 +84,10 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     [["who", "a.ts"], ["who", "a.ts"]],
     [["rules", "proj/remote"], ["rules", "proj/remote"]],
     [["send", "proj/other", "hello there", "--ask"], ["send", "proj/other", "hello there", "--ask"]],
+    // mission-mediator: the flags of a send (codex 12-17: a far lead's shell had no word for them)
+    [["send", "proj/other", "a note", "--fyi"], ["send", "proj/other", "a note", "--fyi"]],
+    [["send", "--now", "proj/other", "stop now"], ["send", "proj/other", "stop now", "--now"]],
+    [["send", "proj/other", "which?", "--ask", "--now"], ["send", "proj/other", "which?", "--ask", "--now"]],
     [["log", "proj/remote", "s1", "--", "--x is a text"], ["log", "proj/remote", "s1", "--x is a text"]],
   ];
   for (const [words, want] of cases) {
@@ -93,6 +97,14 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     expect(ran).toEqual([want]);
     expect(r.out).toBe(`ran ${want.join(" ")}\n`);
   }
+});
+
+test("send with --fyi and --now at once: home refuses it, nothing runs", async () => {
+  ran.length = 0;
+  const r = await shim(["send", "proj/other", "both", "--fyi", "--now"]);
+  expect(r.code).not.toBe(0);
+  expect(r.err + r.out).toContain("give fyi or now, not both");
+  expect(ran).toEqual([]);
 });
 
 test("with node and no bun on the host, the same", async () => {
