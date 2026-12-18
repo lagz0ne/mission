@@ -1,18 +1,22 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useData, useResource, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { Ellipsis, Hand, Plus, SquareTerminal } from "lucide-react";
 
 import { board } from "@/board";
 import { Age } from "@/board/mission-row";
 import { projectList, readProjects } from "@/board/project-list";
+import { CreateDialog } from "@/components/create-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { agents } from "@/paseo/chat";
+import { hostList, hostViews, readHost } from "@/paseo/hosts";
 import { Heading } from "@/paseo/screens";
+import { ServerField } from "@/paseo/server-field";
 import { TopBar } from "@/shell/top-bar";
 
 import { type TermOwner, terms } from "./contract";
-import { endTerm, liveTerms, newOwned, termsKit, type LiveTerm } from "./terms";
+import { endTerm, liveTerms, newOwned, terminalServer, termsKit, type LiveTerm } from "./terms";
 
 // The terminals, a first-level place (mission/terminal): one flat list of every live terminal of the daemon, each with
 // its owner (a mission or a project) or "unmanaged", its age, a mark when a lead waits on the human in it, and whether
@@ -71,55 +75,130 @@ function OwnerOptions() {
 const pop =
   "absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-md border bg-popover p-2 text-sm shadow-md";
 
-/** A new terminal: it asks for its owner, opens where that owner works, and opens whole. */
+/** A workspace is local to the selected server, including its folder. */
+function Destination({ server }: { server: string }) {
+  const view = useData(hostViews, (all) => all[server]);
+  if (!server) {
+    return (
+      <label className="flex flex-col gap-1.5">
+        Mission or project
+        <select name="owner" required aria-label="Owner of the new terminal">
+          <OwnerOptions />
+        </select>
+      </label>
+    );
+  }
+  if (!view || view.state === "loading") return <p role="status">Loading workspaces…</p>;
+  if (view.state === "failed") {
+    return (
+      <p role="alert" className="text-destructive">
+        {view.error}
+      </p>
+    );
+  }
+  if (!view.workspaces.length) return <p role="status">No workspaces on this server.</p>;
+
+  return (
+    <label className="flex flex-col gap-1.5">
+      Workspace
+      <select key={server} name="workspace" required defaultValue="">
+        <option disabled value="">
+          Choose a workspace
+        </option>
+        {view.workspaces.map((one) => (
+          <option key={one.id} value={one.id} disabled={!one.dir}>
+            {one.mission || one.name} · {one.dir}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function NewTerm() {
   const make = useRun(newOwned);
   const read = useRun(readProjects);
+  const refresh = useRun(readHost);
+  const server = useData(terminalServer);
+  const target = useController(terminalServer);
+  const ready = useData(
+    hostViews,
+    (all) => all[server]?.state === "done" && all[server]?.workspaces.some((one) => one.dir),
+  );
   const count = useData(liveTerms, (list) => list.terms.length);
   const navigate = useNavigate();
+  const fallback = "Terminal " + (count + 1);
 
   return (
-    <details
-      className="relative"
-      onToggle={(event) => event.currentTarget.open && read.run({ input: {} })}
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next) return;
+        target.set("");
+        make.reset();
+        read.run({ input: {} });
+      }}
     >
-      <summary className="flex h-6 cursor-pointer list-none items-center gap-1 rounded-md border px-2 text-xs hover:bg-accent [&::-webkit-details-marker]:hidden">
-        <Plus className="size-3.5" /> New terminal
-      </summary>
-      <form
-        className={pop}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const value = new FormData(event.currentTarget).get("owner");
-          const owner = typeof value === "string" ? value : "";
-          if (owner === "") return;
-          void make.runAsync({ input: { owner, name: `Terminal ${count + 1}` } }).then((done) =>
-            done.kind === "made"
-              ? navigate({
-                  to: "/terminals/$terminal",
-                  params: { terminal: done.id },
-                  search: { space: done.space },
-                })
-              : undefined,
-          );
-        }}
+      <DialogTrigger
+        render={<Button aria-label="New terminal" size="sm" className="max-sm:h-10 max-sm:px-3" />}
       >
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Its owner
-          <select
-            name="owner"
-            aria-label="Owner of the new terminal"
-            className="rounded-sm border bg-background px-2 py-1 text-sm text-foreground"
-          >
-            <OwnerOptions />
-          </select>
-        </label>
-        <Button type="submit" size="sm" variant="primary" disabled={make.status === "pending"}>
-          Open
-        </Button>
-        <Failed answer={make.data} />
-      </form>
-    </details>
+        <Plus /> New terminal
+      </DialogTrigger>
+      <CreateDialog
+        title="New terminal"
+        description="Choose where the shell will run."
+        form="new-terminal"
+        action="Open"
+        busy={make.status === "pending"}
+        disabled={Boolean(server && !ready)}
+      >
+        <form
+          id="new-terminal"
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            if (make.status === "pending" || form.get("host") !== server) return;
+            const field = (key: string) => {
+              const value = form.get(key);
+              return typeof value === "string" ? value.trim() : "";
+            };
+            const owner = field("owner");
+            const workspace = field("workspace");
+            const name = field("name") || fallback;
+
+            void make
+              .runAsync({ input: { owner, name, server: server || undefined, workspace } })
+              .then((done) =>
+                done.kind === "made"
+                  ? navigate({
+                      to: "/terminals/$terminal",
+                      params: { terminal: done.id },
+                      search: { space: done.space, ...(done.server ? { host: done.server } : {}) },
+                    })
+                  : undefined,
+              );
+          }}
+        >
+          <ServerField
+            onPick={(next) => {
+              target.set(next);
+              if (next) refresh.run({ input: { server: next } });
+            }}
+          />
+          <Destination server={server} />
+          <label className="flex flex-col gap-1.5">
+            Name (optional)
+            <input
+              name="name"
+              autoComplete="off"
+              placeholder={fallback}
+              className="rounded-md border bg-background px-3"
+            />
+          </label>
+          <Failed answer={make.data} />
+        </form>
+      </CreateDialog>
+    </Dialog>
   );
 }
 
@@ -350,6 +429,10 @@ function RowTags({ owner, waits }: { owner: TermOwner | undefined; waits: boolea
 
 /** One terminal: its name (a tap opens it whole), its owner or "unmanaged", a lead waiting there, its age, its menu. */
 function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined }) {
+  const label = useData(
+    hostList,
+    (list) => list.hosts.find((one) => one.serverId === term.server)?.label,
+  );
   const waits = useData(agents, (list) => list.some((one) => one.terminal?.id === term.id));
 
   return (
@@ -364,6 +447,11 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
         className="flex min-w-0 flex-1 items-center gap-3 py-1"
       >
         <RowName term={term} owner={owner} waits={waits} />
+        {term.server ? (
+          <span className="max-w-24 truncate text-xs text-muted-foreground" title={term.server}>
+            {label || term.server}
+          </span>
+        ) : null}
         <RowTags owner={owner} waits={waits} />
         <Age at={term.createdAt || owner?.t || ""} />
       </Link>

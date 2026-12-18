@@ -101,7 +101,7 @@ for (const path of ["/queue", "/terminals"] as const) {
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         chunk.resolve();
-        const action = path === "/queue" ? "[aria-label='Refresh queue']" : "summary";
+        const action = path === "/queue" ? "[aria-label='Refresh queue']" : "[aria-label='New terminal']";
         await expect.poll(() => Boolean(host.querySelector(action))).toBe(true);
         expect(back()).toBeGreaterThan(0);
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");

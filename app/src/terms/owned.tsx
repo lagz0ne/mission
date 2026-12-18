@@ -33,7 +33,7 @@ export function OwnedTerms({ project, slug }: { project: string; slug: string })
           key={one.id}
           to="/terminals/$terminal"
           params={{ terminal: one.id }}
-          search={{ space: one.workspaceId ?? "" }}
+          search={{ space: one.workspaceId ?? "", ...(one.server ? { host: one.server } : {}) }}
           data-owned-term={one.id}
           className="flex items-center gap-1.5 rounded-sm border bg-card px-2 py-0.5 text-xs hover:bg-muted"
         >

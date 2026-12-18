@@ -3,9 +3,10 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
+import { hostList, hostViews, loadHosts } from "@/paseo/hosts";
 import { farTerms, termHost } from "@/paseo/terminals";
 
-import { termsApi } from "./contract";
+import { ownerWord, termsApi } from "./contract";
 
 // Every live terminal of the daemon, in one flat list (the human, 12-16: "it is quite pointless to tie those to a
 // project"): read through Mission's server, again while the list shows, as the tab comes back, and after each action.
@@ -36,12 +37,18 @@ export const liveTerms = data<{ terms: readonly LiveTerm[]; read: boolean; error
 const loadHost = operation({
   label: "terms.loadHost",
   input: z.object({ server: z.string() }),
-  depends: { call: bridge.api["daemon.call"], list: liveTerms.controller, hosts: farTerms.controller },
+  depends: {
+    call: bridge.api["daemon.call"],
+    list: liveTerms.controller,
+    hosts: farTerms.controller,
+  },
   run: async ({ call, list, hosts }, { input: { server } }) => {
     const answer = await call.run({ input: { method: "listTerminals", args: [], server } });
     const got = listed.safeParse(answer.kind === "done" ? answer.value : null);
     // a host that cannot list them cannot know: its last ones stay
-    if (!got.success) return answer.kind === "failed" ? answer.error : `Host ${server} gave no terminals`;
+    if (!got.success) {
+      return answer.kind === "failed" ? answer.error : `Host ${server} gave no terminals`;
+    }
 
     const fresh = got.data.terminals.map((each) => ({ ...each, server }));
     const now = list.get();
@@ -63,10 +70,16 @@ export const loadAll = operation({
     call: bridge.api["daemon.call"],
     list: liveTerms.controller,
     far: bridge.live.farLeads.where({}),
+    directory: hostList.controller,
     loadHost,
   },
-  run: async ({ call, list, far, loadHost }) => {
-    const servers = [...new Set([...far.get()].map((one) => one.server))];
+  run: async ({ call, list, far, directory, loadHost }) => {
+    const linked = directory
+      .get()
+      .hosts.flatMap((host) =>
+        host.enabled && host.status === "online" && host.serverId ? [host.serverId] : [],
+      );
+    const servers = [...new Set([...linked, ...[...far.get()].map((one) => one.server)])];
     const away = Promise.all(servers.map((server) => loadHost.run({ input: { server } })));
     const answer = await call.run({ input: { method: "listTerminals", args: [] } });
     const read = listed.safeParse(answer.kind === "done" ? answer.value : null);
@@ -78,7 +91,7 @@ export const loadAll = operation({
     }
 
     // home's now, beside the hosts' as they are (each host writes its own as it comes)
-    // a host with no far lead now is not read, and its terminals leave the list
+    // Keep hosts with no lead too, as long as the directory lists them.
     const there = () =>
       list.get().terms.filter((each) => each.server !== undefined && servers.includes(each.server));
     list.set({ terms: [...read.data.terminals, ...there()], read: true, error: "" });
@@ -152,15 +165,47 @@ export const placeOf = operation({
   },
 });
 
+/** Only workspaces reported by this server may supply the remote path and id. */
+export const terminalServer = data({ label: "terms.server", initial: "" });
+
+export const linkedPlace = operation({
+  label: "terms.linkedPlace",
+  input: z.object({ server: z.string(), workspace: z.string() }),
+  depends: { views: hostViews.controller },
+  run: ({ views }, { input }) => {
+    const view = views.get()[input.server];
+    if (view?.state !== "done") return null;
+    const space = view.workspaces.find((one) => one.id === input.workspace);
+    if (!space?.dir) return null;
+
+    const lead = view.agents.find(
+      (one) => one.workspaceId === space.id && one.labels.role === "lead",
+    );
+    const owner =
+      space.mission ||
+      (lead ? [lead.labels.project, lead.labels.mission].join("/") : space.project);
+    return { owner: ownerWord.test(owner) ? owner : "", dir: space.dir, workspace: space.id };
+  },
+});
+
 /** A terminal the daemon makes in a folder, in its workspace when there is one: its id, or "" and why. */
 export const makeAt = operation({
   label: "terms.makeAt",
-  input: z.object({ dir: z.string(), workspace: z.string(), name: z.string() }),
+  input: z.object({
+    dir: z.string(),
+    workspace: z.string(),
+    name: z.string(),
+    server: z.optional(z.string()),
+  }),
   depends: { call: bridge.api["daemon.call"] },
   run: async ({ call }, { input }) => {
     const options = input.workspace === "" ? {} : { workspaceId: input.workspace };
     const answer = await call.run({
-      input: { method: "createTerminal", args: [input.dir, input.name, null, options] },
+      input: {
+        method: "createTerminal",
+        server: input.server,
+        args: [input.dir, input.name, null, options],
+      },
     });
 
     const read = made.parse(answer.kind === "done" ? answer.value : null);
@@ -171,25 +216,34 @@ export const makeAt = operation({
 /** A new terminal for its owner, where the owner works, with its "own" line; its id and workspace, or why not. */
 export const newOwned = operation({
   label: "terms.new",
-  input: z.object({ owner: z.string(), name: z.string() }),
-  depends: { placeOf, makeAt, own: termsApi["terms.own"], loadAll },
-  run: async ({ placeOf, makeAt, own, loadAll }, { input }) => {
-    const place = await placeOf.run({ input: { owner: input.owner } });
-    if (place.dir === "") {
-      return {
-        kind: "failed",
-        error: `No folder for ${input.owner}: it has no workspace`,
-      } as const;
+  input: z.object({
+    owner: z.string(),
+    name: z.string(),
+    server: z.optional(z.string()),
+    workspace: z._default(z.string(), ""),
+  }),
+  depends: { placeOf, linkedPlace, makeAt, own: termsApi["terms.own"], hosts: farTerms.controller },
+  run: async ({ placeOf, linkedPlace, makeAt, own, hosts }, { input }) => {
+    const { server, name } = input;
+    const place = server
+      ? linkedPlace.run({ input: { server, workspace: input.workspace } })
+      : { ...(await placeOf.run({ input: { owner: input.owner } })), owner: input.owner };
+    if (!place?.dir) {
+      const error = server
+        ? "Choose an available workspace on this server."
+        : "No folder for " + input.owner + ": it has no workspace";
+      return { kind: "failed", error } as const;
     }
 
-    const one = await makeAt.run({ input: { ...place, name: input.name } });
+    const one = await makeAt.run({
+      input: { dir: place.dir, workspace: place.workspace, name, server },
+    });
     if (one.id === "") return { kind: "failed", error: one.error } as const;
 
-    const owned = await own.run({
-      input: { id: one.id, owner: input.owner, name: input.name, made: true },
-    });
-    await loadAll.run({ input: {} });
-    return { kind: "made", id: one.id, space: place.workspace, owned: owned.kind } as const;
+    if (server) hosts.set({ ...hosts.get(), [one.id]: server });
+    if (place.owner) await own.run({ input: { id: one.id, owner: place.owner, name, made: true } });
+    // The list reads afresh when it mounts. Opening must not wait for other servers.
+    return { kind: "made", id: one.id, space: place.workspace, server } as const;
   },
 });
 
@@ -202,8 +256,8 @@ const every = 5000;
  */
 export const termsKit = resource({
   label: "terms.kit",
-  depends: { loadAll },
-  factory: ({ loadAll }) => ({
+  depends: { loadAll, loadHosts },
+  factory: ({ loadAll, loadHosts }) => ({
     live: (box: HTMLElement | null) => {
       if (!box) return undefined;
 
@@ -211,6 +265,9 @@ export const termsKit = resource({
         if (!document.hidden) void loadAll.run({ input: {} });
       };
       read();
+      void loadHosts.run({ input: {} }).then((answer) => {
+        if (answer.kind === "listed" && answer.count && box.isConnected) read();
+      });
 
       const timer = setInterval(read, every);
       document.addEventListener("visibilitychange", read);

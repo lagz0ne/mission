@@ -103,7 +103,22 @@ async function setUp(first: string, fails: string[] = []) {
     [lead],
     false,
     {
-      call: async (method, args) => {
+      host: async (server) => {
+        if (server !== "srv-far" || fails.includes("host")) throw new Error("Host unavailable");
+        return {
+          spaces: [
+            {
+              ...workspace,
+              id: "far-w",
+              workspaceDirectory: "/far/work",
+              metadata: { mission: { key: "mission/other" } },
+            },
+          ],
+          entries: [],
+        };
+      },
+      call: async (method, args, server) => {
+        if (server) calls.push(server + " " + method + " " + JSON.stringify(args));
         calls.push(`${method} ${JSON.stringify(args)}`);
         if (fails.includes(method)) throw new Error("Paseo is down");
 
@@ -118,7 +133,19 @@ async function setUp(first: string, fails: string[] = []) {
         }
 
         const answers: Record<string, unknown> = {
-          listTerminals: { terminals: [...terms], requestId: "r" },
+          listHosts: {
+            self: { label: "here" },
+            hosts: [
+              { serverId: "srv-far", label: "Away", enabled: true, status: "online" },
+              { serverId: "srv-off", label: "Off", enabled: false, status: "offline" },
+            ],
+          },
+          listTerminals: {
+            terminals: terms.filter((one) =>
+              server ? one.name === "Remote" : one.name !== "Remote",
+            ),
+            requestId: "r",
+          },
           createTerminal: { terminal: terms.at(-1), error: null, requestId: "r" },
           killTerminal: { success: true },
         };
@@ -214,6 +241,7 @@ async function setUp(first: string, fails: string[] = []) {
     getParentRoute: () => root,
     path: "/terminals/$terminal",
     validateSearch: (search: Record<string, unknown>) => ({
+      ...(typeof search.host === "string" ? { host: search.host } : {}),
       space: typeof search.space === "string" ? search.space : "",
     }),
     component: () => <p data-open={one.useParams().terminal} />,
@@ -346,12 +374,12 @@ test("a new terminal asks its owner: a mission's opens in its workspace, a proje
   const { calls, host, router, owners, close } = await setUp("/terminals");
   await expect.poll(() => part(host, "t1", "name"), { timeout: 15_000 }).toBe("Build");
 
-  await userEvent.click(pick(host, "summary"));
+  await userEvent.click(button(host, "New terminal"));
   await userEvent.selectOptions(
-    pick(host, "[aria-label='Owner of the new terminal']"),
+    pick(document.body, "[aria-label='Owner of the new terminal']"),
     "mission/app",
   );
-  await userEvent.click(button(host, "Open"));
+  await userEvent.click(button(document.body, "Open"));
   await expect.poll(() => router.state.location.href).toBe("/terminals/t5?space=w1");
   expect(calls).toContain('createTerminal ["/mission/w1","Terminal 3",null,{"workspaceId":"w1"}]');
   expect(owners.get().find((one) => one.id === "t5")).toEqual(
@@ -360,23 +388,26 @@ test("a new terminal asks its owner: a mission's opens in its workspace, a proje
 
   await act(async () => router.navigate({ to: "/terminals" }));
   await expect.poll(() => part(host, "t5", "owner")).toBe("mission/app");
-  await userEvent.click(pick(host, "summary"));
-  await userEvent.selectOptions(pick(host, "[aria-label='Owner of the new terminal']"), "site");
-  await userEvent.click(button(host, "Open"));
+  await userEvent.click(button(host, "New terminal"));
+  await userEvent.selectOptions(
+    pick(document.body, "[aria-label='Owner of the new terminal']"),
+    "site",
+  );
+  await userEvent.click(button(document.body, "Open"));
   await expect.poll(() => router.state.location.href).toBe("/terminals/t6?space=");
   expect(calls).toContain('createTerminal ["/site","Terminal 4",null,{}]');
 
   // a mission with no workspace has no folder: it says so, and stays
   await act(async () => router.navigate({ to: "/terminals" }));
   await expect.poll(() => part(host, "t6", "owner")).toBe("site");
-  await userEvent.click(pick(host, "summary"));
+  await userEvent.click(button(host, "New terminal"));
   await userEvent.selectOptions(
-    pick(host, "[aria-label='Owner of the new terminal']"),
+    pick(document.body, "[aria-label='Owner of the new terminal']"),
     "mission/other",
   );
-  await userEvent.click(button(host, "Open"));
+  await userEvent.click(button(document.body, "Open"));
   await expect
-    .poll(() => host.querySelector("[role=alert]")?.textContent)
+    .poll(() => document.querySelector("[role=dialog] [role=alert]")?.textContent)
     .toBe("No folder for mission/other: it has no workspace");
   expect(router.state.location.pathname).toBe("/terminals");
 
@@ -395,17 +426,17 @@ test("Paseo cannot list, make or end one: each says why, and the list stays", as
     "killTerminal",
   ]);
   await expect.poll(() => part(host, "t2", "name"), { timeout: 15_000 }).toBe("Terminal 2");
-  await userEvent.click(pick(host, "summary"));
+  await userEvent.click(button(host, "New terminal"));
   await userEvent.selectOptions(
-    pick(host, "[aria-label='Owner of the new terminal']"),
+    pick(document.body, "[aria-label='Owner of the new terminal']"),
     "mission/app",
   );
-  await userEvent.click(button(host, "Open"));
+  await userEvent.click(button(document.body, "Open"));
   await expect
-    .poll(() => host.querySelector("form [role=alert]")?.textContent)
+    .poll(() => document.querySelector("form [role=alert]")?.textContent)
     .toBe("Paseo is down");
   expect(router.state.location.pathname).toBe("/terminals");
-  await userEvent.click(pick(host, "summary"));
+  await userEvent.click(button(document.body, "Close"));
 
   await userEvent.click(pick(host, "[aria-label='Menu of Terminal 2']"));
   await userEvent.click(button(pick(host, "[data-terminal=t2]"), "End terminal"));
@@ -434,4 +465,57 @@ test("a mission's chat shows its own terminals; its lead waiting in one shows on
   await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
 
   await close();
+});
+
+test("New terminal targets the selected server even with no remote lead, and keeps it on the link", async () => {
+  const { host, router, calls, owners, close } = await setUp("/terminals");
+  try {
+    await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+    await userEvent.click(button(host, "New terminal"));
+    const page = document.body;
+    const server = pick(page, "select[name=host]");
+    await expect
+      .poll(() => server.querySelector("option[value=srv-off]")?.hasAttribute("disabled"))
+      .toBe(true);
+
+    await userEvent.selectOptions(server, "srv-far");
+    await expect
+      .poll(() => page.querySelector("option[value=far-w]")?.textContent)
+      .toContain("mission/other");
+    await userEvent.selectOptions(pick(page, "select[name=workspace]"), "far-w");
+    await userEvent.fill(pick(page, "input[name=name]"), "Remote");
+    await userEvent.click(button(page, "Open"));
+
+    await expect.poll(() => router.state.location.pathname).toBe("/terminals/t5");
+    expect(router.state.location.search).toMatchObject({ host: "srv-far", space: "far-w" });
+    expect(calls).toContain(
+      'srv-far createTerminal ["/far/work","Remote",null,{"workspaceId":"far-w"}]',
+    );
+    expect(calls.filter((one) => one.startsWith("createTerminal "))).toHaveLength(1);
+    expect(owners.get().find((one) => one.id === "t5")?.owner).toBe("mission/other");
+
+    await act(async () => router.navigate({ to: "/terminals" }));
+    await expect
+      .poll(() => host.querySelector("[data-terminal=t5] a")?.getAttribute("href"))
+      .toContain("host=srv-far");
+  } finally {
+    await close();
+  }
+});
+
+test("an unavailable linked workspace cannot create a terminal at home", async () => {
+  const { host, calls, close } = await setUp("/terminals", ["host"]);
+  try {
+    await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+    await userEvent.click(button(host, "New terminal"));
+    await userEvent.selectOptions(pick(document.body, "select[name=host]"), "srv-far");
+    await expect
+      .poll(() => document.querySelector("[role=dialog] [role=alert]")?.textContent)
+      .toContain("Host unavailable");
+
+    expect(button(document.body, "Open").hasAttribute("disabled")).toBe(true);
+    expect(calls.some((one) => one.includes("createTerminal"))).toBe(false);
+  } finally {
+    await close();
+  }
 });
