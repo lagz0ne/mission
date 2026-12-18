@@ -27,6 +27,7 @@ const open = async (path: "/queue" | "/terminals") => {
   const read = Promise.withResolvers<void>();
   const link = fakeLink([], false, {
     call: async (method) => {
+      if (method === "listHosts") return { self: { label: "home" }, hosts: [] };
       if (method !== "listTerminals") return null;
       await read.promise;
       return { terminals: [] };
