@@ -440,6 +440,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const nativeSessions = new Set<string>();
     let activePid: number | undefined;
     const checkpoints: string[] = [];
+    const history: string[] = [];
     const verify = async (phase: "start" | "reload" | "switch" | "switch-back", current: any) => {
       const label = H + " " + phase, seen = current?.canary;
       note(label + " canary", seen ?? "missing");
@@ -467,6 +468,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
         throw new Error(label + " checkpoint reached the wrong process");
       }
       checkpoints.push("probe: " + checkpoint + " done");
+      history.push(checkpoint + " {}", "probe: " + checkpoint + " done");
       const page = await agent.timeline.refetch({ direction: "tail", limit: 128, projection: "projected" });
       const replies = page.entries.flatMap(({ item }: { item: { type: string; text?: string } }) =>
         item.type === "assistant_message" && item.text && (item.text.startsWith("probe: checkpoint-") || checkpoints.includes(item.text)) ? [item.text] : []);
@@ -493,16 +495,19 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       if (phase === "switch" && nativeSwitch) {
         if (!turns || !activePid) throw new Error(H + " missing provider before switch");
         const switched = await turns.check(agent, host, {
+          history,
           switchToCodex: text => client.switchAgentProvider(id, { provider: "codex", model: "gpt-5.4", text, activeTurnBehavior: "queue" }),
         });
         await expectExit(activePid, H + " ACP to Codex");
         await agent.reload();
-        const resumed = await turns.check(agent, host, "reload", switched.answer);
+        history.push(switched.prompt, switched.answer);
+        const resumed = await turns.check(agent, host, "reload", { history });
         await expectExit(switched.pid, H + " switched Codex reload");
         activePid = resumed.pid;
         checkpoints.push(switched.answer, resumed.answer);
-        // A fresh synthetic UUID. Compare it inside the probe without recording the handoff text.
-        writeFileSync(join(out, id + "-expected-reply"), resumed.answer, { mode: 0o600 });
+        // Only synthetic checkpoints go to the probe, never the provider transcript.
+        history.push(resumed.prompt, resumed.answer);
+        writeFileSync(join(out, id + "-expected-history"), JSON.stringify(history), { mode: 0o600 });
         continue;
       }
       rmSync(file);
@@ -514,8 +519,10 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       const reply = await waitFile(join(out, id + "-" + marker + ".json"), 30_000);
       if (prompts) prompts.verifyHandoff(reply?.markers);
       if (nativeSwitch) {
-        if (reply?.priorReply !== true) throw new Error(H + " return handoff lost the last Codex reply");
-        print(H + " ACP handoff contains the last Codex reply and no personal or ancestor markers");
+        if (history.length !== 8 || reply?.ordered !== history.length + 1) {
+          throw new Error(H + " return handoff missing or reordered checkpoint after " + reply?.ordered + " matches");
+        }
+        print(H + " ACP handoff contains all eight prior checkpoint messages in order and no personal or ancestor markers");
       }
       if (!reply?.received || !reply.launch || reply.launch !== next?.canary?.launch ||
           (await agent.waitForFinish(60_000))?.status !== "idle") {

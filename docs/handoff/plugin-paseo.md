@@ -157,7 +157,7 @@ attempt and regains access after restoration. Both scratch daemons passed.
 This covers an open response awaiting its final result. Mid-payload cuts
 remain open.
 
-The local `--codex-switch` check changes a scripted ACP lead to native Codex,
+The `--codex-switch` check on main changes a scripted ACP lead to native Codex,
 reloads Codex and returns to the scripted provider. It checks both ordinary
 controls before the isolated lead. Only the queued switch sends the first
 Codex prompt. The loopback model must see the unique handoff, project markers
@@ -168,8 +168,16 @@ including in the scripted prompt check. The probe reports the match without
 recording the prompt. Its private state must still be there, and the timeline
 must retain both providers' checkpoint replies in order. This covers the
 displayed history, Codex replay on reload and the last reply on return.
-Full transcript transfer, a second real adapter, real models, sign-in and separate
-machines remain unverified.
+
+The local extension checks ordered pairs of synthetic user messages and
+assistant replies in provider input. The first Codex request must include
+the four earlier ACP checkpoint messages before the new prompt. On reload
+it must include those four and the first Codex pair. The return prompt
+must include all eight messages before the queued handoff. The probe reports
+the number matched in order. This checks selected text in a short conversation.
+It does not require exact formatting, original role boundaries or absence of
+duplicates. Full transcript transfer, a second real adapter, real models,
+sign-in and separate machines remain unverified.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -283,7 +291,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Codex provider switch check local until approved. No
+- Keep the ordered handoff checks local until approved. No
   deployment was requested.
 - Keep live changes for ask-switch.
 
@@ -338,6 +346,10 @@ The older terminal path still handles checks outside a linked call, including ma
   `bun run smoke:ops -- ready` separately for doctor, the tab and a disabled plugin.
 - Build the CLI with `bun run build` and the production app with `(cd app && bun run build)`.
   Run `bun run smoke:ops -- views` with Playwright Chromium installed for the app.
+  In a private network namespace Chromium reports offline with loopback alone.
+  For views only, the scratch launcher adds a dummy interface without an
+  external route so the app opens its local WebSocket. Keep the native Codex
+  checks on loopback alone.
   It uses the local GenUI 0.3.3 package or `OPS_GENUI_DIR` pointing to an unpacked
   copy. Set `OPS_VIEWS_OUT` to keep the six screenshots in a chosen directory.
   The default is the matrix's evidence/views directory. When overriding XDG_CACHE_HOME,

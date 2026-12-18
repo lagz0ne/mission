@@ -43,7 +43,7 @@ function codexCommand(executable: string, port: number) {
 
 type Host = "home" | "b";
 type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored" | "switch";
-type Switch = { switchToCodex: (text: string) => Promise<unknown> };
+type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: string[] };
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -52,7 +52,18 @@ type Turn = {
   exchange?: Exchange; failure?: string;
   withdraw?: () => void; held?: boolean;
   stream?: ReturnType<typeof pingStream>;
+  history?: string[];
 };
+
+// Compare only synthetic messages. Never keep the text that surrounds them.
+export function checkHistory(text: string, history: string[]) {
+  let offset = 0;
+  for (const [i, value] of history.entries()) {
+    const at = text.indexOf(value, offset);
+    if (!value || at < 0) throw new Error(`missing or reordered handoff message ${i + 1} of ${history.length}`);
+    offset = at + value.length;
+  }
+}
 
 function inspect(turn: Turn, body: unknown, fixture: Probe) {
   if (!body || typeof body !== "object" || !("input" in body) || !Array.isArray(body.input)) return false;
@@ -60,6 +71,12 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
   const texts = (role: string) => messages.filter(m => m.role === role)
     .flatMap(m => Array.isArray(m.content) ? m.content.map(c => c.text ?? "") : []);
   if (!texts("user").some(t => t.includes(turn.prompt))) return false;
+  if (turn.history) {
+    const input = messages.filter(m => m.role === "user" || m.role === "assistant")
+      .flatMap(m => Array.isArray(m.content) ? m.content.map(c => c.text ?? "") : []).join("\n");
+    try { checkHistory(input, [...turn.history, turn.prompt]); }
+    catch (e) { turn.failure = (e as Error).message; }
+  }
   const markers = fixture.match(JSON.stringify(body));
   if (turn.markers && (!turn.exchange || JSON.stringify(markers) !== JSON.stringify(turn.markers))) return false;
   turn.markers = markers;
@@ -132,11 +149,13 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       await server.stop(true);
       if (refused) throw new Error("Unexpected scratch model or MCP requests: " + refused);
     },
-    async check(agent: PaseoAgentHandle, host: Host, step: Exclude<Stage, "switch"> | Switch, previous?: string, withdraw?: () => void) {
+    async check(agent: PaseoAgentHandle, host: Host, step: Exclude<Stage, "switch"> | Switch, prior?: string | { history: string[] }, withdraw?: () => void) {
       const stage = typeof step === "string" ? step : "switch";
       const label = host + " Codex " + stage;
       if ((stage === "interrupted") !== !!withdraw) throw new Error(label + " unexpected withdrawal setup");
-      const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw };
+      const history = typeof step !== "string" ? step.history : typeof prior === "object" ? prior.history : undefined;
+      const previous = typeof prior === "string" ? prior : prior?.history.at(-1);
+      const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw, history };
       const approvals: string[] = [];
       if (tools) {
         const held = stage === "reload" || stage === "interrupted";
@@ -182,7 +201,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
             : "mission_road and granted probe_ping returned verified results";
           print(label + " " + result + ", one-time approvals: " + (approvals.join(", ") || "none"));
         }
-        return { answer: turn.answer, pid: turn.pid };
+        if (history) print(label + " received " + history.length + " prior checkpoint messages in order");
+        return { prompt: turn.prompt, answer: turn.answer, pid: turn.pid };
       } finally { pending = undefined; }
     },
   };

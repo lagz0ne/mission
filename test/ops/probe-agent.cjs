@@ -146,9 +146,20 @@ async function prompt(id, p) {
   if (marker) {
     const input = JSON.stringify(p);
     const markers = process.argv[5] && JSON.parse(process.argv[5]).markers.filter(value => input.includes(value));
-    const expected = join(OUT, who + "-expected-reply");
-    const priorReply = existsSync(expected) ? text.includes(readFileSync(expected, "utf8")) : undefined;
-    put(marker, { launch, received: !!s, markers, priorReply });
+    const expected = join(OUT, who + "-expected-history");
+    let ordered;
+    if (existsSync(expected)) {
+      const history = JSON.parse(readFileSync(expected, "utf8"));
+      let offset = 0;
+      ordered = 0;
+      for (const value of [...history, marker]) {
+        const at = text.indexOf(value, offset);
+        if (!value || at < 0) break;
+        offset = at + value.length;
+        ordered++;
+      }
+    }
+    put(marker, { launch, received: !!s, markers, ordered });
   } else put(word || "prompt", canary ? { ...res, launch } : res);
   const reply = word === "views" ? [
     "Checkout review", "", "[Open source](example.ts:2)", "",
