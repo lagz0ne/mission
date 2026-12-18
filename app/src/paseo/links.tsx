@@ -357,7 +357,9 @@ export const paseoLinks = resource({
       if (url.pathname.startsWith("//")) return { kind: "web" };
 
       const top = url.pathname.split("/")[1] ?? "";
-      if (missionRoots.has(top)) return { kind: "route", to: url.pathname + url.search };
+      if (url.pathname === "/queue" || missionRoots.has(top)) {
+        return { kind: "route", to: url.pathname + url.search };
+      }
 
       return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);
     };
@@ -447,7 +449,7 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
  * part is bounded (words 300, with no [ in them; href 2000), so a long text with an unclosed "[" or "(" reads in linear time.
  */
 const inline =
-  /\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]+)/gi;
+  /(^ {0,3}(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\2[ \t]*$|(?![\s\S])))|\[([^[\]\n]{1,300})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)){1,2000})\)|((?:https?|paseo):\/\/[^\s<>]+)/gim;
 
 /**
  * The places a link in a person's text may go: the web, Paseo's, mail, or Mission's own pages; no script, and no
@@ -462,7 +464,7 @@ const safe = /^(?:https?:\/\/|paseo:\/\/|mailto:|\/(?![/\\]))/i;
 export const bareEnds = resource({
   label: "paseo.links.bareEnds",
   factory: () => ({
-    trim: (url: string) => {
+    trim: (url = "") => {
       const opens = url.split("(").length - 1;
       let closes = url.split(")").length - 1;
       let end = url.length;
@@ -482,28 +484,55 @@ export const bareEnds = resource({
 /** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
 export type Piece = { text: string; href: string };
 
+/** Standalone Hub IDs (the Queue action grammar), or a Queue path. Leave file names and URL parts alone. */
+const queueReference =
+  /(?<![^\s([{"'`])(hq-[a-z0-9]{1,61}|\/queue(?:\?request=hq-[a-z0-9]{1,61})?)(?=$|[\s,;!)\]}"'`]|[.:?](?![\w/?]))/g;
+
+/** A split on queueReference keeps the matched words at odd indexes. */
+export const queuePieces = resource({
+  label: "paseo.links.queue",
+  factory:
+    () =>
+    (value: string): Piece[] =>
+      value.split(queueReference).map((text, at) => {
+        if (at % 2 === 0) return { text, href: "" };
+        return { text, href: text.startsWith("/") ? text : "/queue?request=" + text };
+      }),
+});
+
 /** A person's text cut into its words and its links (inline, safe); a resource, so it reads without a page. */
 export const typedLinks = resource({
   label: "paseo.links.typed",
-  depends: { ends: bareEnds },
-  factory: ({ ends }) => {
+  depends: { ends: bareEnds, queuePieces },
+  factory: ({ ends, queuePieces }) => {
     return {
       pieces: (text: string): Piece[] => {
         const pieces: Piece[] = [];
         let from = 0;
+        const prose = (until: number) => {
+          for (const part of queuePieces(text.slice(from, until))) {
+            pieces.push(part);
+          }
+        };
         for (const match of text.matchAll(inline)) {
-          const [found, words, written, bare = ""] = match;
+          const [found, fence, , words, written, bare] = match;
+          prose(match.index);
+          if (fence) {
+            pieces.push({ text: fence, href: "" });
+            from = match.index + fence.length;
+            continue;
+          }
+
           const href = written ?? ends.trim(bare);
           const whole = written ? found : href;
 
-          pieces.push({ text: text.slice(from, match.index), href: "" });
           // a bare address trimmed down to its scheme alone ("see http://...") is no link
           const link = safe.test(href) && !/^[a-z]+:\/\/$/i.test(href);
           pieces.push(link ? { text: words ?? href, href } : { text: whole, href: "" });
           from = match.index + whole.length;
         }
 
-        pieces.push({ text: text.slice(from), href: "" });
+        prose(text.length);
         return pieces;
       },
     };

@@ -40,7 +40,7 @@ const said = [
   "Not [this](javascript:alert(1)) nor **bold**.",
 ].join("\n");
 
-async function setUp() {
+async function setUp(answer = reply, message = said) {
   const fake = fakeLink([], false, {
     call: async () => JSON.parse(JSON.stringify({ subagentId: "s1", rows: [], error: null })),
   });
@@ -78,7 +78,7 @@ async function setUp() {
         at: 1,
         phase: "complete",
         time: "t1",
-        item: { type: "assistant_message", text: reply },
+        item: { type: "assistant_message", text: answer },
       }),
     ),
   );
@@ -91,7 +91,7 @@ async function setUp() {
         at: 2,
         phase: "complete",
         time: "t2",
-        item: { type: "user_message", text: said },
+        item: { type: "user_message", text: message },
       }),
     ),
   );
@@ -150,8 +150,14 @@ async function setUp() {
     ),
   });
 
+  const queue = createRoute({
+    getParentRoute: () => root,
+    path: "/queue",
+    component: () => <p data-screen>Queue</p>,
+  });
+
   const router = createRouter({
-    routeTree: root.addChildren([chat, terminal, file]),
+    routeTree: root.addChildren([chat, terminal, file, queue]),
     history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
   });
 
@@ -369,6 +375,7 @@ test("a long text with no link's end is cut in linear time: 80 KB of an unclosed
   for (const text of [
     "[a](".repeat(20_000),
     "[".repeat(80_000),
+    "`".repeat(80_000),
     `[a](${"x".repeat(80_000)}`,
     `http://x${")".repeat(80_000)}`,
   ]) {
@@ -406,4 +413,51 @@ test("a bare address that trims down to its scheme alone stays text", async () =
   const read = await linked("see http://... ok, and http://. or https://example.com/a");
   expect(read.hrefs).toEqual(["https://example.com/a"]);
   expect(read.words).toBe("see http://... ok, and http://. or https://example.com/a");
+});
+
+test("Queue references in a reply open the request in this tab, including a single code ID", async () => {
+  const { link, end, router } = await setUp(
+    "See hq-2n4, `hq-hil` and [all requests](/queue). Also /queue?request=hq-oof.",
+  );
+  try {
+    expect(link("hq-2n4").getAttribute("href")).toBe("/queue?request=hq-2n4");
+    expect(link("hq-hil").querySelector("code")).not.toBeNull();
+    expect(link("all requests").getAttribute("href")).toBe("/queue");
+    expect(link("/queue?request=hq-oof").getAttribute("href")).toBe("/queue?request=hq-oof");
+
+    await act(async () => link("hq-hil").click());
+    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-hil");
+  } finally {
+    await end();
+  }
+});
+
+test("Queue links in typed messages include same-site URLs, paths and Hub IDs", async () => {
+  const { link, end, router } = await setUp(
+    reply,
+    `See (hq-b7). /queue or /queue?request=hq-j3 and [request](${location.origin}/queue?request=hq-z9)`,
+  );
+  try {
+    expect(link("request").getAttribute("href")).toBe("/queue?request=hq-z9");
+    expect(link("/queue").getAttribute("href")).toBe("/queue");
+    expect(link("/queue?request=hq-j3").getAttribute("href")).toBe("/queue?request=hq-j3");
+    await act(async () => link("hq-b7").click());
+    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-b7");
+  } finally {
+    await end();
+  }
+});
+
+test("Queue mentions leave files, larger tokens, code fences and existing links intact", async () => {
+  const words = "See /queue/file src/queue /queue.ts hq-a.ts hq-1-extra foo-hq-7 src/hq-test";
+  const existing = "[hq-xyz](https://example.org/queue?request=hq-new)";
+  const text = words + " " + existing + "\n\n```txt\nhq-no\n```";
+  const { host, end } = await setUp(text, text);
+  try {
+    const links = [...host.querySelectorAll("a")];
+    expect(links.map((a) => a.textContent)).toEqual(["hq-xyz", "hq-xyz"]);
+    for (const a of links) expect(a.href).toBe("https://example.org/queue?request=hq-new");
+  } finally {
+    await end();
+  }
 });
