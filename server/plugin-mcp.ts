@@ -1,8 +1,54 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type ServerResponse } from "node:http";
-import { maxRequest, requestHeaders, type Frame } from "./linked-mcp.ts";
-import { MCP_NAME } from "./mcp-list.ts";
+import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
+import { maxRequest, requestHeaders, responseHeaders, type Frame } from "./linked-mcp.ts";
+import { grantedTo, MCP_NAME, mcpServersOf } from "./mcp-list.ts";
 import type { missionLink } from "./mission-link.ts";
+
+// Only the verified home checkout can use this route. Other hosts and
+// stdio bridges require the controller. Never put their settings in a lead.
+export function homeGrants(file: string, mission: string, verified: () => boolean) {
+  return () => {
+    const urls = new Map<string, string>();
+    try {
+      if (verified()) for (const s of grantedTo(mcpServersOf(file), mission)) {
+        if (s.host === "home" && s.reach.kind === "http" && s.name !== "paseo") urls.set(s.name, s.reach.url);
+      }
+    } catch { urls.clear(); }
+    return urls;
+  };
+}
+
+// Pin the endpoint at open. Recheck the grant on each request and during
+// long-lived streams. Use the same header allowlists as the linked route.
+async function forwardHome(url: string, method: string, headers: IncomingMessage["headers"], body: Buffer,
+  res: ServerResponse, allowed: () => boolean) {
+  if (!allowed()) { res.writeHead(403).end(); return; }
+  const target = new URL(url);
+  const upstream = request({
+    hostname: target.hostname === "[::1]" ? "::1" : "127.0.0.1", port: target.port || 80,
+    path: target.pathname, method, agent: false, headers,
+  });
+  const stop = () => upstream.destroy(new Error("MCP session ended"));
+  res.once("close", stop);
+  const timer = setInterval(() => { if (!allowed()) stop(); }, 5000);
+  try {
+    const reply = await new Promise<IncomingMessage>((resolve, reject) => {
+      upstream.once("error", reject);
+      upstream.once("response", resolve);
+      upstream.end(method === "POST" ? body : undefined);
+    });
+    if (!allowed()) { res.writeHead(403).end(); return; }
+    const back = Object.fromEntries(Object.entries(reply.headers).filter(([k]) => responseHeaders.includes(k)));
+    res.writeHead(reply.statusCode ?? 502, back);
+    res.flushHeaders();
+    await pipeline(reply, res);
+  } finally {
+    clearInterval(timer);
+    res.off("close", stop);
+    upstream.destroy();
+  }
+}
 
 // Each session gets a private loopback endpoint. The host knows only granted names.
 export function pluginMcp(call: ReturnType<typeof missionLink>["call"]) {
@@ -40,17 +86,22 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"]) {
       });
     });
   }
-  async function open(agent: string) {
-    const list = await call(agent, "mcp.list", {});
-    if (list.isError) return {};
-    const names: unknown = JSON.parse(list.text);
+  async function open(agent: string, local?: ReturnType<typeof homeGrants>) {
+    const urls = local?.();
+    let names: unknown;
+    if (urls) names = [...urls.keys()];
+    else {
+      const list = await call(agent, "mcp.list", {});
+      if (list.isError) return {};
+      names = JSON.parse(list.text);
+    }
     if (!Array.isArray(names) || !names.every(n => typeof n === "string" && MCP_NAME.test(n))) return {};
     archive(agent);
     if (!names.length) return {};
     const auth = "Bearer " + randomUUID();
     const server = createServer(async (req, res) => {
       const name = req.url?.slice(1);
-      if (req.headers.authorization !== auth || req.headers.origin || !names.includes(name)) {
+      if (!name || req.headers.authorization !== auth || req.headers.origin || !names.includes(name)) {
         res.writeHead(403).end(); return;
       }
       const method = req.method;
@@ -67,6 +118,13 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"]) {
           chunks.push(chunk);
         }
         const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => requestHeaders.includes(k)));
+        if (local && urls) {
+          const url = urls.get(name);
+          if (!url) { res.writeHead(403).end(); return; }
+          await forwardHome(url, method, headers, Buffer.concat(chunks), res,
+            () => sessions.get(agent) === server && local().get(name) === url);
+          return;
+        }
         const active = { agent, res, refresh: undefined };
         pending.set(stream, active);
         res.once("close", () => pending.delete(stream));

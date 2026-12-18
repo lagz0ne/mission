@@ -22,7 +22,7 @@ import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
 import { answers, checks, events, registerLink } from "./mission-link.ts";
 import { frames } from "./linked-mcp.ts";
-import { pluginMcp } from "./plugin-mcp.ts";
+import { homeGrants, pluginMcp } from "./plugin-mcp.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
 
@@ -176,6 +176,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // isolated open must never retry with the original personal context.
   const off = addHook("agent.open.before", async ({ request }) => {
     const root = env.MISSION_ISOLATED_ROOT;
+    if (root && (request.labels.role !== "lead" || request.purpose !== "history")) mcp.archive(request.agentId);
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);
     if (root && request.labels.role === "lead") {
       if (request.labels.missionLink === "home") {
@@ -192,6 +193,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       const lead = leadHere(cfg, request.labels, request.cwd);
       if (!lead) {
         shim.archive(request.agentId);
+        mcp.archive(request.agentId);
         throw new Error("Mission isolation could not verify the lead's project for this checkout");
       }
       // Reading history can resume a provider process, even without a turn.
@@ -223,9 +225,19 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       };
       const key = JSON.stringify([mission, request.cwd, request.provider]);
       const dir = await shim.open(request.agentId, null, { key, call: dispatch });
-      try { clean = isolatedOpen(request, root, dir); }
-      catch (err) { shim.archive(request.agentId); throw err; }
-      return { ...clean, tools: localTools(clean.env ?? {}), appendSystemPrompt: [leadPrompt(cfg, lead)] };
+      try {
+        clean = isolatedOpen(request, root, dir);
+        const grants = homeGrants(configPath(env), mission, () => {
+          const now = leadHere(config(), request.labels, request.cwd);
+          return !!now && now.project + "/" + now.mission === mission;
+        });
+        const mcpServers = await mcp.open(request.agentId, grants);
+        return { ...clean, tools: localTools(clean.env ?? {}), mcpServers, appendSystemPrompt: [leadPrompt(cfg, lead)] };
+      } catch (err) {
+        shim.archive(request.agentId);
+        mcp.archive(request.agentId);
+        throw err;
+      }
     }
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {

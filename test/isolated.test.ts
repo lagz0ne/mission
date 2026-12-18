@@ -158,6 +158,47 @@ test("regular chats retain their context", async () => {
   expect(chat.wrap).toBeUndefined();
 });
 
+test("isolated local MCP exposes only granted home HTTP servers and checks each request", async () => {
+  const file = join(root, "config.json"), agentId = "local-grants";
+  const seen: string[] = [];
+  const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+    seen.push([new URL(req.url).pathname, req.headers.has("authorization"), req.headers.has("cookie")].join(" "));
+    return new Response("pong", { headers: { "mcp-session-id": "session", "set-cookie": "omit=1" } });
+  } });
+  const url = `http://127.0.0.1:${upstream.port}/fixed`;
+  const allow = { host: "home", url, missions: ["alpha/*"] };
+  const configure = (granted: typeof allow) => writeFileSync(file, JSON.stringify({ projects: { alpha: root }, mcp: {
+    granted, denied: { ...allow, missions: ["alpha/other"] }, remote: { ...allow, host: "elsewhere" },
+    stdio: { host: "home", command: "unused", missions: ["alpha/*"] },
+  } }));
+  try {
+    configure(allow);
+    const session = await open("custom", "create", { agentId, mcpServers: { personal: { type: "stdio", command: "personal" } } });
+    expect(Object.keys(session.mcpServers)).toEqual(["granted"]);
+    const server = session.mcpServers.granted;
+    expect(server.url).not.toBe(url);
+    const ping = () => fetch(server.url, { method: "POST", headers: { ...server.headers, cookie: "private=1" }, body: "{}" });
+    expect((await fetch(server.url)).status).toBe(403);
+    const answer = await ping();
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("mcp-session-id")).toBe("session");
+    expect(answer.headers.has("set-cookie")).toBe(false);
+    expect(await answer.text()).toBe("pong");
+    configure({ ...allow, missions: ["alpha/other"] });
+    expect((await ping()).status).toBe(403);
+    configure({ ...allow, url: url + "-changed" });
+    expect((await ping()).status).toBe(403);
+    configure(allow);
+    await open("custom", "resume", { agentId, labels: {} });
+    await expect(ping()).rejects.toThrow();
+    expect(seen).toEqual(["/fixed false false"]);
+  } finally {
+    await hooks["agent.archive.after"]({ agent: { id: agentId } });
+    writeFileSync(file, JSON.stringify({ projects: { alpha: root } }));
+    await upstream.stop(true);
+  }
+});
+
 test("an isolated lead cannot fall through to personal settings on a mismatched checkout", async () => {
   const labels = { role: "lead", project: "other", mission: "probe" };
   for (const purpose of ["interactive", "history"]) {

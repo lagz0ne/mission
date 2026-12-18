@@ -9,7 +9,7 @@ import { MCP_NAME } from "./mcp-list.ts";
 
 export const maxRequest = 1 << 20;
 export const requestHeaders = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
-const responseHeaders = ["content-type", "mcp-session-id", "mcp-protocol-version", "retry-after"];
+export const responseHeaders = ["content-type", "mcp-session-id", "mcp-protocol-version", "retry-after"];
 const headers = z.record(z.string(), z.string());
 const http = z.object({
   stream: z.uuid(), name: z.string().regex(MCP_NAME), method: z.enum(["POST", "GET", "DELETE"]),

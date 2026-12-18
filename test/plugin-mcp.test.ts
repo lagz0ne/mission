@@ -11,6 +11,37 @@ import { missionLink } from "../server/mission-link.ts";
 import { pluginMcp } from "../server/plugin-mcp.ts";
 import { linkedMcp } from "../server/linked-mcp.ts";
 
+test("an isolated home grant revoked during an idle stream closes the upstream connection", async () => {
+  const plugin = pluginMcp(async () => { throw new Error("unexpected link call"); });
+  let closed!: () => void;
+  const ended = new Promise<void>(done => { closed = done; });
+  const server = createServer((_req, res) => {
+    res.once("close", closed);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write("data: first\n\n");
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("missing port");
+    let granted = true;
+    const { probe } = await plugin.open("home", () => granted
+      ? new Map([["probe", `http://127.0.0.1:${addr.port}/mcp`]]) : new Map());
+    if (!probe) throw new Error("missing grant");
+    const stream = await fetch(probe.url, { headers: probe.headers });
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("data: first");
+    granted = false;
+    await ended;
+    expect(await reader.read().then(r => r.done, () => true)).toBe(true);
+  } finally {
+    plugin.close();
+    server.closeAllConnections();
+    server.close();
+  }
+}, 15_000);
+
 test("an idle event stream ends when the plugin loses the downstream client", async () => {
   const link = linkedMcp(25);
   const lead = { agentId: "b", serverId: "b", mission: "ops/probe", at: "now" };
