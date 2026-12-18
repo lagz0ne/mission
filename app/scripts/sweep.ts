@@ -206,7 +206,13 @@ const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatc
  * Calls that write, named so the drop says so: never on the allowlist. Settings' Add profile writes the daemon's config;
  * a profile's Sign in (and a token's Make one) starts a login terminal on the daemon; Save token keeps a token.
  */
-const writes = new Set(["profiles.add", "profiles.signin", "profiles.token"]);
+const writes = new Set([
+  "profiles.pair",
+  "profiles.change",
+  "profiles.add",
+  "profiles.signin",
+  "profiles.token",
+]);
 
 /**
  * The daemon's methods that write and the app now calls, named so the drop says so: a chat's Purpose box (updateAgent)
@@ -790,7 +796,7 @@ const listMissions = async (page: Page) =>
     await page.evaluate(
       "[...document.querySelectorAll(\"nav[aria-label='Missions menu'] li[data-mission]\")].map((li) => ({ " +
         "key: li.getAttribute('data-mission') || '', href: li.querySelector('a')?.getAttribute('href') || '', " +
-        "lead: !!li.querySelector(\"[data-lead]\") }))",
+        'lead: !!li.querySelector("[data-lead]") }))',
     ),
   );
 
@@ -1526,7 +1532,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForTimeout(300);
     // a fold drawn again as a new line (shut) under the tap is a bug the reader meets: said, not tapped past
     const again = (error: unknown) => {
-      throw new Error("the run of steps was drawn again as it was opened: " + String(error).split("\n")[0]);
+      throw new Error(
+        "the run of steps was drawn again as it was opened: " + String(error).split("\n")[0],
+      );
     };
     await fold.click().catch(again);
     await page.waitForTimeout(400);
@@ -2263,11 +2271,14 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
   /** A Profiles write tried on the live link (sent, or dropped by the relay): its call's name, or "". */
   const profileWrite = () => {
-    const one = [...sent.keys(), ...dropped].join("\n").match(/profiles\.(add|signin|token)/);
+    const one = [...sent.keys(), ...dropped]
+      .join("\n")
+      .match(/profiles\.(add|signin|token|change|pair)/);
     return one ? one[0] : "";
   };
 
   await step("profiles", async () => {
+    await page.goto(app + "/accounts", { waitUntil: "load", timeout: 30000 });
     const section = page.locator("[data-profiles]");
     await section.scrollIntoViewIfNeeded({ timeout: 10000 });
     const ready = "[data-profiles] [data-profile], [data-profiles] [role='alert']";

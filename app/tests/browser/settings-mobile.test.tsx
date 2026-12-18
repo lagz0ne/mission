@@ -102,25 +102,19 @@ const mount = async (component = Settings) => {
   };
 };
 
-test("Accounts in the Settings header moves keyboard focus without adding history", async () => {
+test("Accounts in the Settings header links to its own page", async () => {
   await page.viewport(320, 640);
   const { host, router, close } = await mount(SettingsScreen);
   try {
-    await expect.poll(() => host.querySelector("[data-profiles]")).not.toBeNull();
-    const action = host.querySelector<HTMLButtonElement>("header button");
+    expect(host.querySelector("[data-profiles]")).toBeNull();
+    const action = host.querySelector<HTMLAnchorElement>("header a[href='/accounts']");
     if (!action) throw new Error("Missing Accounts shortcut");
     expect(action.textContent).toContain("Accounts");
     expect(action.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
 
-    const length = router.history.length;
     action.focus();
     await userEvent.keyboard("{Enter}");
-
-    expect(document.activeElement).toBe(
-      host.querySelector('[role="region"][aria-label="Accounts"]'),
-    );
-    expect(box(host, '[role="region"][aria-label="Accounts"]').top).toBeLessThan(350);
-    expect(router.history.length).toBe(length);
+    await expect.poll(() => router.state.location.pathname).toBe("/accounts");
   } finally {
     await close();
   }

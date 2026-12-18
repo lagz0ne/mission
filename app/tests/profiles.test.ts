@@ -77,8 +77,21 @@ const usage = {
         { id: "weekly", label: "Weekly", usedPct: null },
       ],
     },
-    { providerId: "codex", displayName: "Codex", status: "error", planLabel: null, error: "token expired", windows: [] },
-    { providerId: "codex-b", displayName: "Codex B", status: "unavailable", planLabel: null, windows: [] },
+    {
+      providerId: "codex",
+      displayName: "Codex",
+      status: "error",
+      planLabel: null,
+      error: "token expired",
+      windows: [],
+    },
+    {
+      providerId: "codex-b",
+      displayName: "Codex B",
+      status: "unavailable",
+      planLabel: null,
+      windows: [],
+    },
   ],
 };
 
@@ -99,7 +112,9 @@ const boxUsage = {
       displayName: "Claude",
       status: "available",
       planLabel: "Max 5x",
-      windows: [{ id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" }],
+      windows: [
+        { id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" },
+      ],
     },
   ],
 };
@@ -116,7 +131,9 @@ const answers =
     return byMethod[method] ?? config;
   };
 
-async function side(call: (method: string, args?: readonly unknown[], server?: string) => Promise<unknown>) {
+async function side(
+  call: (method: string, args?: readonly unknown[], server?: string) => Promise<unknown>,
+) {
   const fake = fakeLink([], false, { call });
   const made = clis();
   const scope = await createScope({
@@ -215,7 +232,9 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
           {
             id: "claude",
             plan: "Max 5x",
-            windows: [{ id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" }],
+            windows: [
+              { id: "five_hour", label: "5-hour", usedPct: 12, resetsAt: "2026-12-16T11:00:00Z" },
+            ],
             note: "",
           },
         ],
@@ -228,7 +247,6 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
   expect(ran.toSorted()).toEqual([
     'claude auth status --json {"CLAUDE_CODE_OAUTH_TOKEN":"test-token"}',
     'claude auth status --json {"CLAUDE_CONFIG_DIR":"/p/work"}',
-    "claude auth status --json {}",
     'codex login status {"CODEX_HOME":"/p/b"}',
     "codex login status {}",
   ]);
@@ -245,7 +263,10 @@ test("usage that the daemon cannot give, or gives in a shape Mission cannot read
       },
       "Could not read its usage: no usage here",
     ],
-    [answers({ odd: true }), "Could not read its usage: Paseo's usage list is not one Mission can read."],
+    [
+      answers({ odd: true }),
+      "Could not read its usage: Paseo's usage list is not one Mission can read.",
+    ],
   ] as const) {
     const { scope } = await side(call);
     const read = await scope.run(profilesRead, { input: {} });
@@ -268,7 +289,12 @@ test("a host whose usage cannot be read says why; a host list that cannot be rea
   });
   const read = await scope.run(profilesRead, { input: {} });
   expect(read.kind === "read" ? read.hosts : read).toEqual([
-    { serverId: "srv_box", name: "box", accounts: [], note: "Could not read its usage: route down" },
+    {
+      serverId: "srv_box",
+      name: "box",
+      accounts: [],
+      note: "Could not read its usage: route down",
+    },
   ]);
   await scope.close();
 

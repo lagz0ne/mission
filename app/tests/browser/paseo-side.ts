@@ -3,8 +3,10 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
+import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
   profileSignIn,
@@ -204,6 +206,8 @@ export function serverSide(fake: Link) {
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,
           "profiles.usage": usageRead,
+          "profiles.pair": pairAccount,
+          "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,

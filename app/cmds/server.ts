@@ -21,9 +21,11 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
+import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
+import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
   profileSignIn,
@@ -223,6 +225,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "host.agents": daemonSide.hostAgents,
           "file.read": daemonSide.fileRead,
           "profiles.usage": usageRead,
+          "profiles.pair": pairAccount,
+          "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,

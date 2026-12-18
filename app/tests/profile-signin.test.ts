@@ -56,19 +56,19 @@ test("a profile signs in in a terminal: its CLI's login, with its own folder and
 
   expect(await signIn("claude-work")).toEqual({ kind: "opened", terminal: "t7" });
   expect(asked.at(-1)).toBe(
-    'createTerminal ["/h","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
+    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
   );
 
   // Codex by a device code; Paseo's own Claude in its usual home, its token never on the line
   expect(await signIn("codex-gpt")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"args":["CODEX_HOME=/p/g","/bin/codex","login","--device-auth"]');
+  expect(asked.at(-1)).toContain('"CODEX_HOME=/p/g","/bin/codex","login","--device-auth"]');
 
   expect(await signIn("claude")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"args":["/bin/claude","auth","login"]');
+  expect(asked.at(-1)).toContain('"/bin/claude","auth","login"]');
 
   // a long-term token for Claude: its setup-token, with the profile's own folder
   expect(await signIn("claude-work", "token")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"args":["CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
+  expect(asked.at(-1)).toContain('"CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
 
   await scope.close();
 });

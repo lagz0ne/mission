@@ -47,6 +47,39 @@ export const loadProviders = operation({
   },
 });
 
+const choices = z.object({
+  config: z.object({
+    providers: z.optional(z.record(z.string(), z.object({ enabled: z.optional(z.boolean()) }))),
+    agentProfiles: z.optional(
+      z.array(
+        z.object({
+          provider: z.string(),
+          id: z.string(),
+          model: z.optional(z.string()),
+          thinkingOptionId: z.optional(z.string()),
+        }),
+      ),
+    ),
+  }),
+});
+
+export const startDefaults = operation({
+  label: "paseo.new.defaults",
+  depends: { call: bridge.api["daemon.call"] },
+  run: async ({ call }, { input: provider }: { input: string }) => {
+    const read = await call.run({ input: { method: "getDaemonConfig", args: [] } });
+    if (read.kind === "failed") return read;
+    const config = choices.safeParse(read.value).data?.config;
+    const profile = () =>
+      config?.agentProfiles?.find(
+        (one) => one.provider === provider && one.id === "mission-" + provider,
+      );
+    return config?.providers?.[provider]?.enabled === false
+      ? ({ kind: "failed", error: "Profile disabled. Choose another account." } as const)
+      : ({ kind: "ready", profile: profile() } as const);
+  },
+});
+
 /** The agent Paseo made, as its client gives it. */
 const made = z.custom<Awaited<ReturnType<DaemonClient["createAgent"]>>>();
 
@@ -66,16 +99,21 @@ export const start = operation({
     model: z.optional(z.string()),
     thinking: z.optional(z.string()),
   }),
-  depends: { call: bridge.api["daemon.call"], go },
+  depends: { call: bridge.api["daemon.call"], go, startDefaults },
   run: async (
-    { call, go },
+    { call, go, startDefaults },
     { input: { provider, cwd, prompt, purpose = "", place = "agents", model, thinking } },
   ) => {
+    const defaults = await startDefaults.run({ input: provider });
+    if (defaults.kind === "failed") return defaults;
+    const selected = () => ({
+      model: model || defaults.profile?.model,
+      thinkingOptionId: thinking || (!model ? defaults.profile?.thinkingOptionId : undefined),
+    });
+
     const labels = purpose.trim() ? { labels: { purpose: purpose.trim() } } : {};
     // a model and its thinking only when picked: none, and the provider's default runs
-    const picked = Object.fromEntries(
-      Object.entries({ model, thinkingOptionId: thinking }).filter(([, value]) => value),
-    );
+    const picked = Object.fromEntries(Object.entries(selected()).filter(([, value]) => value));
     const answer = await call.run({
       input: {
         method: "createAgent",

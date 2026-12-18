@@ -7,11 +7,14 @@ import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { TopBar } from "@/shell/top-bar";
 
+import { AccountControls } from "./account-controls";
 import { AccountUse } from "./account-use";
 import { bridge } from "./bridge";
 import type { Agent, HostUsage, Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
 import { hostViews, watchHost } from "./hosts";
+import { GuidedLogin } from "./pairing";
 import {
   addProfile,
   profileList,
@@ -25,7 +28,21 @@ import { Usage } from "./usage";
 // Settings > Accounts: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
 // and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
 
-/** The profiles, read as Settings shows them, and again on a tap. */
+export function AccountsScreen() {
+  return (
+    <>
+      <TopBar>
+        <h1 className="text-sm font-medium">Accounts</h1>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6">
+        <div className="mx-auto max-w-2xl">
+          <ProfilesSection />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function ProfilesSection() {
   const rows = [...useData(bridge.live.agents.where({}))];
   const kit = useResource(profilesKit);
@@ -41,8 +58,8 @@ export function ProfilesSection() {
   );
   return (
     <SettingsSection
-      title="Accounts"
-      info="Check usage and sign in on this server. Add a profile for a separate Claude or Codex account."
+      title="This server"
+      info="Provider availability, CLI sign-in and quota are checked separately. Add a profile for a separate Claude or Codex login."
       trailing={
         <Tip label="Read the profiles again">
           <Button
@@ -93,13 +110,16 @@ export function ProfilesSection() {
 
 /** One profile: its name; what it is built on, whether it runs here; its sign-in. */
 function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[] }) {
-  const hint = [
-    profile.custom ? `on ${profile.base}` : "",
-    profile.enabled ? "" : "off",
-    profile.status === "ready" || !profile.enabled ? "" : profile.status,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const { book } = useData(profileList);
+  const canSign = ["claude", "codex"].includes(profile.base);
+  const hint = () =>
+    [
+      profile.custom ? `on ${profile.base}` : "",
+      profile.enabled ? "" : "off",
+      profile.status === "ready" || !profile.enabled ? "" : profile.status,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <div className="min-w-0 py-3">
       <div
@@ -109,16 +129,16 @@ function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-medium">{profile.label}</h3>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {hint ? <span>{hint}</span> : null}
+            {hint() ? <span>{hint()}</span> : null}
             <SignedIn profile={profile} />
           </div>
         </div>
-        {profile.base === "claude" || profile.base === "codex" ? (
-          <SignIn profile={profile} />
-        ) : null}
+        {canSign ? <SignIn profile={profile} /> : null}
       </div>
       <Usage id={profile.id} usage={profile.usage} meters />
       <AccountUse provider={profile.id} rows={rows} />
+      <AccountControls book={book} id={profile.id} />
+      {book && canSign ? <GuidedLogin profile={profile} /> : null}
       <TokenForm profile={profile} />
     </div>
   );
@@ -134,14 +154,21 @@ function HostAccounts({ host }: { host: HostUsage }) {
   const rows = view?.out ? [] : (view?.agents ?? []);
 
   const ids = new Set(host.accounts.map((one) => one.id));
+  const listed = () => host.book?.entries ?? [];
   const extra = [
-    ...new Set(
-      rows
+    ...new Set([
+      ...listed()
+        .filter(
+          (one) =>
+            !ids.has(one.id) && (one.enabled || one.base === "codex" || one.base === "claude"),
+        )
+        .map((one) => one.id),
+      ...rows
         .filter(
           (row) => row.labels["paseo.parent-agent-id"] === undefined && !ids.has(row.provider),
         )
         .map((row) => row.provider),
-    ),
+    ]),
   ];
 
   return (
@@ -160,6 +187,7 @@ function HostAccounts({ host }: { host: HostUsage }) {
           <div key={one.id} data-host-account={one.id} className="min-w-0 py-3">
             <h3 className="px-3 text-sm font-medium">{one.id}</h3>
             <Usage id={`${host.serverId}/${one.id}`} usage={one} meters />
+            <AccountControls book={host.book} id={one.id} remote />
             <AccountUse provider={one.id} server={host.serverId} rows={rows} />
           </div>
         ))}

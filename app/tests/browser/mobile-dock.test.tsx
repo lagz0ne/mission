@@ -43,7 +43,7 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-const paths = ["/", "/chats", "/queue", "/terminals", "/settings"] as const;
+const paths = ["/", "/chats", "/queue", "/terminals", "/accounts", "/settings"] as const;
 
 async function open() {
   await page.viewport(320, 680);
@@ -155,7 +155,7 @@ test("short mission lists and chats resist vertical bounce and long ones still s
   }
 });
 
-test("one phone dock survives screen changes, shows the current place and fits five tap targets at 320px", async () => {
+test("one phone dock survives screen changes, shows the current place and fits six tap targets at 320px", async () => {
   const { host, router, close } = await open();
   try {
     const dock = footer(host);

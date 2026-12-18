@@ -113,6 +113,7 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
   await expect.poll(() => went).toEqual(["/agents/a9"]);
   expect(calls).toEqual([
     "listAvailableProviders []",
+    "getDaemonConfig []",
     'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]',
   ]);
 
@@ -137,6 +138,20 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
   const fake = fakeLink([entry], false, {
     call: async (method, args) => {
       calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "getDaemonConfig") {
+        return {
+          config: {
+            agentProfiles: [
+              {
+                id: "mission-claude",
+                provider: "claude",
+                model: "chosen",
+                thinkingOptionId: "high",
+              },
+            ],
+          },
+        };
+      }
       return method === "listAvailableProviders" ? listed : { id: "a9" };
     },
   });
@@ -166,7 +181,7 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect.poll(() => went).toEqual(["/chats/a9"]);
   expect(calls.at(-1)).toBe(
-    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"}}]',
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"chosen","thinkingOptionId":"high"}]',
   );
 
   await act(async () => root.unmount());
@@ -202,6 +217,20 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
   const fake = fakeLink([entry], false, {
     call: async (method, args) => {
       calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "getDaemonConfig") {
+        return {
+          config: {
+            agentProfiles: [
+              {
+                id: "mission-claude",
+                provider: "claude",
+                model: "chosen",
+                thinkingOptionId: "high",
+              },
+            ],
+          },
+        };
+      }
       if (method === "listAvailableProviders") return listed;
       if (method === "listProviderModels" && args[0] === "codex") throw new Error("Paseo is down");
       return method === "listProviderModels" ? models : { id: "a9" };

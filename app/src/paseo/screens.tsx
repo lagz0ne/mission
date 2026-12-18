@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useRun, useResource } from "@tinkered/react";
-import { ArrowDown, ChevronRight } from "lucide-react";
-import { lazy, Suspense, useRef, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { lazy, Suspense, type ReactNode } from "react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -25,7 +25,6 @@ import { forceUpdate } from "@/shell/update";
 
 import { HostsSection } from "./hosts-screen";
 import { approve, revoke } from "./plugins";
-import { ProfilesSection } from "./profiles-screen";
 import { approved, failures, installed, reach, running, type Of } from "./state";
 
 // A plugin's screens and Settings: each loads with its route.
@@ -266,7 +265,6 @@ function FaceSelect<Face extends keyof typeof faceNames>(props: {
 
 /** Settings: the plugins the daemon runs, and which may run their code in this tab. */
 export function SettingsScreen() {
-  const accounts = useRef<HTMLDivElement>(null);
   const plugins = useData(installed, (all) => all.map((one) => one.id).join("\n"));
   const state = useData(reach);
   const isDark = useData(dark);
@@ -284,16 +282,12 @@ export function SettingsScreen() {
     <>
       <TopBar
         actions={
-          <Button
-            variant="ghost"
-            onClick={() => {
-              accounts.current?.focus({ preventScroll: true });
-              accounts.current?.scrollIntoView({ block: "start" });
-            }}
+          <Link
+            to="/accounts"
+            className="flex min-h-10 items-center gap-1 rounded-md px-2 text-sm font-medium hover:bg-accent"
           >
-            Accounts
-            <ArrowDown aria-hidden="true" />
-          </Button>
+            Accounts <ChevronRight className="size-4" aria-hidden="true" />
+          </Link>
         }
       >
         <Heading>Settings</Heading>
@@ -374,15 +368,6 @@ export function SettingsScreen() {
             </SettingsCard>
           </SettingsSection>
           <HostsSection />
-          <div
-            ref={accounts}
-            role="region"
-            aria-label="Accounts"
-            tabIndex={-1}
-            className="scroll-mt-3"
-          >
-            <ProfilesSection />
-          </div>
           <SettingsSection
             title="Plugins"
             info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."

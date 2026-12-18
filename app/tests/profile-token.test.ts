@@ -83,7 +83,7 @@ test("a Claude token goes in its folder's settings, 0600, beside what was there;
   said.out = "Invalid key sk-test-only-key\n";
   expect(await save("codex-gpt", "sk-test-only-key")).toEqual({
     kind: "failed",
-    error: "Invalid key …",
+    error: "codex did not take the key.",
   });
 
   said.out = "";

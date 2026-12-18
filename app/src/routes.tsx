@@ -16,6 +16,10 @@ import { Frame } from "@/shell/frame";
 import { TopBar } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
+const AccountsScreen = lazy(() =>
+  import("@/paseo/profiles-screen").then((m) => ({ default: m.AccountsScreen })),
+);
+
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
 );
@@ -391,6 +395,12 @@ const hostChat = createRoute({
   component: () => <HostChat {...hostChat.useParams()} />,
 });
 
+const accounts = createRoute({
+  getParentRoute: () => root,
+  path: "/accounts",
+  component: () => <AccountsScreen />,
+});
+
 const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
@@ -449,6 +459,7 @@ export const routeTree = root.addChildren([
   chat,
   chats,
   chatsChat,
+  accounts,
   settings,
   pluginSettings,
   pluginScreen,

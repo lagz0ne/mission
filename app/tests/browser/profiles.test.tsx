@@ -14,6 +14,7 @@ import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { fsModule } from "@/paseo/own.server";
+import { loginProcess } from "@/paseo/pairing.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
 import { cli, osModule } from "@/paseo/profiles.server";
 
@@ -331,7 +332,10 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
       if (down.now) throw new Error("Paseo is down");
       if (method === "patchDaemonConfig") {
         patched.push(args[0]);
-        providers["codex-gpt"] = { extends: "codex" };
+        providers["codex-gpt"] = {
+          extends: "codex",
+          env: { CODEX_HOME: "/.local/share/mission/profiles/codex-gpt" },
+        };
         entries.push({
           provider: "codex-gpt",
           label: "GPT",
@@ -487,7 +491,7 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   await tap();
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
   expect(asked.at(-1)).toBe(
-    'createTerminal ["/","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
   );
 
   await act(async () => root.unmount());
@@ -608,10 +612,112 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
   await act(async () => make.click());
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
   expect(asked.at(-1)).toBe(
-    'createTerminal ["/","Sign in: claude-work",null,{"command":"env","args":["CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
+    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
   );
 
   await act(async () => root.unmount());
   host.remove();
   await live.close();
 });
+
+test("manage an exact profile on a phone, save defaults and verify guided login again", async () => {
+  const methods: string[] = [];
+  const settings = {
+    providers: { work: { extends: "codex", env: { CODEX_HOME: "/work" } } },
+    agentProfiles: [],
+  };
+  const config = { config: settings };
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      methods.push(method);
+      if (method === "patchDaemonConfig") Object.assign(settings, args[0]);
+      const answers: Record<string, unknown> = {
+        getLastServerInfoMessage: { serverId: "home" },
+        fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+        listHosts: { hosts: [] },
+        listProviderUsage: { providers: [] },
+        getProvidersSnapshot: {
+          entries: [
+            {
+              provider: "work",
+              label: "Work",
+              source: "custom",
+              status: "ready",
+              models: [{ id: "picked", thinkingOptions: [{ id: "low" }] }],
+            },
+          ],
+        },
+      };
+      return answers[method] ?? config;
+    },
+  });
+  let checked = 0;
+  const run = async (
+    _name: string,
+    _args: readonly string[],
+    env: Readonly<Record<string, string>>,
+  ) => {
+    expect(env.CODEX_HOME).toBe("/work");
+    checked++;
+    return { code: 0, out: "Logged in using ChatGPT" };
+  };
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+      preset(
+        loginProcess,
+        async () =>
+          async (_base: string, _folder: string, _key: string, job: { exit?: number }) => {
+            job.exit = 0;
+          },
+      ),
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await browser.viewport(320, 700);
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <RouterProvider router={routed()} />
+        </ScopeProvider>,
+      ),
+    );
+    const summary = (name: string) =>
+      [...host.querySelectorAll("summary")].find((one) => one.textContent === name);
+    await expect.poll(() => summary("Manage profile")).toBeTruthy();
+    summary("Manage profile")?.click();
+
+    const select = host.querySelector<HTMLSelectElement>("select[name=model]");
+    if (!select) throw new Error("no model");
+    select.value = "picked";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    select.form?.requestSubmit();
+    await expect
+      .poll(() => settings.agentProfiles)
+      .toMatchObject([{ model: "picked", provider: "work" }]);
+
+    expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+    summary("Guided sign-in")?.click();
+    const before = checked;
+    const login = [...host.querySelectorAll("button")].find(
+      (one) => one.textContent === "Start guided login",
+    );
+    login?.click();
+    await expect
+      .poll(() => host.textContent, { timeout: 7000 })
+      .toContain("Signed in and verified for this profile.");
+    await expect.poll(() => checked).toBeGreaterThanOrEqual(before + 2);
+    expect(methods).not.toContain("createTerminal");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await live.close();
+    await browser.viewport(1024, 768);
+  }
+}, 15000);

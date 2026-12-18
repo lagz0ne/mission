@@ -1,6 +1,7 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { accountInventory } from "./accounts.server";
 import { link } from "./bridge.server";
 import {
   type AccountUsage,
@@ -13,141 +14,14 @@ import {
   type ProfileTokenSaved,
 } from "./contract";
 import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { cli, settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
+
+export { cli, signedIn } from "./profile-cli.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
 // proper channel to help user login"). A profile is one of Paseo's providers, or one built on another with its own
 // label and env (agents.providers.<id> in the daemon's config: extends, label, env such as CLAUDE_CONFIG_DIR). Paseo says
 // whether a provider runs here, not whether its CLI is signed in: the server asks the CLI, with that profile's env only.
-
-/** Node's child processes, loaded when a CLI is first asked. */
-const childModule = resource({
-  label: "module:node:child_process",
-  factory: async () => {
-    const { execFile } = await import("node:child_process");
-    return { execFile };
-  },
-});
-
-/** What a CLI said: its exit code (0: it did it) and its output. */
-type Said = { code: number; out: string };
-
-/**
- * The CLIs on this machine, run with a clean env (HOME, PATH, and what the caller gives): a token in the server's own env
- * never makes a profile look signed in. Each CLI is found once, as a login shell finds it; a run lasts 10 s at most.
- */
-export const cli = resource({
-  label: "paseo.profiles.cli",
-  depends: { child: childModule, env: daemonEnv },
-  factory: async ({ child, env }) => {
-    const plain = { HOME: env.HOME ?? "", PATH: env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8" };
-    const found = new Map<string, Promise<string>>();
-    const self = {
-      exec: (file: string, args: readonly string[], extra: Readonly<Record<string, string>>) =>
-        new Promise<Said>((done) => {
-          child.execFile(
-            file,
-            [...args],
-            { env: { ...plain, ...extra }, timeout: 10_000 },
-            (error, out, err) => done({ code: error === null ? 0 : 1, out: `${out}${err}` }),
-          );
-        }),
-      /** Where a CLI is, as the user's login shell finds it; its name when none does. */
-      where: (name: "claude" | "codex") => {
-        const known =
-          found.get(name) ??
-          self
-            .exec(env.SHELL || "/bin/sh", ["-lc", `command -v ${name}`], {})
-            .then((said) => said.out.trim().split("\n").at(-1) || name);
-        found.set(name, known);
-        return known;
-      },
-      run: async (
-        name: "claude" | "codex",
-        args: readonly string[],
-        extra: Readonly<Record<string, string>>,
-      ) => self.exec(await self.where(name), args, extra),
-      /** Runs a CLI with `text` on its stdin: a key it reads there never goes on its command line. */
-      feed: async (
-        name: "claude" | "codex",
-        args: readonly string[],
-        extra: Readonly<Record<string, string>>,
-        text: string,
-      ) => {
-        const file = await self.where(name);
-        return new Promise<Said>((done) => {
-          const ran = child.execFile(
-            file,
-            [...args],
-            { env: { ...plain, ...extra }, timeout: 10_000 },
-            (error, out, err) => done({ code: error === null ? 0 : 1, out: `${out}${err}` }),
-          );
-          ran.stdin?.end(text);
-        });
-      },
-    };
-    return self;
-  },
-});
-
-/** What `claude auth status --json` says. */
-const claudeStatus = z.object({ loggedIn: z.boolean(), authMethod: z.optional(z.string()) });
-
-/** Whether a profile's CLI is signed in, asked with that profile's env: "" when Mission has no way to ask it. */
-export const signedIn = operation({
-  label: "paseo.profiles.signed",
-  depends: { cli, jsonOf },
-  run: async (
-    { cli, jsonOf },
-    { input }: { input: { base: string; env: Readonly<Record<string, string>> } },
-  ) => {
-    if (input.base === "claude") {
-      const said = await cli.run("claude", ["auth", "status", "--json"], input.env);
-      const read = claudeStatus.safeParse(jsonOf.run({ input: said.out }));
-      if (!read.success) return { signedIn: "", how: "" } as const;
-
-      return {
-        signedIn: read.data.loggedIn ? "yes" : "no",
-        how: read.data.authMethod ?? "",
-      } as const;
-    }
-
-    if (input.base !== "codex") return { signedIn: "", how: "" } as const;
-
-    const said = await cli.run("codex", ["login", "status"], input.env);
-    return said.code === 0
-      ? ({ signedIn: "yes", how: said.out.trim().replace(/^Logged in using /, "") } as const)
-      : ({ signedIn: "no", how: "" } as const);
-  },
-});
-
-/** Paseo's providers as it lists them. */
-const snapshotSaid = z.object({
-  entries: z.array(
-    z.object({
-      provider: z.string(),
-      label: z.optional(z.string()),
-      status: z.string(),
-      enabled: z.optional(z.boolean()),
-      source: z.optional(z.string()),
-    }),
-  ),
-});
-
-/** The providers' settings in the daemon's config: what one extends, its label, its env. */
-const settingsSaid = z.object({
-  config: z.object({
-    providers: z.optional(
-      z.record(
-        z.string(),
-        z.object({
-          extends: z.optional(z.string()),
-          label: z.optional(z.string()),
-          env: z.optional(z.record(z.string(), z.string())),
-        }),
-      ),
-    ),
-  }),
-});
 
 /** What Paseo says of each account's usage: its plan, and each window with how full it is and when it resets. */
 const usageSaid = z.object({
@@ -182,7 +56,10 @@ export const usageRead = operation({
     try {
       const said = usageSaid.safeParse(await link.call("listProviderUsage", [], input.server));
       if (!said.success) {
-        return { kind: "failed", error: "Paseo's usage list is not one Mission can read." } as const;
+        return {
+          kind: "failed",
+          error: "Paseo's usage list is not one Mission can read.",
+        } as const;
       }
 
       const byId: Record<string, AccountUsage> = Object.fromEntries(
@@ -202,7 +79,10 @@ export const usageRead = operation({
       );
       return { kind: "read", byId } as const;
     } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) } as const;
+      return {
+        kind: "failed",
+        error: failed instanceof Error ? failed.message : String(failed),
+      } as const;
     }
   },
 });
@@ -228,8 +108,8 @@ const HOST_MS = 5_000;
  */
 export const hostsUsage = operation({
   label: "paseo.profiles.hosts",
-  depends: { link, usageRead },
-  run: async ({ link, usageRead }): Promise<readonly HostUsage[]> => {
+  depends: { link, usageRead, accountInventory },
+  run: async ({ link, usageRead, accountInventory }): Promise<readonly HostUsage[]> => {
     const listed = hostsSaid.safeParse(await link.call("listHosts", []).catch(() => null));
     if (!listed.success) return [];
 
@@ -243,16 +123,34 @@ export const hostsUsage = operation({
       online.map(async (one) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<{ kind: "failed"; error: string }>((done) => {
-          timer = setTimeout(() => done({ kind: "failed", error: `no answer in ${HOST_MS / 1000} s` }), HOST_MS);
+          timer = setTimeout(
+            () => done({ kind: "failed", error: `no answer in ${HOST_MS / 1000} s` }),
+            HOST_MS,
+          );
         });
-        const used = await Promise.race([usageRead.run({ input: { server: one.serverId } }), late]).finally(() => clearTimeout(timer));
+        const [used, book] = await Promise.all([
+          Promise.race([usageRead.run({ input: { server: one.serverId } }), late]),
+          Promise.race([
+            accountInventory
+              .run({ input: { server: one.serverId } })
+              .then((result) => (result.book.server ? result.book : undefined))
+              .catch(() => undefined),
+            late.then(() => undefined),
+          ]),
+        ]).finally(() => clearTimeout(timer));
         return used.kind === "read"
           ? {
               ...one,
+              ...(book ? { book } : {}),
               accounts: Object.entries(used.byId).map(([id, usage]) => ({ id, ...usage })),
               note: "",
             }
-          : { ...one, accounts: [], note: `Could not read its usage: ${used.error}` };
+          : {
+              ...one,
+              ...(book ? { book } : {}),
+              accounts: [],
+              note: `Could not read its usage: ${used.error}`,
+            };
       }),
     );
   },
@@ -275,7 +173,9 @@ export const profileOf = operation({
     },
   ): Promise<Profile> => {
     const base = set?.extends ?? entry.provider;
-    const signed = await signedIn.run({ input: { base, env: set?.env ?? {} } });
+    const signed = await signedIn.run({
+      input: { base, custom: entry.source === "custom", env: set?.env ?? {} },
+    });
     return {
       id: entry.provider,
       label: entry.label ?? entry.provider,
@@ -293,8 +193,14 @@ export const profileOf = operation({
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { link, profileOf, usageRead, hostsUsage },
-  run: async ({ link, profileOf, usageRead, hostsUsage }): Promise<ProfilesRead> => {
+  depends: { link, profileOf, usageRead, hostsUsage, accountInventory },
+  run: async ({
+    link,
+    profileOf,
+    usageRead,
+    hostsUsage,
+    accountInventory,
+  }): Promise<ProfilesRead> => {
     try {
       const [listed, config, used, hosts] = await Promise.all([
         link.call("getProvidersSnapshot", [{}]),
@@ -312,14 +218,20 @@ export const profilesRead = operation({
         note: used.kind === "read" ? "" : `Could not read its usage: ${used.error}`,
       };
 
+      const snapshot = snapshotSaid.parse(listed);
+      const inventory = accountInventory
+        .run({ input: { snapshot, config: settingsSaid.parse(config).config } })
+        .then((result) => (result.book.server ? result.book : undefined))
+        .catch(() => undefined);
       const profiles = await Promise.all(
-        snapshotSaid.parse(listed).entries.map((entry) =>
+        snapshot.entries.map((entry) =>
           profileOf.run({
             input: { entry, set: sets[entry.provider], usage: byId[entry.provider] ?? unread },
           }),
         ),
       );
-      return { kind: "read", profiles, hosts };
+      const book = await inventory;
+      return { kind: "read", profiles, hosts, ...(book ? { book } : {}) };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
@@ -425,11 +337,20 @@ export const signInLine = operation({
   run: async (
     { cli, placeOf },
     {
-      input: { id, set, how },
-    }: { input: { id: string; set: Settings; how: "login" | "token" | undefined } },
+      input: { id, set, how, remote },
+    }: {
+      input: { id: string; set: Settings; remote?: boolean; how: "login" | "token" | undefined };
+    },
   ) => {
     const place = placeOf.run({ input: { id, set } });
     if (place.kind === "refused") return place;
+
+    if (id !== place.base && !place.folder) {
+      return {
+        kind: "refused",
+        why: "This profile has no separate login folder. Add a profile to sign in separately.",
+      } as const;
+    }
 
     const words = (
       {
@@ -443,7 +364,7 @@ export const signInLine = operation({
 
     const args = [
       ...(place.folder ? [`${place.own}=${place.folder}`] : []),
-      await cli.where(place.base),
+      remote ? place.base : await cli.where(place.base),
       ...words,
     ];
     return { kind: "line", args } as const;
@@ -460,27 +381,44 @@ const madeSaid = z.object({
 export const profileSignIn = operation({
   label: "paseo.profiles.signin",
   input: paseoApi["profiles.signin"].input,
-  depends: { link, signInLine, env: daemonEnv },
-  run: async ({ link, signInLine, env }, { input }): Promise<ProfileSigning> => {
+  depends: { link, signInLine },
+  run: async ({ link, signInLine }, { input }): Promise<ProfileSigning> => {
     try {
+      const server = input.server;
+      const reason = (error?: string | null) => error || "Paseo made no terminal.";
+      if (server !== undefined) {
+        const identity = z
+          .object({ serverId: z.string() })
+          .parse(await link.call("getLastServerInfoMessage", [], server));
+        if (identity.serverId !== server) {
+          return { kind: "refused", why: "The sign-in host changed. Refresh Accounts." };
+        }
+      }
+
       const sets =
-        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
+        settingsSaid.parse(await link.call("getDaemonConfig", [], server)).config.providers ?? {};
       const line = await signInLine.run({
-        input: { id: input.id, set: sets[input.id], how: input.how },
+        input: { id: input.id, set: sets[input.id], how: input.how, remote: server !== undefined },
       });
       if (line.kind === "refused") return line;
 
+      // A login must never pick up an API key or profile home from the daemon's shell.
+      const args = [
+        "-c",
+        'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 "$@"',
+        "login",
+        ...line.args,
+      ];
       const made = madeSaid.parse(
-        await link.call("createTerminal", [
-          env.HOME || "/",
-          `Sign in: ${input.id}`,
-          undefined,
-          { command: "env", args: line.args },
-        ]),
+        await link.call(
+          "createTerminal",
+          ["/", `Sign in: ${input.id}`, undefined, { command: "/bin/sh", args }],
+          server,
+        ),
       );
       return made.terminal
         ? { kind: "opened", terminal: made.terminal.id }
-        : { kind: "failed", error: made.error || "Paseo made no terminal." };
+        : { kind: "failed", error: reason(made.error) };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
@@ -538,7 +476,7 @@ export const codexToken = operation({
       ? ({ kind: "saved" } as const)
       : ({
           kind: "failed",
-          error: said.out.trim().replaceAll(token, "…") || "codex did not take the key.",
+          error: "codex did not take the key.",
         } as const);
   },
 });

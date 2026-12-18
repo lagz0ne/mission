@@ -1,0 +1,510 @@
+import { operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { AccountBook, AccountEntry, AccountRequest, AccountResult } from "./account-contract";
+import { link } from "./bridge.server";
+import { paseoApi } from "./contract";
+import { settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
+
+const identity = z.object({ serverId: z.string().check(z.minLength(1)) });
+
+const agent = z.object({
+  id: z.string(),
+  provider: z.string(),
+  archivedAt: z.nullish(z.string()),
+  background: z.optional(z.boolean()),
+  labels: z.nullish(z.record(z.string(), z.string())),
+  model: z.nullish(z.string()),
+  currentModeId: z.nullish(z.string()),
+  thinkingOptionId: z.nullish(z.string()),
+});
+
+type Lead = z.infer<typeof agent>;
+
+const page = z.object({
+  entries: z.array(z.object({ agent })),
+  pageInfo: z.object({ nextCursor: z.nullish(z.string()) }),
+});
+
+type Settings = z.infer<typeof settingsSaid>["config"];
+type Provider = NonNullable<Settings["providers"]>[string];
+type Snapshot = z.infer<typeof snapshotSaid>;
+
+/** Never use the merged UI list to authorize a move. A linked server can have the same agent IDs as home. */
+export const leadInventory = operation({
+  label: "accounts.leads",
+  depends: { link },
+  run: async ({ link }, { input: server }: { input: string }) => {
+    const seen = new Set<string>();
+    const leads: Lead[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const answer = page.parse(
+        await link.call(
+          "fetchAgents",
+          [
+            {
+              filter: { includeBackground: true },
+              page: { limit: 200, ...(cursor ? { cursor } : {}) },
+            },
+          ],
+          server,
+        ),
+      );
+      leads.push(
+        ...answer.entries
+          .map((one) => one.agent)
+          .filter((one) => !one.archivedAt && one.labels?.role === "lead"),
+      );
+      cursor = answer.pageInfo.nextCursor;
+
+      if (cursor && seen.has(cursor)) throw new Error("Incomplete agent inventory");
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return leads;
+  },
+});
+
+export const accountRows = operation({
+  label: "accounts.rows",
+  run: (
+    _,
+    { input }: { input: { snapshot: Snapshot; config: Settings; leads: Lead[] } },
+  ): AccountEntry[] => {
+    const { config, leads, snapshot } = input;
+    const providers = config.providers ?? {};
+    const saved = (id: string) => {
+      const defaults = config.agentProfiles?.find(
+        (one) => one.id === "mission-" + id && one.provider === id,
+      );
+      return {
+        ...(defaults?.model ? { model: defaults.model } : {}),
+        ...(defaults?.thinkingOptionId ? { thinkingOptionId: defaults.thinkingOptionId } : {}),
+      };
+    };
+
+    const enabled = (id: string, fallback = true) => providers[id]?.enabled ?? fallback;
+    const folder = (id: string) =>
+      providers[id]?.env?.CODEX_HOME || providers[id]?.env?.CLAUDE_CONFIG_DIR;
+    return snapshot.entries.map((entry) => {
+      const id = entry.provider;
+      const set = providers[id];
+      const shared = Object.keys(providers).filter(
+        (other) => other !== id && folder(id) && folder(id) === folder(other),
+      );
+      return {
+        id,
+        label: entry.label ?? id,
+        base: set?.extends ?? id,
+        enabled: enabled(id, entry.enabled),
+        status: entry.status,
+        ...saved(id),
+        models: entry.models,
+        shared,
+        leads: leads
+          .filter((one) => one.provider === id)
+          .map((one) => ({
+            id: one.id,
+            name: [one.labels?.project, one.labels?.mission].filter(Boolean).join("/") || one.id,
+            background: one.background === true,
+          })),
+      };
+    });
+  },
+});
+
+export const accountInventory = operation({
+  label: "accounts.inventory",
+  depends: { link, leadInventory, accountRows },
+  run: async (
+    { link, leadInventory, accountRows },
+    { input }: { input: { server?: string; snapshot?: Snapshot; config?: Settings } },
+  ) => {
+    const info = identity.safeParse(await link.call("getLastServerInfoMessage", [], input.server));
+    if (!info.success) return { book: { server: "", entries: [] }, config: {}, leads: [] };
+    const { serverId: server } = info.data;
+    if (input.server !== undefined && input.server !== server) throw new Error("Wrong host");
+
+    const [snapshot, config, leads] = await Promise.all([
+      input.snapshot ??
+        link.call("getProvidersSnapshot", [{}], server).then((data) => snapshotSaid.parse(data)),
+      input.config ??
+        link.call("getDaemonConfig", [], server).then((data) => settingsSaid.parse(data).config),
+      leadInventory.run({ input: server }),
+    ]);
+    const book: AccountBook = {
+      server,
+      entries: accountRows.run({ input: { snapshot, config, leads } }),
+    };
+    return { book, config, leads };
+  },
+});
+
+/** A remote CLI's stdout stays on its host. Only a fixed status word reaches the temporary terminal. */
+const remoteStatus = operation({
+  label: "accounts.remote.status",
+  depends: { link },
+  run: async (
+    { link },
+    {
+      input,
+      clock,
+    }: {
+      input: { server: string; base: string; folder: string };
+      clock: { sleep: (ms: number) => Promise<void> };
+    },
+  ) => {
+    const { server, base, folder } = input;
+
+    const status =
+      base === "codex"
+        ? 'case "$(codex login status 2>&1)" in *"Logged in using"*) echo LOGIN_YES;; *"Not logged in"*) echo LOGIN_NO;; *) echo UNKNOWN;; esac'
+        : 'case "$(claude auth status --json 2>/dev/null | tr -d "[:space:]")" in *\'"loggedIn":true\'*) echo LOGIN_YES;; *\'"loggedIn":false\'*) echo LOGIN_NO;; *) echo UNKNOWN;; esac';
+    const own = base === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
+    const command =
+      'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 ' +
+      (folder ? own + '="$1" ' : "") +
+      '/bin/sh -c "$2"';
+
+    const made = await link.call(
+      "createTerminal",
+      [
+        "/",
+        "Check profile login",
+        undefined,
+        { command: "/bin/sh", args: ["-c", command, "check", folder, status + "; sleep 15"] },
+      ],
+      server,
+    );
+    const {
+      terminal: { id },
+    } = z.object({ terminal: z.object({ id: z.string() }) }).parse(made);
+    try {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await clock.sleep(400);
+        const screen = z
+          .object({ lines: z.array(z.string()) })
+          .parse(await link.call("captureTerminal", [id, { stripAnsi: true }], server));
+        const word = screen.lines
+          .map((line) => line.trim())
+          .find((line) => ["LOGIN_YES", "LOGIN_NO", "UNKNOWN"].includes(line));
+        if (word) return word === "LOGIN_YES" ? "yes" : word === "LOGIN_NO" ? "no" : "";
+      }
+      return "";
+    } finally {
+      await link.call("killTerminal", [id], server).catch(() => undefined);
+    }
+  },
+});
+
+/** No server fallback. Custom providers with no distinct home or explicit credential are unverifiable. */
+export const accountLogin = operation({
+  label: "accounts.login",
+  depends: { link, remoteStatus, signedIn },
+  run: async (
+    { link, remoteStatus, signedIn },
+    { input }: { input: { server: string; entry: AccountEntry; set?: Provider } },
+  ) => {
+    const { server, entry, set } = input;
+    const canCheck = (folder: string, key: string, env: Record<string, string>) =>
+      (entry.id === entry.base || folder) && Object.keys(env).every((name) => name === key);
+
+    const { base } = entry;
+    if (!["codex", "claude"].includes(base)) return "";
+    const env = set?.env ?? {};
+    const key = base === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
+    const folder = env[key] ?? "";
+
+    const home = identity.parse(await link.call("getLastServerInfoMessage", [])).serverId;
+    if (home === server) {
+      return (await signedIn.run({ input: { base, env, custom: entry.base !== entry.id } }))
+        .signedIn;
+    }
+    if (!canCheck(folder, key, env)) return "";
+    return remoteStatus.run({ input: { server, base, folder } });
+  },
+});
+
+const quota = z.object({
+  providers: z.array(
+    z.object({
+      providerId: z.string(),
+      status: z.string(),
+      windows: z.array(z.object({ usedPct: z.nullish(z.number()) })),
+    }),
+  ),
+});
+
+const eligible = operation({
+  label: "accounts.eligible",
+  depends: { accountLogin, link },
+  run: async (
+    { accountLogin, link },
+    { input }: { input: { server: string; from: AccountEntry; to: AccountEntry; set?: Provider } },
+  ) => {
+    const { server, from, to, set } = input;
+    const different = () =>
+      to.id !== from.id && to.base === from.base && !from.shared.includes(to.id);
+    if (!to.enabled || to.status !== "ready" || !different()) return false;
+
+    const answer = quota.parse(await link.call("listProviderUsage", [], server));
+    const item = answer.providers.find((one) => one.providerId === to.id);
+    if (item?.status === "error" || item?.windows.some((window) => (window.usedPct ?? 0) >= 100)) {
+      return false;
+    }
+    return (await accountLogin.run({ input: { entry: to, set, server } })) === "yes";
+  },
+});
+
+const saveDefaults = operation({
+  label: "accounts.defaults",
+  depends: { link },
+  run: async (
+    { link },
+    {
+      input,
+    }: {
+      input: {
+        entry: AccountEntry;
+        config: Settings;
+        request: Extract<AccountRequest, { action: "defaults" }>;
+      };
+    },
+  ): Promise<AccountResult> => {
+    const {
+      entry,
+      config,
+      request: { server, id, model, thinking },
+    } = input;
+    const valid = () => {
+      const choice = entry.models.find((one) => one.id === model);
+      if (!model) return !thinking;
+      return choice && (!thinking || choice.thinkingOptions?.some((one) => one.id === thinking));
+    };
+    if (!valid()) {
+      return { ok: false, message: "Choose a model and thinking level offered by this provider." };
+    }
+
+    const key = "mission-" + id;
+    const existing = config.agentProfiles ?? [];
+    const old = existing.find((one) => one.id === key);
+    if (existing.some((one) => one.id === key && one.provider !== id)) {
+      return { ok: false, message: "This defaults ID is already in use." };
+    }
+
+    const profiles = existing.filter((one) => one.id !== key);
+    if (model) {
+      profiles.push({
+        ...old,
+        id: key,
+        provider: id,
+        name: "Mission · " + entry.label,
+        model,
+        thinkingOptionId: thinking || undefined,
+      });
+    }
+
+    const result = await link.call("patchDaemonConfig", [{ agentProfiles: profiles }], server);
+    const verified = () => {
+      const saved = settingsSaid.parse(result).config.agentProfiles?.find((one) => one.id === key);
+      return (saved?.model ?? "") === model && (saved?.thinkingOptionId ?? "") === thinking;
+    };
+    if (!verified()) throw new Error("Defaults not verified");
+    return {
+      ok: true,
+      message: model ? "Defaults saved for new work." : "Provider defaults restored.",
+    };
+  },
+});
+
+const migrate = operation({
+  label: "accounts.migrate",
+  depends: { link, eligible, leadInventory },
+  run: async (
+    { link, eligible, leadInventory },
+    {
+      input,
+      clock,
+    }: {
+      input: {
+        book: AccountBook;
+        config: Settings;
+        from: AccountEntry;
+        request: Extract<AccountRequest, { action: "disable" }>;
+      };
+      clock: { sleep: (ms: number) => Promise<void> };
+    },
+  ): Promise<boolean> => {
+    const { book, config, from, request } = input;
+    const { server } = book;
+    const same = () =>
+      from.leads.length === request.leads.length &&
+      from.leads.every((one) => request.leads.includes(one.id));
+    if (!same()) return false;
+    if (!from.leads.length) return true;
+
+    const to = book.entries.find((other) => other.id === request.replacement);
+    const ready = (to: AccountEntry) =>
+      eligible.run({ input: { server, from, to, set: config.providers?.[to.id] } });
+    if (!to || !(await ready(to))) return false;
+    const moveAll = async () => {
+      for (const lead of from.leads) {
+        const current = (await leadInventory.run({ input: server })).find(
+          (one) => one.id === lead.id,
+        );
+        if (current?.provider !== from.id) return false;
+        await link.call(
+          "switchAgentProvider",
+          [
+            lead.id,
+            {
+              provider: to.id,
+              model: current.model,
+              modeId: current.currentModeId,
+              thinkingOptionId: current.thinkingOptionId,
+              text: "Account migration only. Keep the current mission role. Do not run tools or start new work.",
+              activeTurnBehavior: "queue",
+            },
+          ],
+          server,
+        );
+      }
+
+      return true;
+    };
+    if (!(await moveAll())) return false;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const now = await leadInventory.run({ input: server });
+      if (
+        from.leads.every((lead) => now.some((one) => one.id === lead.id && one.provider === to.id))
+      ) {
+        return true;
+      }
+      await clock.sleep(500);
+    }
+    return false;
+  },
+});
+
+const busy = resource({ label: "accounts.busy", factory: () => new Set<string>() });
+
+const toggleAccount = operation({
+  label: "accounts.toggle",
+  depends: { link, accountInventory, migrate },
+  run: async (
+    { link, accountInventory, migrate },
+    {
+      input,
+    }: {
+      input: {
+        book: AccountBook;
+        entry: AccountEntry;
+        config: Settings;
+        request: Extract<AccountRequest, { action: "enable" | "disable" }>;
+      };
+    },
+  ): Promise<AccountResult> => {
+    const { book, entry, config, request } = input;
+    const { server, id } = request;
+    const enabled = request.action === "enable";
+    if (entry.enabled === enabled) {
+      return { ok: false, message: "Already changed. Refresh Accounts." };
+    }
+    if (
+      request.action === "disable" &&
+      !(await migrate.run({ input: { book, config, from: entry, request } }))
+    ) {
+      return {
+        ok: false,
+        message:
+          "Profile remains enabled. Check replacement login, quota and lead assignments. A switch may still be queued.",
+      };
+    }
+
+    const assignmentsMatch = (leads: Lead[]) => {
+      if (request.action === "enable") return true;
+      if (leads.some((one) => one.provider === id)) return false;
+      return request.leads.every((lead) =>
+        leads.some((one) => one.id === lead && one.provider === request.replacement),
+      );
+    };
+
+    const commit = async () => {
+      const fresh = await accountInventory.run({ input: { server } });
+      if (fresh.book.server !== server || !assignmentsMatch(fresh.leads))
+        throw new Error("Lead assignment changed");
+      if (JSON.stringify(config.providers) !== JSON.stringify(fresh.config.providers)) {
+        throw new Error("Changed configuration");
+      }
+      await link.call("patchDaemonConfig", [{ providers: { [id]: { enabled } } }], server);
+      const after = await accountInventory.run({ input: { server } });
+
+      if (!after.book.entries.some((one) => one.id === id && one.enabled === enabled)) {
+        throw new Error("Unverified");
+      }
+      if (!assignmentsMatch(after.leads)) {
+        await link.call("patchDaemonConfig", [{ providers: { [id]: { enabled: true } } }], server);
+        throw new Error("Concurrent lead");
+      }
+      return {
+        ok: true,
+        message: enabled
+          ? "Profile enabled. Existing assignments are unchanged."
+          : "Profile disabled. Lead assignments verified.",
+      };
+    };
+    return commit();
+  },
+});
+
+export const accountChange = operation({
+  label: "accounts.change",
+  input: paseoApi["profiles.change"].input,
+  depends: { busy, accountInventory, accountLogin, saveDefaults, toggleAccount },
+  run: async (
+    { busy, accountInventory, accountLogin, saveDefaults, toggleAccount },
+    { input },
+  ): Promise<AccountResult> => {
+    const { server, id } = input;
+    if (busy.has(server)) {
+      return { ok: false, message: "Another account change is in progress on this server." };
+    }
+    busy.add(server);
+    try {
+      const { book, config } = await accountInventory.run({ input: { server } });
+      const entry = book.entries.find((one) => one.id === id);
+      if (!entry) throw new Error("No profile");
+      if (input.action === "defaults") {
+        return await saveDefaults.run({ input: { entry, config, request: input } });
+      }
+      if (input.action === "check") {
+        const report = async () => {
+          const login = await accountLogin.run({
+            input: { entry, set: config.providers?.[id], server },
+          });
+          return {
+            ok: login === "yes",
+            message:
+              login === "yes"
+                ? "CLI verified signed in."
+                : login === "no"
+                  ? "CLI reports signed out."
+                  : "Could not verify this login. Check on the provider host.",
+          };
+        };
+        return await report();
+      }
+
+      return await toggleAccount.run({ input: { book, entry, config, request: input } });
+    } catch {
+      return {
+        ok: false,
+        message:
+          "Could not verify the change on this server. Refresh and check each lead before retrying.",
+      };
+    } finally {
+      busy.delete(server);
+    }
+  },
+});

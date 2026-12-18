@@ -2,6 +2,13 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import {
+  pairing,
+  type Pairing,
+  accountRequest,
+  type AccountBook,
+  type AccountResult,
+} from "./account-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farLeads } from "./far";
 
@@ -199,6 +206,7 @@ export type AccountUsage = { plan: string; windows: readonly UsageWindow[]; note
  * this daemon's. `note` says why there is none ("" when read).
  */
 export type HostUsage = {
+  book?: AccountBook;
   name: string;
   serverId: string;
   accounts: readonly ({ id: string } & AccountUsage)[];
@@ -206,7 +214,7 @@ export type HostUsage = {
 };
 
 export type ProfilesRead =
-  | { kind: "read"; profiles: readonly Profile[]; hosts: readonly HostUsage[] }
+  | { kind: "read"; profiles: readonly Profile[]; book?: AccountBook; hosts: readonly HostUsage[] }
   | { kind: "failed"; error: string };
 
 /** A profile's sign-in: the terminal it runs in; or why not. */
@@ -349,13 +357,19 @@ export const paseoApi = rpc({
       { kind: "read"; byId: Record<string, AccountUsage> } | { kind: "failed"; error: string }
     >(),
   },
+  "profiles.pair": { input: pairing, output: z.custom<Pairing>() },
+  "profiles.change": { input: accountRequest, output: z.custom<AccountResult>() },
   "profiles.read": { input: z.object({}), output: z.custom<ProfilesRead>() },
   "profiles.add": {
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
     output: z.custom<ProfileAdded>(),
   },
   "profiles.signin": {
-    input: z.object({ id: z.string(), how: z.optional(z.enum(["login", "token"])) }),
+    input: z.object({
+      id: z.string(),
+      server: z.optional(z.string()),
+      how: z.optional(z.enum(["login", "token"])),
+    }),
     output: z.custom<ProfileSigning>(),
   },
   "profiles.token": {

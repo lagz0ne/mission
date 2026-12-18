@@ -1,14 +1,17 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { accountRequest, type AccountBook } from "./account-contract";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
+import { providers } from "./start-agent";
 
 // Settings' profiles (profiles.server.ts): each of Paseo's providers, or one built on Claude or Codex, with whether its
 // CLI is signed in. Read when Settings shows, and again on a tap; never watched.
 
 /** The profiles as last read; `state` says if a read runs or failed. */
 export type ProfileList = {
+  book?: AccountBook;
   state: "loading" | "done" | "failed";
   profiles: readonly Profile[];
   /** the accounts of each linked host, with their usage */
@@ -34,7 +37,13 @@ export const readProfiles = operation({
       return answer;
     }
 
-    list.set({ state: "done", profiles: answer.profiles, hosts: answer.hosts, error: "" });
+    list.set({
+      state: "done",
+      book: answer.book,
+      profiles: answer.profiles,
+      hosts: answer.hosts,
+      error: "",
+    });
     return { kind: "read", count: answer.profiles.length } as const;
   },
 });
@@ -43,10 +52,11 @@ export const readProfiles = operation({
 export const addProfile = operation({
   label: "paseo.profiles.add.tab",
   input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
-  depends: { add: bridge.api["profiles.add"], readProfiles },
-  run: async ({ add, readProfiles }, { input }) => {
+  depends: { add: bridge.api["profiles.add"], readProfiles, providers: providers.controller },
+  run: async ({ add, readProfiles, providers }, { input }) => {
     const answer = await add.run({ input });
     if (answer.kind !== "added") return answer;
+    providers.set(null);
 
     await readProfiles.run({ input: {} });
     return answer;
@@ -56,7 +66,11 @@ export const addProfile = operation({
 /** Signs a profile in: a terminal runs its CLI's login; the answer names it, for the app to open. */
 export const signInProfile = operation({
   label: "paseo.profiles.signin.tab",
-  input: z.object({ id: z.string(), how: z.optional(z.enum(["login", "token"])) }),
+  input: z.object({
+    id: z.string(),
+    server: z.optional(z.string()),
+    how: z.optional(z.enum(["login", "token"])),
+  }),
   depends: { signIn: bridge.api["profiles.signin"] },
   run: async ({ signIn }, { input }) => signIn.run({ input }),
 });
@@ -87,5 +101,17 @@ export const profilesKit = resource({
       },
     };
     return self;
+  },
+});
+
+export const changeAccount = operation({
+  label: "accounts.change.tab",
+  input: accountRequest,
+  depends: { change: bridge.api["profiles.change"], readProfiles, providers: providers.controller },
+  run: async ({ change, readProfiles, providers }, { input }) => {
+    const result = await change.run({ input });
+    if (input.action !== "check") providers.set(null);
+    await readProfiles.run({ input: {} });
+    return result;
   },
 });

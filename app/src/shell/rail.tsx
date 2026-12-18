@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-route
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
+  CircleUserRound,
   Layers,
   ListOrdered,
   MessagesSquare,
@@ -25,9 +26,14 @@ const places = [
   { to: "/terminals", label: "Terminals", Icon: SquareTerminal },
 ] as const;
 
+const accounts = { to: "/accounts", label: "Accounts", Icon: CircleUserRound } as const;
 const settings = { to: "/settings", label: "Settings", Icon: SlidersHorizontal } as const;
 
-function RailLink({ place }: { place: (typeof places)[number] | typeof settings }) {
+function RailLink({
+  place,
+}: {
+  place: (typeof places)[number] | typeof accounts | typeof settings;
+}) {
   const { to, label, Icon } = place;
   return (
     <Tip label={label} keys={to === "/settings" ? "settings" : undefined} side="right">
@@ -42,7 +48,12 @@ function RailLink({ place }: { place: (typeof places)[number] | typeof settings 
   );
 }
 
-const destinations = [{ to: "/", label: "Missions", Icon: Layers }, ...places, settings] as const;
+const destinations = [
+  { to: "/", label: "Missions", Icon: Layers },
+  ...places,
+  accounts,
+  settings,
+] as const;
 
 /** The phone dock belongs to the frame and stays still when a screen slides.
  *  A second tap on Missions opens or closes the drawer without adding another history entry. */
@@ -68,7 +79,7 @@ export function PhonePlaces() {
       data-phone-dock
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
-      <div className="grid h-14 grid-cols-5 border-t">
+      <div className="grid h-14 grid-cols-6 border-t">
         {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}
@@ -77,7 +88,7 @@ export function PhonePlaces() {
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === "/" && mission ? "page" : undefined}
             onClick={to === "/" && mission ? toggle : undefined}
-            className="group/place flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
+            className="group/place flex min-w-0 flex-col items-center justify-center gap-0.5 text-[clamp(9px,2.85vw,11px)] font-medium text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
           >
             <span className="grid h-7 w-12 place-items-center rounded-full transition-colors duration-100 group-aria-[current=page]/place:bg-accent group-active/place:bg-accent motion-reduce:transition-none">
               <Icon className="size-5" />
@@ -224,6 +235,7 @@ export function Rail() {
       ))}
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
+        <RailLink place={accounts} />
         <RailLink place={settings} />
       </div>
     </nav>
