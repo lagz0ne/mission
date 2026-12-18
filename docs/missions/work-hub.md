@@ -135,6 +135,17 @@ One short-lived terminal serves fixed list and detail commands in order.
 Only a deliberately expanded request can fetch a versioned description.
 Writes always use their original separate terminal and locked checks.
 
+Guarded live medians in milliseconds across three fresh Chromium tabs
+(390, 1280 and 390 pixels). Each tab opened Chats for 8.5 seconds before
+navigating to Queue. These measure warm navigation on a shared machine.
+The controls measurement waits for an enabled Refresh button. The first
+row appeared a little later in this sample. No live action was submitted.
+
+| Build | First row | Controls | Expand | Reopen | Refresh |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026.12.18-1648 | 88 | 4109 | 3498 | 3430 | 3974 |
+| 2026.12.18-1712 | 113 | 253 | 864 | 395 | 893 |
+
 ## Done when
 
 - Local and linked tests prove that only the approved handler acts. Denials,
