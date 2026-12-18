@@ -124,7 +124,7 @@ records which calls needed it. With Codex CLI 0.178.0 all eight calls needed
 approval. Check the intended permission settings before any live switch.
 The fixture expects that version's `mcp__paseo` and `mcp__probe_mcp` names.
 
-The local extension withdraws the scratch home grant after reload on each
+The withdrawal and recovery check on main removes the grant after reload on each
 daemon. The same Codex process must call its cached ping tool and return
 a tool call error with HTTP 403 for that call ID. Any ping reaching the
 scratch server during this turn fails the run. The lead must then read
@@ -132,9 +132,19 @@ the home road while the grant is still absent. The harness restores the
 scratch config in a finally block. Without restarting, Codex must then
 read the road again and receive a fresh ping receipt. Both daemons passed.
 All eight additional calls required one-time approval, including the two
-that the proxy denied. This checks subsequent calls through the proxy.
-Calls already in flight, native provider switches, real model behavior,
-account access and two physical hosts remain open.
+that the proxy denied.
+
+The local extension also tests a request already in flight. On reload
+the scratch server holds its response for six seconds, longer than the
+five-second grant check interval. The granted ping must still succeed.
+On the next turn the server withdraws the grant only after receiving
+the ping, before sending headers. It must observe the proxy disconnect
+within 15 seconds. Codex must report HTTP 502 for that call without a
+receipt and still read the road. The same process must then pass the
+403 and recovery checks above. Both daemons passed with Codex 0.178.0.
+All 20 calls needed one-time approval. The error wording is version
+dependent. Native streams after headers, provider switches, real model
+behavior, account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -248,7 +258,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Codex revocation check local until approved. No
+- Keep the native Codex in-flight check local until approved. No
   deployment was requested.
 - Keep live changes for ask-switch.
 
@@ -264,7 +274,8 @@ The older terminal path still handles checks outside a linked call, including ma
 - For native Codex turns on Linux, build the CLI, warm the scratch plugin's npm
   cache with the ordinary isolation check and use
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
-  Replace `--codex-turn` with `--codex-tools` for the road, ping and grant withdrawal check.
+  Replace `--codex-turn` with `--codex-tools` for road access, a pending ping,
+  grant withdrawal and recovery.
   Use a fresh scratch cache and the same npm cache for both runs. Each mode
   requires a loopback-only network, readable Linux `/proc` and a Codex launcher
   that preserves its PID into the native executable. The npm launcher used

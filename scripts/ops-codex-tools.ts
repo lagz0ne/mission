@@ -9,12 +9,39 @@ function call(namespace: string, name: string, args: object) {
     namespace, name, arguments: JSON.stringify(args), status: "completed" };
 }
 
+// Bun's incoming request signal and Node's AbortSignal share these operations.
+export type PingSignal = {
+  readonly aborted: boolean;
+  addEventListener(event: "abort", fn: () => void): void;
+  removeEventListener(event: "abort", fn: () => void): void;
+};
+
+// Hold the scratch POST before response headers. The granted control spans a
+// complete five-second proxy check. Only a peer disconnect can pass withdrawal.
+export async function holdPing(signal: PingSignal, withdraw?: () => void, waitMs = withdraw ? 15_000 : 6_000) {
+  if (signal.aborted) throw new Error("ping already closed");
+  const start = performance.now();
+  const closed = await new Promise<boolean>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => { cleanup(); resolve(true); };
+    const timer = setTimeout(() => { cleanup(); resolve(false); }, waitMs);
+    signal.addEventListener("abort", onAbort);
+    try { withdraw?.(); }
+    catch (error) { cleanup(); reject(error); }
+  });
+  if (withdraw && (!closed || performance.now() - start > waitMs)) throw new Error("revoked ping stayed open");
+  if (!withdraw && closed) throw new Error("granted ping closed early");
+}
+
 // A separate exchange per turn. Only the current call's output can advance it.
-export function toolExchange(access: "control" | "granted" | "revoked", roadMarker: string) {
+export function toolExchange(access: "control" | "granted" | "interrupted" | "revoked", roadMarker: string) {
   const control = access === "control";
   const calls = control ? [] : [call("mcp__paseo", road, { mission: "ops/probe" }), call("mcp__probe_mcp", ping, {})];
   // Exercise the cached tool first, then prove the lead can still read home's road.
-  if (access === "revoked") calls.reverse();
+  if (access === "revoked" || access === "interrupted") calls.reverse();
   const servers = control ? ["mcp__paseo"] : ["mcp__paseo", "mcp__probe_mcp"];
   let step = 0, receipt = "", approved = -1;
   return {
@@ -36,10 +63,11 @@ export function toolExchange(access: "control" | "granted" | "revoked", roadMark
         const output = result?.output;
         const parts = typeof output === "string" ? [output] : Array.isArray(output) ? output.flatMap(part =>
           part?.type === "input_text" && typeof part.text === "string" ? [part.text as string] : []) : [];
-        const denied = last.name === ping && access === "revoked";
-        const found = denied ? parts.some(text => /\btool call error\b/i.test(text) && /\bHTTP 403\b/.test(text)) &&
-            !parts.some(text => text.includes("pong-"))
-          : !!expected && parts.some(text => text.includes(expected));
+        const failed = (status: RegExp) => parts.some(text => /\btool call error\b/i.test(text) && status.test(text)) &&
+          !parts.some(text => text.includes("pong-"));
+        let found = !!expected && parts.some(text => text.includes(expected));
+        if (last.name === ping && access === "revoked") found = failed(/\bHTTP 403\b/);
+        if (last.name === ping && access === "interrupted") found = !!receipt && failed(/\bHTTP 502\b/);
         if (matches.length !== 2 || sent.type !== "function_call" || sent.namespace !== last.namespace || sent.name !== last.name ||
             result.type !== "function_call_output" || !found) {
           throw new Error(last.name + " did not return its expected result");
@@ -48,7 +76,7 @@ export function toolExchange(access: "control" | "granted" | "revoked", roadMark
       return calls[step++];
     },
     ping(name: unknown) {
-      if (access !== "granted" || receipt || name !== ping || calls[step - 1]?.name !== ping) throw new Error("unexpected MCP ping");
+      if (access === "revoked" || receipt || name !== ping || calls[step - 1]?.name !== ping) throw new Error("unexpected MCP ping");
       receipt = "pong-" + crypto.randomUUID();
       return receipt;
     },

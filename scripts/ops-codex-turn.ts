@@ -6,7 +6,7 @@ import { basename } from "node:path";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
-import { toolExchange } from "./ops-codex-tools.ts";
+import { holdPing, toolExchange, type PingSignal } from "./ops-codex-tools.ts";
 
 export function requireLoopback() {
   const addresses = Object.values(networkInterfaces()).flat();
@@ -41,13 +41,14 @@ function codexCommand(executable: string, port: number) {
 }
 
 type Host = "home" | "b";
-type Stage = "control" | "start" | "reload" | "revoked" | "restored";
+type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored";
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
   prompt: string; answer: string; previous?: string; host: Host; stage: Stage;
   pid?: number; markers?: string[]; instructions?: boolean; replay?: boolean;
   exchange?: Exchange; failure?: string;
+  withdraw?: () => void; held?: boolean;
 };
 
 function inspect(turn: Turn, body: unknown, fixture: Probe) {
@@ -97,10 +98,16 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
   return {
     roadMarker,
     command: codexCommand(executable, server.port),
-    ping(name: unknown) {
+    async ping(name: unknown, signal: PingSignal) {
       try {
-        if (!pending?.exchange) throw new Error("unexpected MCP call outside a scratch turn");
-        return pending.exchange.ping(name);
+        const turn = pending;
+        if (!turn?.exchange) throw new Error("unexpected MCP call outside a scratch turn");
+        const receipt = turn.exchange.ping(name);
+        if (turn.stage === "reload" || turn.stage === "interrupted") {
+          await holdPing(signal, turn.withdraw);
+          turn.held = true;
+        }
+        return receipt;
       } catch (error) {
         refused++;
         throw error;
@@ -110,11 +117,12 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       await server.stop(true);
       if (refused) throw new Error("Unexpected scratch model or MCP requests: " + refused);
     },
-    async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
+    async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string, withdraw?: () => void) {
       const label = host + " Codex " + stage;
-      const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous };
+      if ((stage === "interrupted") !== !!withdraw) throw new Error(label + " unexpected withdrawal setup");
+      const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw };
       const approvals: string[] = [];
-      if (tools) turn.exchange = toolExchange(stage === "control" || stage === "revoked" ? stage : "granted", roadMarker);
+      if (tools) turn.exchange = toolExchange(stage === "start" || stage === "reload" || stage === "restored" ? "granted" : stage, roadMarker);
       pending = turn;
       try {
         let result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
@@ -123,6 +131,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           result = await agent.waitForFinish(90_000);
         }
         if (turn.failure) throw new Error(label + " " + turn.failure);
+        if (tools && (stage === "reload" || stage === "interrupted") && !turn.held) throw new Error(label + " missing upstream observation");
         if (turn.exchange && !turn.exchange.complete()) throw new Error(label + " incomplete tool exchange: " + result.status);
         if (result.status !== "idle" || !turn.markers) throw new Error(label + " did not finish through the local endpoint: " + result.status);
         if (!turn.pid || !basename(readlinkSync("/proc/" + turn.pid + "/exe")).startsWith("codex")) {
@@ -138,6 +147,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         print(label + " instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
         if (turn.exchange && stage !== "control") {
           const result = stage === "revoked" ? "probe_ping denied with 403, mission_road still works"
+            : stage === "interrupted" ? "upstream closed after withdrawal, probe_ping failed with 502, mission_road still works"
+            : stage === "reload" ? "granted ping survived a full grant check interval and returned a fresh receipt"
             : "mission_road and granted probe_ping returned verified results";
           print(label + " " + result + ", one-time approvals: " + (approvals.join(", ") || "none"));
         }

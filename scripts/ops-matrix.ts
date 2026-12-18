@@ -139,7 +139,7 @@ const mcpServer = Bun.serve({
     if (m === null || m.id === undefined) return new Response(null, { status: 202 });
     const result = m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe-mcp", version: "0" } }
       : m.method === "tools/list" ? { tools: [{ name: PING, description: "answers pong", inputSchema: { type: "object", properties: {} } }] }
-      : m.method === "tools/call" ? { content: [{ type: "text", text: nativeTools && turns ? turns.ping(m.params?.name) : "pong" }] } : {};
+      : m.method === "tools/call" ? { content: [{ type: "text", text: nativeTools && turns ? await turns.ping(m.params?.name, req.signal) : "pong" }] } : {};
     return Response.json({ jsonrpc: "2.0", id: m.id, result });
   },
 });
@@ -312,13 +312,12 @@ async function expectExit(pid: number, label: string): Promise<void> {
   throw new Error(label + " previous provider still present");
 }
 
-async function withRevokedGrant<T>(check: () => Promise<T>) {
+async function withGrantWithdrawal<T>(check: (withdraw: () => void) => Promise<T>) {
   const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
   try {
     const changed = JSON.parse(before);
     changed.mcp[GRANTED].missions = ["other/*"];
-    writeFileSync(cfg, JSON.stringify(changed));
-    return await check();
+    return await check(() => writeFileSync(cfg, JSON.stringify(changed)));
   } finally { writeFileSync(cfg, before); }
 }
 
@@ -389,7 +388,11 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (previous.pid === resumed.pid) throw new Error(H + " Codex reload kept the same process");
     await expectExit(previous.pid, H + " Codex reload");
     if (nativeTools) {
-      const denied = await withRevokedGrant(() => turns.check(agent, host, "revoked", resumed.answer));
+      const denied = await withGrantWithdrawal(async withdraw => {
+        const cut = await turns.check(agent, host, "interrupted", resumed.answer, withdraw);
+        if (cut.pid !== resumed.pid) throw new Error(H + " Codex changed process during the pending ping");
+        return turns.check(agent, host, "revoked", cut.answer);
+      });
       if (denied.pid !== resumed.pid) throw new Error(H + " Codex changed process during revocation");
       const restored = await turns.check(agent, host, "restored", denied.answer);
       if (restored.pid !== resumed.pid) throw new Error(H + " Codex changed process after grant restoration");
@@ -414,7 +417,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
-  const verifyRevocation = (launch?: string) => withRevokedGrant(async () => {
+  const verifyRevocation = (launch?: string) => withGrantWithdrawal(async withdraw => {
+    withdraw();
     const denied = await turn("revoked", { name: GRANTED });
     if (launch && denied?.launch !== launch) throw new Error(H + " wrong process checked revocation");
     if (!denied?.error?.includes("HTTP 403")) throw new Error(H + " lost grant did not return 403");

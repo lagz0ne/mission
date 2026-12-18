@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { toolExchange } from "../scripts/ops-codex-tools.ts";
+import { holdPing, toolExchange } from "../scripts/ops-codex-tools.ts";
 
 const paseo = { type: "namespace", name: "mcp__paseo", tools: [{ name: "mission_road" }, { name: "mission_rules" }] };
 const grant = { type: "namespace", name: "mcp__probe_mcp", tools: [{ name: "probe_ping" }] };
@@ -42,6 +42,38 @@ test("ping needs a fresh receipt from exactly one call in this turn", () => {
   expect(finish(receipt)).toBeUndefined();
   expect(exchange.complete()).toBe(true);
   expect(() => finish(receipt)).toThrow("extra Codex request");
+});
+
+test("a held ping requires a live request, withdrawal and a peer disconnect before the deadline", async () => {
+  const peer = new AbortController();
+  await holdPing(peer.signal, undefined, 5);
+  let withdrawals = 0;
+  await holdPing(peer.signal, () => { withdrawals++; peer.abort(); }, 500);
+  await expect(holdPing(peer.signal, () => { withdrawals++; })).rejects.toThrow("already closed");
+  expect(withdrawals).toBe(1);
+  const open = new AbortController();
+  await expect(holdPing(open.signal, () => {}, 5)).rejects.toThrow("stayed open");
+  await expect(holdPing(open.signal, () => { throw new Error("write failed"); })).rejects.toThrow("write failed");
+  const granted = holdPing(open.signal);
+  open.abort();
+  await expect(granted).rejects.toThrow("closed early");
+});
+
+test("an interrupted call must reach the server once, fail without returning its receipt and preserve road access", () => {
+  const exchange = toolExchange("interrupted", "home-road-current");
+  const ping = exchange.next(start)!;
+  const next = (text: string) => exchange.next({ tools, input: [ping, response(ping, text)] });
+  const error = "tool call error: unexpected server response HTTP 502";
+  expect(() => next(error)).toThrow("probe_ping");
+  const receipt = exchange.ping("probe_ping");
+  expect(() => exchange.ping("probe_ping")).toThrow("unexpected MCP ping");
+  for (const wrong of [receipt, error + " " + receipt, "HTTP 502", "tool call error: HTTP 403", "timeout"]) {
+    expect(() => next(wrong)).toThrow("probe_ping");
+  }
+  const road = next(error)!;
+  expect(road.name).toBe("mission_road");
+  exchange.next({ tools, input: [road, response(road, "home-road-current")] });
+  expect(exchange.complete()).toBe(true);
 });
 
 test("a revoked ping must be forbidden before reaching the MCP server, then the road must still work", () => {
