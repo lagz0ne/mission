@@ -84,16 +84,16 @@ export function PhonePlaces() {
           <Link
             key={to}
             to={to}
+            aria-label={label}
             hash={to === "/" ? "missions" : undefined}
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === "/" && mission ? "page" : undefined}
             onClick={to === "/" && mission ? toggle : undefined}
-            className="group/place flex min-w-0 flex-col items-center justify-center gap-0.5 text-[clamp(9px,2.85vw,11px)] font-medium text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
+            className="group/place grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
           >
-            <span className="grid h-7 w-12 place-items-center rounded-full transition-colors duration-100 group-aria-[current=page]/place:bg-accent group-active/place:bg-accent motion-reduce:transition-none">
-              <Icon className="size-5" />
+            <span className="grid size-10 place-items-center rounded-full transition-colors duration-100 group-aria-[current=page]/place:bg-accent group-active/place:bg-accent motion-reduce:transition-none">
+              <Icon aria-hidden="true" className="size-5.5" />
             </span>
-            {label}
           </Link>
         ))}
       </div>
