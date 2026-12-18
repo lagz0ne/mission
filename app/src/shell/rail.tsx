@@ -105,11 +105,12 @@ export function PhonePlaces() {
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === "/" && mission ? "page" : undefined}
             onClick={to === "/" && mission ? toggle : undefined}
-            className="group/place grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent motion-reduce:transition-none"
+            className={cn(
+              "relative grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent active:text-primary aria-[current=page]:text-primary motion-reduce:transition-none",
+              "after:absolute after:bottom-2.5 after:h-[1.5px] after:w-3 after:rounded-full aria-[current=page]:after:bg-primary",
+            )}
           >
-            <span className="grid h-9 w-11 place-items-center rounded-full transition-colors duration-100 group-active/place:bg-accent group-aria-[current=page]/place:bg-primary group-aria-[current=page]/place:text-primary-foreground motion-reduce:transition-none">
-              <PhoneIcon aria-hidden="true" className="size-6" />
-            </span>
+            <PhoneIcon aria-hidden="true" className="size-5" strokeWidth={1.5} />
           </Link>
         ))}
       </div>

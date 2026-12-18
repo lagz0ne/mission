@@ -173,8 +173,12 @@ test("one phone dock survives screen changes, shows the current place and fits s
     const icons = [...dock.querySelectorAll('svg[aria-hidden="true"]')];
     expect(new Set(icons.map((icon) => icon.innerHTML)).size).toBe(6);
 
+    for (const icon of icons) {
+      expect(icon.getBoundingClientRect().width).toBe(20);
+      expect(getComputedStyle(icon).strokeWidth).toBe("1.5px");
+    }
+
     for (const a of links) {
-      expect(a.querySelector("svg")?.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
       expect(a.clientWidth).toBeGreaterThanOrEqual(44);
       expect(a.clientHeight).toBeGreaterThanOrEqual(44);
       expect(a.scrollWidth).toBeLessThanOrEqual(a.clientWidth);
@@ -183,6 +187,11 @@ test("one phone dock survives screen changes, shows the current place and fits s
       await expect.poll(() => router.state.location.pathname).toBe(a.pathname);
       expect(footer(host)).toBe(dock);
       expect([...dock.querySelectorAll("[aria-current='page']")]).toEqual([a]);
+
+      const marked = links.filter(
+        (link) => getComputedStyle(link, "::after").backgroundColor !== "rgba(0, 0, 0, 0)",
+      );
+      expect(marked).toEqual([a]);
     }
 
     expect(dock.getBoundingClientRect().bottom).toBe(680);
