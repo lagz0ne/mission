@@ -283,6 +283,8 @@ export const queueActionInput = z.strictObject({
   note: z.string().check(z.maxLength(2000)),
 });
 
+export const queueDetailInput = z.pick(queueActionInput, { id: true, version: true });
+
 /**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
  * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
@@ -351,6 +353,13 @@ export const paseoApi = rpc({
   "queue.action": {
     input: queueActionInput,
     output: z.object({ kind: z.enum(["saved", "changed", "invalid", "failed"]) }),
+  },
+  "queue.detail": {
+    input: queueDetailInput,
+    output: z.union([
+      z.object({ kind: z.literal("read"), description: z.string() }),
+      z.object({ kind: z.literal("failed") }),
+    ]),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.usage": {

@@ -154,3 +154,36 @@ export const queueAction = operation({
     }
   },
 });
+
+// The host with the full request checks the selection before any description leaves it.
+const detail = `bash -eo pipefail -c '
+  . ./lib/queue.sh
+  req_get "$1" | jq -ace --arg id "$1" --arg version "$2" "$3"
+' queue "$1" "$2" 'select(.id == $id and (.status == "open" or .status == "blocked" or .status == "in_progress") and
+    (${version}) == $version) | {id, version: $version, description: (.description // "")}'`;
+
+const requestContent = z.strictObject({
+  id: z.string(),
+  version: z.string(),
+  description: z.string(),
+});
+
+export const queueDetail = operation({
+  label: "queue.detail",
+  input: paseoApi["queue.detail"].input,
+  depends: { terminal: queueTerminal, jsonOf },
+  run: async ({ terminal, jsonOf }, { input }) => {
+    try {
+      const answer = await terminal(detail, [input.id, input.version], "");
+      if (answer.code !== 0) return { kind: "failed" } as const;
+
+      const row = requestContent.parse(jsonOf.run({ input: answer.out }));
+      if (row.id !== input.id || row.version !== input.version) {
+        return { kind: "failed" } as const;
+      }
+      return { kind: "read", description: row.description } as const;
+    } catch {
+      return { kind: "failed" } as const;
+    }
+  },
+});

@@ -99,6 +99,7 @@ const open = async (
     args: string[],
     text: string,
   ) => Promise<{ code: number; out: string }>,
+  detail?: (script: string, args: string[]) => Promise<{ code: number; out: string }>,
 ) => {
   const paseoSide = serverSide(daemonLink);
   const server = await createScope({
@@ -110,7 +111,11 @@ const open = async (
     presets: [
       ...paseoSide.presets,
       ...(queue ? [preset(queueSource, async () => queue)] : []),
-      ...(terminal ? [preset(queueTerminal, async () => terminal)] : []),
+      preset(queueTerminal, async () => async (script: string, args: string[], text: string) => {
+        const run = args.length === 2 ? detail : terminal;
+        if (!run) return { code: 1, out: "" };
+        return run(script, args, text);
+      }),
     ],
   }).ready;
 
@@ -433,6 +438,70 @@ function requestSummary(element: Element, id: string) {
   return summary;
 }
 
+test("Queue reads code only for expanded requests and keeps long lines inside the phone", async () => {
+  await browser.viewport(320, 640);
+  const detailRequests: string[] = [];
+  const readBody = async (_script: string, [id, version]: string[]) => {
+    if (!id || !version) throw new Error("Missing request identity");
+
+    detailRequests.push(id);
+    if (detailRequests.length === 1) return { code: 1, out: "" };
+
+    const description =
+      "Run `check` safely for hq-two.\n\n```ts\nconst value = '" +
+      "x".repeat(160) +
+      "'\n```\n\n![hidden](https://invalid.example/track)";
+    return { code: 0, out: JSON.stringify({ id, version, description }) };
+  };
+
+  const row = {
+    title: "Build",
+    from: "tools",
+    priority: 2,
+    created_at: new Date().toISOString(),
+    status: "open",
+    version: "v1",
+  };
+  const read = async () =>
+    JSON.stringify([
+      { ...row, id: "hq-one" },
+      { ...row, id: "hq-two" },
+    ]);
+  const { element, close } = await open(
+    "/queue",
+    link.link,
+    read,
+    QueueScreen,
+    undefined,
+    readBody,
+  );
+  try {
+    await expect.poll(() => element.innerText).toContain("Build");
+    expect(detailRequests).toEqual([]);
+
+    const summary = requestSummary(element, "hq-one");
+    await userEvent.click(summary);
+    const retry = () => element.querySelector<HTMLButtonElement>("[data-request=hq-one] p button");
+    await expect.poll(() => retry()?.textContent).toBe("Retry");
+    await act(async () => retry()?.click());
+
+    await expect
+      .poll(() => element.querySelector("pre code")?.textContent)
+      .toContain("const value");
+    expect(detailRequests).toEqual(["hq-one", "hq-one"]);
+
+    expect(element.querySelector("[data-request] img")).toBeNull();
+    expect(element.querySelector("[data-request=hq-one] p a")?.getAttribute("href")).toBe(
+      "/queue?request=hq-two",
+    );
+    expect(summary.closest("details")?.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
+    await userEvent.click(summary);
+    await expect.poll(() => element.querySelector("pre")).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
 test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
   await browser.viewport(1280, 800);
   const row = (id: string, status: string, priority: number) => ({
@@ -441,7 +510,7 @@ test("Queue opens from the rail, orders work, and keeps the last good list on a 
     status,
     priority,
     from: "tools",
-    created_at: "2026-12-17T01:00:00Z",
+    created_at: new Date().toISOString(),
   });
   const answers = [
     JSON.stringify([
@@ -519,7 +588,7 @@ test("Queue entries start collapsed, expand independently and wrap long details 
   const base = {
     from: "tools",
     priority: 2,
-    created_at: "2026-12-17T01:00:00Z",
+    created_at: new Date().toISOString(),
     version: "v1",
   };
   const blocked = {
@@ -571,7 +640,7 @@ test("Queue actions add notes and require explicit confirmation to resume a bloc
     title: "Restore the test workspace",
     from: "tools",
     priority: 2,
-    created_at: "2026-12-17T01:00:00Z",
+    created_at: new Date().toISOString(),
     id: "hq-one",
     status: "blocked",
     version: "v1",
@@ -670,7 +739,7 @@ test("Queue actions reject a changed request and disable stale rows", async () =
     title: "Waiting for approval",
     from: "tools",
     priority: 1,
-    created_at: "2026-12-17T01:00:00Z",
+    created_at: new Date().toISOString(),
     id: "hq-one",
     status: "blocked",
     version: "v1",

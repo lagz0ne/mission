@@ -1,5 +1,8 @@
-import { useData, useResource, useRun } from "@tinkered/react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { data } from "@tinkered/core";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { ChevronRight, CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
+import { useCallback } from "react";
 
 import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
@@ -16,6 +19,7 @@ import {
   refreshQueue,
   submitQueue,
 } from "./queue";
+import { QueueDetail } from "./queue-detail";
 import { Heading } from "./screens";
 
 const groups = [
@@ -130,7 +134,35 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
   );
 }
 
-function RequestRow({ row }: { row: QueueRow }) {
+const expanded = data<ReadonlySet<string>>({ label: "queue.expanded", initial: new Set() });
+
+function RequestRow({ row, target }: { row: QueueRow; target: boolean }) {
+  const store = useController(expanded);
+  const open = useData(expanded, (ids) => ids.has(row.id));
+  const toggle = useCallback(
+    (show: boolean) => {
+      if (store.get().has(row.id) === show) return;
+      const ids = new Set(store.get());
+      if (show) ids.add(row.id);
+      else ids.delete(row.id);
+      store.set(ids);
+    },
+    [row.id, store],
+  );
+  const mount = useCallback(
+    (node: HTMLDetailsElement | null) => {
+      if (!node) return;
+      if (target) {
+        node.open = true;
+        node.scrollIntoView({ block: "center" });
+        node.querySelector("summary")?.focus({ preventScroll: true });
+      }
+      toggle(node.open);
+      return () => toggle(false);
+    },
+    [target, toggle],
+  );
+
   const editStatus = useData(queueEdit, ({ editor, busy, error }) => {
     if (editor?.id !== row.id) return null;
     if (busy) return "Sending…";
@@ -140,7 +172,11 @@ function RequestRow({ row }: { row: QueueRow }) {
 
   return (
     <li data-request={row.id}>
-      <details className="group/request text-sm wrap-anywhere">
+      <details
+        ref={mount}
+        onToggle={(event) => toggle(event.currentTarget.open)}
+        className="group/request text-sm wrap-anywhere"
+      >
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring sm:gap-3 sm:px-4 [&::-webkit-details-marker]:hidden">
           <span className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
             P{row.priority}
@@ -149,6 +185,19 @@ function RequestRow({ row }: { row: QueueRow }) {
             <span className="line-clamp-2 font-medium group-open/request:line-clamp-none">
               {row.title}
             </span>
+            <Link
+              to="/queue"
+              search={{ request: row.id }}
+              className="inline-block font-mono text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
+              onClick={(event) => {
+                if (target) {
+                  const details = event.currentTarget.closest("details");
+                  if (details) details.open = true;
+                }
+              }}
+            >
+              {row.id}
+            </Link>
             {editStatus ? (
               <span
                 role="status"
@@ -165,13 +214,11 @@ function RequestRow({ row }: { row: QueueRow }) {
           />
         </summary>
         <div className="px-3 pb-3 sm:px-4">
-          <p className="text-xs text-muted-foreground">
-            From {row.from} <span className="px-1">·</span>{" "}
-            <span className="font-mono">{row.id}</span>
-          </p>
+          <p className="text-xs text-muted-foreground">From {row.from}</p>
           {row.status === "blocked" && row.reason ? (
             <p className="mt-2 whitespace-pre-wrap text-signal-text">{row.reason}</p>
           ) : null}
+          {open ? <QueueDetail key={row.version} row={row} /> : null}
           {row.version ? <QueueActions row={row} version={row.version} /> : null}
         </div>
       </details>
@@ -179,7 +226,15 @@ function RequestRow({ row }: { row: QueueRow }) {
   );
 }
 
-function Group({ group, rows }: { group: (typeof groups)[number]; rows: QueueRow[] }) {
+function Group({
+  group,
+  rows,
+  request,
+}: {
+  request?: string;
+  group: (typeof groups)[number];
+  rows: QueueRow[];
+}) {
   return (
     <section aria-label={group.label}>
       <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
@@ -190,13 +245,41 @@ function Group({ group, rows }: { group: (typeof groups)[number]; rows: QueueRow
       {rows.length ? (
         <ul className="divide-y rounded-lg border bg-card">
           {rows.map((row) => (
-            <RequestRow key={row.id} row={row} />
+            <RequestRow key={row.id} row={row} target={row.id === request} />
           ))}
         </ul>
       ) : (
         <p className="pl-6 text-sm text-muted-foreground">{group.empty}</p>
       )}
     </section>
+  );
+}
+
+function QueueGroups() {
+  const rows = useData(queue, (value) => value.rows);
+  const { request } = useSearch({ from: "/queue" });
+  const missing = useData(
+    queue,
+    ({ rows, loading, failed }) =>
+      request && !loading && !failed && !rows.some((row) => row.id === request),
+  );
+
+  return (
+    <>
+      {missing ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {request} is no longer in the queue.
+        </p>
+      ) : null}
+      {groups.map((group) => (
+        <Group
+          key={group.status}
+          group={group}
+          request={request}
+          rows={rows.filter((row) => row.status === group.status)}
+        />
+      ))}
+    </>
   );
 }
 
@@ -207,8 +290,7 @@ function QueueStatus() {
   return (
     <>
       <p role="status" className="text-xs text-muted-foreground">
-        Hub requests{" "}
-        {list.updated ? "· Updated " + new Date(list.updated).toLocaleTimeString() : ""}
+        Hub requests {list.updated ? "· Updated " + new Date(list.updated).toLocaleString() : ""}
         {list.loading ? (list.updated ? " · Refreshing…" : " · Loading queue…") : ""}
         {edit.message ? " · " + edit.message : ""}
       </p>
@@ -253,15 +335,7 @@ export function QueueScreen() {
               {list.updated ? "Showing the last known queue." : "Try refreshing."}
             </p>
           ) : null}
-          {list.updated
-            ? groups.map((group) => (
-                <Group
-                  key={group.status}
-                  group={group}
-                  rows={list.rows.filter((row) => row.status === group.status)}
-                />
-              ))
-            : null}
+          {list.updated ? <QueueGroups /> : null}
         </div>
       </div>
     </>
