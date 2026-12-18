@@ -150,7 +150,7 @@ function onRequest(m) {
     const known = new Set(["cwd", "mcpServers", "sessionId"]);
     put("session", {
       ...(canary ? { canary: {
-        launch, method: m.method, provider: process.argv[4],
+        launch, pid: process.pid, method: m.method, provider: process.argv[4],
         native: require("node:crypto").createHash("sha256").update(sessionId).digest("hex"),
         saved: !!process.env.HOME && existsSync(join(process.env.HOME, ".probe-state")),
         homeMarker: !!process.env.HOME && existsSync(join(process.env.HOME, ".personal-marker")),

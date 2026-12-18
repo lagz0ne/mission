@@ -76,9 +76,14 @@ first provider's home with its marker intact. On each switch a unique handoff
 message must reach the new process and the turn must finish before the next check.
 Each phase checks the provider argument, expected home and absence of personal
 markers. The command and MCP probes must answer from the process opened for that
-phase. The run checks distinct processes. It does not measure when each previous
-process exits. Only unit tests cover history opens. Transcript replay, real
-provider memory and sign-in remain unverified.
+phase. The scratch daemons share one machine. The harness checks the active
+provider PID with signal 0 and waits up to 15 seconds for the previous PID to
+disappear on reload and each switch. It checks the last PID after archive too.
+Each phase sends a unique prompt, refetches the projected Paseo timeline and
+requires every checkpoint reply in order before checking the command and grants.
+This covers the displayed history. Only unit tests exercise the history-only
+open hook. Transcript replay into a provider, real memory and sign-in remain
+unverified.
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
 `road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.
@@ -191,8 +196,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The isolated command and home HTTP grants are on main. Keep the scripted
-  reload and provider switch proof local until approved. No deployment was requested.
+- The scripted reload and provider switch proof is on main. Keep the process
+  exit and timeline checks local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps

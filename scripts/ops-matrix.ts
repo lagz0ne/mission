@@ -259,6 +259,19 @@ async function installMission(client: {
   }
 }
 
+// The scratch daemons and their providers run on this machine. Signal 0 only checks for existence.
+async function expectExit(pid: number, label: string): Promise<void> {
+  for (const start = Date.now(); Date.now() - start < 15_000; await Bun.sleep(100)) {
+    try { process.kill(pid, 0); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      print(label + " previous provider exited");
+      return;
+    }
+  }
+  throw new Error(label + " previous provider still present");
+}
+
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: string, views = false): Promise<void> {
   const route = host === "b" ? client : undefined;
@@ -339,6 +352,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const file = join(out, id + "-session.json");
     const launches = new Set<string>();
     const nativeSessions = new Set<string>();
+    let activePid: number | undefined;
+    const checkpoints: string[] = [];
     const verify = async (phase: "start" | "reload" | "switch" | "switch-back", current: any) => {
       const label = H + " " + phase, seen = current?.canary;
       note(label + " canary", seen ?? "missing");
@@ -356,6 +371,21 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       }
       launches.add(seen.launch);
       nativeSessions.add(seen.native);
+      if (!Number.isSafeInteger(seen.pid) || seen.pid <= 1) throw new Error(label + " missing provider pid");
+      process.kill(seen.pid, 0);
+      if (activePid !== undefined) await expectExit(activePid, label);
+      activePid = seen.pid;
+      const checkpoint = "checkpoint-" + crypto.randomUUID();
+      const answer = await turn(checkpoint, {});
+      if (answer?.launch !== seen.launch || answer.said !== checkpoint + " {}") {
+        throw new Error(label + " checkpoint reached the wrong process");
+      }
+      checkpoints.push("probe: " + checkpoint + " done");
+      const page = await agent.timeline.refetch({ direction: "tail", limit: 128, projection: "projected" });
+      const replies = page.entries.flatMap(({ item }: { item: { type: string; text?: string } }) =>
+        item.type === "assistant_message" && item.text?.startsWith("probe: checkpoint-") ? [item.text] : []);
+      if (JSON.stringify(replies) !== JSON.stringify(checkpoints)) throw new Error(label + " timeline lost or reordered checkpoints");
+      print(label + " ordered timeline replies verified " + checkpoints.length);
       const road = await turn("shim", { mission: MISSION });
       if (!current.missionOnPath || !road?.which || road.launch !== seen.launch || road.code !== 0 || !road.stdout?.includes("measure what fails")) {
         throw new Error(label + " isolated command did not read the seeded home road (exit " + road?.code + ")");
@@ -387,6 +417,9 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       }
       await verify(phase, next);
     }
+    if (activePid === undefined || !(await agent.archive())?.archivedAt) throw new Error(H + " failed to archive the lead");
+    archived = true;
+    await expectExit(activePid, H + " archive");
     return;
   }
   if (views) {
