@@ -110,6 +110,12 @@ async function prompt(id, p) {
   try {
     if (!s) res = { error: "no such session" };
     else if (word === "tools") res = await doTools(s, arg);
+    else if (word === "grant") {
+      const call = await mcp(s.mcpServers.find(server => server.name === arg.name));
+      const listed = await call("tools/list", {});
+      const reply = await call("tools/call", { name: arg.tool, arguments: {} });
+      res = { listed: listed.tools.some(t => t.name === arg.tool), pong: !reply.isError && textOf(reply) === "pong" };
+    }
     else if (word === "revoked") {
       await mcp(s.mcpServers.find(server => server.name === arg.name));
       res = { error: "still allowed" };

@@ -67,7 +67,7 @@ matrix also launches a scripted custom ACP provider in two local Mission daemons
 An ordinary child on each side saw a marker file in its configured home and a marker
 variable. Both isolated leads saw neither marker, used their own expected home and
 completed a turn. The fixture sets the isolation root only in the staged plugin.
-The first probe found no `mission` on the local lead's PATH. The local follow-up gives
+The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
 `road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.
 The linked command still routes to home. Both scripted children must run `mission road`
@@ -78,8 +78,20 @@ accidental writes. The check itself can unset the variable. If a long check runs
 past the shell's 125-second wait, exit 75 means the outcome is unknown. Read
 the ledger before retrying. A reopen without the lead role or a verified local
 checkout revokes the old shell.
-Check MCP grants and the remaining lead commands under lead-kit. Neither scripted
-lead reported a system prompt at session/new.
+
+The isolated local lead gets a private proxy for granted HTTP MCP servers on
+home's loopback. It checks the project, mission grant and endpoint on each call
+and every five seconds on an open stream. The upstream receives neither the
+session bearer nor cookies. A changed address needs a fresh session. The local
+proxy excludes stdio servers, servers on other hosts and the reserved name
+`paseo`. The linked lead still gets its grants through the controller at home.
+The scratch test gives B a different grant to detect reading the wrong config.
+Both leads must see only Paseo and home's test server, list and call its tool,
+then get HTTP 403 on the next request after home withdraws the grant.
+
+Check stdio and other-host grants for local leads, remaining commands, skill
+delivery and guard hooks under lead-kit. Neither scripted lead reported a
+system prompt at session/new.
 Measure what ultimately reaches each harness, including resume and switch. Check the session
 after Paseo merges prompts, tools and MCP servers. Include OpenCode bridge settings,
 Pi discovery and history on a harness switch. Compare two hosts against the intended
@@ -162,8 +174,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The scratch isolation probes are on main. Keep the isolated command changes
-  local pending review and approval. No deployment was requested.
+- The scratch probes and isolated command are on main. Keep isolated local MCP
+  grants and their proof local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps

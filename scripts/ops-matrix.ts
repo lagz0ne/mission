@@ -130,7 +130,14 @@ const mcpServer = Bun.serve({
 const missionCfg = (n: "home" | "b" | "c") => ({
   projects: n === "c" ? {} : { ops: wsOf(n) }, ledgerDir: ledgers[n], daemon: "own",
   // row 6: an MCP server granted to the mission's project, on home's loopback (no login in it)
-  mcp: toolsOnly && n !== "home" ? {} : { [GRANTED]: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/mcp`, missions: ["ops/*"] } },
+  mcp: {
+    ...((toolsOnly || isolationOnly) && n !== "home" ? {} : {
+      [GRANTED]: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/mcp`, missions: ["ops/*"] },
+    }),
+    // B's own grant must never enter the linked lead's session.
+    ...(isolationOnly ? { decoy: { host: "home", url: `http://127.0.0.1:${mcpServer.port}/decoy`,
+      missions: [n === "home" ? "other/*" : "ops/*"] } } : {}),
+  },
 });
 for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writeFileSync(cfgOf(n), JSON.stringify(missionCfg(n), null, 2)); }
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
@@ -309,6 +316,17 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
+  const verifyRevocation = async () => {
+    const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
+    try {
+      const changed = JSON.parse(before);
+      changed.mcp[GRANTED].missions = ["other/*"];
+      writeFileSync(cfg, JSON.stringify(changed));
+      const denied = await turn("revoked", { name: GRANTED });
+      if (!denied?.error?.includes("HTTP 403")) throw new Error(H + " lost grant did not return 403");
+      print(H + " MCP: home revoked the grant and the next request returned 403");
+    } finally { writeFileSync(cfg, before); }
+  };
   if (isolationOnly) {
     const expected = join(homes[host], "lead-homes", digest(JSON.stringify([id, "probe"])));
     const seen = session?.canary;
@@ -321,6 +339,12 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
       throw new Error(H + " isolated command did not read the seeded home road (exit " + road?.code + ")");
     }
     print(H + " isolated ACP child used its own home, saw neither marker and read the seeded home road");
+    const names = session.mcpServers.map((s: { name: string }) => s.name).sort();
+    if (JSON.stringify(names) !== JSON.stringify(["paseo", GRANTED])) throw new Error(H + " unexpected isolated MCP list");
+    const grant = await turn("grant", { name: GRANTED, tool: PING });
+    if (!grant?.listed || !grant.pong) throw new Error(H + " isolated MCP tool did not answer");
+    print(H + " isolated ACP child received only Paseo and the home grant and called probe_ping");
+    await verifyRevocation();
     return;
   }
   if (views) {
@@ -407,15 +431,7 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     }
     print("workspace terminal reads home through the same command");
     // The session is still open. A changed grant at home must stop the very next call.
-    const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
-    try {
-      const changed = JSON.parse(before);
-      changed.mcp[GRANTED].missions = ["other/*"];
-      writeFileSync(cfg, JSON.stringify(changed));
-      const denied = await turn("revoked", { name: GRANTED });
-      if (!denied?.error?.includes("HTTP 403")) throw new Error("lost grant did not return 403");
-      print("linked MCP: home revoked the grant and the next request returned 403");
-    } finally { writeFileSync(cfg, before); }
+    await verifyRevocation();
     const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
     tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
     const active = () => readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id);
