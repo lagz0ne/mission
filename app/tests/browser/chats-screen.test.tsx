@@ -835,3 +835,114 @@ test("Queue actions reject a changed request and disable stale rows", async () =
     await close();
   }
 });
+
+const blockedRequest = {
+  id: "hq-lock",
+  title: "Restore workspace",
+  status: "blocked",
+  priority: 1,
+  from: "tools",
+  created_at: new Date().toISOString(),
+  version: "v1",
+  reason: "Open [the console](https://example.org/start) with <otp> and review hq-related.",
+};
+
+test("Queue links work in the block instruction and an arriving description leaves Unblock in place", async () => {
+  await browser.viewport(320, 640);
+  const pending = Promise.withResolvers<{ code: number; out: string }>();
+  const read = async () =>
+    JSON.stringify([blockedRequest, { ...blockedRequest, id: "hq-related", reason: "Other" }]);
+  const { element, close, router } = await open(
+    "/queue?request=hq-lock",
+    link.link,
+    read,
+    QueueScreen,
+    undefined,
+    async () => pending.promise,
+  );
+
+  try {
+    const area = () => element.querySelector("[data-request=hq-lock] details[open]");
+    const unblock = () =>
+      [...(area()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Unblock");
+    await expect.poll(() => unblock()?.disabled).toBe(false);
+    const top = unblock()?.getBoundingClientRect().top;
+    expect(area()?.textContent).toContain("with <otp>");
+    expect
+      .soft(area()?.querySelector("a[href='https://example.org/start']")?.textContent)
+      .toBe("the console");
+
+    const description = "Background information. ".repeat(150);
+    pending.resolve({
+      code: 0,
+      out: JSON.stringify({ id: blockedRequest.id, version: "v1", description }),
+    });
+    await expect.poll(() => element.innerText).toContain("Background information.");
+    expect.soft(unblock()?.getBoundingClientRect().top).toBe(top);
+
+    const target = area()?.querySelector<HTMLAnchorElement>('a[href="/queue?request=hq-related"]');
+    if (!target) throw Error("Missing related Queue link");
+    await userEvent.click(target);
+    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-related");
+    await expect
+      .poll(() => element.querySelector("[data-request=hq-related] details[open]"))
+      .not.toBeNull();
+  } finally {
+    pending.resolve({ code: 1, out: "" });
+    await close();
+  }
+});
+
+for (const version of ["v1", "v2"]) {
+  test("Queue link lets the reader prepare Unblock while checking version " + version, async () => {
+    await browser.viewport(320, 640);
+    const fresh = Promise.withResolvers<string>();
+    const first = JSON.stringify([blockedRequest]);
+
+    let reads = 0;
+    const sent: string[][] = [];
+    const { element, close } = await open(
+      "/queue?request=hq-lock",
+      link.link,
+      async () => (++reads === 1 ? first : fresh.promise),
+      QueueScreen,
+      async (_, args) => {
+        sent.push(args);
+        return { code: 0, out: "" };
+      },
+    );
+    const action = (label: string) =>
+      [...element.querySelectorAll("button")].find((b) => b.textContent === label);
+    try {
+      await expect.poll(() => action("Unblock")?.disabled).toBe(false);
+      await act(async () =>
+        element.querySelector<HTMLButtonElement>('[aria-label="Refresh queue"]')?.click(),
+      );
+      await expect.poll(() => reads).toBe(2);
+
+      const button = action("Unblock");
+      if (!button) throw Error("Missing Unblock");
+      expect(button.disabled).toBe(false);
+      await userEvent.click(button);
+      expect(action("Confirm unblock")?.disabled).toBe(true);
+      expect(sent).toEqual([]);
+
+      fresh.resolve(JSON.stringify([{ ...blockedRequest, version }]));
+      if (version !== "v1") {
+        await expect.poll(() => element.textContent).toContain("This request changed");
+        expect(action("Confirm unblock")).toBeUndefined();
+        expect(sent).toEqual([]);
+        return;
+      }
+
+      await expect.poll(() => action("Confirm unblock")?.disabled).toBe(false);
+      const confirm = action("Confirm unblock");
+      if (!confirm) throw Error("Missing confirmation");
+      await userEvent.click(confirm);
+      await expect.poll(() => sent).toEqual([["hq-lock", "v1", "unblock"]]);
+    } finally {
+      fresh.resolve(first);
+      await close();
+    }
+  });
+}

@@ -2,6 +2,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   lazyRouteComponent,
+  redirect,
   Outlet,
 } from "@tanstack/react-router";
 import { isError, type Scope } from "@tinkered/core";
@@ -269,13 +270,22 @@ function LoadingPlace({ name }: { name: "Queue" | "Terminals" }) {
 const queue = createRoute({
   getParentRoute: () => root,
   path: "/queue",
-  validateSearch: (search): { request?: string; older?: boolean } => ({
-    request:
-      typeof search.request === "string" && /^hq-[a-z0-9]{1,61}$/.test(search.request)
-        ? search.request
-        : undefined,
-    older: search.older === true || undefined,
-  }),
+  validateSearch: (search): { request?: string; older?: boolean } => {
+    const id = search.request ?? search.id;
+    return {
+      request: typeof id === "string" && /^hq-[a-z0-9]{1,61}$/.test(id) ? id : undefined,
+      older: search.older === true || undefined,
+    };
+  },
+  beforeLoad: ({ location, search }) => {
+    if (!search.request && /^hq-[a-z0-9]{1,61}$/.test(location.hash)) {
+      throw redirect({
+        to: "/queue",
+        search: { ...search, request: location.hash },
+        replace: true,
+      });
+    }
+  },
   component: QueueScreen,
   pendingMs: 0,
   pendingMinMs: 0,

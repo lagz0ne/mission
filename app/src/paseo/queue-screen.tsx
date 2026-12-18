@@ -19,7 +19,7 @@ import {
   refreshQueue,
   submitQueue,
 } from "./queue";
-import { QueueDetail } from "./queue-detail";
+import { QueueDetail, QueueInstruction } from "./queue-detail";
 import { Heading } from "./screens";
 
 const groups = [
@@ -50,7 +50,7 @@ function QueueActions({ row, version }: { row: QueueRow; version: string }) {
   const { editor, busy } = useData(queueEdit);
   const list = useData(queue);
   const choose = useRun(editQueue);
-  const disabled = list.failed || list.loading || busy;
+  const disabled = list.failed || busy;
 
   if (editor?.id !== row.id) {
     return (
@@ -75,7 +75,7 @@ function QueueActions({ row, version }: { row: QueueRow; version: string }) {
     );
   }
 
-  return <QueueForm editor={editor} disabled={!!disabled} />;
+  return <QueueForm editor={editor} disabled={!!disabled || list.loading} />;
 }
 
 function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) {
@@ -83,9 +83,14 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
   const choose = useRun(editQueue);
   const send = useRun(submitQueue);
   const note = editor.action === "note";
+  const checking = useData(queue, (list) => list.loading);
+  const reveal = useCallback((node: HTMLFormElement | null) => {
+    node?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   return (
     <form
+      ref={reveal}
       className="mt-3 space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
@@ -111,6 +116,7 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
           request to the queue.
         </p>
       )}
+      {checking ? <p role="status">Checking latest status…</p> : null}
       {error ? (
         <p role="alert" className="text-destructive">
           {error}
@@ -215,11 +221,9 @@ function RequestRow({ row, target }: { row: QueueRow; target: boolean }) {
         </summary>
         <div className="px-3 pb-3 sm:px-4">
           <p className="text-xs text-muted-foreground">From {row.from}</p>
-          {row.status === "blocked" && row.reason ? (
-            <p className="mt-2 whitespace-pre-wrap text-signal-text">{row.reason}</p>
-          ) : null}
-          {open ? <QueueDetail key={row.version} row={row} /> : null}
+          {row.status === "blocked" && row.reason ? <QueueInstruction text={row.reason} /> : null}
           {row.version ? <QueueActions row={row} version={row.version} /> : null}
+          {open ? <QueueDetail key={row.version} row={row} /> : null}
         </div>
       </details>
     </li>

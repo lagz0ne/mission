@@ -461,3 +461,22 @@ test("Queue mentions leave files, larger tokens, code fences and existing links 
     await end();
   }
 });
+
+test("Queue links in a message keep a specific request through labels, hashes and older views", async () => {
+  const { link, end, router } = await setUp(
+    "See [this one](hq-one), /queue?id=hq-two and #hq-three.",
+    "See /queue#hq-four or /queue?request=hq-five&older=true and Queue:hq-six.",
+  );
+  try {
+    expect(link("this one").getAttribute("href")).toBe("/queue?request=hq-one");
+    expect(link("/queue?id=hq-two").getAttribute("href")).toBe("/queue?request=hq-two");
+    expect(link("#hq-three").getAttribute("href")).toBe("/queue?request=hq-three");
+    expect(link("/queue#hq-four").getAttribute("href")).toBe("/queue?request=hq-four");
+
+    expect(link("hq-six").getAttribute("href")).toBe("/queue?request=hq-six");
+    await act(async () => link("/queue?request=hq-five&older=true").click());
+    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-five&older=true");
+  } finally {
+    await end();
+  }
+});

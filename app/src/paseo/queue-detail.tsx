@@ -5,14 +5,21 @@ import ReactMarkdown from "react-markdown";
 
 import { bridge } from "./bridge";
 import type { QueueRow } from "./contract";
+import { queueHref, typedLinks } from "./links";
 import { withQueue } from "./queue-links";
 
 // A request is a document, even when it contains a UI fence or a local file link.
 function RequestLink({ href, children }: ComponentProps<"a">) {
-  const queue = /^\/queue(?:\?request=(hq-[a-z0-9]{1,61}))?$/.exec(href ?? "");
+  const normalize = useResource(queueHref);
+  const path = href?.startsWith(location.origin + "/queue")
+    ? href.slice(location.origin.length)
+    : href;
+  const queue = /^\/queue(?:\?request=(hq-[a-z0-9]{1,61})(&older=true)?)?$/.exec(
+    normalize(path ?? ""),
+  );
   if (queue) {
     return (
-      <Link to="/queue" search={{ request: queue[1] }}>
+      <Link to="/queue" search={{ request: queue[1], older: queue[2] ? true : undefined }}>
         {children}
       </Link>
     );
@@ -84,5 +91,23 @@ export function QueueDetail({ row }: { row: QueueRow }) {
         {read.data.description}
       </ReactMarkdown>
     </div>
+  );
+}
+
+// A blocking instruction can contain literal placeholders such as <otp>.
+export function QueueInstruction({ text }: { text: string }) {
+  const parts = useResource(typedLinks).pieces(text);
+  return (
+    <p className="mt-2 whitespace-pre-wrap text-signal-text [&_a]:underline">
+      {parts.map(({ text, href }, at) =>
+        href ? (
+          <RequestLink key={at} href={href}>
+            {text}
+          </RequestLink>
+        ) : (
+          text
+        ),
+      )}
+    </p>
   );
 }
