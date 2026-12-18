@@ -46,7 +46,20 @@
   </head>
   <body>
     <main>
-      <svg aria-hidden="true" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="112" fill="#15171B"/><g transform="translate(92 92) scale(10.25)"><polyline points="6.5,25.5 6.5,7.5 16,18.5 25.5,7.5 25.5,17.6" fill="none" stroke="#FBF8EE" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25.5" cy="25" r="3.3" fill="#D63A2C"/></g></svg>
+      <svg aria-hidden="true" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+        <rect width="512" height="512" rx="112" fill="#15171B" />
+        <g transform="translate(92 92) scale(10.25)">
+          <polyline
+            points="6.5,25.5 6.5,7.5 16,18.5 25.5,7.5 25.5,17.6"
+            fill="none"
+            stroke="#FBF8EE"
+            stroke-width="4.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="25.5" cy="25" r="3.3" fill="#D63A2C" />
+        </g>
+      </svg>
       <h1 id="what" data-offline-what>Mission's server does not answer</h1>
       <p id="why"></p>
       <p class="muted" role="status" aria-live="polite" id="next" data-offline-next></p>
@@ -92,7 +105,7 @@
         say();
         // a fetch that hangs ends after 8 s, as no answer
         var limit = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
-        fetch("/", { cache: "no-store", redirect: "manual", signal: limit })
+        fetch("/", { cache: "no-store", redirect: "manual", headers: { accept: "application/json" }, signal: limit })
           .then(function (response) {
             if (response.ok && response.type !== "opaqueredirect") {
               location.reload();

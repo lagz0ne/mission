@@ -1,14 +1,19 @@
 // Mission's service worker: the app opens from its cache, as an app shell. It is Workbox's precache and
 // stale-while-revalidate written out by hand, so there is no build step. The shell is "/" plus the files it
 // names. Any other /assets/ file is kept the first time it loads; a hashed name never changes. Calls to
-// /api and /rpc go straight to the network. A sign-in in front of the app (the server's own /login, or a proxy's
-// /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the page reloads.
+// /api and /rpc use the network. Background telemetry asks for a 401 when signed out. A sign-in in front of the app (the server's own /login, or a proxy's
+// /oauth2/) is never the shell: when the network says the session is gone, the shell is dropped and the opening page reloads.
 // It also shows the server's push notifications, and a tap on one opens its screen. A page that cannot open (no shell
 // kept, and no network or no server) gets the offline page, kept at install: it says which, and opens the app once the
 // server answers again. A page whose live link stays down asks how the shell answers ("probe", src/shell/connection.ts).
 const CACHE = "mission-shell-v2";
 const SHELL = "/";
 const OFFLINE = "/offline.html";
+
+// With skip-provider-button the proxy starts OAuth on the first redirect. Even a manual
+// fetch can replace another tab's CSRF cookie. Ask for its API refusal (401) on background
+// reads. Mission itself serves the same HTML or hashed asset to an authenticated request.
+const background = { accept: "application/json" };
 
 /** The /assets/ files a page names: its start code, styles and the preloads. */
 const named = (html) => [
@@ -36,41 +41,35 @@ const keep = async (response) => {
   const before = old ? named(await old.text()) : [];
   const fresh = files.filter((file) => !before.includes(file));
 
-  await cache.addAll(fresh);
+  await cache.addAll(fresh.map((file) => new Request(file, { headers: background })));
   await cache.put(SHELL, response);
   if (old && fresh.length) await prune(cache, files);
   return true;
 };
 
 /** The shell as the network has it now. A redirect stays a redirect, so a sign-in shows as one. */
-const ask = (signal) => fetch(SHELL, { cache: "no-cache", redirect: "manual", signal });
+const ask = (signal) =>
+  fetch(SHELL, { cache: "no-cache", headers: background, redirect: "manual", signal });
 
 /** The network sent the shell to a sign-in: the session is gone. */
 const out = (response) =>
   response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
 
-/** Drops the shell and tells each page to reload: the one this open makes too, which may not have run yet
- * (clients.get waits until it is ready). */
+/** Only the new page reloads into sign-in. Reloading every tab starts competing sign-ins.
+ * Other tabs have their own signed-out banner and explicit Sign in link (shell/frame.tsx). */
 const signedOut = async (event) => {
+  const opened = await self.clients.get(event.resultingClientId).catch(() => undefined);
+  if (!opened) return;
   const cache = await caches.open(CACHE);
   await cache.delete(SHELL);
-
-  const opened = await self.clients.get(event.resultingClientId);
-  const pages = new Map(
-    (await self.clients.matchAll({ type: "window" })).map((one) => [one.id, one]),
-  );
-  if (opened) {
-    pages.set(opened.id, opened);
-  }
-  for (const page of pages.values()) {
-    page.postMessage("signed-out");
-  }
+  opened.postMessage("signed-out");
 };
 
 /** Keeps the offline page: only the page itself (its marker), never a sign-in or the app sent in its place. */
 const keepOffline = async () => {
   // a fetch that hangs ends after 8 s, as no answer
   const response = await fetch(OFFLINE, {
+    headers: background,
     cache: "no-cache",
     redirect: "manual",
     signal: AbortSignal.timeout(8000),
@@ -97,7 +96,9 @@ const tidy = async () => {
   }
 };
 
-self.addEventListener("activate", (event) => event.waitUntil(tidy().then(() => self.clients.claim())));
+self.addEventListener("activate", (event) =>
+  event.waitUntil(tidy().then(() => self.clients.claim())),
+);
 
 // A page on an older build found a file gone: it asks for the new shell before it reloads (src/shell/stale.ts). It
 // reloads only on "refreshed": a shell not kept would load the old build again.
@@ -144,12 +145,20 @@ const gateway = (response) => [502, 503, 504].includes(response.status);
  * be another page, an icon, a 404 or a 500 while "/" is fine). Not after a sign-in: the session is gone. No answer, or
  * a proxy's error: the offline page.
  */
-const network = async (event) => {
+const network = async (event, cached) => {
   const response = await fetch(event.request).catch(() => null);
-  if (!response) return offline();
+  if (!response) return cached ?? offline();
+  if (cached && response.status >= 500) return cached;
   if (gateway(response)) return offline(response);
-  if (!out(response)) {
-    event.waitUntil(ask().then(keep).catch(() => false));
+
+  if (out(response)) {
+    if (cached) await (await caches.open(CACHE)).delete(SHELL);
+  } else {
+    event.waitUntil(
+      ask()
+        .then(keep)
+        .catch(() => false),
+    );
   }
   return response;
 };
@@ -157,7 +166,9 @@ const network = async (event) => {
 /** A page opens from the cached shell at once; the network updates the shell for the next open. */
 const shell = async (event) => {
   const cached = await caches.match(SHELL);
-  if (!cached) return network(event);
+  // A browser without a resulting ID cannot single out the opening page for a reload.
+  // Let its own navigation handle sign-in, keeping the cached page for offline use.
+  if (!cached || !event.resultingClientId) return network(event, cached);
 
   const fresh = ask().then((response) => (out(response) ? signedOut(event) : keep(response)));
   event.waitUntil(fresh.catch(() => undefined));
@@ -175,8 +186,20 @@ let refreshing;
 const beforeReload = async () => {
   const signal = AbortSignal.timeout(2000);
   const limit = new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-  await Promise.race([ask(signal).then(keep).catch(() => false), limit]);
+  await Promise.race([
+    ask(signal)
+      .then(keep)
+      .catch(() => false),
+    limit,
+  ]);
   refreshing = undefined;
+};
+
+const readBackground = async (request) => {
+  const headers = new Headers(request.headers);
+  headers.set("accept", background.accept);
+  const response = await fetch(request, { headers, redirect: "manual" });
+  return response.type === "opaqueredirect" ? Response.error() : response;
 };
 
 /** A hashed file: from the cache, else from the network, and kept. */
@@ -184,7 +207,7 @@ const asset = async (request) => {
   const cached = await caches.match(request);
   if (cached) return cached;
 
-  const response = await fetch(request);
+  const response = await readBackground(request);
   if (response.status === 404 && /\.(js|css)$/.test(new URL(request.url).pathname)) {
     refreshing ??= beforeReload();
     await refreshing;
@@ -230,7 +253,13 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return;
+  // A tab can flush telemetry as it leaves for sign-in. Do not start another OAuth flow.
+  if (request.method === "POST" && url.pathname === "/api/telemetry") {
+    event.respondWith(readBackground(request));
+    return;
+  }
+  if (request.method !== "GET") return;
 
   if (request.mode === "navigate" && !signIn(url.pathname)) event.respondWith(shell(event));
   else if (url.pathname.startsWith("/assets/")) event.respondWith(asset(request));
