@@ -1,4 +1,4 @@
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { data } from "@tinkered/core";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { ChevronRight, CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
@@ -255,9 +255,21 @@ function Group({
   );
 }
 
+/** Age out inactive rows from the default view. Hub still owns the request and any running work. */
 function QueueGroups() {
-  const rows = useData(queue, (value) => value.rows);
-  const { request } = useSearch({ from: "/queue" });
+  const list = useData(queue);
+  const editing = useData(queueEdit, (value) => value.editor?.id);
+  const { request, older } = useSearch({ from: "/queue" });
+  const navigate = useNavigate();
+  const cutoff = Date.now() - 72 * 3600000;
+  const recent = list.rows.filter(
+    (row) =>
+      row.id === request ||
+      row.id === editing ||
+      !(Date.parse(row.updated_at || row.created_at) <= cutoff),
+  );
+  const hidden = list.rows.length - recent.length;
+  const rows = older ? list.rows : recent;
   const missing = useData(
     queue,
     ({ rows, loading, failed }) =>
@@ -279,6 +291,25 @@ function QueueGroups() {
           rows={rows.filter((row) => row.status === group.status)}
         />
       ))}
+      {hidden || older ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={older}
+            onClick={() =>
+              void navigate({
+                to: "/queue",
+                replace: true,
+                search: { request, older: !older || undefined },
+              })
+            }
+          >
+            {older ? "Hide older" : "Show older (" + hidden + ")"}
+          </Button>
+          Inactive for 3 days
+        </div>
+      ) : null}
     </>
   );
 }

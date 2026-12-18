@@ -269,11 +269,12 @@ function LoadingPlace({ name }: { name: "Queue" | "Terminals" }) {
 const queue = createRoute({
   getParentRoute: () => root,
   path: "/queue",
-  validateSearch: (search): { request?: string } => ({
+  validateSearch: (search): { request?: string; older?: boolean } => ({
     request:
       typeof search.request === "string" && /^hq-[a-z0-9]{1,61}$/.test(search.request)
         ? search.request
         : undefined,
+    older: search.older === true || undefined,
   }),
   component: QueueScreen,
   pendingMs: 0,

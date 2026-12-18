@@ -22,7 +22,7 @@ const batch = (revision: number): Entry[] =>
       title: "Sample revision " + revision,
       priority: 2,
       status: "blocked",
-      created_at: "2026-12-17T01:00:00Z",
+      created_at: new Date().toISOString(),
       created_by: "writer",
       labels: ["from:tools"],
     },
@@ -34,7 +34,7 @@ function screenFor(cache: ReturnType<typeof projection>) {
     useEffect(
       () =>
         cache.subscribe(() => {
-          if (!document.hidden) void refresh.run({ input: {} });
+          if (!document.hidden) refresh.run({ input: {} });
         }),
       [refresh],
     );

@@ -502,6 +502,64 @@ test("Queue reads code only for expanded requests and keeps long lines inside th
   }
 });
 
+const agedQueue = async () => {
+  const created_at = new Date(Date.now() - 72 * 3600000).toISOString();
+  const row = { title: "Test build", from: "tools", priority: 2, created_at, status: "open" };
+  return JSON.stringify([
+    { ...row, id: "hq-old" },
+    { ...row, id: "hq-older" },
+    { ...row, id: "hq-fresh", updated_at: new Date().toISOString() },
+  ]);
+};
+
+test("Queue hides requests inactive for three days and lets you reveal them", async () => {
+  const { element, close } = await open("/queue", link.link, agedQueue);
+  try {
+    const rows = () => element.querySelectorAll("[data-request]").length;
+    await expect.poll(rows).toBe(1);
+    expect(requestSummary(element, "hq-fresh").innerText).toContain("hq-fresh");
+
+    const button = () =>
+      [...element.querySelectorAll("button")].find((b) => b.textContent?.includes("older"));
+    await act(async () => button()?.click());
+    await expect.poll(rows).toBe(3);
+    await act(async () => button()?.click());
+    await expect.poll(rows).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("Queue opens a linked request code even after three days and keeps the other old rows hidden", async () => {
+  await browser.viewport(320, 640);
+  const { element, close } = await open("/queue?request=hq-old", link.link, agedQueue);
+  try {
+    const opened = () => element.querySelector("details[open] summary");
+    await expect.poll(() => opened()?.textContent).toContain("hq-old");
+    expect(element.querySelector("[data-request=hq-older]")).toBeNull();
+    expect(document.activeElement).toBe(opened());
+
+    const anchor = requestSummary(element, "hq-fresh").querySelector("a");
+    expect(anchor?.getAttribute("href")).toBe("/queue?request=hq-fresh");
+    await act(async () => anchor?.click());
+    await expect.poll(() => opened()?.textContent).toContain("hq-fresh");
+    await userEvent.click(requestSummary(element, "hq-fresh"));
+    await expect.poll(opened).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
+test("Queue explains when a linked request code has left the queue", async () => {
+  const { element, close } = await open("/queue?request=hq-gone", link.link, agedQueue);
+  try {
+    await expect.poll(() => element.innerText).toContain("hq-gone is no longer in the queue");
+    expect(element.querySelector("details[open]")).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
 test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
   await browser.viewport(1280, 800);
   const row = (id: string, status: string, priority: number) => ({
