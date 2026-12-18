@@ -1,6 +1,6 @@
 # Mission: work-hub
 
-Proposed 2026-12-18. Review the first slice before implementation.
+Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 
 A lead can request a change on the machine running its mission, follow progress
 in Mission and check the result without gaining host privileges.
@@ -35,7 +35,7 @@ including 50,222 ms before the next read, 4,692 ms in the simulated source
 and 82 ms to display. This single replay measures polling, not real worker
 completion or full app startup. Repeat with multiple samples before comparing.
 
-## First slice for review
+## First isolated slice
 
 Use two isolated fixture hosts. A linked mission requests a project scratch
 directory on host B. Only B's handler can create it in its private fixture
