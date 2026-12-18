@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -266,12 +267,16 @@ describe("the door to the MCP servers of Mission's config (/s/<name>)", () => {
 
 test("a second lead MCP on the same ledger dir is refused; a dead one's file, or a pid taken by another program, is not", async () => {
   const d = mkdtempSync(join(dir, "second-"));
-  // a live lead MCP: a process whose command line names lead-mcp
-  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "lead-mcp"], { stdio: "ignore" });
-  writeFileSync(leadStateFile(d), JSON.stringify({ pid: other.pid, port: 9, hosts: {} }));
   const run: Run = async () => ({ code: 0, out: "", err: "" });
   const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
+  // Before exec, /proc can still show the test runner's command line.
+  const other = spawn(process.execPath, ["-e", 'console.log("peer ready"); setTimeout(() => {}, 30000)', "lead-mcp"],
+    { stdio: ["ignore", "pipe", "ignore"] });
+  const lines = createInterface({ input: other.stdout });
   try {
+    const ready = await lines[Symbol.asyncIterator]().next();
+    expect(ready.value).toBe("peer ready");
+    writeFileSync(leadStateFile(d), JSON.stringify({ pid: other.pid, port: 9, hosts: {} }));
     expect(String(await startLeadMcp({ ledgerDir: d, configFile: join(d, "none.json"), scope }).catch((e: Error) => e))).toContain("already runs");
     // one starting now (its lock): refused too
     mkdirSync(`${leadStateFile(d)}.lock`);
@@ -289,5 +294,5 @@ test("a second lead MCP on the same ledger dir is refused; a dead one's file, or
     expect(existsSync(`${leadStateFile(d)}.lock`)).toBe(false);
     await s.close();
     expect(readLeadState(d)).toBeNull();
-  } finally { other.kill(); await scope.close(); }
+  } finally { lines.close(); other.kill(); await scope.close(); }
 });
