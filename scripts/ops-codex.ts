@@ -16,6 +16,9 @@ export function codexFixture(executable: string, node: string, base: string) {
   const markers = [...project, ...personal("home"), ...personal("b"), ...ancestor];
   return {
     match(input: string) { return markers.filter(marker => input.includes(marker)); },
+    verifyHandoff(found: unknown) {
+      if (!Array.isArray(found) || found.some(value => !project.includes(value))) throw new Error("unexpected markers in the return handoff");
+    },
     seed(dir: string) {
       writeFileSync(join(dir, "AGENTS.md"), project[0]);
       skill(join(dir, ".agents"), project[1]);

@@ -42,7 +42,8 @@ function codexCommand(executable: string, port: number) {
 }
 
 type Host = "home" | "b";
-type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored";
+type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored" | "switch";
+type Switch = { switchToCodex: (text: string) => Promise<unknown> };
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -131,7 +132,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       await server.stop(true);
       if (refused) throw new Error("Unexpected scratch model or MCP requests: " + refused);
     },
-    async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string, withdraw?: () => void) {
+    async check(agent: PaseoAgentHandle, host: Host, step: Exclude<Stage, "switch"> | Switch, previous?: string, withdraw?: () => void) {
+      const stage = typeof step === "string" ? step : "switch";
       const label = host + " Codex " + stage;
       if ((stage === "interrupted") !== !!withdraw) throw new Error(label + " unexpected withdrawal setup");
       const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw };
@@ -139,12 +141,18 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       if (tools) {
         const held = stage === "reload" || stage === "interrupted";
         if (streaming && held) turn.stream = pingStream(withdraw);
-        const access = stage === "start" || stage === "reload" || stage === "restored" ? "granted" : stage;
+        const access = stage === "start" || stage === "reload" || stage === "restored" || stage === "switch" ? "granted" : stage;
         turn.exchange = toolExchange(streaming && access === "interrupted" ? "stream-cut" : access, roadMarker);
       }
       pending = turn;
       try {
-        let result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
+        // The provider switch sends its own turn. A follow-up prompt would mask a lost handoff.
+        if (typeof step !== "string") {
+          await step.switchToCodex(turn.prompt);
+          for (let i = 0; !turn.pid && i < 600; i++) await Bun.sleep(100);
+          if (!turn.pid) throw new Error(label + " missing handoff at the model");
+        }
+        let result = typeof step === "string" ? await agent.run(turn.prompt, { timeoutMs: 90_000 }) : await agent.waitForFinish(90_000);
         while (result.status === "permission" && turn.exchange) {
           approvals.push(await turn.exchange.approve(agent));
           result = await agent.waitForFinish(90_000);

@@ -16,6 +16,7 @@
 //   isolation --codex-turn: offline native Paseo Codex turns with a loopback model fixture.
 //   isolation --codex-tools: call the home road and scratch MCP tool, then revoke the grant.
 //   isolation --codex-stream: withdraw after Codex acknowledges a challenge in the open SSE response.
+//   isolation --codex-switch: change an isolated ACP lead to native Codex, reload it and switch back.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -64,7 +65,9 @@ const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "
 const NODE = which("node");
 const nativeStream = args.includes("--codex-stream");
 const nativeTools = nativeStream || args.includes("--codex-tools");
-const native = nativeTools || args.includes("--codex-turn");
+const nativeSwitch = args.includes("--codex-switch");
+if (nativeSwitch && (nativeTools || args.includes("--codex-turn"))) throw new Error("Run each Codex check separately");
+const native = nativeSwitch || nativeTools || args.includes("--codex-turn");
 if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
 if (native) requireLoopback();
 const codex = native || args.includes("--codex-prompt") ? which("codex") : undefined;
@@ -354,7 +357,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       try { pid = (await turns.check(control, host, "control")).pid; }
       finally { await control.archive(); }
       await expectExit(pid, H + " Codex control archive");
-    } else if (isolationOnly) for (const provider of ["probe", "alternate"]) {
+    }
+    if (isolationOnly && (!turns || nativeSwitch)) for (const provider of nativeSwitch ? ["probe"] : ["probe", "alternate"]) {
       const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
       const label = H + " ordinary " + provider;
       let controlPid: number;
@@ -369,7 +373,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       } finally { await control.archive(); }
       await expectExit(controlPid, label + " archive");
     }
-    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: turns ? "codex/gpt-5.4" : "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     if (views) mark(8, H, "FAIL", why);
@@ -387,7 +391,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     }, e => print("link error: " + short(String(e))));
     cleanup.unshift(["release lead link", close]);
   }
-  if (turns) {
+  if (turns && !nativeSwitch) {
     const previous = await turns.check(agent, host, "start");
     await agent.reload();
     const resumed = await turns.check(agent, host, "reload", previous.answer);
@@ -465,7 +469,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       checkpoints.push("probe: " + checkpoint + " done");
       const page = await agent.timeline.refetch({ direction: "tail", limit: 128, projection: "projected" });
       const replies = page.entries.flatMap(({ item }: { item: { type: string; text?: string } }) =>
-        item.type === "assistant_message" && item.text?.startsWith("probe: checkpoint-") ? [item.text] : []);
+        item.type === "assistant_message" && item.text && (item.text.startsWith("probe: checkpoint-") || checkpoints.includes(item.text)) ? [item.text] : []);
       if (JSON.stringify(replies) !== JSON.stringify(checkpoints)) throw new Error(label + " timeline lost or reordered checkpoints");
       print(label + " ordered timeline replies verified " + checkpoints.length);
       const road = await turn("shim", { mission: MISSION });
@@ -486,6 +490,19 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     await agent.reload();
     await verify("reload", await waitFile(file, 30_000));
     for (const phase of ["switch", "switch-back"] as const) {
+      if (phase === "switch" && nativeSwitch) {
+        if (!turns || !activePid) throw new Error(H + " missing provider before switch");
+        const switched = await turns.check(agent, host, {
+          switchToCodex: text => client.switchAgentProvider(id, { provider: "codex", model: "gpt-5.4", text, activeTurnBehavior: "queue" }),
+        });
+        await expectExit(activePid, H + " ACP to Codex");
+        await agent.reload();
+        const resumed = await turns.check(agent, host, "reload", switched.answer);
+        await expectExit(switched.pid, H + " switched Codex reload");
+        activePid = resumed.pid;
+        checkpoints.push(switched.answer, resumed.answer);
+        continue;
+      }
       rmSync(file);
       const marker = "handoff-" + crypto.randomUUID();
       await client.switchAgentProvider(id, {
@@ -493,6 +510,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       });
       const next = await waitFile(file, 30_000);
       const reply = await waitFile(join(out, id + "-" + marker + ".json"), 30_000);
+      if (nativeSwitch && prompts) prompts.verifyHandoff(reply?.markers);
       if (!reply?.received || !reply.launch || reply.launch !== next?.canary?.launch ||
           (await agent.waitForFinish(60_000))?.status !== "idle") {
         throw new Error(H + " " + phase + " did not complete the handoff in the new process");

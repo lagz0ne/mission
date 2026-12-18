@@ -145,7 +145,7 @@ receipt and still read the road. The same process must then pass the
 All 20 calls needed one-time approval. The error wording is version
 dependent.
 
-The local `--codex-stream` check withdraws the grant after Codex receives
+The `--codex-stream` check on main withdraws the grant after Codex receives
 the response headers and the first server-sent event. The scratch server
 sends a JSON-RPC ping with a fresh ID inside the open tool response. Only
 the matching client reply starts the 15-second hold or withdrawal. In the
@@ -154,9 +154,20 @@ On withdrawal the server must see the connection close within that window,
 and Codex must report a closed transport for the matching call without a
 receipt. The same process then reads the road, gets HTTP 403 on the next
 attempt and regains access after restoration. Both scratch daemons passed.
-This covers an open response awaiting its final result. Mid-payload cuts,
-native provider switches, real model behavior, account access and two
-physical hosts remain open.
+This covers an open response awaiting its final result. Mid-payload cuts
+remain open.
+
+The local `--codex-switch` check changes a scripted ACP lead to native Codex,
+reloads Codex and returns to the scripted provider. It checks both ordinary
+controls before the isolated lead. Only the queued switch sends the first
+Codex prompt. The loopback model must see the unique handoff, project markers
+and expected Mission instructions. A fresh Codex process must replay the
+reply on reload. On return the ACP probe checks the handoff for personal
+or ancestor markers. Its private state must still be there, and the timeline
+must retain both providers' checkpoint replies in order. This covers the
+displayed history and Codex replay on reload. Automatic transcript transfer
+between providers, a second real adapter, real models, sign-in and separate
+machines remain unverified.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -270,7 +281,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Codex streaming check local until approved. No
+- Keep the native Codex provider switch check local until approved. No
   deployment was requested.
 - Keep live changes for ask-switch.
 
@@ -290,6 +301,9 @@ The older terminal path still handles checks outside a linked call, including ma
   grant withdrawal and recovery.
   Run separately with `--codex-stream` for withdrawal during an acknowledged
   server-sent event stream. Both tool modes need the private loopback network.
+  Use `--codex-switch` in that namespace for the ACP to Codex round trip.
+  Keep the per-run XDG cache, temporary files and shared npm cache on disk.
+  The ledger note on lead-kit gives the local launcher command.
   Use a fresh scratch cache and the same npm cache for both runs. Each mode
   requires a loopback-only network, readable Linux `/proc` and a Codex launcher
   that preserves its PID into the native executable. The npm launcher used
