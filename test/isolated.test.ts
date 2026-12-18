@@ -36,6 +36,7 @@ async function open(provider: string, reason: string, extra = {}) {
 test("Codex starts with an existing private CODEX_HOME and keeps its state on reopen", async () => {
   const first = await open("codex", "create", { agentId: "fresh-codex" });
   const dir = first.env.CODEX_HOME;
+  expect(statSync(first.env.HOME).mode & 0o077).toBe(0);
   expect(dir).toBe(join(first.env.HOME, ".codex"));
   expect(statSync(dir).isDirectory()).toBe(true);
   expect(statSync(dir).mode & 0o077).toBe(0);

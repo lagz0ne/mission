@@ -83,14 +83,15 @@ both the isolated leads and the ordinary controls.
 Each phase sends a unique prompt, refetches the last 128 projected timeline entries and
 requires every checkpoint reply in order before checking the command and grants.
 The exit and timeline checks are on main. This covers the displayed history.
-Only unit tests exercise the history-only
-open hook. Transcript replay into a provider, real memory and sign-in remain
-unverified.
+Only unit tests exercise the history-only open hook. Transcript replay into a
+provider, real memory and sign-in remain unverified.
 
 Codex CLI 0.178.0 refused a missing explicit `CODEX_HOME`. The isolation wrapper
 now creates that private directory before launch and keeps existing state on reopen.
 The optional prompt check runs the installed Codex CLI as a child of each scripted
-ACP process. The two scratch Git clones share a project instruction and a skill.
+ACP process. Home uses a clone and B uses a linked Git worktree at the same
+revision. They share a project instruction and a skill. A decoy instruction
+and skill sit above both checkouts. No prompt may include either decoy.
 Each daemon has distinct synthetic personal instructions in `AGENTS.md` and
 `config.toml`, and distinct skills in `.agents` and `.codex`. The controls must
 show their own four personal markers plus both project markers. The isolated
@@ -98,7 +99,8 @@ children must show only the project pair at every phase. This checks a fresh
 Codex prompt in the inherited environment. The native Paseo Codex adapter,
 Mission prompt injection, account access and replay into Codex remain untested.
 Outside a Git boundary, Codex also discovered skills in an ancestor directory.
-Keep this check scoped to the scratch Git clones.
+These results apply only to the tested Git layouts.
+
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
 `road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.

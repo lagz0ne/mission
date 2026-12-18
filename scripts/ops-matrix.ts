@@ -177,7 +177,7 @@ for (const n of names) {
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
 }
-// the origin and the two clones on the mission branch
+// The Codex check also covers the linked worktree layout used by real leads.
 mkdirSync(join(base, "seed"), { recursive: true });
 git(base, "init", "-q", "--bare", origin);
 git(join(base, "seed"), "init", "-q");
@@ -185,7 +185,18 @@ writeFileSync(join(base, "seed", "README"), "ops probe\n");
 prompts?.seed(join(base, "seed"));
 if (prompts) git(join(base, "seed"), "add", "AGENTS.md", ".agents");
 git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q", "-m", "seed"); git(join(base, "seed"), "push", "-q", origin, "HEAD:main");
-for (const n of ["home", "b"] as const) { mkdirSync(join(base, "ws"), { recursive: true }); git(join(base, "ws"), "clone", "-q", origin, n); git(wsOf(n), "checkout", "-q", "-b", BRANCH); }
+mkdirSync(join(base, "ws"), { recursive: true });
+for (const n of ["home", "b"] as const) {
+  const linked = prompts && n === "b";
+  const repo = linked ? join(base, "b-repo") : wsOf(n);
+  const cloned = git(base, "clone", "-q", origin, repo);
+  const checkout = linked ? git(repo, "worktree", "add", "-q", "-b", BRANCH, wsOf(n)) : git(repo, "checkout", "-q", "-b", BRANCH);
+  if (prompts && (cloned.status !== 0 || checkout.status !== 0)) {
+    console.error("FAIL: could not prepare Codex scratch checkout " + n);
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    process.exit(1);
+  }
+}
 // the mission in home's ledger: one leg
 const seeded = missionAt("leg", MISSION, "gaps", "now", "measure what fails");
 if (seeded.status !== 0) {
