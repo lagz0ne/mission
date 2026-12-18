@@ -544,10 +544,12 @@ test("the six destinations and the brief shortcut fit on a small phone", async (
     const brief = () =>
       menu.querySelector<HTMLButtonElement>("[data-chat-pane] button[aria-label='Open the brief']");
     await expect.poll(() => brief()?.clientWidth).toBeGreaterThanOrEqual(38);
+
     const tools = brief()?.parentElement;
     if (!tools) throw new Error("no composer tools");
     expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth);
     expect(brief()?.type).toBe("button");
+
     const places = menu.querySelector("footer[aria-label=Places]");
     if (!places) throw new Error("no places");
     expect(places.scrollWidth).toBeLessThanOrEqual(places.clientWidth);
@@ -592,6 +594,23 @@ test("Missions in the dock opens the menu over the remembered chat and toggles i
   }
 });
 
+function checkPhoneChat(strip: Element) {
+  expect(strip.querySelector("header")?.checkVisibility()).toBe(false);
+  expect(strip.querySelector("[data-chat-pane]")?.getBoundingClientRect().top).toBe(
+    strip.getBoundingClientRect().top,
+  );
+  expect(strip.querySelector("[aria-label='Open the brief']")?.checkVisibility()).toBe(true);
+}
+
+function checkPhoneMenu(menu: Element) {
+  expect(menu.querySelector("h2")?.checkVisibility()).toBe(false);
+  expect(menu.querySelector("[aria-label='Back to the mission']")?.checkVisibility()).toBe(false);
+  expect(menu.querySelector("[aria-label='New mission']")?.checkVisibility()).toBe(true);
+  expect(menu.querySelector(".overflow-y-auto")?.getBoundingClientRect().top).toBe(
+    menu.getBoundingClientRect().top,
+  );
+}
+
 test("the missions menu: a new mission at its foot, the dock outside; the Missions dock icon opens it", async () => {
   const { element, close } = await open("/m/mission/app", true);
   const menu = element.querySelector("[aria-label='Missions menu']");
@@ -607,23 +626,14 @@ test("the missions menu: a new mission at its foot, the dock outside; the Missio
   // no Home: the Missions dock icon opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
   if (!(strip instanceof HTMLElement)) throw new Error("no chat");
-  expect(strip.querySelector("header")?.checkVisibility()).toBe(false);
-  expect(strip.querySelector("[data-chat-pane]")?.getBoundingClientRect().top).toBe(
-    strip.getBoundingClientRect().top,
-  );
-  expect(strip.querySelector("[aria-label='Open the brief']")?.checkVisibility()).toBe(true);
+  checkPhoneChat(strip);
   await act(async () =>
     element.querySelector<HTMLElement>("[data-phone-dock] [aria-label='Missions']")?.click(),
   );
   expect(strip.hasAttribute("data-menu")).toBe(true);
   expect(strip.style.transform).toBe(`translate3d(${strip.clientWidth - 56}px, 0px, 0px)`);
   expect(menu.checkVisibility({ visibilityProperty: true })).toBe(true);
-  expect(menu.querySelector("h2")?.checkVisibility()).toBe(false);
-  expect(menu.querySelector("[aria-label='Back to the mission']")?.checkVisibility()).toBe(false);
-  expect(menu.querySelector("[aria-label='New mission']")?.checkVisibility()).toBe(true);
-  expect(menu.querySelector(".overflow-y-auto")?.getBoundingClientRect().top).toBe(
-    menu.getBoundingClientRect().top,
-  );
+  checkPhoneMenu(menu);
   strip.querySelector<HTMLElement>("[data-chat-pane]")?.click();
   expect(strip.hasAttribute("data-menu")).toBe(false);
 

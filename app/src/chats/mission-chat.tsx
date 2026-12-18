@@ -67,13 +67,11 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const fold = useRun(setBrief);
   // its rows are there before the mission is read, so nothing under it moves
-  if (!mission)
-    return (
-      <div data-head className="h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b" />
-    );
+  const layout = "h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b";
+  if (!mission) return <div data-head className={layout} />;
 
   return (
-    <div data-head className="h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b">
+    <div data-head className={layout}>
       <div className="mx-auto flex h-full w-full max-w-2xl items-center gap-3 px-6 max-sm:px-4">
         <span className="shrink-0 text-xs text-muted-foreground max-sm:sr-only">Progress</span>
         <Bar legs={mission.legs} count className="min-w-0 flex-1" />
