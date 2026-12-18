@@ -73,7 +73,11 @@ isolated leads a private command using the plugin's runtime. On home it accepts
 The linked command still routes to home. Both scripted children must run `mission road`
 and read the leg seeded only at home. The controls must see PASEO_HOME, and the leads
 must receive neither PASEO_HOME nor any MISSION variables at launch. Checks get
-`MISSION_IN_CHECK=1` so the command refuses writes from a check.
+`MISSION_IN_CHECK=1` so the command refuses writes from a check. This prevents
+accidental writes. The check itself can unset the variable. If a long check runs
+past the shell's 125-second wait, exit 75 means the outcome is unknown. Read
+the ledger before retrying. A reopen without the lead role or a verified local
+checkout revokes the old shell.
 Check MCP grants and the remaining lead commands under lead-kit. Neither scripted
 lead reported a system prompt at session/new.
 Measure what ultimately reaches each harness, including resume and switch. Check the session

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startPlugin } from "../server/plugin.ts";
@@ -88,6 +89,17 @@ test("isolated local shell uses only its own ledger without a login PATH", async
   expect((await run("road", "alpha/other")).code).toBe(1);
   expect((await run("rules", "alpha/probe")).out).toContain("These are your lead rules");
   expect((await run("log", "alpha/other", "-", "wrong mission")).code).toBe(1);
+  expect((await run("log", "alpha/probe", "-", "shell note")).code).toBe(0);
+  expect((await run("leg", "alpha/probe", "x", "now", "no")).err).toContain("outside this isolated shell");
+  // The client rejects --verify. The listener must also refuse it on its own.
+  const reply = await new Promise<string>((resolve, reject) => {
+    const socket = connect(join(lead.env.PATH.split(":")[0], "socket"));
+    let data = "";
+    socket.setEncoding("utf8").on("data", chunk => { data += chunk; });
+    socket.on("end", () => resolve(data)).on("error", reject);
+    socket.write(JSON.stringify({ cmd: "ledger", input: { mission: "alpha/probe", verify: true } }) + "\n");
+  });
+  expect(JSON.parse(reply).exit).toBe(1);
   const check = 'test "$MISSION_IN_CHECK" = 1 && test "$CODEX_HOME" = "$HOME/.codex" && test -f "$HOME/ready"';
   expect((await run("open", "alpha/probe", "shell-check", "check", "--check", check)).code).toBe(0);
   expect((await run("ledger", "alpha/probe")).out).toContain("shell-check");
@@ -99,6 +111,16 @@ test("isolated local shell uses only its own ledger without a login PATH", async
   expect((await run("road", "alpha/probe")).code).not.toBe(0);
   await hooks["agent.archive.after"]({ agent: { id: "shell" } });
   expect(existsSync(switched.env.PATH.split(":")[0])).toBe(false);
+});
+
+test("losing the lead role or a verified checkout revokes the old command", async () => {
+  const agentId = "demoted";
+  const lead = await open("codex", "create", { agentId });
+  await open("codex", "resume", { agentId, labels: {} });
+  expect(existsSync(lead.env.PATH.split(":")[0])).toBe(false);
+  const again = await open("codex", "create", { agentId });
+  await expect(open("codex", "resume", { agentId, cwd: "/unrelated" })).rejects.toThrow("verify");
+  expect(existsSync(again.env.PATH.split(":")[0])).toBe(false);
 });
 
 test("isolated local tools run ledger checks in the lead's clean home", async () => {

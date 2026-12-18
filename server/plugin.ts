@@ -176,6 +176,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // isolated open must never retry with the original personal context.
   const off = addHook("agent.open.before", async ({ request }) => {
     const root = env.MISSION_ISOLATED_ROOT;
+    if (root && request.labels.role !== "lead") shim.archive(request.agentId);
     if (root && request.labels.role === "lead") {
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return isolatedOpen(request, root);
@@ -189,7 +190,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       }
       const cfg = config();
       const lead = leadHere(cfg, request.labels, request.cwd);
-      if (!lead) throw new Error("Mission isolation could not verify the lead's project for this checkout");
+      if (!lead) {
+        shim.archive(request.agentId);
+        throw new Error("Mission isolation could not verify the lead's project for this checkout");
+      }
       // Reading history can resume a provider process, even without a turn.
       if (request.purpose === "history") return isolatedOpen(request, root);
       // Bind the shell to the verified lead. Keep config in the plugin and
