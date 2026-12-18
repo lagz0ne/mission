@@ -1,9 +1,27 @@
 # Mission: work-hub
 
-State: done 2026-12-18
+State: Queue controls in progress. Isolated slices complete 2026-12-18.
 
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 Later that day the human approved the isolated carryover and queue performance slice.
+The human then asked to add notes and unblock requests directly from Mission.
+
+## Acting from Mission
+
+The Queue screen uses the existing Mission session and the server's configured
+Hub workspace. Waiting, running and blocked requests accept a note. A blocked
+row also shows the Hub's block instruction and asks for confirmation before
+unblocking. Hub resumes the existing worker where possible or requeues the
+request. Adding a note leaves the request in its current state.
+
+The bridge accepts one ID, the displayed version and one of two actions.
+Note text travels on stdin. Mission serializes its writes at the Hub and
+rechecks status, timestamp and comment count before calling the existing
+Hub command. Other Hub clients do not participate in this lock. The check
+and the Hub command are separate, so an external write can still race them.
+Refresh after a write and never automatically retry an uncertain result.
+The Hub retains the requests and records notes under its configured actor.
+The human approved deploying the Queue controls on December 18.
 
 A lead can request a change on the machine running its mission, follow progress
 in Mission and check the result without gaining host privileges.
@@ -22,8 +40,9 @@ cross-project access require human intervention.
 `app/src/paseo/queue.ts` reads on mount, refresh and visibility return, and
 every 60 seconds while visible. It retains the last successful list on error.
 `queue.server.ts` shares concurrent reads and uses the configured Paseo route
-and a remote terminal. Hub's `lib/queue.sh` reads every record before stripping
-comments. The app filters closed requests and projects six display fields.
+and a remote terminal. Hub's `lib/queue.sh` reads every record. The snapshot
+filters closed requests and projects six display fields, the version and
+the latest Hub block instruction for blocked rows.
 This view omits history, approval and attachment data.
 
 ## Baseline on December 18
@@ -115,6 +134,9 @@ way to detect a silent feed stall before serving cached data as current.
   time to a changed row without regressing open or refresh. Preserve sender,
   priority and state. Show last success time, stale data and unavailability
   distinctly from a successful empty queue.
+- From Queue a person can save a note, see why a request is blocked, cancel
+  or confirm unblocking, and see the refreshed state. A stale row, duplicate
+  click or note resembling another ID cannot unblock a second request.
 
-No live requests, permission changes, migration or production rollout are
-part of this proposal.
+Use isolated writes for verification. No live request processing, permission
+changes, migration or production rollout are part of these tests.

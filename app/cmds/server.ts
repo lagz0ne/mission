@@ -16,6 +16,7 @@ import { missionLife } from "@/board/lifecycle.server";
 import { menus } from "@/board/order";
 import { orderServer } from "@/board/order.server";
 import { missionPage } from "@/board/page.server";
+import { scratchMake } from "@/chats/scratch.server";
 import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
@@ -23,9 +24,14 @@ import { inspectServer } from "@/inspect/inspect.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
-import { queueRead } from "@/paseo/queue.server";
-import { profileAdd, profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
-import { scratchMake } from "@/chats/scratch.server";
+import {
+  profileAdd,
+  profileSignIn,
+  profilesRead,
+  profileToken,
+  usageRead,
+} from "@/paseo/profiles.server";
+import { queueAction, queueRead } from "@/paseo/queue.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -50,8 +56,10 @@ const defaults = {
 };
 
 /** A tab's telemetry batch while telemetry is off: taken and dropped, so the tab does not keep it to send again. */
-export const telemetryOff = operation({ label: "telemetry.off", run: () => ({ ok: true, telemetry: "off" }) });
-
+export const telemetryOff = operation({
+  label: "telemetry.off",
+  run: () => ({ ok: true, telemetry: "off" }),
+});
 
 /** Each screen with its first data in the page (src/first.server.ts); dev has no built page (Vite serves it). */
 const firstScreens = shellPage
@@ -210,6 +218,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,
           "queue.read": queueRead,
+          "queue.action": queueAction,
           "host.read": daemonSide.hostRead,
           "host.agents": daemonSide.hostAgents,
           "file.read": daemonSide.fileRead,

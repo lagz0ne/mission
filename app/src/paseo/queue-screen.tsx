@@ -3,10 +3,19 @@ import { CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
 
 import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { TopBar } from "@/shell/top-bar";
 
 import type { QueueRow } from "./contract";
-import { queue, queueKit, refreshQueue } from "./queue";
+import {
+  type Editor,
+  editQueue,
+  queue,
+  queueEdit,
+  queueKit,
+  refreshQueue,
+  submitQueue,
+} from "./queue";
 import { Heading } from "./screens";
 
 const groups = [
@@ -33,6 +42,94 @@ const groups = [
   },
 ] as const;
 
+function QueueActions({ row, version }: { row: QueueRow; version: string }) {
+  const { editor, busy } = useData(queueEdit);
+  const list = useData(queue);
+  const choose = useRun(editQueue);
+  const disabled = list.failed || list.loading || busy;
+
+  if (editor?.id !== row.id) {
+    return (
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={disabled || !!editor}
+          onClick={() => choose.run({ input: { id: row.id, version, action: "note" } })}
+        >
+          Add note
+        </Button>
+        {row.status === "blocked" ? (
+          <Button
+            size="sm"
+            disabled={disabled || !!editor}
+            onClick={() => choose.run({ input: { id: row.id, version, action: "unblock" } })}
+          >
+            Unblock
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return <QueueForm editor={editor} disabled={!!disabled} />;
+}
+
+function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const { busy, error } = useData(queueEdit);
+  const choose = useRun(editQueue);
+  const send = useRun(submitQueue);
+  const note = editor.action === "note";
+
+  return (
+    <form
+      className="mt-3 space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = new FormData(event.currentTarget).get("note");
+        send.run({ input: { note: typeof text === "string" ? text : "" } });
+      }}
+    >
+      {note ? (
+        <Textarea
+          name="note"
+          aria-label={"Note for " + editor.id}
+          required
+          maxLength={2000}
+          placeholder="Add a note for the Hub worker"
+          disabled={busy}
+          onInput={() => {
+            if (error) choose.run({ input: editor });
+          }}
+        />
+      ) : (
+        <p>
+          Confirm the requested step is complete. The Hub will resume the worker or return this
+          request to the queue.
+        </p>
+      )}
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" variant="primary" disabled={disabled}>
+          {busy ? "Sending…" : note ? "Save note" : "Confirm unblock"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => choose.run({ input: null })}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function RequestRow({ row }: { row: QueueRow }) {
   return (
     <li data-request={row.id} className="flex items-start gap-3 px-4 py-3">
@@ -45,6 +142,10 @@ function RequestRow({ row }: { row: QueueRow }) {
           From {row.from} <span className="px-1">·</span>{" "}
           <span className="font-mono">{row.id}</span>
         </p>
+        {row.status === "blocked" && row.reason ? (
+          <p className="mt-2 whitespace-pre-wrap text-signal-text">{row.reason}</p>
+        ) : null}
+        {row.version ? <QueueActions row={row} version={row.version} /> : null}
       </div>
       <Age at={row.created_at} />
     </li>
@@ -72,9 +173,31 @@ function Group({ group, rows }: { group: (typeof groups)[number]; rows: QueueRow
   );
 }
 
-/** The Hub queue is read-only. Keep the last good snapshot while refreshing. */
+function QueueStatus() {
+  const list = useData(queue);
+  const edit = useData(queueEdit);
+
+  return (
+    <>
+      <p role="status" className="text-xs text-muted-foreground">
+        Hub requests{" "}
+        {list.updated ? "· Updated " + new Date(list.updated).toLocaleTimeString() : ""}
+        {list.loading ? (list.updated ? " · Refreshing…" : " · Loading queue…") : ""}
+        {edit.message ? " · " + edit.message : ""}
+      </p>
+      {!edit.editor && edit.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {edit.error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Keep the last good snapshot while refreshing. */
 export function QueueScreen() {
   const list = useData(queue);
+  const edit = useData(queueEdit);
   const kit = useResource(queueKit);
   const refresh = useRun(refreshQueue);
   return (
@@ -85,7 +208,7 @@ export function QueueScreen() {
             variant="ghost"
             size="icon-sm"
             aria-label="Refresh queue"
-            disabled={list.loading}
+            disabled={list.loading || edit.busy}
             onClick={() => refresh.run({ input: {} })}
           >
             <RotateCw className={list.loading ? "animate-spin" : ""} />
@@ -96,11 +219,7 @@ export function QueueScreen() {
       </TopBar>
       <div ref={kit.watch} className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-3xl space-y-6 px-4 py-5 sm:px-6">
-          <p role="status" className="text-xs text-muted-foreground">
-            Hub requests{" "}
-            {list.updated ? "· Updated " + new Date(list.updated).toLocaleTimeString() : ""}
-            {list.loading ? (list.updated ? " · Refreshing…" : " · Loading queue…") : ""}
-          </p>
+          <QueueStatus />
           {list.failed ? (
             <p role="alert" className="text-sm text-destructive">
               Could not reach the Hub.{" "}

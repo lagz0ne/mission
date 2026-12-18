@@ -8,13 +8,40 @@ import { daemonEnv, jsonOf, textOf } from "./own.server";
 /** A trusted work workspace, set on the server. Tabs cannot choose a host or a command. */
 const location = z.object({ server: z.string(), dir: z.string(), workspaceId: z.string() });
 
-// Use work q's live snapshot and sender rule. Leave comments, bodies and attachments on the Hub.
+// Include the state and comment count because the Hub timestamps have second precision.
+const version = '[(.updated_at // .created_at), (.comments | length), .status] | join(":")';
+
 const snapshot = `bash -eo pipefail -c '
   . ./lib/queue.sh
-  snap | jq -ac "map(select(.status != \\"closed\\") |
-    {id, title, status, priority, created_at,
-     from: ([.labels[]? | select(startswith(\\"from:\\")) | ltrimstr(\\"from:\\")][0] // .created_by // \\"Unknown\\")})"
-'`;
+  all | jq -ac "$1"
+' queue 'map(select(.status != "closed") |
+    {id, title, status, priority, created_at, version: (${version}),
+     from: ([.labels[]? | select(startswith("from:")) | ltrimstr("from:")][0] // .created_by // "Unknown")}
+    + (if .status == "blocked" then
+         {reason: ([.comments[]? | select(.author == "hub") | .text |
+            select(startswith("BLOCKED on the human: ")) | ltrimstr("BLOCKED on the human: ")] | last // "")}
+       else {} end))'`;
+
+// Serialize Mission callers on the Hub. Never pass a note to unblock: the CLI
+// interprets a note resembling an hq-id as another request to resume.
+const change = `bash -eo pipefail -c '
+  . ./lib/queue.sh
+  exec 9<.
+  flock -w 5 9
+  current=$(req_get "$1")
+  actual=$(jq -r "$4" <<<"$current")
+  status=$(jq -r ".status" <<<"$current")
+  [[ "$actual" == "$2" && "$status" != closed ]] || exit 42
+  case "$3" in
+    unblock)
+      [[ "$status" == blocked ]] || exit 42
+      ./bin/work-q unblock "$1" 9>&- ;;
+    note)
+      note=$(cat)
+      ./bin/work-q note "$1" "$note" 9>&- ;;
+    *) exit 43 ;;
+  esac
+' queue "$1" "$2" "$3" '${version}'`;
 
 const termModule = resource({
   label: "module:@repo/server/term-run.ts",
@@ -24,13 +51,12 @@ const termModule = resource({
   },
 });
 
-/** One short read on the existing route, shared by tabs that open the page together. */
-export const queueSource = resource({
-  label: "queue.source",
+export const queueTerminal = resource({
+  label: "queue.terminal",
   depends: { link, env: daemonEnv, textOf, jsonOf, termModule },
   factory: async ({ link, env, textOf, jsonOf, termModule }) => {
     const file = `${env.XDG_CONFIG_HOME || `${env.HOME}/.config`}/mission/queue.json`;
-    const read = async () => {
+    return async (script: string, args: string[], input: string) => {
       const cfg = location.parse(jsonOf.run({ input: await textOf.run({ input: file }) }));
       if (!link.via) throw new Error("No work host");
 
@@ -38,20 +64,37 @@ export const queueSource = resource({
       const run = termModule.termRunOn(client, {
         cwd: cfg.dir,
         workspaceId: cfg.workspaceId,
-        name: "Read Hub queue",
+        name: "Mission Hub queue",
         ms: 15000,
       });
-      const answer = await run(snapshot, [], "");
+      return run(script, args, input);
+    };
+  },
+});
+
+const reads = resource({
+  label: "queue.reads",
+  factory: (): { pending?: Promise<string> } => ({}),
+});
+
+/** Share concurrent reads, but never reuse a snapshot from before a write. */
+export const queueSource = resource({
+  label: "queue.source",
+  depends: { terminal: queueTerminal, held: reads },
+  factory: async ({ terminal, held }) => {
+    const read = async () => {
+      const answer = await terminal(snapshot, [], "");
       if (answer.code !== 0) throw new Error("Hub queue unavailable");
 
       return answer.out;
     };
-    const held: { pending?: Promise<string> } = {};
     return () => {
-      held.pending ??= read().finally(() => {
-        delete held.pending;
+      if (held.pending) return held.pending;
+      const pending = read().finally(() => {
+        if (held.pending === pending) delete held.pending;
       });
-      return held.pending;
+      held.pending = pending;
+      return pending;
     };
   },
 });
@@ -67,6 +110,28 @@ export const queueRead = operation({
       return { kind: "read", rows } as const;
     } catch {
       return { kind: "failed" } as const;
+    }
+  },
+});
+
+export const queueAction = operation({
+  label: "queue.action",
+  input: paseoApi["queue.action"].input,
+  depends: { terminal: queueTerminal, held: reads },
+  run: async ({ terminal, held }, { input }) => {
+    const note = input.note.trim();
+    if (input.note.includes("\0") || (input.action === "note" ? !note : input.note !== "")) {
+      return { kind: "invalid" } as const;
+    }
+    try {
+      const answer = await terminal(change, [input.id, input.version, input.action], note);
+      if (answer.code === 42) return { kind: "changed" } as const;
+      if (answer.code === 0) return { kind: "saved" } as const;
+      return { kind: "failed" } as const;
+    } catch {
+      return { kind: "failed" } as const;
+    } finally {
+      delete held.pending;
     }
   },
 });

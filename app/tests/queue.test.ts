@@ -3,7 +3,7 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
-import { queueSource } from "@/paseo/queue.server";
+import { queueSource, queueTerminal } from "@/paseo/queue.server";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -39,6 +39,45 @@ test("the queue returns only row fields and distinguishes an empty list from a f
     expect(await read()).toEqual({ kind: "read", rows: [] });
     expect(await read()).toEqual({ kind: "failed" });
     expect(await read()).toEqual({ kind: "failed" });
+  } finally {
+    await live.close();
+  }
+});
+
+test("Hub actions validate notes, restrict unblock and report uncertain delivery", async () => {
+  const writes: string[][] = [];
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+    server: [
+      preset(queueTerminal, async () => async (_: string, args: string[], text: string) => {
+        writes.push([...args, text]);
+        if (writes.length === 4) throw new Error("offline");
+        return { code: [0, 42, 1][writes.length - 1] ?? null, out: "private" };
+      }),
+    ],
+  });
+
+  try {
+    const write = (action: "note" | "unblock", note: string) =>
+      live.run(bridge.api["queue.action"], {
+        input: { id: "hq-one", version: "v1", action, note },
+      });
+
+    expect(await write("note", "  ")).toEqual({ kind: "invalid" });
+    expect(await write("unblock", "hq-two")).toEqual({ kind: "invalid" });
+
+    expect(await write("note", " check this ")).toEqual({ kind: "saved" });
+    expect(await write("unblock", "")).toEqual({ kind: "changed" });
+    expect(await write("note", "again")).toEqual({ kind: "failed" });
+    expect(await write("note", "offline")).toEqual({ kind: "failed" });
+
+    expect(writes).toEqual([
+      ["hq-one", "v1", "note", "check this"],
+      ["hq-one", "v1", "unblock", ""],
+      ["hq-one", "v1", "note", "again"],
+      ["hq-one", "v1", "note", "offline"],
+    ]);
   } finally {
     await live.close();
   }

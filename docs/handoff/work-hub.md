@@ -17,9 +17,11 @@ without receiving host privileges.
   The fixture and replay (6de1500) are described on the mission page.
   All four acceptance checks passed on December 18.
 
-## Next steps
-The approved isolated work is complete. Keep the existing Hub authoritative.
-No live migration, feed connection or queue page rollout is approved.
+## Queue controls
+The human wants to note and unblock from Mission, with the Hub still authoritative.
+The existing Hub CLI determines whether to resume the original worker or requeue.
+The human approved deploying the Queue controls. Verify the app release with
+read-only checks. No live migration or feed connection is approved.
 
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single
@@ -35,6 +37,8 @@ No live migration, feed connection or queue page rollout is approved.
 - `bun test ./test/work-hub.test.ts ./test/tinker/mail.test.ts ./test/tunnel-client.test.ts`
 - `bun run typecheck`
 - `bun test ./test/work-hub-carryover.test.ts`
+- From `app`, `bun --bun vp test run --project server tests/queue.test.ts tests/queue-actions.test.ts`
+  and `node node_modules/.bin/vp test run --project browser tests/browser/chats-screen.test.tsx -t Queue`.
 - From `app`, `bun tests/browser/hub-report.ts --run` writes the browser
   samples and medians to `.tinker/hub-replay.json` and `.tinker/hub-medians.json`.
 - `mission who`, then `git fetch && git rebase origin/main`, check and ship

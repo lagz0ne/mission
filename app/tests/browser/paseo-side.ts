@@ -5,8 +5,14 @@ import { z } from "zod/mini";
 import { menuOrder, menus, order } from "@/board/order";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
-import { queueRead } from "@/paseo/queue.server";
-import { profileAdd, profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
+import {
+  profileAdd,
+  profileSignIn,
+  profilesRead,
+  profileToken,
+  usageRead,
+} from "@/paseo/profiles.server";
+import { queueAction, queueRead } from "@/paseo/queue.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
@@ -193,6 +199,7 @@ export function serverSide(fake: Link) {
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,
           "queue.read": queueRead,
+          "queue.action": queueAction,
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,

@@ -20,15 +20,15 @@ import { ChatsScreen } from "@/chats/chats-screen";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { QueueScreen } from "@/paseo/queue-screen";
-import { queueSource } from "@/paseo/queue.server";
+import { queueSource, queueTerminal } from "@/paseo/queue.server";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
 
 import "@/style.css";
 
-import { fakeLink, serverSide, tabSide } from "./paseo-side";
 import { hubReplay } from "./hub-replay";
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 const row = (
   id: string,
@@ -88,7 +88,17 @@ const daemon: Daemon = {
 };
 
 /** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
-const open = async (path: string, daemonLink = link.link, queue?: () => Promise<string>, screen = QueueScreen) => {
+const open = async (
+  path: string,
+  daemonLink = link.link,
+  queue?: () => Promise<string>,
+  screen = QueueScreen,
+  terminal?: (
+    script: string,
+    args: string[],
+    text: string,
+  ) => Promise<{ code: number; out: string }>,
+) => {
   const paseoSide = serverSide(daemonLink);
   const server = await createScope({
     capsules: [
@@ -96,7 +106,11 @@ const open = async (path: string, daemonLink = link.link, queue?: () => Promise<
       ...paseoSide.capsules,
       memory.server({ services: [board.live, ...paseoSide.services] }),
     ],
-    presets: [...paseoSide.presets, ...(queue ? [preset(queueSource, async () => queue)] : [])],
+    presets: [
+      ...paseoSide.presets,
+      ...(queue ? [preset(queueSource, async () => queue)] : []),
+      ...(terminal ? [preset(queueTerminal, async () => terminal)] : []),
+    ],
   }).ready;
 
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -317,7 +331,11 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await browser.viewport(1440, 900);
   const calls: string[] = [];
   let down = false;
-  const listed = { providers: [{ provider: "claude", available: true }], fetchedAt: "t1", requestId: "r1" };
+  const listed = {
+    providers: [{ provider: "claude", available: true }],
+    fetchedAt: "t1",
+    requestId: "r1",
+  };
   const scratchy = fakeLink(
     JSON.parse(
       JSON.stringify([
@@ -343,13 +361,16 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   ]);
   // its own look: a grey, dashed head where a project's is the primary colour; no "scratch" tag on its rows
   const heads = [...element.querySelectorAll(`${menuSel} section`)].map(
-    (section) => getComputedStyle(section.querySelector("h3")?.parentElement ?? section).borderBottomStyle,
+    (section) =>
+      getComputedStyle(section.querySelector("h3")?.parentElement ?? section).borderBottomStyle,
   );
   expect(heads[0]).toBe("dashed");
   expect(rowIn(element, "s1").textContent).toBe("Try a regex");
 
   // the +: a provider and what to do, no folder; the server makes the folder, the chat starts there as scratch
-  const plus = element.querySelector<HTMLElement>(`${menuSel} button[aria-label='New scratch chat']`);
+  const plus = element.querySelector<HTMLElement>(
+    `${menuSel} button[aria-label='New scratch chat']`,
+  );
   if (!plus) throw new Error("no + on the Scratch head");
   await userEvent.click(plus);
   const form = document.querySelector<HTMLElement>("[data-create=new-scratch]");
@@ -360,8 +381,12 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   if (!prompt) throw new Error("no prompt");
   await userEvent.fill(prompt, "Is this regex right?");
   await userEvent.click(form.querySelector("button[type='submit']") ?? form);
-  await expect.poll(() => calls.find((one) => one.startsWith("createAgent")) ?? "").toContain('"cwd":"/scratch/2026-12-16-test"');
-  expect(calls.find((one) => one.startsWith("createAgent"))).toContain('"labels":{"purpose":"scratch"}');
+  await expect
+    .poll(() => calls.find((one) => one.startsWith("createAgent")) ?? "")
+    .toContain('"cwd":"/scratch/2026-12-16-test"');
+  expect(calls.find((one) => one.startsWith("createAgent"))).toContain(
+    '"labels":{"purpose":"scratch"}',
+  );
 
   await expect.poll(() => document.querySelector("[data-create=new-scratch]")).toBeNull();
   await userEvent.click(plus);
@@ -371,7 +396,9 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await userEvent.fill(next, "Try again");
   down = true;
   await userEvent.click(again.querySelectorAll("button[type='submit']").item(0));
-  await expect.poll(() => again.querySelector("[role='alert']")?.textContent ?? "").toContain("Paseo is down");
+  await expect
+    .poll(() => again.querySelector("[role='alert']")?.textContent ?? "")
+    .toContain("Paseo is down");
 
   await close();
 });
@@ -381,21 +408,35 @@ hubReplay((read, screen) => open("/chats", link.link, read, screen));
 test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
   await browser.viewport(1280, 800);
   const row = (id: string, status: string, priority: number) => ({
-    id, title: "Build " + id, status, priority, from: "tools", created_at: "2026-12-17T01:00:00Z",
+    id,
+    title: "Build " + id,
+    status,
+    priority,
+    from: "tools",
+    created_at: "2026-12-17T01:00:00Z",
   });
   const answers = [
-    JSON.stringify([row("hq-a", "open", 3), row("hq-b", "in_progress", 2), row("hq-c", "open", 1), row("hq-d", "blocked", 2)]),
+    JSON.stringify([
+      row("hq-a", "open", 3),
+      row("hq-b", "in_progress", 2),
+      row("hq-c", "open", 1),
+      row("hq-d", "blocked", 2),
+    ]),
     "invalid",
     "[]",
   ];
   const { element, close } = await open("/chats", link.link, async () => answers.shift() ?? "[]");
   try {
     await act(async () => element.querySelector<HTMLElement>("a[href='/queue']")?.click());
-    const rows = () => [...element.querySelectorAll("[data-request]")].map((one) => one.getAttribute("data-request"));
+    const rows = () =>
+      [...element.querySelectorAll("[data-request]")].map((one) =>
+        one.getAttribute("data-request"),
+      );
     await expect.poll(rows).toEqual(["hq-b", "hq-c", "hq-a", "hq-d"]);
     expect(element.textContent).toContain("From tools");
 
-    const refresh = () => element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click();
+    const refresh = () =>
+      element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click();
     await act(async () => refresh());
     await expect.poll(() => element.querySelector("[role='alert']")?.textContent).toContain("last");
     expect(rows()).toHaveLength(4);
@@ -411,9 +452,20 @@ test("Queue opens from the rail, orders work, and keeps the last good list on a 
 
 test("long chat and project names keep both New buttons inside a narrow phone", async () => {
   await browser.viewport(320, 640);
-  const link = fakeLink(JSON.parse(JSON.stringify([
-    row("long", "title".repeat(30), { purpose: "research".repeat(5) }, "project".repeat(10), "2026-12-15T01:00:00Z"),
-  ])), false);
+  const link = fakeLink(
+    JSON.parse(
+      JSON.stringify([
+        row(
+          "long",
+          "title".repeat(30),
+          { purpose: "research".repeat(5) },
+          "project".repeat(10),
+          "2026-12-15T01:00:00Z",
+        ),
+      ]),
+    ),
+    false,
+  );
   const { element, close } = await open("/chats", link.link);
   try {
     await expect.poll(() => count(element)).toBe(1);
@@ -426,6 +478,142 @@ test("long chat and project names keep both New buttons inside a narrow phone", 
       expect(rect.width).toBeGreaterThanOrEqual(40);
       expect(document.elementFromPoint(rect.x + 18, rect.y + 18)?.closest("button")).toBe(button);
     }
+  } finally {
+    await close();
+  }
+});
+
+test("Queue actions add notes and require explicit confirmation to resume a blocked request", async () => {
+  await browser.viewport(390, 844);
+  const row = {
+    title: "Restore the test workspace",
+    from: "tools",
+    priority: 2,
+    created_at: "2026-12-17T01:00:00Z",
+    id: "hq-one",
+    status: "blocked",
+    version: "v1",
+    reason: "Check the backup",
+  };
+
+  const writes: string[][] = [];
+  const read = async () => JSON.stringify([row, { ...row, id: "hq-two", status: "open" }]);
+  const { element, close } = await open(
+    "/queue",
+    link.link,
+    read,
+    QueueScreen,
+    async (_, args, text) => {
+      writes.push([...args, text]);
+      if (writes.length === 1) return { code: 1, out: "" };
+      row.version = "v" + writes.length;
+      if (args[2] === "unblock") row.status = "in_progress";
+      return { code: 0, out: "" };
+    },
+  );
+
+  const request = () => element.querySelector("[data-request=hq-one]");
+  const button = (name: string) =>
+    [...(request()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
+  const click = async (name: string) => {
+    await expect.poll(() => button(name)?.disabled).toBe(false);
+    await act(async () => button(name)?.click());
+  };
+
+  try {
+    await expect.poll(() => request()?.textContent).toContain("Check the backup");
+    expect(element.querySelector("[data-request=hq-two]")?.textContent).not.toContain("Unblock");
+
+    await click("Add note");
+    const field = request()?.querySelector("textarea");
+    if (!field) throw new Error("missing note field");
+    await userEvent.fill(field, "   ");
+    await click("Save note");
+    await expect.poll(() => request()?.textContent).toContain("Enter a note");
+    expect(writes).toHaveLength(0);
+
+    await userEvent.fill(field, "Verified backup");
+    await expect.poll(() => request()?.textContent).not.toContain("Enter a note");
+    if (import.meta.env.VITE_SHOT) {
+      await browser.screenshot({ path: "../../.shots/queue-note.png" });
+    }
+
+    await click("Save note");
+    await expect.poll(() => request()?.textContent).toContain("did not confirm");
+    expect(field.value).toBe("Verified backup");
+
+    await click("Save note");
+    await expect.poll(() => element.textContent).toContain("Note added to hq-one");
+
+    await click("Unblock");
+    await click("Cancel");
+    expect(writes).toHaveLength(2);
+
+    await click("Unblock");
+    const confirm = button("Confirm unblock");
+    if (!confirm) throw new Error("missing confirmation");
+    if (import.meta.env.VITE_SHOT) {
+      await browser.screenshot({ path: "../../.shots/queue-unblock.png" });
+    }
+
+    await act(async () => {
+      confirm.click();
+      confirm.click();
+    });
+
+    await expect
+      .poll(() => element.querySelector("[aria-label=Running]")?.textContent)
+      .toContain("hq-one");
+    expect(button("Unblock")).toBeUndefined();
+    expect(writes).toEqual([
+      ["hq-one", "v1", "note", "Verified backup"],
+      ["hq-one", "v1", "note", "Verified backup"],
+      ["hq-one", "v2", "unblock", ""],
+    ]);
+  } finally {
+    await close();
+  }
+});
+
+test("Queue actions reject a changed request and disable stale rows", async () => {
+  let available = true;
+  const row = {
+    title: "Waiting for approval",
+    from: "tools",
+    priority: 1,
+    created_at: "2026-12-17T01:00:00Z",
+    id: "hq-one",
+    status: "blocked",
+    version: "v1",
+  };
+
+  const { element, close } = await open(
+    "/queue",
+    link.link,
+    async () => (available ? JSON.stringify([row]) : "bad"),
+    QueueScreen,
+    async () => {
+      row.version = "v2";
+      return { code: 42, out: "" };
+    },
+  );
+
+  const button = (name: string) =>
+    [...element.querySelectorAll("button")].find((b) => b.textContent === name);
+  try {
+    await expect.poll(() => button("Unblock")?.disabled).toBe(false);
+    await act(async () => button("Unblock")?.click());
+    await act(async () => button("Confirm unblock")?.click());
+    await expect.poll(() => element.textContent).toContain("This request changed");
+    await expect.poll(() => button("Unblock")?.disabled).toBe(false);
+
+    available = false;
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click(),
+    );
+    await expect.poll(() => element.textContent).toContain("last known");
+    expect(button("Unblock")?.disabled).toBe(true);
+    expect(button("Add note")?.disabled).toBe(true);
   } finally {
     await close();
   }

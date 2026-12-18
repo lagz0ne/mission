@@ -221,6 +221,10 @@ push.test off writes{}
 push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
+queue.action changed writes{}
+queue.action failed writes{}
+queue.action invalid writes{}
+queue.action saved writes{}
 queue.read failed writes{}
 queue.read read writes{}
 shell.flipPalette value writes{shell.palette}
