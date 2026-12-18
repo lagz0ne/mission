@@ -24,6 +24,7 @@ import { connection } from "@/shell/connection";
 import { Frame } from "@/shell/frame";
 
 import "@/style.css";
+import { leg, mission, openMission } from "./mission-screen";
 import { fakeLink, joined } from "./paseo-side";
 
 const probes = capsule({
@@ -117,6 +118,42 @@ function footer(host: HTMLElement) {
   if (!dock) throw new Error("Missing phone dock");
   return dock;
 }
+
+function checkScroll(pane: HTMLElement | null, distance: number) {
+  if (!pane) throw new Error("missing scroll pane");
+  const style = getComputedStyle(pane);
+  expect(style.overflowY).toBe("auto");
+  expect(style.overscrollBehaviorY).toBe("none");
+  expect(style.overscrollBehaviorX).toBe("auto");
+  expect(pane.scrollHeight).toBe(pane.clientHeight);
+
+  // Give each real pane another screen of content. Chat scrolls up from the bottom.
+  const extra = document.createElement("div");
+  extra.style.minHeight = "150vh";
+  pane.append(extra);
+  pane.scrollTop = distance;
+  expect(pane.scrollTop).toBe(distance);
+}
+
+test("short mission lists and chats resist vertical bounce and long ones still scroll", async () => {
+  await page.viewport(390, 820);
+  const { element, close } = await openMission("/m/mission/app", {
+    missions: [mission("app", [leg("build", "now")])],
+    leads: { app: "idle" },
+    timelines: { "lead-app": [] },
+    fill: true,
+  });
+  try {
+    const chat = () => element.querySelector<HTMLElement>("[data-scroller]");
+    await expect.poll(chat).not.toBeNull();
+    expect(getComputedStyle(document.documentElement).overscrollBehaviorY).toBe("none");
+    checkScroll(element.querySelector("[data-panes] nav > .overflow-y-auto"), 80);
+    checkScroll(chat(), -80);
+  } finally {
+    await close();
+    await page.viewport(1024, 768);
+  }
+});
 
 test("one phone dock survives screen changes, shows the current place and fits five tap targets at 320px", async () => {
   const { host, router, close } = await open();

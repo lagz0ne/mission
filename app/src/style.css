@@ -53,6 +53,14 @@
   }
 }
 
+/* Stop vertical rubber-banding on the panes themselves and on the viewport when
+   a list is too short to scroll. Leave horizontal swipes and nested content alone. */
+html:has([data-panes], [data-chat-scroll]),
+[data-panes] > nav > .overflow-y-auto,
+[data-chat-scroll] > [data-scroller] {
+  overscroll-behavior-y: none;
+}
+
 /* A lead's brief folded, wide (src/chats/mission-chat.tsx, BriefPane and BriefStrip): only its strip shows. */
 @container mission (width >= 58rem) {
   [data-brief-pane][data-folded] > :not([data-brief-strip]) {
