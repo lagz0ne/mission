@@ -16,9 +16,9 @@ export type PingSignal = {
   removeEventListener(event: "abort", fn: () => void): void;
 };
 
-// Hold the scratch POST before response headers. The granted control spans a
-// complete five-second proxy check. Only a peer disconnect can pass withdrawal.
-export async function holdPing(signal: PingSignal, withdraw?: () => void, waitMs = withdraw ? 15_000 : 6_000) {
+// Hold the scratch POST before response headers. The granted control spans
+// the entire withdrawal window. Only a peer disconnect can pass withdrawal.
+export async function holdPing(signal: PingSignal, withdraw?: () => void, waitMs = 15_000) {
   if (signal.aborted) throw new Error("ping already closed");
   const start = performance.now();
   const closed = await new Promise<boolean>((resolve, reject) => {

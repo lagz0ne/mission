@@ -135,8 +135,8 @@ All eight additional calls required one-time approval, including the two
 that the proxy denied.
 
 The local extension also tests a request already in flight. On reload
-the scratch server holds its response for six seconds, longer than the
-five-second grant check interval. The granted ping must still succeed.
+the scratch server holds its response for the full 15-second withdrawal
+window, spanning three grant checks. The granted ping must still succeed.
 On the next turn the server withdraws the grant only after receiving
 the ping, before sending headers. It must observe the proxy disconnect
 within 15 seconds. Codex must report HTTP 502 for that call without a
