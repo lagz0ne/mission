@@ -244,6 +244,9 @@ queue.detail read writes{}
 queue.read cached writes{}
 queue.read failed writes{}
 queue.read read writes{}
+queue.refresh value writes{queue.list}
+queue.refresh value writes{}
+queue.warm value writes{queue.list}
 shell.flipPalette value writes{shell.palette}
 shell.keepChat kept writes{}
 shell.keepRecent value writes{shell.recents}
