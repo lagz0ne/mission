@@ -132,24 +132,24 @@ html:has([data-panes], [data-chat-scroll]),
 .hljs-regexp,
 .hljs-addition,
 .hljs-attr-value {
-  color: oklch(0.62 0.13 150);
+  color: color-mix(in oklab, var(--foreground) 33%, oklch(0.58 0.16 150));
 }
 .hljs-number,
 .hljs-literal,
 .hljs-symbol {
-  color: oklch(0.66 0.14 60);
+  color: color-mix(in oklab, var(--foreground) 33%, oklch(0.6 0.15 60));
 }
 .hljs-title,
 .hljs-title.function_,
 .hljs-section {
-  color: oklch(0.64 0.13 250);
+  color: color-mix(in oklab, var(--foreground) 33%, oklch(0.59 0.17 250));
 }
 .hljs-attr,
 .hljs-property,
 .hljs-variable,
 .hljs-template-variable,
 .hljs-type {
-  color: oklch(0.64 0.11 210);
+  color: color-mix(in oklab, var(--foreground) 33%, oklch(0.58 0.11 210));
 }
 .hljs-comment,
 .hljs-quote,
@@ -158,7 +158,7 @@ html:has([data-panes], [data-chat-scroll]),
   font-style: italic;
 }
 .hljs-deletion {
-  color: var(--destructive);
+  color: var(--signal-text);
 }
 
 /*
