@@ -5,6 +5,7 @@ import { Archive, Check, ChevronUp, Circle, Play, Plus, Square, X } from "lucide
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy";
+import { CreateDialog } from "@/components/create-dialog";
 import { Tip } from "@/components/tip";
 import {
   AlertDialog,
@@ -16,14 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +31,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
-import { hostList, loadHosts } from "@/paseo/hosts";
+import { loadHosts } from "@/paseo/hosts";
+import { ServerField } from "@/paseo/server-field";
 
 import {
   adminFailed,
@@ -724,14 +719,13 @@ function ProjectField() {
     .sort();
 
   return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+    <label className="flex flex-col gap-1.5 text-sm">
       Project
       <select
         key={`${list.made}:${picked}`}
         name="project"
         required
         defaultValue={picked || list.made || undefined}
-        className="h-9 rounded-md border bg-transparent px-2 text-sm text-foreground"
       >
         {projects.map((one) => (
           <option key={one}>{one}</option>
@@ -758,7 +752,7 @@ function GoalField() {
         </p>
       ) : null}
       <input type="hidden" name="from" value={from} />
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <label className="flex flex-col gap-1.5 text-sm">
         Goal
         <Textarea
           key={from}
@@ -797,17 +791,20 @@ const choices = [
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
   return (
-    <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground">
+    <fieldset className="flex flex-col gap-1.5 text-sm">
       <legend className="mb-1">{label}</legend>
-      <div className="flex flex-wrap gap-3 text-sm text-foreground">
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-sm text-foreground">
         {options.map(([value, words], at) => (
-          <label key={value} className="flex items-center gap-1.5">
+          <label
+            key={value}
+            className="flex min-h-10 cursor-pointer items-center justify-center rounded-md px-1 text-center text-xs has-checked:bg-background has-checked:font-medium has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring"
+          >
             <input
               type="radio"
               name={name}
               value={value}
               defaultChecked={at === 0}
-              className="accent-primary"
+              className="sr-only"
             />
             {words}
           </label>
@@ -979,7 +976,6 @@ function MakingSteps() {
  */
 export function NewMission() {
   const life = useRun(newMission);
-  const servers = useData(hostList);
   const refresh = useRun(loadHosts);
   const read = useRun(readProjects);
   const open = useData(newOpen);
@@ -1004,18 +1000,19 @@ export function NewMission() {
           <Plus />
         </DialogTrigger>
       </Tip>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New mission</DialogTitle>
-          <DialogDescription>
-            A lead starts on it, writes the mission page and asks you to agree.
-          </DialogDescription>
-        </DialogHeader>
+      <CreateDialog
+        form="new-mission"
+        title="New mission"
+        description="A lead will draft the mission page and ask you to review it."
+        action="Start"
+        busy={busy}
+      >
         <Suspense fallback={null}>
           <NewProject />
         </Suspense>
         <form
-          className="flex flex-col gap-3"
+          id="new-mission"
+          className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (busy) return;
@@ -1044,38 +1041,11 @@ export function NewMission() {
             });
           }}
         >
-          <ProjectField />
-          <label className="flex flex-col gap-1 text-sm">
-            Paseo server
-            <select
-              name="host"
-              defaultValue=""
-              className="h-10 w-full rounded-lg border bg-background px-3"
-            >
-              <option value="">Home{servers.self ? " · " + servers.self : ""}</option>
-              {servers.hosts.map((one) => (
-                <option
-                  key={one.registrationId ?? one.serverId}
-                  value={one.serverId ?? ""}
-                  disabled={!one.serverId || one.status !== "online" || one.enabled === false}
-                >
-                  {one.label || one.targetDescription || one.serverId}
-                  {one.status !== "online" ? " · " + one.status : ""}
-                </option>
-              ))}
-            </select>
-            {servers.state === "failed" ? (
-              <span className="text-xs text-destructive">
-                Could not load linked servers. {servers.error}
-              </span>
-            ) : null}
-          </label>
-          <div className="flex flex-wrap gap-6">
-            {choices.map((one) => (
-              <Choice key={one.name} {...one} />
-            ))}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ProjectField />
+            <ServerField />
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-sm">
             Slug
             <Input
               name="slug"
@@ -1087,13 +1057,14 @@ export function NewMission() {
             />
           </label>
           <GoalField />
+          <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
+            {choices.map((one) => (
+              <Choice key={one.name} {...one} />
+            ))}
+          </div>
           <MakingSteps />
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? <Spinner /> : null}
-            Start
-          </Button>
         </form>
-      </DialogContent>
+      </CreateDialog>
     </Dialog>
   );
 }

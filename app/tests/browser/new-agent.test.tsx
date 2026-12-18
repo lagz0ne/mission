@@ -57,7 +57,9 @@ const daemon: Daemon = {
 
 /** The element `selector` finds in `host`, of type `kind`. */
 function the<T extends Element>(host: Element, selector: string, kind: new () => T): T {
-  const found = host.querySelector(selector);
+  const found = (
+    selector.includes("New ") ? host : document.querySelector("[data-create]")
+  )?.querySelector(selector);
   if (!(found instanceof kind)) throw new Error(`no ${selector}`);
   return found;
 }
@@ -90,15 +92,17 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
     ),
   );
 
-  const open = the(host, 'summary[aria-label="New agent"]', HTMLElement);
-  open.click();
+  const open = the(host, 'button[aria-label="New agent"]', HTMLElement);
+  await userEvent.click(open);
   const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect
     .poll(() => [...provider.options].map((one) => one.value))
     .toEqual(["claude", "codex"]);
   await expect
     .poll(() =>
-      [...host.querySelectorAll("datalist option")].map((one) => one.getAttribute("value")),
+      [...document.querySelectorAll("[data-create] datalist option")].map((one) =>
+        one.getAttribute("value"),
+      ),
     )
     .toEqual(["/repo"]);
 
@@ -112,12 +116,15 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
     'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]',
   ]);
 
-  // open again: the providers are not read again; Paseo down, the start says why
-  open.click();
-  open.click();
+  await expect.poll(() => document.querySelector("[data-create]")).toBeNull();
+  await userEvent.click(open);
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Try again";
   down = true;
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
-  await expect.poll(() => host.querySelector('[role="alert"]')?.textContent).toBe("Paseo is down");
+  await expect
+    .poll(() => document.querySelector('[data-create] [role="alert"]')?.textContent)
+    .toBe("Paseo is down");
   expect(calls.filter((one) => one.startsWith("listAvailableProviders"))).toHaveLength(1);
   await act(async () => root.unmount());
   host.remove();
@@ -150,7 +157,7 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
     ),
   );
 
-  the(host, 'summary[aria-label="New chat"]', HTMLElement).click();
+  await userEvent.click(the(host, 'button[aria-label="New chat"]', HTMLElement));
   const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect.poll(() => provider.options.length).toBe(2);
   the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
@@ -217,7 +224,7 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
     ),
   );
 
-  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
   const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect.poll(() => provider.options.length).toBe(2);
   the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
@@ -256,10 +263,13 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
     'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Fix the build","model":"m1","thinkingOptionId":"low"}]',
   );
 
-  // another provider: the model goes back to its default; models that do not come say why
-  await userEvent.selectOptions(provider, "codex");
-  await expect.poll(() => model.textContent).toBe("Default model");
-  model.click();
+  await expect.poll(() => document.querySelector("[data-create]")).toBeNull();
+  await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+  await userEvent.selectOptions(the(host, 'select[name="provider"]', HTMLSelectElement), "codex");
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  const next = the(host, 'button[aria-label="Model"]', HTMLButtonElement);
+  expect(next.textContent).toBe("Default model");
+  next.click();
   await expect.poll(() => picker()?.textContent).toContain("Models: Paseo is down");
   await userEvent.keyboard("{Escape}");
   await expect.poll(picker).toBeNull();
@@ -308,7 +318,7 @@ test("a model picked for one provider never goes with another, also after the fo
     );
   await draw();
 
-  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
   const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect.poll(() => provider.options.length).toBe(2);
   await userEvent.selectOptions(provider, "codex");
@@ -322,7 +332,7 @@ test("a model picked for one provider never goes with another, also after the fo
 
   // the form drawn again starts on the first provider and its default model: the codex model never goes with it
   await draw();
-  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
+  await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
   const again = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect.poll(() => again.options.length).toBe(2);
   expect(again.value).toBe("claude");
@@ -364,8 +374,10 @@ test("providers that do not come say why", async () => {
     ),
   );
 
-  the(host, 'summary[aria-label="New agent"]', HTMLElement).click();
-  await expect.poll(() => host.querySelector('[role="alert"]')?.textContent).toBe("Paseo is down");
+  await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+  await expect
+    .poll(() => document.querySelector('[data-create] [role="alert"]')?.textContent)
+    .toBe("Paseo is down");
 
   await act(async () => root.unmount());
   host.remove();

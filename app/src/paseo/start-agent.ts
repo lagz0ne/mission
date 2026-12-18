@@ -32,6 +32,7 @@ export const loadProviders = operation({
   run: async ({ call, providers, unprovided }) => {
     if (providers.get() !== null) return { kind: "kept" } as const;
 
+    unprovided.set("");
     const answer = await call.run({ input: { method: "listAvailableProviders", args: [] } });
     switch (answer.kind) {
       case "failed":

@@ -407,7 +407,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
 
   // A new mission: its project, slug and goal; one the command refuses says why, then one it makes opens.
   await click(element.querySelector<HTMLElement>('[aria-label="New mission"]'));
-  const form = () => document.querySelector<HTMLFormElement>('[data-slot="dialog-content"] form');
+  const form = () => document.querySelector<HTMLFormElement>('[data-create=new-mission] form#new-mission');
   await expect.poll(() => form()).not.toBeNull();
   const fill = async (slug: string) => {
     const box = form();

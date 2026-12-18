@@ -25,7 +25,7 @@ export function NewProject() {
   const done = make.data;
   return (
     <details className="group/new rounded-md border" data-new-project>
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 transition-transform group-open/new:rotate-90" />
         New project…
       </summary>
@@ -45,7 +45,7 @@ export function NewProject() {
         <fieldset className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
           <legend className="sr-only">How its folder comes</legend>
           {ways.map((one) => (
-            <label key={one} className="flex items-center gap-1.5">
+            <label key={one} className="flex min-h-10 items-center gap-2">
               <input type="radio" name="how" value={one} defaultChecked={one === "folder"} className="accent-primary" />
               {said[one]}
             </label>

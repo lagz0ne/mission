@@ -348,10 +348,10 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   expect(rowIn(element, "s1").textContent).toBe("Try a regex");
 
   // the +: a provider and what to do, no folder; the server makes the folder, the chat starts there as scratch
-  const plus = element.querySelector<HTMLElement>(`${menuSel} summary[aria-label='New scratch chat']`);
+  const plus = element.querySelector<HTMLElement>(`${menuSel} button[aria-label='New scratch chat']`);
   if (!plus) throw new Error("no + on the Scratch head");
   await userEvent.click(plus);
-  const form = plus.parentElement?.querySelector("form");
+  const form = document.querySelector<HTMLElement>("[data-create=new-scratch]");
   if (!form) throw new Error("no form");
   await expect.poll(() => form.querySelectorAll("option").length).toBe(1);
   expect(form.querySelector("[name='cwd']")).toBeNull();
@@ -362,10 +362,15 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await expect.poll(() => calls.find((one) => one.startsWith("createAgent")) ?? "").toContain('"cwd":"/scratch/2026-12-16-test"');
   expect(calls.find((one) => one.startsWith("createAgent"))).toContain('"labels":{"purpose":"scratch"}');
 
-  // Paseo down: the form says why
+  await expect.poll(() => document.querySelector("[data-create=new-scratch]")).toBeNull();
+  await userEvent.click(plus);
+  const again = document.querySelector<HTMLElement>("[data-create=new-scratch]");
+  const next = again?.querySelector("textarea");
+  if (!again || !next) throw new Error("no scratch form");
+  await userEvent.fill(next, "Try again");
   down = true;
-  await userEvent.click(form.querySelector("button[type='submit']") ?? form);
-  await expect.poll(() => form.querySelector("[role='alert']")?.textContent ?? "").toContain("Paseo is down");
+  await userEvent.click(again.querySelectorAll("button[type='submit']").item(0));
+  await expect.poll(() => again.querySelector("[role='alert']")?.textContent ?? "").toContain("Paseo is down");
 
   await close();
 });

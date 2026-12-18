@@ -1,8 +1,12 @@
+import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useData, useRun } from "@tinkered/react";
 import { ChevronRight, Plus } from "lucide-react";
+import { useRef } from "react";
 
 import { Purposes } from "@/chats/purposes";
+import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 
 import { agents } from "./chat";
 import { ModelPicker } from "./model-picker";
@@ -46,7 +50,7 @@ function ModelField({ form }: { form: string }) {
       <button
         type="button"
         aria-label="Model"
-        className="flex items-center gap-2 rounded-sm border px-2 py-1 text-left"
+        className="flex min-h-10 items-center gap-2 rounded-md border bg-background px-3 text-left hover:bg-muted"
         onClick={(event) => {
           const fields = new FormData(event.currentTarget.form ?? undefined);
           const [provider = "", cwd = ""] = ["provider", "cwd"].map((name) => {
@@ -93,6 +97,7 @@ function Picked({ form }: { form: string }) {
  * chat: what it is for too, and it opens there.
  */
 export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
+  const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
   const listed = useData(providers) ?? none;
   const why = useData(unprovided);
   const load = useRun(loadProviders);
@@ -102,94 +107,120 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   // the model picked goes only with the provider it was picked for
   const drafted = useData(drafts, (all) => all[sheet]?.provider);
 
+  const title = place === "chats" ? "New chat" : "New agent";
   return (
-    <details
-      className="relative"
-      onToggle={(event) => {
-        // a form opened again starts on the default model, as its provider starts on the first
-        if (event.currentTarget.open) {
-          undraft.run({ input: sheet });
-          load.run();
-        }
+    <Dialog
+      actionsRef={actions}
+      onOpenChange={(next) => {
+        if (!next) return;
+        if (begin.status !== "pending") begin.reset();
+        undraft.run({ input: sheet });
+        load.run();
       }}
     >
-      <summary
-        aria-label={place === "chats" ? "New chat" : "New agent"}
-        className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+      <DialogTrigger render={<Button variant="ghost" size="icon" aria-label={title} />}>
+        <Plus />
+      </DialogTrigger>
+      <CreateDialog
+        title={title}
+        form={sheet}
+        action="Start"
+        busy={begin.status === "pending"}
+        disabled={!listed.length}
+        description="Choose a provider and a working folder on Home."
       >
-        <Plus className="size-4" />
-      </summary>
-      <form
-        className="absolute top-full right-0 z-20 mt-1 flex w-80 flex-col gap-2 rounded-md border bg-popover p-3 text-sm shadow-md"
-        onSubmit={(event) => {
-          event.preventDefault();
+        <form
+          id={sheet}
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (begin.status === "pending" || !listed.length) return;
 
-          const form = new FormData(event.currentTarget);
-          const [provider = "", cwd = "", prompt = "", purpose = "", model = "", thinking = ""] = [
-            "provider",
-            "cwd",
-            "prompt",
-            "purpose",
-            "model",
-            "thinking",
-          ].map((name) => String(form.get(name) ?? "").trim());
-          const chat = place === "chats" ? { purpose, place } : {};
+            const form = new FormData(event.currentTarget);
+            const [provider = "", cwd = "", prompt = "", purpose = "", model, thinking] = [
+              "provider",
+              "cwd",
+              "prompt",
+              "purpose",
+              "model",
+              "thinking",
+            ].map((name) => String(form.get(name) ?? "").trim());
+            const chat = place === "chats" ? { purpose, place } : {};
 
-          // the picked model only with the provider it was picked for (no branch: another provider reads nothing)
-          const own = { [provider]: { model, thinking } }[String(drafted)];
-          begin.run({ input: { provider, cwd, prompt, ...chat, ...own } });
-        }}
-      >
-        <select
-          name="provider"
-          aria-label="Provider"
-          className="rounded-sm border bg-transparent px-2 py-1"
-          // a model is the provider's: another provider starts on its own default
-          onChange={() => undraft.run({ input: sheet })}
+            // the picked model only with the provider it was picked for (no branch: another provider reads nothing)
+            const own = { [provider]: { model, thinking } }[String(drafted)];
+            void begin
+              .runAsync({ input: { provider, cwd, prompt, ...chat, ...own } })
+              .then((answer) => {
+                if (answer.kind === "started") actions.current?.close();
+              });
+          }}
         >
-          {listed.map((one) => (
-            <option key={one} value={one}>
-              {one}
-            </option>
-          ))}
-        </select>
-        <ModelField form={sheet} />
-        <input
-          name="cwd"
-          aria-label="Folder"
-          placeholder="Folder"
-          list="paseo-folders"
-          required
-          className="rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
-        />
-        <Folders />
-        {place === "chats" ? (
-          <>
+          <label className="flex flex-col gap-1.5">
+            Provider
+            <select
+              name="provider"
+              aria-label="Provider"
+              // a model is the provider's: another provider starts on its own default
+              onChange={() => undraft.run({ input: sheet })}
+            >
+              {listed.map((one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            Model
+            <ModelField form={sheet} />
+          </div>
+          <label className="flex flex-col gap-1.5">
+            Working folder
             <input
-              name="purpose"
-              aria-label="Purpose"
-              placeholder="Purpose (a word, optional)"
-              list="chat-purposes"
-              maxLength={40}
-              className="rounded-sm border bg-transparent px-2 py-1 font-mono text-xs"
+              name="cwd"
+              aria-label="Folder"
+              placeholder="/path/to/project"
+              autoCapitalize="none"
+              spellCheck={false}
+              list="paseo-folders"
+              required
+              className="rounded-md border bg-background px-3 font-mono text-sm"
             />
-            <Purposes />
-          </>
-        ) : null}
-        <textarea
-          name="prompt"
-          aria-label="What to do"
-          placeholder="What to do"
-          rows={3}
-          required
-          className="resize-none rounded-sm border bg-transparent px-2 py-1"
-        />
-        <Button type="submit" size="sm" variant="primary" disabled={begin.status === "pending"}>
-          Start
-        </Button>
-        <Failed text={why} />
-        <Failed text={begin.data?.kind === "failed" ? begin.data.error : ""} />
-      </form>
-    </details>
+          </label>
+          <Folders />
+          {place === "chats" ? (
+            <>
+              <label className="flex flex-col gap-1.5">
+                Purpose (optional)
+                <input
+                  name="purpose"
+                  aria-label="Purpose"
+                  placeholder="e.g. research"
+                  list="chat-purposes"
+                  maxLength={40}
+                  className="rounded-md border bg-background px-3 font-mono text-sm"
+                />
+              </label>
+              <Purposes />
+            </>
+          ) : null}
+          <label className="flex flex-col gap-1.5">
+            First message
+            <textarea
+              name="prompt"
+              aria-label="What to do"
+              placeholder="What should the agent do?"
+              rows={4}
+              required
+              className="rounded-md border bg-background px-3 py-2"
+            />
+          </label>
+
+          <Failed text={why} />
+          <Failed text={begin.data?.kind === "failed" ? begin.data.error : ""} />
+        </form>
+      </CreateDialog>
+    </Dialog>
   );
 }

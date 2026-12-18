@@ -1,7 +1,11 @@
+import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useData, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
+import { useRef } from "react";
 
+import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { loadProviders, providers, startScratch, unprovided } from "@/paseo/start-agent";
 
 // A new scratch chat from the Scratch head (src/chats/chats-screen.tsx): a provider and what to do. No folder to name:
@@ -11,6 +15,7 @@ const none: readonly string[] = [];
 
 /** The + on the Scratch head and its form: a provider, what to do, Start. */
 export function NewScratch() {
+  const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
   const listed = useData(providers) ?? none;
   const why = useData(unprovided);
   const load = useRun(loadProviders);
@@ -18,53 +23,75 @@ export function NewScratch() {
 
   const failed = begin.data?.kind === "failed" ? begin.data.error : why;
 
+  const title = "New scratch chat";
+  const sheet = "new-scratch";
   return (
-    <details
-      className="relative ml-auto"
-      onToggle={(event) => {
-        if (event.currentTarget.open) load.run();
+    <Dialog
+      actionsRef={actions}
+      onOpenChange={(next) => {
+        if (!next) return;
+        if (begin.status !== "pending") begin.reset();
+
+        load.run();
       }}
     >
-      <summary
-        aria-label="New scratch chat"
-        className="grid size-6 cursor-pointer list-none place-items-center rounded-md hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+      <DialogTrigger
+        render={<Button variant="ghost" size="icon" className="ml-auto" aria-label={title} />}
       >
-        <Plus className="size-3.5" />
-      </summary>
-      <form
-        className="absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-md border bg-popover p-3 font-sans text-sm font-normal text-foreground shadow-md"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          const [provider = "", prompt = ""] = ["provider", "prompt"].map((name) => String(form.get(name) ?? "").trim());
-          begin.run({ input: { provider, prompt } });
-        }}
+        <Plus />
+      </DialogTrigger>
+      <CreateDialog
+        title={title}
+        form={sheet}
+        action="Start"
+        busy={begin.status === "pending"}
+        disabled={!listed.length}
+        description="Start in a separate temporary folder on Home."
       >
-        <p className="text-xs text-muted-foreground">A throwaway folder of its own: what it writes harms nothing.</p>
-        <select name="provider" aria-label="Provider" className="rounded-sm border bg-transparent px-2 py-1">
-          {listed.map((one) => (
-            <option key={one} value={one}>
-              {one}
-            </option>
-          ))}
-        </select>
-        <textarea
-          name="prompt"
-          aria-label="What to do"
-          placeholder="What to do"
-          rows={3}
-          required
-          className="resize-none rounded-sm border bg-transparent px-2 py-1"
-        />
-        <Button type="submit" size="sm" variant="primary" disabled={begin.status === "pending"}>
-          Start
-        </Button>
-        {failed ? (
-          <p role="alert" className="text-xs text-destructive">
-            {failed}
-          </p>
-        ) : null}
-      </form>
-    </details>
+        <form
+          id={sheet}
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (begin.status === "pending" || !listed.length) return;
+            const form = new FormData(event.currentTarget);
+            const [provider = "", prompt = ""] = ["provider", "prompt"].map((name) =>
+              String(form.get(name) ?? "").trim(),
+            );
+            void begin.runAsync({ input: { provider, prompt } }).then((answer) => {
+              if (answer.kind === "started") actions.current?.close();
+            });
+          }}
+        >
+          <label className="flex flex-col gap-1.5">
+            Provider
+            <select name="provider" aria-label="Provider">
+              {listed.map((one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            First message
+            <textarea
+              name="prompt"
+              aria-label="What to do"
+              placeholder="What should the agent do?"
+              rows={4}
+              required
+              className="rounded-md border bg-background px-3 py-2"
+            />
+          </label>
+
+          {failed ? (
+            <p role="alert" className="text-xs text-destructive">
+              {failed}
+            </p>
+          ) : null}
+        </form>
+      </CreateDialog>
+    </Dialog>
   );
 }

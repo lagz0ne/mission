@@ -12,12 +12,22 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page as browser } from "vite-plus/test/browser/context";
+
+import "@/style.css";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { newFor, pickNewFor } from "@/board/new-for";
-import { failWords, making, newMission, openAnyway, setNewOpen, waitStep } from "@/board/new-mission";
+import {
+  failWords,
+  making,
+  newMission,
+  openAnyway,
+  setNewOpen,
+  waitStep,
+} from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -115,7 +125,9 @@ const api = board.api({
       input: boardApi["mission.run"].input,
       run: async (_, { input }) => {
         const flags = `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
-        asked.push(`${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}`);
+        asked.push(
+          `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}`,
+        );
 
         if (input.slug === "boom") throw new Error("the server fell over");
         const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
@@ -274,7 +286,9 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
 
 /** The options picked in the mission's form: how it runs, where it works. */
 const picked = () =>
-  [...(form()?.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked') ?? [])].map((one) => one.value);
+  [...(form()?.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked') ?? [])].map(
+    (one) => one.value,
+  );
 
 // new-new (the human, 12-15): "the sidebar menu of the mission, per project should instead have a + button, and that one
 // will trigger the new mission for the corresponding project; ... mission can be long run ... and mission can be onto
@@ -590,4 +604,44 @@ test("what a throw in a create says, by how far it got: before mission new ran, 
   );
 
   await scope.close();
+});
+
+test("the expanded project form scrolls between the title and Start with a phone keyboard open", async () => {
+  const { server, tab, element, page } = await mount();
+  try {
+    await browser.viewport(320, 680);
+    document.documentElement.style.setProperty("--app-h", "360px");
+    await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+    await open(element);
+    const fold = () => dialog()?.querySelector<HTMLElement>("[data-new-project] summary");
+    await expect.poll(fold).toBeTruthy();
+    await click(fold() ?? undefined);
+
+    const body = dialog()?.querySelector<HTMLElement>("[data-create-body]");
+    const start = button("Start");
+    if (!body || !start) throw new Error("Missing creation controls");
+    await expect.poll(() => Math.round(dialog()?.getBoundingClientRect().height ?? 0)).toBe(360);
+    await expect.poll(() => Math.round(dialog()?.getBoundingClientRect().width ?? 0)).toBe(320);
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+    expect(start.getBoundingClientRect().bottom).toBeLessThanOrEqual(360);
+    expect(start.form).toBe(form());
+
+    body.scrollTop = body.scrollHeight;
+    expect(body.scrollTop).toBeGreaterThan(0);
+    expect(start.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      body.getBoundingClientRect().bottom,
+    );
+    expect(dialog()?.querySelector("header")?.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      0,
+    );
+  } finally {
+    document.documentElement.style.removeProperty("--app-h");
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+
+    await browser.viewport(1024, 768);
+  }
 });
