@@ -19,6 +19,22 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }
 const sessions = new Map();
 let seq = 0;
 
+// Inspect a fresh prompt, never a signed-in session. Only return matched synthetic markers.
+function codexMarkers(cwd) {
+  const { executable, base, host, markers } = JSON.parse(process.argv[5]);
+  const home = process.env.HOME || "";
+  const personal = join(base, "personal", host);
+  const isolated = join(base, host, "lead-homes");
+  if (cwd !== join(base, "ws", host) || process.env.CODEX_HOME !== join(home, ".codex") ||
+      (home !== personal && require("node:path").dirname(home) !== isolated)) return { error: "unexpected scratch paths" };
+  const run = spawnSync(executable, ["debug", "prompt-input"], { cwd, encoding: "utf8", timeout: 20000, maxBuffer: 4194304 });
+  if (run.status !== 0) return { exit: run.status, error: run.error?.code };
+  try {
+    if (Array.isArray(JSON.parse(run.stdout))) return markers.filter(marker => run.stdout.includes(marker));
+  } catch { /* Never log prompt content. */ }
+  return { error: "invalid prompt input" };
+}
+
 const onPath = (cmd) => (process.env.PATH || "").split(delimiter).filter(Boolean).map((d) => join(d, cmd)).find((p) => existsSync(p)) || null;
 // by name and type only: a URL or a command line can hold a host name or a path
 const shapeOf = (s) => ({ name: s.name, type: s.type || (s.command ? "stdio" : "unknown") });
@@ -151,6 +167,7 @@ function onRequest(m) {
     put("session", {
       ...(canary ? { canary: {
         launch, pid: process.pid, method: m.method, provider: process.argv[4],
+        ...(process.argv[5] ? { codex: codexMarkers(p.cwd) } : {}),
         native: require("node:crypto").createHash("sha256").update(sessionId).digest("hex"),
         saved: !!process.env.HOME && existsSync(join(process.env.HOME, ".probe-state")),
         homeMarker: !!process.env.HOME && existsSync(join(process.env.HOME, ".personal-marker")),

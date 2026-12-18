@@ -12,6 +12,7 @@
 //   ready: check the link on home and B, missing on C, then disabled on B.
 //   peers: managed home and B, standalone C with the same working plugin.
 //   isolation: compare normal and isolated scripted ACP children on home and B.
+//   isolation --codex-prompt: also render real Codex prompt inputs inside each scratch child.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -27,6 +28,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import { routedClient } from "../server/tunnel-client.ts";
+import { codexFixture } from "./ops-codex.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
@@ -56,6 +58,11 @@ const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
 const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
 const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
 const NODE = which("node");
+const codex = args.includes("--codex-prompt") ? which("codex") : undefined;
+if (codex !== undefined && (!isolationOnly || !codex)) {
+  console.error("--codex-prompt needs isolation and an installed Codex CLI");
+  process.exit(1);
+}
 if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
 if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
 if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
@@ -68,6 +75,7 @@ mkdirSync(evidenceDir, { recursive: true });
 const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly || isolationOnly);
 const scratch = withViews || peersOnly || isolationOnly ? mkdtempSync(join(cache, "run-")) : undefined;
 const base = scratch ?? cache;
+const prompts = codex ? codexFixture(codex, NODE, base) : undefined;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
 type Name = (typeof names)[number];
@@ -149,11 +157,13 @@ for (const n of names) {
     mkdirSync(personal, { recursive: true, mode: 0o700 });
     writeFileSync(join(personal, ".personal-marker"), crypto.randomUUID());
   }
+  const fixture = n === "c" ? undefined : prompts?.provider(n, personal, homes[n]);
   const provider = (name: string) => ({
     extends: "acp", label: name === "probe" ? "Probe" : "Alternate",
     models: [{ id: "probe", label: "Probe", isDefault: true }],
     ...(isolationOnly
-      ? { command: [NODE, PROBE, "--canary", outOf(n), name], env: { HOME: personal, OPS_PERSONAL_MARKER: crypto.randomUUID() } }
+      ? { command: [NODE, PROBE, "--canary", outOf(n), name, ...(fixture?.args ?? [])],
+        env: { HOME: personal, OPS_PERSONAL_MARKER: crypto.randomUUID(), ...fixture?.env } }
       : { command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) } }),
   });
   writeFileSync(join(homes[n], ".mission-daemon"), "This folder is the Paseo home of mission daemon.\n");
@@ -172,6 +182,8 @@ mkdirSync(join(base, "seed"), { recursive: true });
 git(base, "init", "-q", "--bare", origin);
 git(join(base, "seed"), "init", "-q");
 writeFileSync(join(base, "seed", "README"), "ops probe\n");
+prompts?.seed(join(base, "seed"));
+if (prompts) git(join(base, "seed"), "add", "AGENTS.md", ".agents");
 git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q", "-m", "seed"); git(join(base, "seed"), "push", "-q", origin, "HEAD:main");
 for (const n of ["home", "b"] as const) { mkdirSync(join(base, "ws"), { recursive: true }); git(join(base, "ws"), "clone", "-q", origin, n); git(wsOf(n), "checkout", "-q", "-b", BRANCH); }
 // the mission in home's ledger: one leg
@@ -309,6 +321,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
         if (session?.canary?.provider !== provider || !session.canary.homeMarker || !session.canary.envMarker || session.env?.PASEO_HOME !== "set" ||
             session.canary.homeDigest !== digest(join(base, "personal", host))) throw new Error("ordinary ACP child did not see its own home and both markers");
         controlPid = liveProviderPid(session.canary.pid, label);
+        if (prompts) print(prompts.verify(label, session.canary.codex, host));
         print(label + " child saw both personal markers");
       } finally { await control.archive(); }
       await expectExit(controlPid, label + " archive");
@@ -382,6 +395,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       launches.add(seen.launch);
       nativeSessions.add(seen.native);
       const nextPid = liveProviderPid(seen.pid, label);
+      if (prompts) print(prompts.verify(label, seen.codex));
       if (activePid !== undefined) await expectExit(activePid, label);
       activePid = nextPid;
       const checkpoint = "checkpoint-" + crypto.randomUUID();
