@@ -271,6 +271,12 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- From app, use `offload -- bun --bun vp test run --project server tests/sign-in.test.ts` to exercise an
+  expired session across tabs with the production worker and a simulated callback. Confirm only one
+  interactive redirect, including during telemetry flush, late asset loads and offline retries.
+- From app, use `offload -- bun --bun vp test run --project browser tests/browser/{mobile-back,mobile-dock,chats-screen,chats}.test.tsx`
+  for the phone dock, back gestures and direct links. On a phone, check that the composer rests above the
+  dock until the keyboard reaches it and follows its edge in both directions.
 - For an approved home switch, keep the current compiled binary and config for rollback. Check the original
   Bash backup with `bash -n` and its expected digest. Rehearse `bun scripts/switch.ts to` and
   `bun scripts/switch.ts back` with `MISSION_BIN_DIR` pointing at scratch copies. Compare both restores
