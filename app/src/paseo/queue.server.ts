@@ -52,23 +52,37 @@ const termModule = resource({
   },
 });
 
+const readerModule = resource({
+  label: "module:@repo/server/term-read.ts",
+  factory: async () => {
+    const { queueReader } = await import("@repo/server/term-read.ts");
+    return { queueReader };
+  },
+});
+
 export const queueTerminal = resource({
   label: "queue.terminal",
-  depends: { link, env: daemonEnv, textOf, jsonOf, termModule },
-  factory: async ({ link, env, textOf, jsonOf, termModule }) => {
+  depends: { link, env: daemonEnv, textOf, jsonOf, termModule, readerModule },
+  factory: async ({ link, env, textOf, jsonOf, termModule, readerModule }, { defer }) => {
+    const reader = readerModule.queueReader(snapshot, detail);
+    defer(reader.close);
     const file = `${env.XDG_CONFIG_HOME || `${env.HOME}/.config`}/mission/queue.json`;
     return async (script: string, args: string[], input: string) => {
       const cfg = location.parse(jsonOf.run({ input: await textOf.run({ input: file }) }));
       if (!link.via) throw new Error("No work host");
 
       const client = await link.via(cfg.server);
-      const run = termModule.termRunOn(client, {
+      const place = {
         cwd: cfg.dir,
         workspaceId: cfg.workspaceId,
         name: "Mission Hub queue",
         ms: 15000,
-      });
-      return run(script, args, input);
+      };
+      const once = () => termModule.termRunOn(client, place)(script, args, input);
+      if (script === change) return once();
+
+      // A lost reader can safely repeat a read. Never replay an action.
+      return reader.read(client, place, args).catch(once);
     };
   },
 });

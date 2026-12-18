@@ -5,6 +5,7 @@ State: done 2026-12-18
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 Later that day the human approved the isolated carryover and queue performance slice.
 The human then asked to add notes and unblock requests directly from Mission.
+After rollout the human asked for a faster Work Hub.
 
 ## Acting from Mission
 
@@ -122,6 +123,18 @@ delivery and explicit disconnects. It retains the last successful read time
 and rows on failure. A live adapter still needs a source watermark and a
 way to detect a silent feed stall before serving cached data as current.
 
+## Live Queue speed
+
+The initial list can appear while the controls still wait for a second
+read. Measure both in the guarded browser sweep. Time expansion and
+reopening through the rendered description, then a manual refresh.
+
+Navigation accepts a successful read less than 15 seconds old. A failed
+read, manual refresh or completed action still requires a fresh read.
+One short-lived terminal serves fixed list and detail commands in order.
+Only a deliberately expanded request can fetch a versioned description.
+Writes always use their original separate terminal and locked checks.
+
 ## Done when
 
 - Local and linked tests prove that only the approved handler acts. Denials,
@@ -139,6 +152,8 @@ way to detect a silent feed stall before serving cached data as current.
 - From Queue a person can save a note, see why a request is blocked, cancel
   or confirm unblocking, and see the refreshed state. A stale row, duplicate
   click or note resembling another ID cannot unblock a second request.
+- Reduce the live median wait for controls, request details and manual refresh.
+  Verify with the same guarded browser sweep and no live writes.
 
 Use isolated writes for verification. No live request processing, permission
 changes, migration or production rollout are part of these tests.

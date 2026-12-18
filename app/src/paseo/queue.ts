@@ -49,8 +49,17 @@ const queueReader = resource({
       return { cached, rows, updated: new Date(at).toISOString() };
     };
 
+    const recent = (updated: string) => {
+      const age = clock.currentTimeMillis() - Date.parse(updated);
+      return age >= 0 && age < 15_000;
+    };
+
     let first: ReturnType<typeof request> | undefined;
     return {
+      skip: (last: Queue, busy: boolean | undefined, automatic?: boolean) =>
+        last.loading || busy || (automatic && !last.failed && recent(last.updated)),
+      recheck: (answer: Awaited<ReturnType<typeof request>>, automatic?: boolean) =>
+        answer?.cached && !(automatic && recent(answer.updated)),
       open: (hasSnapshot: boolean) => {
         if (hasSnapshot) return request(false);
         first ??= request(true).finally(() => {
@@ -80,15 +89,15 @@ export const warmQueue = operation({
 
 export const refreshQueue = operation({
   label: "queue.refresh",
-  input: z.object({}),
+  input: z.object({ automatic: z.optional(z.boolean()) }),
   depends: { reader: queueReader, list: queue.controller, edit: queueEdit.controller },
-  run: async ({ reader, list, edit }) => {
+  run: async ({ reader, list, edit }, { input }) => {
     const last = list.get();
-    if (last.loading || edit.get().busy) return;
+    if (reader.skip(last, edit.get().busy, input.automatic)) return;
 
     list.set({ ...last, loading: true });
     let answer = await reader.open(Boolean(last.updated));
-    if (answer?.cached) {
+    if (answer && reader.recheck(answer, input.automatic)) {
       list.set({ rows: answer.rows, updated: answer.updated, loading: true, failed: false });
       answer = await reader.fresh();
     }
@@ -158,7 +167,7 @@ export const queueKit = resource({
       if (!node) return;
 
       const read = () => {
-        if (!document.hidden) void refreshQueue.run({ input: {} });
+        if (!document.hidden) void refreshQueue.run({ input: { automatic: true } });
       };
       read();
       const timer = setInterval(read, 60_000);

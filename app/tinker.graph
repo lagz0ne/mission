@@ -280,7 +280,7 @@ queue.action exits{changed,failed,invalid,saved} faults{} reads{} writes{} calls
 queue.choose exits{value} faults{} reads{queue.edit.get} writes{queue.edit.set} calls{} uses{} tree{if(??)} own{1} depth{1} reach{0} weight{1}
 queue.detail exits{failed,read} faults{} reads{} writes{} calls{paseo.own.json} uses{queue.terminal} tree{if paseo.own.json || if catch} own{4} depth{1} reach{1} weight{5}
 queue.read exits{cached,failed,read} faults{} reads{} writes{} calls{paseo.own.json} uses{queue.reads,queue.source} tree{&& if paseo.own.json if catch} own{4} depth{1} reach{1} weight{5}
-queue.refresh exits{value} faults{} reads{queue.edit.get,queue.list.get} writes{queue.edit.set,queue.list.set} calls{} uses{queue.reader} tree{|| if if if &&(.some(&&)) if} own{7} depth{1} reach{0} weight{7}
+queue.refresh exits{value} faults{} reads{queue.edit.get,queue.list.get} writes{queue.edit.set,queue.list.set} calls{} uses{queue.reader} tree{if && if if &&(.some(&&)) if} own{7} depth{1} reach{0} weight{7}
 queue.submit exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{queue.edit.get,queue.list.get} writes{queue.edit.set} calls{paseo.bridge.api/queue.action,queue.refresh} uses{} tree{|| if && if paseo.bridge.api/queue.action .catch ?: queue.refresh} own{5} depth{1} reach{2} weight{12}
 queue.warm exits{value} faults{} reads{queue.list.get} writes{queue.list.set} calls{} uses{queue.reader} tree{|| if && if} own{4} depth{1} reach{0} weight{4}
 shell.build.stamp exits{value} faults{} reads{shell.build.get} writes{shell.build.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -604,5 +604,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{14} lines{3116}
-outside tests files{179} lines{34239}
+outside scripts files{14} lines{3138}
+outside tests files{180} lines{34296}

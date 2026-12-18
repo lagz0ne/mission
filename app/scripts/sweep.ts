@@ -2566,6 +2566,7 @@ async function queueSample(width: number) {
 
     // A fresh tab with time for one background read, on both the old build and the new.
     await page.waitForTimeout(8500);
+    const start = Date.now();
     const ms = await link.evaluate(
       (a) =>
         new Promise<number>((resolve, reject) => {
@@ -2591,7 +2592,28 @@ async function queueSample(width: number) {
     const active = await page.locator("[data-request] details[open]").count();
     if (errors || overflow || active || !count) throw new Error("Queue did not settle cleanly");
 
-    return { build, width, ms, count, overflow, active };
+    const readyMs = Date.now() - start;
+    const summary = page.locator("[data-request] summary").first();
+    const expand = async () => {
+      const began = Date.now();
+      await summary.evaluate((node) => node instanceof HTMLElement && node.click());
+      await page
+        .locator("[data-request] details[open] .leading-relaxed")
+        .first()
+        .waitFor({ timeout: 22000 });
+      return Date.now() - began;
+    };
+    const expandMs = await expand();
+    await summary.evaluate((node) => node instanceof HTMLElement && node.click());
+    await page.waitForTimeout(150);
+    const reopenMs = await expand();
+    const refresh = page.locator('button[aria-label="Refresh queue"]');
+    const began = Date.now();
+    await refresh.evaluate((node) => node instanceof HTMLElement && node.click());
+    await page.locator('button[aria-label="Refresh queue"]:enabled').waitFor({ timeout: 24000 });
+    const refreshMs = Date.now() - began;
+    if (errors) throw new Error("Queue reader failed");
+    return { build, width, ms, readyMs, expandMs, reopenMs, refreshMs, count, overflow, active };
   } finally {
     await context.close();
   }

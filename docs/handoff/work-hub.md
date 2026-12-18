@@ -28,6 +28,16 @@ at phone width through the guarded sweep relay with queue.action denied.
 No live requests were changed. No migration or feed connection is approved.
 The app owner handles deployment. Ask with `mission send mission/app`.
 
+## Queue speed
+
+A visible Queue can reuse a successful read for 15 seconds. Refresh,
+post-write reads and recovery from failure still contact the Hub.
+The app server imports `server/term-read.ts` for serialized list and
+version-checked detail reads. Include it in app-only releases. The reader
+expires after 75 idle seconds with a 90 second host backstop. A disconnect
+falls back to the original single-use terminal for that read. Writes use
+the original separate terminal and are never retried automatically.
+
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single
   synchronous handler per host. It exercises the tunnel codec and mediator
@@ -38,6 +48,11 @@ The app owner handles deployment. Ask with `mission send mission/app`.
   explicitly. A live feed would need freshness checks for silent stalls.
 
 ## How
+- From `app`, run `bun scripts/sweep.ts --queue-bench` with the guarded
+  relay configured. Compare medians in the report's queue array. Use
+  `readyMs` for controls, `expandMs` and `reopenMs` for a populated
+  description, and `refreshMs` for a forced Hub read.
+- From `app`, run `bun --bun vp test run --project server tests/queue*.test.ts`.
 - `mission ledger mission/work-hub --verify`
 - `bun test ./test/work-hub.test.ts ./test/tinker/mail.test.ts ./test/tunnel-client.test.ts`
 - `bun run typecheck`
