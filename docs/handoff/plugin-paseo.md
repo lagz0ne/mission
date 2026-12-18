@@ -120,7 +120,10 @@ fresh receipt. Both must appear in the corresponding tool result for that
 call ID. Controls must see only Paseo among MCP servers. Leads must also see
 the home grant and no other MCP server. If the scratch agent requests permission,
 the harness allows only a single matching Codex tool request once per call and
-records which calls needed it. Native grant revocation, provider switches,
+records which calls needed it. With Codex CLI 0.178.0 all eight calls needed
+approval. Check the intended permission settings before any live switch.
+The fixture expects that version's `mcp__paseo` and `mcp__probe_mcp` names.
+Native grant revocation, provider switches,
 real model behavior, account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
