@@ -67,9 +67,39 @@ for (const linked of [false, true]) {
     expect(history.tools).toEqual([]);
     expect(history.appendSystemPrompt).toEqual([]);
     expect(history.mcpServers).toEqual({});
-    if (linked) expect(history.env.PATH).not.toContain(lead.env.PATH.split(":")[0]);
+    expect(history.env.PATH).not.toContain(lead.env.PATH.split(":")[0]);
   });
 }
+
+test("isolated local shell uses only its own ledger without a login PATH", async () => {
+  const agents = join(root, ".paseo", "agents", "local");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, "shell.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe" } }));
+  const lead = await open("custom/acp", "create", { agentId: "shell" });
+  const run = async (...args: string[]) => {
+    const p = Bun.spawn([...lead.wrap, "/bin/sh", "-c", 'exec mission "$@"', "sh", ...args],
+      { cwd: root, env: personal, stdout: "pipe", stderr: "pipe" });
+    return { out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text(), code: await p.exited };
+  };
+  const road = await run("road", "alpha/probe", "--all");
+  expect(road.err).toBe("");
+  expect(road.code).toBe(0);
+  expect(road.out).toContain("alpha/probe");
+  expect((await run("road", "alpha/other")).code).toBe(1);
+  expect((await run("rules", "alpha/probe")).out).toContain("These are your lead rules");
+  expect((await run("log", "alpha/other", "-", "wrong mission")).code).toBe(1);
+  const check = 'test "$MISSION_IN_CHECK" = 1 && test "$CODEX_HOME" = "$HOME/.codex" && test -f "$HOME/ready"';
+  expect((await run("open", "alpha/probe", "shell-check", "check", "--check", check)).code).toBe(0);
+  expect((await run("ledger", "alpha/probe")).out).toContain("shell-check");
+  writeFileSync(join(lead.env.HOME, "ready"), "");
+  const closed = await run("close", "alpha/probe", "shell-check", "done");
+  expect(closed.code).toBe(0);
+  expect(closed.out).toMatch(/check at close .*: ok/);
+  const switched = await open("codex", "resume", { agentId: "shell" });
+  expect((await run("road", "alpha/probe")).code).not.toBe(0);
+  await hooks["agent.archive.after"]({ agent: { id: "shell" } });
+  expect(existsSync(switched.env.PATH.split(":")[0])).toBe(false);
+});
 
 test("isolated local tools run ledger checks in the lead's clean home", async () => {
   const dir = join(root, ".paseo", "agents", "local");
@@ -84,6 +114,9 @@ test("isolated local tools run ledger checks in the lead's clean home", async ()
       'test "$CODEX_HOME" = "$HOME/.codex"',
       'test "$PASEO_AGENT_ID" = probe',
       'test -z "$PASEO_HOME"',
+      'test "$MISSION_IN_CHECK" = 1',
+      'mission road alpha/probe >/dev/null',
+      '! mission log alpha/probe - "from check"',
       'touch check-result',
     ].join(" && ") + "; exit 1",
   }, { agent: { id: "probe", cwd: root } });

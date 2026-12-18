@@ -1,5 +1,5 @@
-// Each linked lead gets a private command directory. The listener binds the lead, never the request.
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+// Each lead gets a private command directory. The listener binds the lead, never the request.
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,13 +54,14 @@ catch (e) { process.stderr.write("mission: " + e.message + "\n"); process.exitCo
 `;
 
 type Link = ReturnType<typeof missionLink>;
-type Entry = { workspace: string | null; dir: string; ready: Promise<string>; close(): void };
+type Entry = { workspace: string | null; localKey?: string; dir: string; ready: Promise<string>; close(): void };
 
-export function pluginShim(call: Link["call"], connected: Link["connected"]) {
+export function pluginShim(call: Link["call"], connected: Link["connected"], isolated = false) {
   const entries = new Map<string, Entry>();
-  async function open(agent: string, workspace: string | null) {
+  async function open(agent: string, workspace: string | null, local?: { key: string; call: Link["call"] }) {
     const old = entries.get(agent);
-    if (old) { old.workspace = workspace; return old.ready; }
+    if (old && old.localKey === local?.key) { old.workspace = workspace; return old.ready; }
+    old?.close();
     const dir = mkdtempSync(join(tmpdir(), "mission-"));
     const sockets = new Set<Socket>();
     const server = createServer(socket => {
@@ -84,22 +85,30 @@ export function pluginShim(call: Link["call"], connected: Link["connected"]) {
           socket.end(JSON.stringify({ exit: 1, out: "", err: "mission: only the lead can write, outside a check\n" }));
           return;
         }
-        if (!connected(agent)) return socket.destroy();
-        void call(agent, "mission_" + spec.name, q.input).then(r => {
+        if (!local && !connected(agent)) return socket.destroy();
+        const dispatch = local?.call ?? call;
+        void dispatch(agent, "mission_" + spec.name, q.input).then(r => {
           const run = r.run ?? { exit: r.isError ? 1 : 0, out: r.isError ? "" : r.text, err: r.isError ? r.text : "" };
           socket.end(JSON.stringify(run));
         }).catch(() => socket.destroy());
       });
     });
     const close = () => {
-      entries.delete(agent);
+      if (entries.get(agent)?.dir === dir) entries.delete(agent);
       for (const socket of sockets) socket.destroy();
       server.close();
       rmSync(dir, { recursive: true, force: true });
     };
     const ready = new Promise<string>((resolve, reject) => {
       chmodSync(dir, 0o700);
-      writeFileSync(join(dir, "mission"), LAUNCHER, { mode: 0o700 });
+      // The clean PATH need not contain Node. Pin the plugin's own runtime
+      // without adding the rest of the daemon's bin directory.
+      if (isolated) symlinkSync(process.execPath, join(dir, ".runtime"));
+      const launcher = isolated ? `#!/bin/sh
+d=$(dirname "$0")
+exec "$d/.runtime" ${process.versions.bun ? "--no-env-file " : ""}"$d/mission.cjs" "$@"
+` : LAUNCHER;
+      writeFileSync(join(dir, "mission"), launcher, { mode: 0o700 });
       writeFileSync(join(dir, "mission.cjs"), CLIENT, { mode: 0o600 });
       const path = join(dir, "socket");
       server.once("error", reject);
@@ -107,11 +116,11 @@ export function pluginShim(call: Link["call"], connected: Link["connected"]) {
         try { chmodSync(path, 0o600); resolve(dir); } catch (e) { reject(e); }
       });
     }).catch(e => { close(); throw e; });
-    entries.set(agent, { workspace, dir, ready, close });
+    entries.set(agent, { workspace, localKey: local?.key, dir, ready, close });
     return ready;
   }
   function workspace(id: string) {
-    const found = [...entries].filter(([agent, e]) => e.workspace === id && connected(agent));
+    const found = [...entries].filter(([agent, e]) => !e.localKey && e.workspace === id && connected(agent));
     return found.length === 1 ? found[0][1].dir : undefined;
   }
   return { open, workspace, archive(agent: string) { entries.get(agent)?.close(); }, close() { for (const e of entries.values()) e.close(); } };

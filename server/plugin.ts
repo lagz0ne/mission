@@ -123,7 +123,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   server.handle(frames, mcp.receive);
   const local = pluginChecks();
   const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
-  const shim = pluginShim(call, linked.connected);
+  const shim = pluginShim(call, linked.connected, !!env.MISSION_ISOLATED_ROOT);
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });
@@ -158,7 +158,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     async execute(input, { agent }) {
       // Isolated checks use the provider's environment without loading the personal login shell.
       const check: typeof runCheckProcess = (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, {
-        ...(isolatedEnv ?? { ...loginEnv(), PASEO_HOME: config().paseoHome }), PASEO_AGENT_ID: agent.id,
+        ...(isolatedEnv ? { ...isolatedEnv, MISSION_IN_CHECK: "1" } : { ...loginEnv(), PASEO_HOME: config().paseoHome }), PASEO_AGENT_ID: agent.id,
       });
       try {
         const cfg = config();
@@ -192,7 +192,35 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       if (!lead) throw new Error("Mission isolation could not verify the lead's project for this checkout");
       // Reading history can resume a provider process, even without a turn.
       if (request.purpose === "history") return isolatedOpen(request, root);
-      const clean = isolatedOpen(request, root);
+      // Bind the shell to the verified lead. Keep config in the plugin and
+      // give checks only the environment that the provider receives.
+      const mission = lead.project + "/" + lead.mission;
+      let clean: ReturnType<typeof isolatedOpen>;
+      const dispatch: typeof call = async (agentId, tool, input) => {
+        const spec = TOOLS.find(t => t.name === tool);
+        const current = config();
+        if (!leadHere(current, request.labels, request.cwd) || input.mission !== mission ||
+            !spec || !["road", "rules", "ledger", "open", "log", "close"].includes(spec.command)) {
+          return { text: "mission: command or mission outside this isolated shell\n", isError: true };
+        }
+        // The shell's ledger command is read-only, including during a check.
+        const schema = spec.command === "road" ? spec.input.extend({ all: z.boolean().optional() })
+          : spec.command === "ledger" ? spec.input.omit({ verify: true }) : spec.input;
+        const args = schema.safeParse(input);
+        if (!args.success) return { text: "mission: invalid command arguments\n", isError: true };
+        const argv = [spec.command, ...spec.argv(args.data)];
+        if (spec.command === "road" && input.all) argv.push("--all");
+        const result = await runCli(argv, {
+          cfg: current, agentId, cwd: request.cwd, paseo,
+          check: (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...clean.env, MISSION_IN_CHECK: "1" }),
+        });
+        return { text: result.stdout + result.stderr, isError: result.code !== 0,
+          run: { exit: result.code, out: result.stdout, err: result.stderr } };
+      };
+      const key = JSON.stringify([mission, request.cwd, request.provider]);
+      const dir = await shim.open(request.agentId, null, { key, call: dispatch });
+      try { clean = isolatedOpen(request, root, dir); }
+      catch (err) { shim.archive(request.agentId); throw err; }
       return { ...clean, tools: localTools(clean.env ?? {}), appendSystemPrompt: [leadPrompt(cfg, lead)] };
     }
     try {
