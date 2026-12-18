@@ -20,8 +20,13 @@ without receiving host privileges.
 ## Queue controls
 The human wants to note and unblock from Mission, with the Hub still authoritative.
 The existing Hub CLI determines whether to resume the original worker or requeue.
-The human approved deploying the Queue controls. Verify the app release with
-read-only checks. No live migration or feed connection is approved.
+The human approved deployment. Queue actions shipped on main in 96bc81a and
+in app-only release cae87e8, build 2026.12.18-0611. Health returned 200. The
+served client has both actions and the server registers queue.action.
+The app owner verified all six blocked rows showed both controls in Chromium
+at phone width through the guarded sweep relay with queue.action denied.
+No live requests were changed. No migration or feed connection is approved.
+The app owner handles deployment. Ask with `mission send mission/app`.
 
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single

@@ -1,6 +1,6 @@
 # Mission: work-hub
 
-State: Queue controls in progress. Isolated slices complete 2026-12-18.
+State: done 2026-12-18
 
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 Later that day the human approved the isolated carryover and queue performance slice.
@@ -22,6 +22,8 @@ and the Hub command are separate, so an external write can still race them.
 Refresh after a write and never automatically retry an uncertain result.
 The Hub retains the requests and records notes under its configured actor.
 The human approved deploying the Queue controls on December 18.
+The live app uses these actions against the existing Hub. The synchronized
+copy and the scratch request below remain isolated experiments.
 
 A lead can request a change on the machine running its mission, follow progress
 in Mission and check the result without gaining host privileges.
