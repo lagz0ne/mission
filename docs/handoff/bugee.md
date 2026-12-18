@@ -275,6 +275,12 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   and a nonempty Queue. The read-only relay times three visits from Chats in fresh tabs after 8.5 seconds.
   Compare the median of `queue[].ms` in report.json on the two builds. Shared runner timings are approximate.
   Queue IDs open at `/queue?request=hq-…`. Show older reveals rows inactive for three days without changing Hub.
+  Also check `/queue?id=hq-…` and `/queue#hq-…` on cold entry. On a blocked row, compare the Unblock position
+  before and after its description loads. Keep the read-only relay active, open the confirmation and cancel.
+  Exercise writes only on disposable requests. A changed version must dismiss the confirmation without sending.
+- From app, run `offload -- node node_modules/.bin/vp test run --project browser tests/browser/{links,queue-links,chats-screen,theme-parity}.test.tsx`.
+  Keep the full router fixture separate from the chat fixture. In Settings, toggle twice with the system
+  preference opposite the selected theme. Compare control positions and the computed root color scheme.
 - From app, use `offload -- bun --bun vp test run --project server tests/sign-in.test.ts` to exercise an
   expired session across tabs with the production worker and a simulated callback. Confirm only one
   interactive redirect, including during telemetry flush, late asset loads and offline retries.
