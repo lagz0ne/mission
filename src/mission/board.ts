@@ -204,27 +204,41 @@ export const cmdStatus = operation({
   },
 });
 
-/** list: each handoff file and its lead */
+/** list: local handoffs and unarchived leads, one row per mission */
 export const cmdList = operation({
   label: "cmd.list",
   depends: { cfg, host: host.required, paseo: paseo.required, text, lsRows },
   // list takes no argument: the ones it gets are left alone, as the bash CLI does
   run: async (d, _: Operation.Ctx<string[]>): Promise<number> => {
-    const t = d.text, h = d.host.get(), out: string[] = [];
+    const t = d.text, h = d.host.get(), rows = new Map<string, { p: string; s: string; ids: Set<string> }>();
+    const row = (p: string, s: string) => {
+      const key = JSON.stringify([p, s]);
+      const entry = rows.get(key) ?? { p, s, ids: new Set<string>() };
+      rows.set(key, entry);
+      return entry.ids;
+    };
     for (const [p, dir] of Object.entries(d.cfg.projects)) {
       // the handoff files of the project, in glob order
       const names = (h.list(`${dir}/docs/handoff`) ?? []).filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(t.collate)
         .map((n) => n.slice(0, -3)).filter((s) => s !== "README");
-      for (const s of names) {
-        // a read that fails leaves the place of the lead empty; no lead is "-"
-        let ids: string;
-        try {
-          const A = await (await d.paseo.get().open()).agents("ls");
-          ids = d.lsRows.run({ input: { A, want: { project: p, mission: s, role: "lead" } } }).map((x) => x.id.slice(0, 7)).join(",") || "-";
-        } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); ids = ""; }
-        out.push(`${t.padBytes(p, 7)} ${t.padBytes(s, 28)} ${ids}`);
-      }
+      for (const s of names) row(p, s);
     }
+    // A linked or background lead can be the only evidence of its mission on this machine.
+    let empty = "-";
+    try {
+      const A = await (await d.paseo.get().open()).agents("all");
+      for (const { id, labels } of d.lsRows.run({ input: { A, want: { role: "lead" } } })) {
+        const p = labels.project, s = labels.mission;
+        if (![p, s, id].every((name) => typeof name === "string" && name.trim() !== "" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) || /\s/.test(id)) continue;
+        row(p, s).add(id);
+      }
+    } catch (err) {
+      // Keep the blank ID and error per handoff when discovery fails.
+      if (!(err instanceof PaseoFail) || rows.size === 0) throw err;
+      empty = "";
+      for (const _ of rows) h.err(`Error: ${err.message}\n`);
+    }
+    const out = Array.from(rows.values(), ({ p, s, ids }) => `${t.padBytes(p, 7)} ${t.padBytes(s, 28)} ${Array.from(ids, (id) => id.slice(0, 7)).join(",") || empty}`);
     for (const l of out.sort(t.collate)) h.say(l);
     return 0;
   },

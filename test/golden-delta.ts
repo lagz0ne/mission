@@ -7,6 +7,21 @@ import { join } from "node:path";
 import type { Gold } from "./golden-run.ts";
 import { agents, fixtures } from "./world.ts";
 
+/** The Bash list recorded only handoffs. The extra unarchived leads in the test world
+ *  have no handoff. Keep the original rows and the unreadable-daemon case unchanged. */
+export function listed(name: string, argv: readonly string[], output: string): string {
+  if (argv[0] !== "list" || name === "Paseo cannot be read") return output;
+  const extra = [
+    "alpha   reporter                     3333333",
+    name === "new" ? "beta    vogo-nohu                    a000000,aaaaaaa" : "beta    vogo-nohu                    aaaaaaa",
+    "gamma   bgm                          bbbbbbb",
+  ];
+  if (name === "new") extra.push("alpha   gone                         a000000", "gamma   idea                         a000000");
+  if (name === "a name with signs of two bytes") extra.push("alpha   été                        2222222");
+  if (name === "doctor of a mess") extra.push("zeta    far                          ccccccc");
+  return [...output.trimEnd().split("\n"), ...extra].sort((a, b) => a.localeCompare(b, "en")).join("\n") + "\n";
+}
+
 /** The usage line of the bash CLI; the binary adds the commands of road-loop (note). */
 const BASH_USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 

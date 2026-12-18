@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
-import { noAge, questioned } from "./golden-delta.ts";
+import { listed, noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, GOLDEN, NOW, ROOT, settle, snapshot, STATE } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
@@ -34,7 +34,7 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     const r = await exec(st, now);
     settle();
     const what = `step ${i + 1}: mission ${st.argv.join(" ")}`;
-    const want = delta(g.stdout, st.argv);
+    const want = delta(listed(c.name, st.argv, g.stdout), st.argv);
     expect({ what, stdout: want.includes(" · asked ") ? r.stdout : noAge(r.stdout) }).toEqual({ what, stdout: want });
     // bash says a missing argument in its own words ("<file>: line 12: 2: give ..."); the new tools say it as "mission: give ..."
     // and "find" says that a project has no ledger folder yet; the new tools say nothing there

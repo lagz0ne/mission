@@ -271,6 +271,18 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- For an approved home switch, keep the current compiled binary and config for rollback. Check the original
+  Bash backup with `bash -n` and its expected digest. Rehearse `bun scripts/switch.ts to` and
+  `bun scripts/switch.ts back` with `MISSION_BIN_DIR` pointing at scratch copies. Compare both restores
+  byte for byte. Verify the running controller's executable and linked launcher hashes after the switch.
+  Compare the default and `--all` ledger listings on both ends from the authorized installer. A lead's
+  automated check can verify the saved digests but can only request its own ledger.
+- For missing leads in `mission list`, run `offload -- bun test test/tinker/list-leads.test.ts` from the root.
+  Compare both commands against all reachable unarchived agents labeled as leads, including background agents.
+  A local clone may have no handoffs. Keep handoffs without a lead and group full IDs before shortening them.
+  On 2026-12-18 the human answered yes on `ask-list-leads` to adding these rows to the Bash CLI output.
+  Preserve the original Bash recordings and check the CLI, plugin, socket and tool expectations together.
+  This approval covers the source change on main. Installing the CLI requires separate rollout approval.
 - For a missing Working line or unclear sub-agent controls, run from `app`
   `offload -- bun --bun vp test run --project browser tests/browser/{working,host-chat,foot-line,work-hover,subagents}.test.tsx`.
   Check both a linked mission and a host chat whose agent is absent from the local list. The status, timer,

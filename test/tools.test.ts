@@ -8,7 +8,7 @@ import { COMMANDS, runCli } from "../server/core/cli.ts";
 import { runTool, TOOLS } from "../server/tools.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
-import { markSends, noAge, questioned } from "./golden-delta.ts";
+import { listed, markSends, noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, STATE, worldConfig } from "./world.ts";
 
 // the question rule of leg six (the human's yes 12-08), in the output and in the prompts sent to Paseo
@@ -80,7 +80,7 @@ describe("a tool gives the text of the command line", () => {
         const what = `step ${i + 1}: ${spec.name} ${JSON.stringify(parsed.data)}`;
         const said = g.stderr.split("\n").filter((l: string) => !l.startsWith("find: ")).join("\n");
         // bash says a missing argument in its own words ("<file>: line 12: 2: give ..."); the tools say it as "mission: give ..."
-        const text = noAge(r.text), out = questioned(g.stdout);
+        const text = noAge(r.text), out = questioned(listed(c.name, st.argv, g.stdout));
         if (/\/bash\/mission: line \d+: /.test(g.stderr)) expect({ what, text }).toEqual({ what, text: out + text.slice(out.length) });
         else expect({ what, text }).toEqual({ what, text: out + said });
         expect({ what, isError: r.isError }).toEqual({ what, isError: g.code !== 0 });

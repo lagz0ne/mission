@@ -375,15 +375,32 @@ function handoffs(dir: string): string[] {
   try { return readdirSync(join(dir, "docs", "handoff")).filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(collate).map((n) => n.slice(0, -3)).filter((s) => s !== "README"); }
   catch { return []; }
 }
-/** list: each handoff file and its lead */
+/** list: local handoffs and unarchived leads, one row per mission */
 export async function cmdList(c: Ctx): Promise<void> {
-  const out: string[] = [];
-  for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) {
-    // a read that fails leaves the place of the lead empty; no lead is "-"
-    let ids: string;
-    try { ids = (await leadsOf(await c.paseo(), { p, s })).map((x) => short(x.id)).join(",") || "-"; } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); ids = ""; }
-    out.push(`${padBytes(p, 7)} ${padBytes(s, 28)} ${ids}`);
+  const rows = new Map<string, { p: string; s: string; ids: Set<string> }>();
+  const row = (p: string, s: string) => {
+    const key = JSON.stringify([p, s]);
+    const entry = rows.get(key) ?? { p, s, ids: new Set<string>() };
+    rows.set(key, entry);
+    return entry.ids;
+  };
+  for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) row(p, s);
+  // A linked or background lead can be the only evidence of its mission on this machine.
+  let empty = "-";
+  try {
+    const A = await (await c.paseo()).agents("all");
+    for (const { id, labels } of lsRows(A, { role: "lead" })) {
+      const p = labels.project, s = labels.mission;
+      if (![p, s, id].every((name) => typeof name === "string" && name.trim() !== "" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) || /\s/.test(id)) continue;
+      row(p, s).add(id);
+    }
+  } catch (err) {
+    // Keep the blank ID and error per handoff when discovery fails.
+    if (!(err instanceof PaseoFail) || rows.size === 0) throw err;
+    empty = "";
+    for (const _ of rows) c.e(`Error: ${err.message}`);
   }
+  const out = Array.from(rows.values(), ({ p, s, ids }) => `${padBytes(p, 7)} ${padBytes(s, 28)} ${Array.from(ids, short).join(",") || empty}`);
   for (const l of out.sort(collate)) c.w(l);
 }
 
