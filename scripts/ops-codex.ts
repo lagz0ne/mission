@@ -15,6 +15,7 @@ export function codexFixture(executable: string, node: string, base: string) {
   const ancestor = ["ancestor-rules-" + tag, "ancestor-skill-" + tag] as const;
   const markers = [...project, ...personal("home"), ...personal("b"), ...ancestor];
   return {
+    match(input: string) { return markers.filter(marker => input.includes(marker)); },
     seed(dir: string) {
       writeFileSync(join(dir, "AGENTS.md"), project[0]);
       skill(join(dir, ".agents"), project[1]);

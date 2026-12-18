@@ -13,6 +13,7 @@
 //   peers: managed home and B, standalone C with the same working plugin.
 //   isolation: compare normal and isolated scripted ACP children on home and B.
 //   isolation --codex-prompt: also render real Codex prompt inputs inside each scratch child.
+//   isolation --codex-turn: offline native Paseo Codex turns with a loopback model fixture.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -23,12 +24,13 @@
 // What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import { routedClient } from "../server/tunnel-client.ts";
 import { codexFixture } from "./ops-codex.ts";
+import { localCodex, requireLoopback } from "./ops-codex-turn.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
@@ -58,9 +60,12 @@ const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
 const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
 const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
 const NODE = which("node");
-const codex = args.includes("--codex-prompt") ? which("codex") : undefined;
+const native = args.includes("--codex-turn");
+if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
+if (native) requireLoopback();
+const codex = native || args.includes("--codex-prompt") ? which("codex") : undefined;
 if (codex !== undefined && (!isolationOnly || !codex)) {
-  console.error("--codex-prompt needs isolation and an installed Codex CLI");
+  console.error("Codex checks need isolation and an installed Codex CLI");
   process.exit(1);
 }
 if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
@@ -98,6 +103,7 @@ const evidence = join(evidenceDir, `run-${new Date().toISOString().replace(/[:.]
 const say = (s: string): string => s.split(base).join("<smoke>").split(cache).join("<smoke>").split(realHome).join("<home>");
 const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
+const turns = native && codex && prompts ? localCodex(codex, prompts, print) : undefined;
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
@@ -105,7 +111,7 @@ const childEnv = (n: Name) => ({
   MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "",
   // Opening the board triggers Codex app-server discovery even for a scripted
   // agent. Keep discovery state per scratch host and leave HOME as a tripwire.
-  ...(withViews ? { CODEX_HOME: codexHome(n) } : {}),
+  ...(withViews || turns ? { CODEX_HOME: codexHome(n) } : {}),
 });
 // The Mission binary pins one server version. Also probe the installed Paseo CLI in separate scratch homes.
 const daemon = (n: Name, word: string) => cliProbe || (peersOnly && n === "c")
@@ -151,7 +157,7 @@ for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writ
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
 for (const n of names) {
   mkdirSync(homes[n], { recursive: true, mode: 0o700 });
-  if (withViews) mkdirSync(codexHome(n), { recursive: true, mode: 0o700 });
+  if (withViews || turns) mkdirSync(codexHome(n), { recursive: true, mode: 0o700 });
   const personal = join(base, "personal", n);
   if (isolationOnly) {
     mkdirSync(personal, { recursive: true, mode: 0o700 });
@@ -173,6 +179,7 @@ for (const n of names) {
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
     agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: {
       probe: provider("probe"), ...(isolationOnly ? { alternate: provider("alternate") } : {}),
+      ...(turns && fixture ? { codex: { command: turns.command, env: { HOME: personal, ...fixture.env } } } : {}),
     } },
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
@@ -191,7 +198,8 @@ for (const n of ["home", "b"] as const) {
   const repo = linked ? join(base, "b-repo") : wsOf(n);
   const cloned = git(base, "clone", "-q", origin, repo);
   const checkout = linked ? git(repo, "worktree", "add", "-q", "-b", BRANCH, wsOf(n)) : git(repo, "checkout", "-q", "-b", BRANCH);
-  if (prompts && (cloned.status !== 0 || checkout.status !== 0)) {
+  const dotGit = prompts && lstatSync(join(wsOf(n), ".git"), { throwIfNoEntry: false });
+  if (prompts && (cloned.status !== 0 || checkout.status !== 0 || !(linked ? dotGit?.isFile() : dotGit?.isDirectory()))) {
     console.error("FAIL: could not prepare Codex scratch checkout " + n);
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     process.exit(1);
@@ -254,6 +262,7 @@ function stagePlugin(): string {
 }
 
 const cleanup: [string, () => Promise<unknown>][] = [];
+if (turns) cleanup.push(["stop the offline model", turns.stop]);
 const opened: { c: { close(): Promise<void> } }[] = [];
 let broke = "";
 /** the Mission plugin on each host: "running", or why not (the cause of rows that need it) */
@@ -322,7 +331,11 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const w = await api.workspaces.open(ws);
     workspaceId = w.id ?? w;
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    if (isolationOnly) for (const provider of ["probe", "alternate"]) {
+    if (turns) {
+      const control = await w.agents.create({ config: { provider: "codex/gpt-5.4" }, title: "Ordinary Codex control" });
+      try { await turns.check(control, host, "control"); }
+      finally { await control.archive(); }
+    } else if (isolationOnly) for (const provider of ["probe", "alternate"]) {
       const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
       const label = H + " ordinary " + provider;
       let controlPid: number;
@@ -337,7 +350,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       } finally { await control.archive(); }
       await expectExit(controlPid, label + " archive");
     }
-    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: turns ? "codex/gpt-5.4" : "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     if (views) mark(8, H, "FAIL", why);
@@ -354,6 +367,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       paseo: async () => { throw new Error("unexpected local Paseo call"); },
     }, e => print("link error: " + short(String(e))));
     cleanup.unshift(["release lead link", close]);
+  }
+  if (turns) {
+    const previous = await turns.check(agent, host, "start");
+    await agent.reload();
+    await turns.check(agent, host, "reload", previous);
+    return;
   }
   const out = outOf(host), id = String(agent.id).replace(/[^A-Za-z0-9_-]/g, "_");
   const turn = async (word: string, arg: object): Promise<any> => {

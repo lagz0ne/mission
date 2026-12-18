@@ -83,8 +83,8 @@ both the isolated leads and the ordinary controls.
 Each phase sends a unique prompt, refetches the last 128 projected timeline entries and
 requires every checkpoint reply in order before checking the command and grants.
 The exit and timeline checks are on main. This covers the displayed history.
-Only unit tests exercise the history-only open hook. Transcript replay into a
-provider, real memory and sign-in remain unverified.
+Only unit tests exercise the history-only open hook. The separate native Codex
+check below measures replay on reload. Real memory and sign-in remain unverified.
 
 Codex CLI 0.178.0 refused a missing explicit `CODEX_HOME`. The isolation wrapper
 now creates that private directory before launch and keeps existing state on reopen.
@@ -96,10 +96,20 @@ Each daemon has distinct synthetic personal instructions in `AGENTS.md` and
 `config.toml`, and distinct skills in `.agents` and `.codex`. The controls must
 show their own four personal markers plus both project markers. The isolated
 children must show only the project pair at every phase. This checks a fresh
-Codex prompt in the inherited environment. The native Paseo Codex adapter,
-Mission prompt injection, account access and replay into Codex remain untested.
+Codex prompt in the inherited environment. This mode and the private home fix
+are on main. Both Codex checks verify the Git layouts before starting agents.
 Outside a Git boundary, Codex also discovered skills in an ancestor directory.
 These results apply only to the tested Git layouts.
+
+The separate offline turn check uses the native Paseo Codex adapter and real
+Codex app-server. A loopback fixture plays the model and returns a unique reply.
+On each daemon the control must send the project and personal markers and no
+Mission lead instructions. The isolated lead must send just the project markers,
+with the local lead introduction on home or the linked skill on B in the
+developer instructions. After reload its next request must also include the
+previous assistant reply. Each reply must appear in the agent timeline. This
+checks one reload per lead on two local daemons. Native provider switches, tool
+calls, real model behavior, account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -213,8 +223,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the Codex home fix and prompt checks local until approved. No deployment
-  was requested.
+- Keep the native Codex turn and reload checks local until approved. No
+  deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -226,6 +236,12 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- For native Codex turns on Linux, build the CLI, warm the scratch plugin's npm
+  cache with the ordinary isolation check and use
+  `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
+  Use a fresh scratch cache and the same npm cache for both runs. The mode
+  requires a loopback-only network. The scratch model uses no credentials.
+  It compares the request in memory and records the result without the prompt.
 - After building the CLI, run `bun run smoke:ops -- isolation --codex-prompt`
   with a Codex CLI that supports `debug prompt-input`. This adds a Node symlink
   to each scratch host's isolated bin directory for the npm launcher. It keeps
