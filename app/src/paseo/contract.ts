@@ -268,6 +268,7 @@ export const queueRows = z.array(
     priority: z.number(),
     from: z.string(),
     created_at: z.string(),
+    updated_at: z.optional(z.string()),
     version: z.optional(z.string()),
     reason: z.optional(z.string()),
   }),
@@ -340,9 +341,10 @@ export const paseoApi = rpc({
     output: z.custom<FileRead>(),
   },
   "queue.read": {
-    input: z.object({}),
+    input: z.object({ preview: z.optional(z.boolean()) }),
     output: z.union([
       z.object({ kind: z.literal("read"), rows: queueRows }),
+      z.object({ kind: z.literal("cached"), rows: queueRows, updated: z.number() }),
       z.object({ kind: z.literal("failed") }),
     ]),
   },

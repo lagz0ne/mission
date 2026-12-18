@@ -84,6 +84,7 @@ test("Hub actions run fixed scripts against only the selected version and pass l
           status: "blocked",
           priority: 1,
           created_at: "then",
+          updated_at: "now",
           version: "now:2:blocked",
           from: "team",
           reason: "Verify the build",

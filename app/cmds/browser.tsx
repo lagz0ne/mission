@@ -203,6 +203,18 @@ window.addEventListener("load", () => {
       ),
     1000,
   );
+  // Prepare the Queue screen and its first snapshot off the startup path. Opening
+  // Queue directly already starts a read; hidden tabs never start one here.
+  setTimeout(() => {
+    if (document.hidden || !navigator.onLine || location.pathname === "/queue") return;
+
+    void Promise.all([app.ready, import("@/paseo/queue"), import("@/paseo/queue-screen")])
+      .then(([scope, { warmQueue }]) => {
+        return document.hidden || !navigator.onLine ? undefined : scope.run(warmQueue);
+      })
+      .catch(() => undefined);
+  }, 1000);
+
   setTimeout(
     () =>
       void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),

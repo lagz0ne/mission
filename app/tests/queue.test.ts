@@ -82,3 +82,47 @@ test("Hub actions validate notes, restrict unblock and report uncertain delivery
     await live.close();
   }
 });
+
+test("Queue previews share the last validated read but writes invalidate older in-flight reads", async () => {
+  const pending = Promise.withResolvers<string>();
+  const reading = Promise.withResolvers<void>();
+  const answers = ["[]", "bad", "[{}]"];
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+    server: [
+      preset(queueTerminal, async () => async () => ({ code: 0, out: "" })),
+      preset(queueSource, async () => async () => {
+        const answer = answers.shift();
+        if (answer) return answer;
+        reading.resolve();
+        return pending.promise;
+      }),
+    ],
+  });
+
+  try {
+    const read = (preview = false) => live.run(bridge.api["queue.read"], { input: { preview } });
+    expect(await read(true)).toEqual({ kind: "read", rows: [] });
+    const cached = await read(true);
+    expect(cached).toMatchObject({ kind: "cached", rows: [] });
+
+    expect(await read()).toEqual({ kind: "failed" });
+    expect(await read()).toEqual({ kind: "failed" });
+    expect(await read(true)).toEqual(cached);
+
+    const before = read();
+    await reading.promise;
+    await live.run(bridge.api["queue.action"], {
+      input: { id: "hq-one", action: "note", version: "v1", note: "Ready" },
+    });
+
+    answers.push("bad");
+    pending.resolve("[]");
+    await before;
+    expect(await read(true)).toEqual({ kind: "failed" });
+  } finally {
+    pending.resolve("[]");
+    await live.close();
+  }
+});

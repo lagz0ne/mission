@@ -31,37 +31,80 @@ export const editQueue = operation({
   },
 });
 
-/** The Hub takes open requests by priority, oldest first at the same priority. */
+/** A tab opening Queue while the first read is underway joins that read. */
+const queueReader = resource({
+  label: "queue.reader",
+  depends: { read: bridge.api["queue.read"] },
+  factory: ({ read }, { clock }) => {
+    const request = async (preview: boolean) => {
+      const answer = await read.run({ input: { preview } }).catch(() => null);
+      if (!answer || answer.kind === "failed") return null;
+
+      // The Hub takes open requests by priority, oldest first at the same priority.
+      const rows = [...answer.rows].sort(
+        (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
+      );
+      const cached = answer.kind === "cached";
+      const at = cached ? answer.updated : clock.currentTimeMillis();
+      return { cached, rows, updated: new Date(at).toISOString() };
+    };
+
+    let first: ReturnType<typeof request> | undefined;
+    return {
+      open: (hasSnapshot: boolean) => {
+        if (hasSnapshot) return request(false);
+        first ??= request(true).finally(() => {
+          first = undefined;
+        });
+        return first;
+      },
+      fresh: () => request(false),
+    };
+  },
+});
+
+/** One speculative read after the tab opens. Never replace a foreground refresh. */
+export const warmQueue = operation({
+  label: "queue.warm",
+  depends: { reader: queueReader, list: queue.controller },
+  run: async ({ reader, list }) => {
+    const before = list.get();
+    if (before.loading || before.updated) return;
+
+    const answer = await reader.open(false);
+    if (answer && list.get() === before) {
+      list.set({ ...before, rows: answer.rows, updated: answer.updated });
+    }
+  },
+});
+
 export const refreshQueue = operation({
   label: "queue.refresh",
   input: z.object({}),
-  depends: { read: bridge.api["queue.read"], list: queue.controller, edit: queueEdit.controller },
-  run: async ({ read, list, edit }, { clock }) => {
+  depends: { reader: queueReader, list: queue.controller, edit: queueEdit.controller },
+  run: async ({ reader, list, edit }) => {
     const last = list.get();
     if (last.loading || edit.get().busy) return;
 
     list.set({ ...last, loading: true });
-    const answer = await read.run({ input: {} }).catch(() => null);
-    if (answer?.kind !== "read") {
-      list.set({ ...last, failed: true });
+    let answer = await reader.open(Boolean(last.updated));
+    if (answer?.cached) {
+      list.set({ rows: answer.rows, updated: answer.updated, loading: true, failed: false });
+      answer = await reader.fresh();
+    }
+
+    if (!answer) {
+      list.set({ ...list.get(), loading: false, failed: true });
       return;
     }
 
-    const rows = [...answer.rows].sort(
-      (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
-    );
-
+    const { rows, updated } = answer;
     const editor = edit.get().editor;
     if (editor && !rows.some((row) => row.id === editor.id && row.version === editor.version)) {
       edit.set({ error: "This request changed. Review it again before sending." });
     }
 
-    list.set({
-      rows,
-      loading: false,
-      failed: false,
-      updated: new Date(clock.currentTimeMillis()).toISOString(),
-    });
+    list.set({ rows, updated, loading: false, failed: false });
   },
 });
 

@@ -2,7 +2,7 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { link } from "./bridge.server";
-import { paseoApi, queueRows } from "./contract";
+import { paseoApi, type QueueRow, queueRows } from "./contract";
 import { daemonEnv, jsonOf, textOf } from "./own.server";
 
 /** A trusted work workspace, set on the server. Tabs cannot choose a host or a command. */
@@ -17,6 +17,7 @@ const snapshot = `bash -eo pipefail -c '
 ' queue 'map(select(.status != "closed") |
     {id, title, status, priority, created_at, version: (${version}),
      from: ([.labels[]? | select(startswith("from:")) | ltrimstr("from:")][0] // .created_by // "Unknown")}
+    + (if .updated_at != null then {updated_at} else {} end)
     + (if .status == "blocked" then
          {reason: ([.comments[]? | select(.author == "hub") | .text |
             select(startswith("BLOCKED on the human: ")) | ltrimstr("BLOCKED on the human: ")] | last // "")}
@@ -72,9 +73,17 @@ export const queueTerminal = resource({
   },
 });
 
+// Only the validated display rows, in memory for this server scope. A preview is never
+// a substitute for refreshing the visible page or checking a write at the Hub.
+type Reads = {
+  pending?: Promise<string>;
+  last?: { rows: QueueRow[]; updated: number };
+  generation: number;
+};
+
 const reads = resource({
   label: "queue.reads",
-  factory: (): { pending?: Promise<string> } => ({}),
+  factory: (): Reads => ({ generation: 0 }),
 });
 
 /** Share concurrent reads, but never reuse a snapshot from before a write. */
@@ -103,10 +112,18 @@ export const queueSource = resource({
 export const queueRead = operation({
   label: "queue.read",
   input: paseoApi["queue.read"].input,
-  depends: { source: queueSource, jsonOf },
-  run: async ({ source, jsonOf }) => {
+  depends: { source: queueSource, jsonOf, held: reads },
+  run: async ({ source, jsonOf, held }, { input, clock }) => {
+    const { last, generation } = held;
+    if (input.preview && last && clock.currentTimeMillis() - last.updated < 300_000) {
+      return { kind: "cached", ...last } as const;
+    }
+
     try {
       const rows = queueRows.parse(jsonOf.run({ input: await source() }));
+      if (held.generation !== generation) return { kind: "failed" } as const;
+
+      held.last = { rows, updated: clock.currentTimeMillis() };
       return { kind: "read", rows } as const;
     } catch {
       return { kind: "failed" } as const;
@@ -131,6 +148,8 @@ export const queueAction = operation({
     } catch {
       return { kind: "failed" } as const;
     } finally {
+      held.generation++;
+      delete held.last;
       delete held.pending;
     }
   },
