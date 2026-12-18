@@ -191,6 +191,9 @@ new reply must appear on the timeline. Check process exit on reload and
 archive on both scratch daemons. This covers synthetic instructions and
 skill descriptions. Skill execution, real models, accounts, two physical
 machines, Claude tool calls and provider switches remain open.
+Changing the lead's home leaves Claude rules and settings above the
+checkout readable. The fixture checks for a clean parent path once at
+startup. It does not test inherited rules or machine-wide settings.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -322,6 +325,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `/var/tmp` ancestry. Claude can load settings above a checkout. The test
   creates private workspaces there and refuses ancestor Claude settings.
   The fixture uses dummy authentication and compares requests in memory.
+  A setup error before daemon startup can leave a private scratch directory
+  under `/var/tmp`. Confirm ownership and inactivity before removing it.
 - For native Codex turns on Linux, build the CLI, warm the scratch plugin's npm
   cache with the ordinary isolation check and use
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
