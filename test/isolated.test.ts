@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,17 @@ async function open(provider: string, reason: string, extra = {}) {
     env: personal, tools: [], mcpServers: {}, appendSystemPrompt: ["personal"], ...extra,
   } }, {});
 }
+
+test("Codex starts with an existing private CODEX_HOME and keeps its state on reopen", async () => {
+  const first = await open("codex", "create", { agentId: "fresh-codex" });
+  const dir = first.env.CODEX_HOME;
+  expect(dir).toBe(join(first.env.HOME, ".codex"));
+  expect(statSync(dir).isDirectory()).toBe(true);
+  expect(statSync(dir).mode & 0o077).toBe(0);
+  writeFileSync(join(dir, "saved"), "scratch");
+  const resumed = await open("codex", "resume", { agentId: "fresh-codex" });
+  expect(existsSync(join(resumed.env.CODEX_HOME, "saved"))).toBe(true);
+});
 
 for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "custom/acp"]) {
   test(`${provider} open filters the incoming prompt and the launched process environment`, async () => {

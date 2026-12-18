@@ -10,13 +10,15 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   if (request.wrap) throw new Error("Mission isolation cannot replace another launch wrapper");
   const id = createHash("sha256").update(JSON.stringify([request.agentId, request.provider])).digest("hex");
   const home = join(root, id);
-  mkdirSync(home, { recursive: true, mode: 0o700 });
+  // Codex refuses an explicit CODEX_HOME that does not exist yet.
+  const codexHome = join(home, ".codex");
+  mkdirSync(codexHome, { recursive: true, mode: 0o700 });
   const env = {
     HOME: home, PATH: [shim, join(root, "bin"), "/usr/bin", "/bin"].filter(Boolean).join(":"),
     SHELL: "/bin/sh", LANG: "C.UTF-8", PASEO_AGENT_ID: request.agentId,
     XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"),
     XDG_CACHE_HOME: join(home, ".cache"), XDG_STATE_HOME: join(home, ".local/state"),
-    CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
+    CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: codexHome,
     // Paseo's Pi adapter reads global MCP settings before launching the child.
     PI_CODING_AGENT_DIR: join(home, ".pi", "agent"),
   };
