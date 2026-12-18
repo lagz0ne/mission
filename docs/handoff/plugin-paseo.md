@@ -169,15 +169,28 @@ recording the prompt. Its private state must still be there, and the timeline
 must retain both providers' checkpoint replies in order. This covers the
 displayed history, Codex replay on reload and the last reply on return.
 
-The local extension checks ordered pairs of synthetic user messages and
+The ordered handoff test checks pairs of synthetic user messages and
 assistant replies in provider input. The first Codex request must include
 the four earlier ACP checkpoint messages before the new prompt. On reload
 it must include those four and the first Codex pair. The return prompt
 must include all eight messages before the queued handoff. The probe reports
 the number matched in order. This checks selected text in a short conversation.
 It does not require exact formatting, original role boundaries or absence of
-duplicates. Full transcript transfer, a second real adapter, real models,
-sign-in and separate machines remain unverified.
+duplicates. Full transcript transfer and switching between two native
+providers remain unverified.
+
+The local `--claude-turn` check uses Paseo's Claude Code adapter with a
+loopback Messages fixture. Ordinary controls must see their own synthetic
+home rule and skill and both project markers. Isolated leads must keep the
+project markers and only the expected local or linked Mission introduction.
+Neither home's personal markers may appear anywhere in a lead request.
+The final user message must contain the fresh prompt as a text block.
+Claude Code can put a system block after that message. On reload a different
+Claude process must send the first answer as an assistant message. Each
+new reply must appear on the timeline. Check process exit on reload and
+archive on both scratch daemons. This covers synthetic instructions and
+skill descriptions. Skill execution, real models, accounts, two physical
+machines, Claude tool calls and provider switches remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -291,8 +304,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the ordered handoff checks local until approved. No
-  deployment was requested.
+- Keep the native Claude checks local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -304,6 +316,12 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- With the CLI built, run `bun scripts/ops-matrix.ts isolation --claude-turn`
+  in the private loopback namespace described below. It needs the native
+  Linux Claude Code executable on PATH, readable `/proc` and a clean
+  `/var/tmp` ancestry. Claude can load settings above a checkout. The test
+  creates private workspaces there and refuses ancestor Claude settings.
+  The fixture uses dummy authentication and compares requests in memory.
 - For native Codex turns on Linux, build the CLI, warm the scratch plugin's npm
   cache with the ordinary isolation check and use
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
@@ -347,8 +365,8 @@ The older terminal path still handles checks outside a linked call, including ma
 - Build the CLI with `bun run build` and the production app with `(cd app && bun run build)`.
   Run `bun run smoke:ops -- views` with Playwright Chromium installed for the app.
   In a private network namespace Chromium reports offline with loopback alone.
-  For views only, the scratch launcher adds a dummy interface without an
-  external route so the app opens its local WebSocket. Keep the native Codex
+  For views only, a local launcher outside the repo adds a dummy interface
+  without an external route so the app opens its local WebSocket. Keep native
   checks on loopback alone.
   It uses the local GenUI 0.3.3 package or `OPS_GENUI_DIR` pointing to an unpacked
   copy. Set `OPS_VIEWS_OUT` to keep the six screenshots in a chosen directory.

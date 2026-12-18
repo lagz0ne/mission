@@ -1,0 +1,132 @@
+// Offline Claude Code via Paseo's native adapter. Never log request bodies or headers.
+import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import type { PaseoAgentHandle } from "@getpaseo/client";
+import { linkedLeadSkill } from "../shared/mission-skill.ts";
+
+type Host = "home" | "b";
+type Stage = "control" | "start" | "reload";
+type Markers = Record<Host | "project", string[]>;
+type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; pid?: number; failure?: string };
+type Message = { role: string; content: string | { type: string; text?: string }[] };
+type RequestBody = { system: Message["content"]; messages: Message[]; model: string; stream: boolean };
+
+// Claude can read project instructions above a Git root. Keep scratch checkouts
+// away from the operator's home and refuse any preexisting ancestor settings.
+export function claudeParent() {
+  const parent = realpathSync("/var/tmp");
+  for (let p = parent; ; p = dirname(p)) {
+    if (["CLAUDE.md", "CLAUDE.local.md", ".claude", ".mcp.json"].some(name => existsSync(join(p, name)))) {
+      throw new Error("Unexpected Claude settings above the scratch checkout");
+    }
+    if (p === dirname(p)) return parent;
+  }
+}
+
+function texts(content: Message["content"]) {
+  return typeof content === "string" ? [content] : content.filter(c => c.type === "text").map(c => c.text ?? "");
+}
+
+export function inspectClaude(body: RequestBody, turn: Turn, markers: Markers) {
+  // Claude Code can append a system block after the user's first message.
+  const last = body.messages.filter(m => m.role !== "system").at(-1);
+  if (!body.stream || last?.role !== "user" || !texts(last.content).includes(turn.prompt)) throw new Error("missing current prompt");
+  const all = JSON.stringify(body);
+  const input = [...texts(body.system), ...body.messages.flatMap(m => texts(m.content))].join("\n");
+  const control = turn.stage === "control";
+  for (const [source, values] of Object.entries(markers)) {
+    const expected = source === "project" || (control && source === turn.host);
+    if (values.some(value => expected ? !input.includes(value) : all.includes(value))) throw new Error("unexpected " + source + " instructions or skill");
+  }
+  const system = texts(body.system).join("\n");
+  if (system.includes("You are the lead of the mission ops/probe") !== (!control && turn.host === "home") ||
+      system.includes(linkedLeadSkill) !== (!control && turn.host === "b")) throw new Error("unexpected Mission instructions");
+  const previous = turn.previous;
+  if (previous && !body.messages.some(m => m.role === "assistant" && texts(m.content).includes(previous))) {
+    throw new Error("missing prior assistant reply");
+  }
+}
+
+function seed(root: string, markers: string[], personal = false) {
+  const dir = join(root, personal ? "" : ".claude", "skills", personal ? "scratch-personal" : "scratch-project");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, "CLAUDE.md"), markers[0] + "\n");
+  writeFileSync(join(dir, "SKILL.md"), "---\ndescription: " + markers[1] + "\n---\nScratch only.\n");
+}
+
+function reply(model: string, text: string) {
+  const message = { id: "msg_" + crypto.randomUUID(), type: "message", role: "assistant", model, content: [],
+    usage: { input_tokens: 8, output_tokens: 0 }, stop_reason: null, stop_sequence: null };
+  const events = [
+    { type: "message_start", message },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+export function localClaude(executable: string, base: string, print: (message: string) => void) {
+  const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
+  const markers = { home: pair(), b: pair(), project: pair() };
+  let pending: Turn | undefined, refused = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(req) {
+      const pid = Number(/^\/(\d+)\/v1\/messages$/.exec(new URL(req.url).pathname)?.[1]);
+      const body = await req.json().catch(() => null) as RequestBody | null;
+      const turn = pending;
+      if (req.method !== "POST" || !Number.isSafeInteger(pid) || pid <= 1 || !body || !turn || turn.pid) {
+        refused++;
+        return new Response(null, { status: 400 });
+      }
+      turn.pid = pid;
+      try { inspectClaude(body, turn, markers); }
+      catch (e) { turn.failure = e instanceof TypeError ? "malformed request" : (e as Error).message; }
+      return reply(body.model, turn.answer);
+    },
+  });
+  if (!server.port) throw new Error("No local port for Claude");
+  // Set only dummy auth after the clean environment wrapper. exec keeps the PID in the URL.
+  const launch = 'case "$HOME" in "$1"/*) ;; *) exit 1 ;; esac; ' +
+    'case "$CLAUDE_CONFIG_DIR" in "$HOME"/.claude) ;; *) exit 1 ;; esac; shift; ' +
+    'export ANTHROPIC_BASE_URL=http://127.0.0.1:' + server.port + '/$$ ANTHROPIC_API_KEY=scratch ' +
+    'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1; exec "$0" "$@"';
+  return {
+    seed: (root: string) => seed(root, markers.project),
+    provider(host: Host, home: string) {
+      const config = join(home, ".claude");
+      seed(config, markers[host], true);
+      return { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
+    },
+    async stop() {
+      await server.stop(true);
+      if (refused) throw new Error("Unexpected Claude requests: " + refused);
+    },
+    async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
+      const turn: Turn = { host, stage, previous, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
+      const label = host + " Claude " + stage;
+      pending = turn;
+      try {
+        const result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
+        if (turn.failure) throw new Error(label + " " + turn.failure);
+        if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
+        if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
+        const id = createHash("sha256").update(JSON.stringify([agent.id, "claude"])).digest("hex");
+        const home = stage === "control" ? join(base, "personal", host) : join(base, host, "lead-homes", id);
+        if (!existsSync(join(home, ".claude", "projects"))) throw new Error(label + " missing private project state");
+        const page = await agent.timeline.refetch({ direction: "tail", limit: 64, projection: "projected" });
+        if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
+          throw new Error(label + " missing unique assistant reply");
+        }
+        print(label + " verified instructions, skills and reply" + (previous ? " with prior assistant reply" : ""));
+        return { pid: turn.pid, answer: turn.answer };
+      } finally { pending = undefined; }
+    },
+  };
+}

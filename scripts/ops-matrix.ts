@@ -17,6 +17,7 @@
 //   isolation --codex-tools: call the home road and scratch MCP tool, then revoke the grant.
 //   isolation --codex-stream: withdraw after Codex acknowledges a challenge in the open SSE response.
 //   isolation --codex-switch: change an isolated ACP lead to native Codex, reload it and switch back.
+//   isolation --claude-turn: native Claude Code start and reload against an offline Messages endpoint.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -34,6 +35,7 @@ import { delimiter, dirname, join } from "node:path";
 import { routedClient } from "../server/tunnel-client.ts";
 import { codexFixture } from "./ops-codex.ts";
 import { localCodex, requireLoopback } from "./ops-codex-turn.ts";
+import { claudeParent, localClaude } from "./ops-claude.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
@@ -69,7 +71,11 @@ const nativeSwitch = args.includes("--codex-switch");
 if (nativeSwitch && (nativeTools || args.includes("--codex-turn"))) throw new Error("Run each Codex check separately");
 const native = nativeSwitch || nativeTools || args.includes("--codex-turn");
 if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
-if (native) requireLoopback();
+const claudeMode = args.includes("--claude-turn");
+if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt"))) throw new Error("Run isolation --claude-turn separately");
+if (native || claudeMode) requireLoopback();
+const claudeBin = claudeMode ? which("claude") : undefined;
+if (claudeMode && !claudeBin) throw new Error("Claude check requires the native Claude Code CLI");
 const codex = native || args.includes("--codex-prompt") ? which("codex") : undefined;
 if (codex !== undefined && (!isolationOnly || !codex)) {
   console.error("Codex checks need isolation and an installed Codex CLI");
@@ -85,7 +91,8 @@ mkdirSync(evidenceDir, { recursive: true });
 // A reopened workspace can restore an earlier run's lead with the same mission
 // labels. Browser runs need fresh daemon records as well as fresh checkouts.
 const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly || isolationOnly);
-const scratch = withViews || peersOnly || isolationOnly ? mkdtempSync(join(cache, "run-")) : undefined;
+const scratch = claudeMode ? mkdtempSync(join(claudeParent(), "mission-claude-"))
+  : withViews || peersOnly || isolationOnly ? mkdtempSync(join(cache, "run-")) : undefined;
 const base = scratch ?? cache;
 const prompts = codex ? codexFixture(codex, NODE, base) : undefined;
 const fakeHome = join(base, "fake-home");
@@ -112,6 +119,7 @@ const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
 const turns = native && codex && prompts
   ? localCodex(codex, prompts, print, nativeStream ? "stream" : nativeTools ? "tools" : "turn") : undefined;
+const claude = claudeBin ? localClaude(realpathSync(claudeBin), base, print) : undefined;
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
@@ -119,7 +127,7 @@ const childEnv = (n: Name) => ({
   MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "",
   // Opening the board triggers Codex app-server discovery even for a scripted
   // agent. Keep discovery state per scratch host and leave HOME as a tripwire.
-  ...(withViews || turns ? { CODEX_HOME: codexHome(n) } : {}),
+  ...(withViews || turns || claude ? { CODEX_HOME: codexHome(n) } : {}),
 });
 // The Mission binary pins one server version. Also probe the installed Paseo CLI in separate scratch homes.
 const daemon = (n: Name, word: string) => cliProbe || (peersOnly && n === "c")
@@ -168,7 +176,7 @@ for (const n of names) { mkdirSync(dirname(cfgOf(n)), { recursive: true }); writ
 // each daemon's own config, as mission daemon writes it, with the probe as a custom ACP provider
 for (const n of names) {
   mkdirSync(homes[n], { recursive: true, mode: 0o700 });
-  if (withViews || turns) mkdirSync(codexHome(n), { recursive: true, mode: 0o700 });
+  if (withViews || turns || claude) mkdirSync(codexHome(n), { recursive: true, mode: 0o700 });
   const personal = join(base, "personal", n);
   if (isolationOnly) {
     mkdirSync(personal, { recursive: true, mode: 0o700 });
@@ -191,27 +199,32 @@ for (const n of names) {
     agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: {
       probe: provider("probe"), ...(isolationOnly ? { alternate: provider("alternate") } : {}),
       ...(turns && fixture ? { codex: { command: turns.command, env: { HOME: personal, ...fixture.env } } } : {}),
+      ...(claude && n !== "c" ? { claude: claude.provider(n, personal) } : {}),
     } },
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
 }
-// The Codex check also covers the linked worktree layout used by real leads.
+// Native checks cover the linked worktree layout used by real leads.
 mkdirSync(join(base, "seed"), { recursive: true });
 git(base, "init", "-q", "--bare", origin);
 git(join(base, "seed"), "init", "-q");
 writeFileSync(join(base, "seed", "README"), "ops probe\n");
 prompts?.seed(join(base, "seed"));
 if (prompts) git(join(base, "seed"), "add", "AGENTS.md", ".agents");
+if (claude) {
+  claude.seed(join(base, "seed"));
+  git(join(base, "seed"), "add", "CLAUDE.md", ".claude");
+}
 git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q", "-m", "seed"); git(join(base, "seed"), "push", "-q", origin, "HEAD:main");
 mkdirSync(join(base, "ws"), { recursive: true });
 for (const n of ["home", "b"] as const) {
-  const linked = prompts && n === "b";
+  const linked = (prompts || claude) && n === "b";
   const repo = linked ? join(base, "b-repo") : wsOf(n);
   const cloned = git(base, "clone", "-q", origin, repo);
   const checkout = linked ? git(repo, "worktree", "add", "-q", "-b", BRANCH, wsOf(n)) : git(repo, "checkout", "-q", "-b", BRANCH);
-  const dotGit = prompts && lstatSync(join(wsOf(n), ".git"), { throwIfNoEntry: false });
-  if (prompts && (cloned.status !== 0 || checkout.status !== 0 || !(linked ? dotGit?.isFile() : dotGit?.isDirectory()))) {
-    console.error("FAIL: could not prepare Codex scratch checkout " + n);
+  const dotGit = (prompts || claude) && lstatSync(join(wsOf(n), ".git"), { throwIfNoEntry: false });
+  if ((prompts || claude) && (cloned.status !== 0 || checkout.status !== 0 || !(linked ? dotGit?.isFile() : dotGit?.isDirectory()))) {
+    console.error("FAIL: could not prepare scratch checkout " + n);
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     process.exit(1);
   }
@@ -274,6 +287,7 @@ function stagePlugin(): string {
 
 const cleanup: [string, () => Promise<unknown>][] = [];
 if (turns) cleanup.push(["stop the offline model", turns.stop]);
+if (claude) cleanup.push(["stop the offline Claude model", claude.stop]);
 const opened: { c: { close(): Promise<void> } }[] = [];
 let broke = "";
 /** the Mission plugin on each host: "running", or why not (the cause of rows that need it) */
@@ -358,7 +372,14 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       finally { await control.archive(); }
       await expectExit(pid, H + " Codex control archive");
     }
-    if (isolationOnly && (!turns || nativeSwitch)) for (const provider of nativeSwitch ? ["probe"] : ["probe", "alternate"]) {
+    if (claude) {
+      const control = await w.agents.create({ config: { provider: "claude/sonnet" }, title: "Ordinary Claude control" });
+      let pid: number;
+      try { pid = (await claude.check(control, host, "control")).pid; }
+      finally { await control.archive(); }
+      await expectExit(pid, H + " Claude control archive");
+    }
+    if (isolationOnly && !claude && (!turns || nativeSwitch)) for (const provider of nativeSwitch ? ["probe"] : ["probe", "alternate"]) {
       const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
       const label = H + " ordinary " + provider;
       let controlPid: number;
@@ -373,7 +394,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       } finally { await control.archive(); }
       await expectExit(controlPid, label + " archive");
     }
-    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    const provider = claude ? "claude/sonnet" : turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe";
+    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     if (views) mark(8, H, "FAIL", why);
@@ -390,6 +412,17 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       paseo: async () => { throw new Error("unexpected local Paseo call"); },
     }, e => print("link error: " + short(String(e))));
     cleanup.unshift(["release lead link", close]);
+  }
+  if (claude) {
+    const first = await claude.check(agent, host, "start");
+    await agent.reload();
+    const resumed = await claude.check(agent, host, "reload", first.answer);
+    if (first.pid === resumed.pid) throw new Error(H + " Claude reload kept the same process");
+    await expectExit(first.pid, H + " Claude reload");
+    if (!(await agent.archive())?.archivedAt) throw new Error(H + " Claude archive failed");
+    archived = true;
+    await expectExit(resumed.pid, H + " Claude archive");
+    return;
   }
   if (turns && !nativeSwitch) {
     const previous = await turns.check(agent, host, "start");

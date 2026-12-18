@@ -12,7 +12,7 @@ import { pingStream, type StreamReply } from "./ops-codex-stream.ts";
 export function requireLoopback() {
   const addresses = Object.values(networkInterfaces()).flat();
   if (!addresses.some(a => a?.address === "127.0.0.1") || addresses.some(a => !a?.internal)) {
-    throw new Error("Run native Codex checks in a private loopback-only network namespace");
+    throw new Error("Run native checks in a private loopback-only network namespace");
   }
 }
 
