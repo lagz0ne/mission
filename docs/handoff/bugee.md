@@ -271,6 +271,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- From app, run `offload -- bun scripts/sweep.ts --queue-bench` with the usual sweep environment
+  and a nonempty Queue. The read-only relay times three visits from Chats in fresh tabs after 8.5 seconds.
+  Compare the median of `queue[].ms` in report.json on the two builds. Shared runner timings are approximate.
+  Queue IDs open at `/queue?request=hq-…`. Show older reveals rows inactive for three days without changing Hub.
 - From app, use `offload -- bun --bun vp test run --project server tests/sign-in.test.ts` to exercise an
   expired session across tabs with the production worker and a simulated callback. Confirm only one
   interactive redirect, including during telemetry flush, late asset loads and offline retries.
