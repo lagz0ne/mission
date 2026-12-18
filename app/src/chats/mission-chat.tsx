@@ -468,6 +468,15 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
         brief.run({ input: true });
       }}
     >
+      <h1
+        data-mission-name
+        title={`${project}/${slug}`}
+        className="flex shrink-0 justify-center px-3 py-1 text-xs font-medium sm:hidden"
+      >
+        <span className="max-w-2/5 truncate font-normal text-muted-foreground">{project}</span>
+        <span className="font-normal text-muted-foreground">/</span>
+        <span className="truncate">{slug}</span>
+      </h1>
       <ChatBody
         agent={lead}
         phoneAction={

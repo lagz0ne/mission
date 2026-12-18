@@ -537,6 +537,31 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
+test("the main chat shows the mission name once on a small phone and on desktop", async () => {
+  const { element, close } = await open("/m/mission/app", true);
+  const names = () =>
+    [...element.querySelectorAll("[data-swipe] h1")]
+      .filter((title) => title.checkVisibility())
+      .map((title) => title.textContent);
+
+  try {
+    await browser.viewport(320, 680);
+    await expect.poll(names).toEqual(["mission/app"]);
+    const title = element.querySelector("[data-chat-pane] h1");
+    if (!title) throw new Error("no mission name in the chat");
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    if (import.meta.env.VITE_SHOT) {
+      await browser.screenshot({ path: "../../.shots/chat-name.png" });
+    }
+
+    await browser.viewport(1280, 800);
+    await expect.poll(names).toEqual(["mission/app"]);
+  } finally {
+    await close();
+    await browser.viewport(414, 896);
+  }
+});
+
 test("the six destinations and the brief shortcut fit on a small phone", async () => {
   const { element: menu, close } = await open("/m/mission/app", true);
   try {
