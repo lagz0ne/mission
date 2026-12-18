@@ -996,8 +996,18 @@ export function NewMission() {
       }}
     >
       <Tip label="New mission" keys="create">
-        <DialogTrigger render={<Button size="icon-sm" variant="ghost" aria-label="New mission" />}>
+        <DialogTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="New mission"
+              className="max-sm:h-11 max-sm:w-full"
+            />
+          }
+        >
           <Plus />
+          <span className="sm:hidden">New mission</span>
         </DialogTrigger>
       </Tip>
       <CreateDialog

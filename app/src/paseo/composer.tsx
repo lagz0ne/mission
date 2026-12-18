@@ -21,7 +21,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 
 import { Tip } from "@/components/tip";
 
@@ -170,7 +170,7 @@ function ResolveMessage({
 }
 
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
-export function Composer({ agent }: { agent: string }) {
+export function Composer({ agent, phoneAction }: { agent: string; phoneAction?: ReactNode }) {
   const local = useData(agents, (list) => list.find((one) => one.id === agent));
   const far = useData(bridge.live.farLeads.of({ id: agent }));
   const server =
@@ -187,16 +187,24 @@ export function Composer({ agent }: { agent: string }) {
   };
   const { row, stale } = resolve();
   const since = !stale && row?.status === "running" ? (row.turnSince ?? "") : null;
-  return <MessageBox agent={agent} since={since} row={row} server={server} />;
+  return (
+    <MessageBox agent={agent} phoneAction={phoneAction} since={since} row={row} server={server} />
+  );
 }
 
-type Box = { agent: string; since: string | null; row?: Agent; server?: string };
+type Box = {
+  agent: string;
+  phoneAction?: ReactNode;
+  since: string | null;
+  row?: Agent;
+  server?: string;
+};
 
 /**
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
-function MessageBox({ agent, since, row, server }: Box) {
+function MessageBox({ agent, since, row, server, phoneAction }: Box) {
   const send = useRun(say);
   const store = useController(drafts);
   const photos = useController(pictures);
@@ -389,6 +397,7 @@ function MessageBox({ agent, since, row, server }: Box) {
               </Suspense>
             ) : null}
             <span className="flex-1" />
+            {phoneAction}
             {row ? <ContextRing row={row} server={server} /> : null}
             <Act agent={agent} busy={since !== null} submitted={draft?.submitted} />
           </div>

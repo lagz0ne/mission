@@ -970,7 +970,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const button = await shown(
       page,
       view === "phone"
-        ? "[aria-label='Open the missions']"
+        ? "[data-phone-dock] [aria-label='Missions']"
         : "nav[aria-label='Places'] [aria-label='Missions']",
     );
     if (!button) throw new Error("no button opens the missions menu");
@@ -1277,8 +1277,11 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     await page.waitForTimeout(300);
     await brief.evaluate((node) => node.scrollTo(0, 0));
 
-    const back = await shown(page, "[aria-label='The brief']");
-    if (view === "phone" && back) await back.click();
+    const edge = page.locator("[data-chat-pane][data-aside]");
+    if (view === "phone" && (await edge.count())) {
+      const box = await edge.boundingBox();
+      if (box) await page.mouse.click(box.x + box.width - 24, box.y + box.height / 2);
+    }
     return button
       ? "opened with " + (await button.getAttribute("aria-label").catch(() => "?"))
       : "already beside the chat";

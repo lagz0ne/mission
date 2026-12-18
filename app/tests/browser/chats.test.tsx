@@ -289,7 +289,7 @@ test("a mission with no lead: what to do with it first, line by line; what waits
   await close();
 });
 
-test("the brief docks its head and its foot: only the middle scrolls, how far over it, the road's line and the admin under it", async () => {
+test("the phone brief starts with content and keeps progress and actions at its foot", async () => {
   const { element, close } = await open("/m/mission/asks");
   const pane = () => element.querySelector("[data-brief-pane]");
 
@@ -313,17 +313,16 @@ test("the brief docks its head and its foot: only the middle scrolls, how far ov
   expect(middle.querySelector("[data-head], [data-admin]")).toBeNull();
   expect(foot.querySelector("[data-admin='mission/asks']")).not.toBeNull();
 
-  // docked: only the middle scrolls, the head over it and the foot under it, held at their size
+  // docked: only the middle scrolls, the progress and actions below it, held at their size
   expect(getComputedStyle(middle).overflowY).toBe("auto");
   expect([getComputedStyle(head).flexShrink, getComputedStyle(foot).flexShrink]).toEqual([
     "0",
     "0",
   ]);
-  expect(head.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-    middle.getBoundingClientRect().top,
-  );
+  expect(middle.getBoundingClientRect().top).toBe(pane()?.getBoundingClientRect().top);
+  expect(head.getBoundingClientRect().top).toBe(middle.getBoundingClientRect().bottom);
   expect(foot.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-    middle.getBoundingClientRect().bottom,
+    head.getBoundingClientRect().bottom,
   );
 
   await close();
@@ -367,7 +366,9 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   ];
   // (the brief hides after its 200 ms, once the chat covers it)
   await expect.poll(shows).toEqual([true, false]);
-  await act(async () => element.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
+  await act(async () =>
+    element.querySelector<HTMLElement>("[aria-label='Open the brief']")?.click(),
+  );
   await expect.poll(shows).toEqual([false, true]);
   await act(async () => element.querySelector<HTMLElement>("[data-chat-pane]")?.click());
   await expect.poll(shows).toEqual([true, false]);
@@ -386,7 +387,7 @@ test("a mission's brief is no way to the next mission: a swipe left shows the br
 
   // a finger to the left: app has a lead, so its brief beside the chat; again, on the brief, the screen stays
   const strip = element.querySelector("[data-swipe]");
-  const screen = strip?.querySelector("h1");
+  const screen = strip?.querySelector("[data-chat-pane]");
   if (!(strip instanceof HTMLElement) || !(screen instanceof HTMLElement)) {
     throw new Error("no screen");
   }
@@ -428,7 +429,7 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
     [...menu.querySelectorAll("li[data-mission]")].map((one) => one.getAttribute("data-mission"));
   await expect.poll(rows).toEqual(["mission/app", "mission/asks", "mission/old"]);
   const old = menu.querySelector("[data-mission='mission/old'] a");
-  const screen = strip.querySelector("h1");
+  const screen = strip.querySelector("[data-chat-pane]");
   if (!(old instanceof HTMLAnchorElement) || !(screen instanceof HTMLElement)) {
     throw new Error("no line or title");
   }
@@ -470,24 +471,24 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   await close();
 });
 
-test("on a phone, the bar's button over the brief: the menu shows, the chat aside does not lie over it, and a tap on a mission goes there", async () => {
-  // the sweep's phone path (runs 21-23, brief-commits): a mission's brief open, then the bar's button and another mission
-  const { element, router, close } = await open("/m/mission/app");
+test("on a phone, the Missions dock icon over the brief: the menu shows, the chat aside does not lie over it, and a tap on a mission goes there", async () => {
+  // the sweep's phone path (runs 21-23, brief-commits): a mission's brief open, then the Missions dock icon and another mission
+  const { element, router, close } = await open("/m/mission/app", true);
   const strip = element.querySelector("[data-swipe]");
   if (!(strip instanceof HTMLElement)) throw new Error("no chat");
   await expect
-    .poll(() => strip.querySelector("[aria-label='The brief']"), { timeout: 10_000 })
+    .poll(() => strip.querySelector("[aria-label='Open the brief']"), { timeout: 10_000 })
     .not.toBeNull();
 
   // the brief: the chat slides aside, to rest at the left edge
-  await act(async () => strip.querySelector<HTMLElement>("[aria-label='The brief']")?.click());
+  await act(async () => strip.querySelector<HTMLElement>("[aria-label='Open the brief']")?.click());
   const pane = strip.querySelector("[data-chat-pane]");
   if (!(pane instanceof HTMLElement)) throw new Error("no chat pane");
   await expect.poll(() => getComputedStyle(pane).translate).not.toBe("none");
 
-  // the bar's button: the menu shows beside the strip at the right edge, and nothing of the chat lies over its lines
+  // the Missions dock icon: the menu shows beside the strip at the right edge, and nothing of the chat lies over its lines
   await act(async () =>
-    strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click(),
+    element.querySelector<HTMLElement>("[data-phone-dock] [aria-label='Missions']")?.click(),
   );
   expect(strip.hasAttribute("data-menu")).toBe(true);
   // the strip at rest at the right edge, the chat in it (the hit below says the menu's line is on top)
@@ -536,10 +537,17 @@ test("the missions menu marks the open mission, and the mark follows a tap on an
   await close();
 });
 
-test("the five destinations fit on a small phone", async () => {
+test("the six destinations and the brief shortcut fit on a small phone", async () => {
   const { element: menu, close } = await open("/m/mission/app", true);
   try {
     await browser.viewport(320, 680);
+    const brief = () =>
+      menu.querySelector<HTMLButtonElement>("[data-chat-pane] button[aria-label='Open the brief']");
+    await expect.poll(() => brief()?.clientWidth).toBeGreaterThanOrEqual(38);
+    const tools = brief()?.parentElement;
+    if (!tools) throw new Error("no composer tools");
+    expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth);
+    expect(brief()?.type).toBe("button");
     const places = menu.querySelector("footer[aria-label=Places]");
     if (!places) throw new Error("no places");
     expect(places.scrollWidth).toBeLessThanOrEqual(places.clientWidth);
@@ -584,7 +592,7 @@ test("Missions in the dock opens the menu over the remembered chat and toggles i
   }
 });
 
-test("the missions menu: a new mission at its head, the dock outside; the bar's button opens it", async () => {
+test("the missions menu: a new mission at its foot, the dock outside; the Missions dock icon opens it", async () => {
   const { element, close } = await open("/m/mission/app", true);
   const menu = element.querySelector("[aria-label='Missions menu']");
   if (!menu) throw new Error("no menu");
@@ -596,17 +604,27 @@ test("the missions menu: a new mission at its head, the dock outside; the bar's 
   ].map((one) => one.pathname);
   expect(foot).toEqual(["/", "/chats", "/queue", "/terminals", "/accounts", "/settings"]);
 
-  // no Home: the bar's button opens the menu, the chat kept at the right edge; a tap on the chat shuts it
+  // no Home: the Missions dock icon opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
   if (!(strip instanceof HTMLElement)) throw new Error("no chat");
-  expect(strip.querySelector("h1 a")).toBeNull();
+  expect(strip.querySelector("header")?.checkVisibility()).toBe(false);
+  expect(strip.querySelector("[data-chat-pane]")?.getBoundingClientRect().top).toBe(
+    strip.getBoundingClientRect().top,
+  );
+  expect(strip.querySelector("[aria-label='Open the brief']")?.checkVisibility()).toBe(true);
   await act(async () =>
-    strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click(),
+    element.querySelector<HTMLElement>("[data-phone-dock] [aria-label='Missions']")?.click(),
   );
   expect(strip.hasAttribute("data-menu")).toBe(true);
   expect(strip.style.transform).toBe(`translate3d(${strip.clientWidth - 56}px, 0px, 0px)`);
   expect(menu.checkVisibility({ visibilityProperty: true })).toBe(true);
-  strip.querySelector("h1")?.click();
+  expect(menu.querySelector("h2")?.checkVisibility()).toBe(false);
+  expect(menu.querySelector("[aria-label='Back to the mission']")?.checkVisibility()).toBe(false);
+  expect(menu.querySelector("[aria-label='New mission']")?.checkVisibility()).toBe(true);
+  expect(menu.querySelector(".overflow-y-auto")?.getBoundingClientRect().top).toBe(
+    menu.getBoundingClientRect().top,
+  );
+  strip.querySelector<HTMLElement>("[data-chat-pane]")?.click();
   expect(strip.hasAttribute("data-menu")).toBe(false);
 
   // a line holds its own menu (Base UI's, which keeps a touch on the line to itself): loaded, held once, let go
@@ -625,7 +643,7 @@ test("the missions menu: a new mission at its head, the dock outside; the bar's 
   // open again: a finger to the left on the menu, on a mission's line, takes the chat back with it
   await new Promise((done) => setTimeout(done, 250));
   await act(async () =>
-    strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click(),
+    element.querySelector<HTMLElement>("[data-phone-dock] [aria-label='Missions']")?.click(),
   );
   const on = line?.querySelector("a") ?? menu;
   const at = (x: number) => new Touch({ identifier: 1, target: on, clientX: x, clientY: 300 });

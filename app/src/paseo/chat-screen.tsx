@@ -337,7 +337,15 @@ const reading = resource({
 });
 
 /** A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). */
-export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
+export function ChatBody({
+  agent,
+  dock,
+  phoneAction,
+}: {
+  agent: string;
+  dock?: ReactNode;
+  phoneAction?: ReactNode;
+}) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
   const ids = useData(keyedRuns({ agent }));
@@ -409,7 +417,7 @@ export function ChatBody({ agent, dock }: { agent: string; dock?: ReactNode }) {
         </Tip>
       </div>
       {dock}
-      <Composer agent={agent} />
+      <Composer agent={agent} phoneAction={phoneAction} />
       <SubagentSheet agent={agent} />
     </FilesBeside>
   );

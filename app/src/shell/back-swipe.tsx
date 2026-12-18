@@ -5,20 +5,13 @@ import type { ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
 
-export function BackLink({
-  home,
-  historyOnly = false,
-}: {
-  home?: "missions" | "chats";
-  historyOnly?: boolean;
-}) {
+export function BackLink({ home }: { home?: "missions" | "chats" }) {
   const router = useRouter();
   const canBack = useCanGoBack();
   const path = useLocation({ select: (location) => location.pathname });
   const { server } = useParams({ strict: false });
   const { name, ...target } = useResource(swipe).target(path, server, home);
 
-  if (historyOnly && !canBack) return null;
   return (
     <Link
       {...target}

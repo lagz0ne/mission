@@ -27,7 +27,6 @@ import { ChatBody } from "@/paseo/chat-screen";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { MissionSpace } from "@/paseo/spaces-screen";
-import { BackLink } from "@/shell/back-swipe";
 import { keys } from "@/shell/keys";
 import {
   activeDays,
@@ -62,18 +61,21 @@ type Key = { project: string; slug: string };
 
 /**
  * How far the road is, in one line: the bar with the legs done of all on it (the human, 12-16: the number on the bar,
- * readable all the time). Docked over what scrolls (BriefPane).
+ * readable all the time). On a phone the count sits just above the brief controls, leaving the top free for content.
  */
 function Head({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const fold = useRun(setBrief);
   // its rows are there before the mission is read, so nothing under it moves
-  if (!mission) return <div data-head className="h-13 shrink-0 border-b bg-card" />;
+  if (!mission)
+    return (
+      <div data-head className="h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b" />
+    );
 
   return (
-    <div data-head className="h-13 shrink-0 border-b bg-card">
+    <div data-head className="h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b">
       <div className="mx-auto flex h-full w-full max-w-2xl items-center gap-3 px-6 max-sm:px-4">
-        <span className="shrink-0 text-xs text-muted-foreground">Progress</span>
+        <span className="shrink-0 text-xs text-muted-foreground max-sm:sr-only">Progress</span>
         <Bar legs={mission.legs} count className="min-w-0 flex-1" />
         {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
         {lead ? (
@@ -470,6 +472,18 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
     >
       <ChatBody
         agent={lead}
+        phoneAction={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="sm:hidden"
+            aria-label="Open the brief"
+            onClick={() => brief.run({ input: false })}
+          >
+            <ScrollText />
+          </Button>
+        }
         dock={
           <>
             <OwnedTerms project={project} slug={slug} />
@@ -544,8 +558,8 @@ function BriefEdge({ lead }: { lead: string }) {
 
 /**
  * The brief to skim; with a lead, beside its chat (a column of its own when wide). Docked, so it is no long page (the
- * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): how far at
- * its head; at its foot what to do with the mission, one line (src/chats/admin.tsx). Only the middle scrolls: the
+ * human, 12-13: "The mission detail panel should also have header and footer ... Those should be docked"): progress at
+ * the top on desktop and beside the controls on a phone; at its foot what to do with the mission, one line (src/chats/admin.tsx). Only the middle scrolls: the
  * workspace, what waits on you, the road, then where it works (its worktree and its page).
  */
 function BriefPane({ project, slug, lead }: Key & { lead: string }) {
@@ -582,7 +596,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       </div>
       <footer
         data-brief-foot
-        className="shrink-0 border-t bg-card sm:pb-[env(safe-area-inset-bottom)]"
+        className="shrink-0 border-t bg-card max-sm:order-2 sm:pb-[env(safe-area-inset-bottom)]"
       >
         {/* what to do with the mission: start or stop its lead, retire it */}
         <Admin project={project} slug={slug} />
@@ -668,8 +682,8 @@ const folds = {
 
 /**
  * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
- * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat (or the bar's
- * menu button) shows it with the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that
+ * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat (or the
+ * Missions dock icon) shows it with the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that
  * edge goes back to it, a tap on a mission's line goes to that one; the open one is marked. Hidden until the chat
  * moves (style.css, data-under). Wide, it is a column beside the chat. It is the app's one list of missions (the human,
  * 12-13: "I also don't need the home screen, the current menu is fine"): the active ones, then the older ones a tap
@@ -720,19 +734,19 @@ function Menu({ lead }: { lead: string }) {
         }
       }}
     >
-      <div className="flex h-12 shrink-0 items-center border-b pr-2 pl-4 text-sm md:h-11">
+      <div className="flex shrink-0 items-center text-sm max-sm:order-last max-sm:border-t sm:h-12 sm:border-b sm:pr-2 sm:pl-4 md:h-11">
         <button
           type="button"
           aria-label="Back to the mission"
-          className="-ml-2 mr-1 grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground md:hidden"
+          className="-ml-2 mr-1 hidden size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground sm:max-md:grid"
           onClick={(event) =>
             swiper.shut(event.currentTarget.closest("nav")?.nextElementSibling ?? null)
           }
         >
           <ChevronRight className="size-5" />
         </button>
-        <h2 className="font-medium">Missions</h2>
-        <span className="ml-auto">
+        <h2 className="hidden font-medium sm:block">Missions</h2>
+        <span className="max-sm:w-full sm:ml-auto">
           <NewMission />
         </span>
       </div>
@@ -834,6 +848,7 @@ export function MissionChat({ project, slug }: Key) {
     <>
       <Paged lead={lead}>
         <TopBar
+          desktopOnly
           back={false}
           actions={
             <>
@@ -856,7 +871,6 @@ export function MissionChat({ project, slug }: Key) {
           }
         >
           <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <BackLink historyOnly />
             <Button
               size="icon-sm"
               variant="ghost"
