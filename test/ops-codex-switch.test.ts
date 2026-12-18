@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codexFixture } from "../scripts/ops-codex.ts";
@@ -14,21 +14,26 @@ test("the returning ACP provider reports only matching markers from the handoff"
     const { args } = fixture.provider("home", home, join(dir, "daemon"));
     const markers: string[] = JSON.parse(args[0]!).markers;
     const messages: object[] = [{ method: "session/load", id: 1, params: { cwd: dir, sessionId: "test" } }];
-    const cases = ["", ...markers].map(value => {
+    const prior = crypto.randomUUID();
+    writeFileSync(join(dir, "test-expected-reply"), prior);
+    const cases = ["", ...markers].map((value, index) => {
       const marker = "handoff-" + crypto.randomUUID();
+      const replayed = index % 2 === 0;
       messages.push({ method: "session/prompt", id: messages.length + 1, params: {
-        sessionId: "test", prompt: [{ type: "text", text: "prior context " + value }, { type: "text", text: marker }],
+        sessionId: "test", prompt: [{ type: "text", text: "prior context " + value + (replayed ? prior : "") }, { type: "text", text: marker }],
       } });
-      return { marker, value };
+      return { marker, value, replayed };
     });
     const child = spawnSync("node", [join(import.meta.dir, "ops/probe-agent.cjs"), "--canary", dir, "probe", ...args], {
       input: messages.map(m => JSON.stringify(m)).join("\n") + "\n",
       env: { HOME: dir, PATH: process.env.PATH, PASEO_AGENT_ID: "test" }, timeout: 10000,
     });
     expect(child.status).toBe(0);
-    for (const { marker, value } of cases) {
+    for (const { marker, value, replayed } of cases) {
       const reply = JSON.parse(readFileSync(join(dir, "test-" + marker + ".json"), "utf8"));
       expect(reply.received).toBe(true);
+      expect(reply.priorReply).toBe(replayed);
+      expect(JSON.stringify(reply)).not.toContain(prior);
       expect(reply.markers).toEqual(value ? [value] : []);
       expect(JSON.stringify(reply)).not.toContain("prior context");
       if (!value || value.startsWith("repo-")) fixture.verifyHandoff(reply.markers);

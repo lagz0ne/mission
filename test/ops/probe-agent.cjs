@@ -5,7 +5,7 @@
 // CommonJS, node: modules only. It never prints a header value of an MCP server.
 "use strict";
 const { spawnSync } = require("node:child_process");
-const { existsSync, writeFileSync, mkdirSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync, mkdirSync } = require("node:fs");
 const { join, delimiter } = require("node:path");
 
 // The wrapper drops provider environment variables. Return these measurements
@@ -144,8 +144,11 @@ async function prompt(id, p) {
   // Paseo can prefix a switch prompt with context from the previous provider.
   const marker = canary && text.match(/handoff-[0-9a-f-]{36}/g)?.at(-1);
   if (marker) {
-    const markers = process.argv[5] && JSON.parse(process.argv[5]).markers.filter(value => JSON.stringify(p).includes(value));
-    put(marker, { launch, received: !!s, markers });
+    const input = JSON.stringify(p);
+    const markers = process.argv[5] && JSON.parse(process.argv[5]).markers.filter(value => input.includes(value));
+    const expected = join(OUT, who + "-expected-reply");
+    const priorReply = existsSync(expected) ? text.includes(readFileSync(expected, "utf8")) : undefined;
+    put(marker, { launch, received: !!s, markers, priorReply });
   } else put(word || "prompt", canary ? { ...res, launch } : res);
   const reply = word === "views" ? [
     "Checkout review", "", "[Open source](example.ts:2)", "",

@@ -501,6 +501,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
         await expectExit(switched.pid, H + " switched Codex reload");
         activePid = resumed.pid;
         checkpoints.push(switched.answer, resumed.answer);
+        // A fresh synthetic UUID. Compare it inside the probe without recording the handoff text.
+        writeFileSync(join(out, id + "-expected-reply"), resumed.answer, { mode: 0o600 });
         continue;
       }
       rmSync(file);
@@ -510,7 +512,11 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       });
       const next = await waitFile(file, 30_000);
       const reply = await waitFile(join(out, id + "-" + marker + ".json"), 30_000);
-      if (nativeSwitch && prompts) prompts.verifyHandoff(reply?.markers);
+      if (prompts) prompts.verifyHandoff(reply?.markers);
+      if (nativeSwitch) {
+        if (reply?.priorReply !== true) throw new Error(H + " return handoff lost the last Codex reply");
+        print(H + " ACP handoff contains the last Codex reply and no personal or ancestor markers");
+      }
       if (!reply?.received || !reply.launch || reply.launch !== next?.canary?.launch ||
           (await agent.waitForFinish(60_000))?.status !== "idle") {
         throw new Error(H + " " + phase + " did not complete the handoff in the new process");

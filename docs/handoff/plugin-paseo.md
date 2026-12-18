@@ -162,11 +162,13 @@ reloads Codex and returns to the scripted provider. It checks both ordinary
 controls before the isolated lead. Only the queued switch sends the first
 Codex prompt. The loopback model must see the unique handoff, project markers
 and expected Mission instructions. A fresh Codex process must replay the
-reply on reload. On return the ACP probe checks the handoff for personal
-or ancestor markers. Its private state must still be there, and the timeline
+reply on reload. On return the ACP probe must find that second Codex reply in
+the actual prompt. The handoff must exclude personal and ancestor markers,
+including in the scripted prompt check. The probe reports the match without
+recording the prompt. Its private state must still be there, and the timeline
 must retain both providers' checkpoint replies in order. This covers the
-displayed history and Codex replay on reload. Automatic transcript transfer
-between providers, a second real adapter, real models, sign-in and separate
+displayed history, Codex replay on reload and the last reply on return.
+Full transcript transfer, a second real adapter, real models, sign-in and separate
 machines remain unverified.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
