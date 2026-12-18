@@ -13,11 +13,12 @@ without receiving host privileges.
   stale placement, offline routing, a lost reply and receipt verification.
 - Separately authorized Hub rollout selected Codex with Auto-review for new
   workers. The live settings were checked without starting a worker.
+- The human approved synthetic carryover and queue performance on December 18.
+  The fixture and replay are described on the mission page.
 
 ## Next steps
-Read the road and ledger first. The next proposed slice rehearses carryover
-with synthetic requests and attachments and measures queue freshness.
-Keep the existing Hub authoritative. No live migration is approved.
+Read the road and ledger first. Keep the existing Hub authoritative.
+No live migration, feed connection or queue page rollout is approved.
 
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single
@@ -25,10 +26,15 @@ Keep the existing Hub authoritative. No live migration is approved.
   pending messages. It does not provide production authentication or delivery.
 - Serial probes only. Parallel terminal clients interfered with one another.
 - The browser replay uses a measured delay. Repeat it before claiming a gain.
+- A ready projection excludes initial sync. The fixture signals disconnection
+  explicitly. A live feed would need freshness checks for silent stalls.
 
 ## How
 - `mission ledger mission/work-hub --verify`
 - `bun test ./test/work-hub.test.ts ./test/tinker/mail.test.ts ./test/tunnel-client.test.ts`
 - `bun run typecheck`
+- `bun test ./test/work-hub-carryover.test.ts`
+- From `app`, `bun tests/browser/hub-report.ts --run` writes the browser
+  samples and medians to `.tinker/hub-replay.json` and `.tinker/hub-medians.json`.
 - `mission who`, then `git fetch && git rebase origin/main`, check and ship
   with `git push origin HEAD:main`.
