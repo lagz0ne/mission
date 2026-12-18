@@ -166,7 +166,10 @@ export const placeOf = operation({
 });
 
 /** Only workspaces reported by this server may supply the remote path and id. */
-export const terminalServer = data({ label: "terms.server", initial: "" });
+export const terminalServer = data({
+  label: "terms.server",
+  initial: { server: "", workspace: "" },
+});
 
 export const linkedPlace = operation({
   label: "terms.linkedPlace",

@@ -78,6 +78,9 @@ const pop =
 /** A workspace is local to the selected server, including its folder. */
 function Destination({ server }: { server: string }) {
   const view = useData(hostViews, (all) => all[server]);
+  const target = useController(terminalServer);
+  const workspace = useData(terminalServer, (one) => one.workspace);
+  const folder = view?.workspaces.find((space) => space.id === workspace)?.dir;
   if (!server) {
     return (
       <label className="flex flex-col gap-1.5">
@@ -101,7 +104,13 @@ function Destination({ server }: { server: string }) {
   return (
     <label className="flex flex-col gap-1.5">
       Workspace
-      <select key={server} name="workspace" required defaultValue="">
+      <select
+        key={server}
+        name="workspace"
+        required
+        value={workspace}
+        onChange={(event) => target.set({ server, workspace: event.currentTarget.value })}
+      >
         <option disabled value="">
           Choose a workspace
         </option>
@@ -111,6 +120,9 @@ function Destination({ server }: { server: string }) {
           </option>
         ))}
       </select>
+      {folder ? (
+        <span className="font-mono text-xs break-all text-muted-foreground">{folder}</span>
+      ) : null}
     </label>
   );
 }
@@ -119,7 +131,7 @@ function NewTerm() {
   const make = useRun(newOwned);
   const read = useRun(readProjects);
   const refresh = useRun(readHost);
-  const server = useData(terminalServer);
+  const { server, workspace } = useData(terminalServer);
   const target = useController(terminalServer);
   const ready = useData(
     hostViews,
@@ -133,7 +145,7 @@ function NewTerm() {
     <Dialog
       onOpenChange={(next) => {
         if (!next) return;
-        target.set("");
+        target.set({ server: "", workspace: "" });
         make.reset();
         read.run({ input: {} });
       }}
@@ -149,7 +161,7 @@ function NewTerm() {
         form="new-terminal"
         action="Open"
         busy={make.status === "pending"}
-        disabled={Boolean(server && !ready)}
+        disabled={Boolean(server && (!ready || !workspace))}
       >
         <form
           id="new-terminal"
@@ -181,7 +193,7 @@ function NewTerm() {
         >
           <ServerField
             onPick={(next) => {
-              target.set(next);
+              target.set({ server: next, workspace: "" });
               if (next) refresh.run({ input: { server: next } });
             }}
           />

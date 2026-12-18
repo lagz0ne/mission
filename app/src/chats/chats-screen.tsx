@@ -30,7 +30,7 @@ const head =
  * top"): a project's head gone quiet, grey and dashed where a project's is the primary colour.
  */
 const scratchHead =
-  "flex h-8 items-center gap-2 border-b border-dashed bg-muted/60 pr-2 pl-4 pt-1 font-mono text-xs font-medium text-muted-foreground shadow-[inset_2px_0_0_var(--color-muted-foreground)] select-none";
+  "flex h-8 items-center gap-2 border-b border-dashed max-sm:h-11 bg-muted/60 pr-2 pl-4 pt-1 font-mono text-xs font-medium text-muted-foreground shadow-[inset_2px_0_0_var(--color-muted-foreground)] select-none";
 
 /** One chat: its name in its state's tone (AgentName, no dot), what it is for. A tap opens it; the one on screen is marked. */
 function ChatRow({ chat }: { chat: Agent }) {
@@ -46,7 +46,7 @@ function ChatRow({ chat }: { chat: Agent }) {
       >
         <AgentName agent={chat} />
         {purpose && purpose !== "scratch" ? (
-          <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <span className="max-w-[45%] shrink-0 truncate rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
             {purpose}
           </span>
         ) : null}
@@ -91,7 +91,7 @@ function ChatsMenu({ open }: { open: boolean }) {
       aria-label="Chats menu"
       data-under={open ? "" : undefined}
       className={cn(
-        "flex min-h-0 flex-col border-r bg-background sm:w-(--menu-w,20rem) sm:shrink-0 sm:bg-card",
+        "flex min-h-0 min-w-0 flex-col border-r bg-background sm:w-(--menu-w,20rem) sm:shrink-0 sm:bg-card",
         open
           ? "max-sm:invisible max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:right-14 max-sm:pt-[env(safe-area-inset-top)]"
           : "max-sm:flex-1",
@@ -133,7 +133,7 @@ function ChatsMenu({ open }: { open: boolean }) {
         ) : (
           groups.map((group) => (
             <section key={group.project} aria-label={group.project || "No project"}>
-              <h3 className={head}>{group.project || "No project"}</h3>
+              <h3 className={head}><span className="truncate">{group.project || "No project"}</span></h3>
               <ul>
                 {group.chats.map((chat) => (
                   <ChatRow key={chat.id} chat={chat} />

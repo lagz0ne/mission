@@ -483,6 +483,7 @@ test("New terminal targets the selected server even with no remote lead, and kee
       .poll(() => page.querySelector("option[value=far-w]")?.textContent)
       .toContain("mission/other");
     await userEvent.selectOptions(pick(page, "select[name=workspace]"), "far-w");
+    expect(page.querySelector("[data-create] .font-mono")?.textContent).toBe("/far/work");
     await userEvent.fill(pick(page, "input[name=name]"), "Remote");
     await userEvent.click(button(page, "Open"));
 

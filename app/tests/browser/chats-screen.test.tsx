@@ -405,3 +405,24 @@ test("Queue opens from the rail, orders work, and keeps the last good list on a 
     await close();
   }
 });
+
+test("long chat and project names keep both New buttons inside a narrow phone", async () => {
+  await browser.viewport(320, 640);
+  const link = fakeLink(JSON.parse(JSON.stringify([
+    row("long", "title".repeat(30), { purpose: "research".repeat(5) }, "project".repeat(10), "2026-12-15T01:00:00Z"),
+  ])), false);
+  const { element, close } = await open("/chats", link.link);
+  try {
+    await expect.poll(() => count(element)).toBe(1);
+    for (const name of ["New chat", "New scratch chat"]) {
+      const button = element.querySelector('[aria-label="' + name + '"]');
+      if (!button) throw new Error("Missing " + name);
+      const rect = button.getBoundingClientRect();
+      expect(rect.right).toBeLessThanOrEqual(320);
+      expect(rect.width).toBeGreaterThanOrEqual(40);
+      expect(document.elementFromPoint(rect.x + 18, rect.y + 18)?.closest("button")).toBe(button);
+    }
+  } finally {
+    await close();
+  }
+});
