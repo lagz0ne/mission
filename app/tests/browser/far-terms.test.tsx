@@ -268,7 +268,9 @@ test("a far lead's waiting terminal is asked of its host, not home: its link sta
   expect(follows.filter((one) => one.startsWith("home "))).toEqual([]);
 
   // its way back is every terminal (its workspace is not this daemon's); End ends it on its host, and goes there
-  expect(host.querySelector("a[href='/terminals']")?.textContent).toBe("Terminals");
+  // Check the named breadcrumb separately from the phone's history arrow.
+  const crumb = host.querySelector("header div a[href='/terminals']");
+  expect(crumb?.textContent).toBe("Terminals");
   await userEvent.click(host.querySelector("[aria-label='End this terminal']") ?? host);
   await expect.poll(() => router.state.location.pathname).toBe("/terminals");
   expect(calls).toContain('srv-far killTerminal ["t7"]');

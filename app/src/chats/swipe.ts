@@ -1,6 +1,18 @@
 import { resource } from "@tinkered/core";
 import type { TouchEvent } from "react";
 
+// A deep link has no previous app entry. The back arrow and a swipe take the same
+// route, replacing the entry so another Back cannot lead straight back to the detail.
+const parents = [
+  { prefix: "/settings/", to: "/settings", name: "settings" },
+  { prefix: "/hosts/", to: "/settings", name: "settings" },
+  { prefix: "/workspaces/", to: "/workspaces", name: "workspaces" },
+  { prefix: "/agents/", to: "/agents", name: "agents" },
+  { prefix: "/terminals/", to: "/terminals", name: "terminals" },
+  { prefix: "/chats/", to: "/chats", name: "chats" },
+  { prefix: "/", to: "/", name: "missions" },
+] as const;
+
 // Swipes on a phone. On a mission's screen (drag, page, fold) the screen follows the finger either way. Back from the
 // chat (fold) it stops at the right edge over the missions menu, as Discord's and Slack's phone apps keep the open
 // chat beside their list (the human, 12-13: "the mission list ... more like a menu, an overlay"); a swipe or a tap
@@ -32,7 +44,7 @@ const peek = 56;
 
 /** Parts of a chat that scroll or take text sideways, or lie over it: a swipe never starts there. */
 const own =
-  "pre, table, input, textarea, select, [data-no-swipe], [role=dialog], [aria-modal=true]";
+  "pre, table, input, textarea, select, [contenteditable=true], [role=slider], [data-no-swipe], [role=dialog], [role=menu], [aria-modal=true]";
 
 export const swipe = resource({
   label: "chats.swipe",
@@ -43,9 +55,43 @@ export const swipe = resource({
     // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
     const still = matchMedia("(prefers-reduced-motion: reduce)");
 
+    // The OS can take a gesture (including the native edge swipe). Leave the
+    // page at its origin, or at the existing menu position, without navigating.
+    const cancel = (event: TouchEvent<HTMLElement>) => {
+      const done = touch;
+      touch = null;
+      if (done?.axis !== "x") return;
+
+      const node = event.currentTarget;
+      const screen = node.hasAttribute("data-under") ? node.nextElementSibling : node;
+      if (!(screen instanceof HTMLElement)) return;
+
+      if (done.pane) {
+        done.pane.style.transition = "";
+        done.pane.style.transform = "";
+      }
+
+      const open = screen.hasAttribute("data-menu");
+      screen.style.transition = settle;
+      screen.style.transform = open ? `translate3d(${screen.clientWidth - peek}px, 0, 0)` : "";
+
+      screen.toggleAttribute("data-moved", open);
+      screen.removeAttribute("data-sliding");
+    };
     return {
+      target(path: string, server?: string, home: "missions" | "chats" = "missions") {
+        if (server && path.startsWith("/hosts/") && path.includes("/a/")) {
+          return { to: "/hosts/$server", params: { server }, name: "host" } as const;
+        }
+
+        const parent = parents.find((item) => path.startsWith(item.prefix));
+        if (home === "chats") return { to: "/chats", name: "chats" } as const;
+        return parent ?? ({ to: "/", name: "missions" } as const);
+      },
+      cancel,
       begin: (event: TouchEvent<HTMLElement>) => {
         const finger = event.touches[0];
+        if (event.touches.length !== 1) return cancel(event);
         const inner = event.target instanceof Element ? event.target.closest(own) : null;
 
         // a part between the finger and the surface that scrolls sideways (a carousel of pictures, a wide table) keeps
@@ -66,8 +112,15 @@ export const swipe = resource({
           !slides;
         clearTimeout(settling);
         touch =
-          finger && event.touches.length === 1 && mine
-            ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, axis: null, dx: 0, pane: null }
+          finger && mine
+            ? {
+                x: finger.clientX,
+                y: finger.clientY,
+                t: event.timeStamp,
+                axis: null,
+                dx: 0,
+                pane: null,
+              }
             : null;
       },
 
@@ -170,6 +223,7 @@ export const swipe = resource({
       fold: (event: TouchEvent<HTMLElement>, menu: boolean) => {
         const done = touch;
         const screen = event.currentTarget;
+
         const open = screen.hasAttribute("data-menu");
         if (!done || done.axis !== "x") return false;
         if (!open && !(menu && done.dx > 0)) return false;
@@ -206,7 +260,8 @@ export const swipe = resource({
 
         const dx = finger.clientX - touch.x;
         const dy = finger.clientY - touch.y;
-        touch.axis ??= Math.hypot(dx, dy) < 10 ? null : Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
+        touch.axis ??=
+          Math.hypot(dx, dy) < 10 ? null : Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
         if (touch.axis !== "x") return;
 
         touch.dx = dx;
@@ -265,7 +320,16 @@ export const swipe = resource({
         chat.style.transition = settle;
         if (counts && done.dx > 0) {
           chat.style.transform = `translate3d(${width}px, 0, 0)`;
-          setTimeout(back, still.matches ? 0 : 160);
+          setTimeout(
+            () => {
+              if (!chat.isConnected) return;
+              back();
+              // A search-only navigation can leave this very page mounted.
+              chat.style.transform = "";
+              chat.removeAttribute("data-moved");
+            },
+            still.matches ? 0 : 160,
+          );
           return;
         }
 

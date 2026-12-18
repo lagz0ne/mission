@@ -1,0 +1,174 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { capsule, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
+import { shell } from "@/shell";
+import { builds } from "@/shell/build";
+import { connection } from "@/shell/connection";
+import { Frame } from "@/shell/frame";
+
+import "@/style.css";
+import { fakeLink, joined } from "./paseo-side";
+
+const probes = capsule({
+  label: "test.dock",
+  exports: { ask: operation({ label: "test.dock.ask", run: async () => "ok" as const }) },
+});
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("unexpected subscription");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+const paths = ["/", "/chats", "/queue", "/terminals", "/settings"] as const;
+
+async function open() {
+  await page.viewport(320, 680);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fakeLink([], false).link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [
+      board.live({ serve: true }),
+      board.api({ remote: memory.client }),
+      builds.live({ serve: true }),
+      shell({ store: localStorage }),
+      backend,
+      probes(),
+      connection({ probe: probes.ask }),
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const root = createRootRoute({
+    component: () => (
+      <Frame>
+        <Outlet />
+      </Frame>
+    ),
+  });
+  const routes = paths.map((path) =>
+    createRoute({
+      getParentRoute: () => root,
+      path,
+      component: () => (
+        <>
+          <div className="flex-1">{path}</div>
+          <form data-composer>
+            <textarea aria-label="Message" />
+          </form>
+        </>
+      ),
+    }),
+  );
+  const router = createRouter({
+    routeTree: root.addChildren(routes),
+    history: createMemoryHistory({ initialEntries: ["/chats"] }),
+  });
+
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0";
+  document.body.append(host);
+  const view = createRoot(host);
+
+  await act(async () =>
+    view.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+
+  return {
+    host,
+    router,
+    close: async () => {
+      await act(async () => view.unmount());
+      host.remove();
+      await live.close();
+      await page.viewport(1024, 768);
+    },
+  };
+}
+
+function footer(host: HTMLElement) {
+  const dock = host.querySelector<HTMLElement>("footer[aria-label='Places']");
+  if (!dock) throw new Error("Missing phone dock");
+  return dock;
+}
+
+test("one phone dock survives screen changes, shows the current place and fits five tap targets at 320px", async () => {
+  const { host, router, close } = await open();
+  try {
+    const dock = footer(host);
+    const links = [...dock.querySelectorAll("a")];
+    expect(links.map((a) => a.pathname)).toEqual(paths);
+
+    for (const a of links) {
+      expect(a.clientHeight).toBeGreaterThanOrEqual(44);
+      expect(a.scrollWidth).toBeLessThanOrEqual(a.clientWidth);
+
+      await act(async () => a.click());
+      await expect.poll(() => router.state.location.pathname).toBe(a.pathname);
+      expect(footer(host)).toBe(dock);
+      expect([...dock.querySelectorAll("[aria-current='page']")]).toEqual([a]);
+    }
+
+    expect(dock.getBoundingClientRect().bottom).toBe(680);
+    await page.viewport(1024, 768);
+    expect(dock.clientHeight).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("the composer stays put until the keyboard covers the dock and then tracks its edge in both directions", async () => {
+  const { host, close } = await open();
+  try {
+    const dock = footer(host);
+    const box = host.querySelector("form");
+    if (!box) throw new Error("no composer");
+
+    const edge = () => box.getBoundingClientRect().bottom;
+    const before = dock.getBoundingClientRect().top;
+    expect(edge()).toBe(before);
+
+    const field = box.querySelector("textarea");
+    field?.focus();
+    expect(edge()).toBe(before);
+
+    // --app-h is the visual viewport, set by cmds/browser.tsx even when the layout viewport stays large.
+    for (const height of [660, 640, 590, 370, 540, 620, 650, 680]) {
+      host.style.setProperty("--app-h", height + "px");
+      await expect.poll(edge).toBe(Math.min(before, height));
+      expect(dock.clientHeight).toBe(Math.max(0, height - before));
+    }
+
+    field?.blur();
+    await page.viewport(1024, 768);
+    expect(dock.clientHeight).toBe(0);
+  } finally {
+    await close();
+  }
+});

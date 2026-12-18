@@ -22,6 +22,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { QueueScreen } from "@/paseo/queue-screen";
 import { queueSource, queueTerminal } from "@/paseo/queue.server";
 import { shell } from "@/shell";
+import { BackSwipe } from "@/shell/back-swipe";
 import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
 
@@ -132,7 +133,9 @@ const open = async (
         <div className="group/frame flex h-dvh">
           <Rail />
           <main className="flex min-w-0 flex-1 flex-col">
-            <Outlet />
+            <BackSwipe>
+              <Outlet />
+            </BackSwipe>
           </main>
         </div>
       </Desk>
@@ -276,14 +279,25 @@ test("on a phone the chats' menu is the page, and a chat a page over it with its
   await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Why is it slow");
   // the menu lies under the chat, out of sight; the bar's way back goes to the chats
   expect(getComputedStyle(menu() ?? document.body).visibility).toBe("hidden");
-  const back = element.querySelector<HTMLAnchorElement>(
-    "main header a[aria-label='Back to the chats']",
-  );
+  const back = element.querySelector<HTMLAnchorElement>("main header a[aria-label='Back']");
   if (!back) throw new Error("no way back to the chats");
   await userEvent.click(back);
   await expect.poll(() => router.state.location.pathname).toBe("/chats");
 
   await close();
+});
+
+test("a right swipe on the chats list itself returns to the page before it", async () => {
+  await browser.viewport(414, 896);
+  const { element, router, close } = await open("/queue", link.link, async () => "[]");
+  try {
+    await router.navigate({ to: "/chats" });
+    await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
+    await sweep(rowIn(element, "a1"), 40, 300);
+    await expect.poll(() => router.state.location.pathname).toBe("/queue");
+  } finally {
+    await close();
+  }
 });
 
 test("on a phone a chat swipes as a mission's: right shows the menu under it, the chat at the edge; left, a tap, a row bring it back", async () => {
@@ -303,7 +317,15 @@ test("on a phone a chat swipes as a mission's: right shows the menu under it, th
   await expect.poll(shift).toBe(414 - 56);
   await expect.poll(() => getComputedStyle(menu()).visibility).toBe("visible");
 
+  const back = menu().querySelector("button[aria-label='Back to the chat']");
+  if (!back) throw new Error("no way back to the chat");
+  await userEvent.click(back);
+  await expect.poll(shift).toBe(0);
+  expect(router.state.location.pathname).toBe("/chats/a2");
+
   // a swipe left on the menu takes the chat back
+  await sweep(text, 40, 300);
+  await expect.poll(shift).toBe(414 - 56);
   await sweep(rowIn(element, "a1"), 300, 40);
   await expect.poll(() => strip().hasAttribute("data-menu")).toBe(false);
   await expect.poll(shift).toBe(0);

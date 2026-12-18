@@ -224,6 +224,28 @@
   }
 }
 
+/* The in-flow dock is below every screen and never moves with its swipe. The frame
+   height follows the visual viewport one-to-one (cmds/browser.tsx). Clip the dock by
+   the amount the keyboard has moved, without a second, unsynchronised transition. */
+@media (width < 40rem) {
+  [data-frame] {
+    --dock-full: calc(3.5rem + env(safe-area-inset-bottom));
+    --view-h: var(--app-h, 100dvh);
+    --dock-space: clamp(
+      0px,
+      var(--dock-full) + var(--view-h) - var(--dock-rest, var(--view-h)),
+      var(--dock-full)
+    );
+  }
+  [data-phone-dock] {
+    height: var(--dock-space, calc(3.5rem + env(safe-area-inset-bottom)));
+  }
+  /* The fixed mission and chat menus must end above the same dock. */
+  [data-frame] nav[data-under] {
+    bottom: calc(100% - var(--view-h) + var(--dock-space));
+  }
+}
+
 /* A chat's swipe (src/chats/swipe.ts) moves it by an inline transform; a phone set to reduce motion keeps it still.
    Going back, the missions menu shows under it (Menu, src/chats/mission-chat.tsx), with a hairline at the chat's edge. */
 body:has([data-moved]) [data-under] {

@@ -1,4 +1,4 @@
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useLocation } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 
 import { NewMission } from "@/board/life";
@@ -13,12 +13,19 @@ import { pagesOf } from "./pages";
 
 /** Goes to the last mission shown, or the first one; none yet: a new mission. */
 export function Start() {
+  const menu = useLocation({ select: (location) => location.hash === "missions" });
   const pages = useData(pagesOf({}));
   const lines = useData(order({ project: "all" }));
-  const kept = /^\/m\/([^/]+)\/([^/]+)$/.exec(String(globalThis.localStorage?.getItem(lastChatKey)));
+  const kept = /^\/m\/([^/]+)\/([^/]+)$/.exec(
+    String(globalThis.localStorage?.getItem(lastChatKey)),
+  );
   const to = kept ? { project: String(kept[1]), slug: String(kept[2]) } : pages[0];
 
-  if (to) return <Navigate to="/m/$project/$slug" params={to} replace />;
+  if (to) {
+    return (
+      <Navigate to="/m/$project/$slug" params={to} hash={menu ? "missions" : undefined} replace />
+    );
+  }
   if (lines === "loading") return null;
 
   return (

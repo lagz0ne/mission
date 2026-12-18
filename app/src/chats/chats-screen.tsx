@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AgentName } from "@/components/agent-name";
@@ -8,6 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ChatScreen } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { NewAgent } from "@/paseo/new-agent";
+import { BackLink } from "@/shell/back-swipe";
 
 import { NewScratch } from "./new-scratch";
 import { swipe } from "./swipe";
@@ -97,12 +99,15 @@ function ChatsMenu({ open }: { open: boolean }) {
           : "max-sm:flex-1",
       )}
       // the chat is the menu's next sibling (ChatsScreen)
-      onTouchStartCapture={swiper.begin}
+      onTouchStartCapture={open ? swiper.begin : undefined}
+      onTouchCancel={open ? swiper.cancel : undefined}
       onTouchMove={(event) => {
+        if (!open) return;
         const strip = event.currentTarget.nextElementSibling;
         if (strip instanceof HTMLElement) swiper.pull(event, strip);
       }}
       onTouchEnd={(event) => {
+        if (!open) return;
         const strip = event.currentTarget.nextElementSibling;
         if (strip instanceof HTMLElement) swiper.drop(event, strip);
       }}
@@ -114,13 +119,20 @@ function ChatsMenu({ open }: { open: boolean }) {
       }}
     >
       <div className="flex h-12 shrink-0 items-center border-b pr-2 pl-4 text-sm sm:h-11">
-        <Link
-          to="/"
-          aria-label="Back to the missions"
-          className="mr-2 text-muted-foreground hover:text-foreground sm:hidden"
-        >
-          Missions
-        </Link>
+        {open ? (
+          <button
+            type="button"
+            aria-label="Back to the chat"
+            className="-ml-2 mr-1 grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground sm:hidden"
+            onClick={(event) =>
+              swiper.shut(event.currentTarget.closest("nav")?.nextElementSibling ?? null)
+            }
+          >
+            <ChevronRight className="size-5" />
+          </button>
+        ) : (
+          <BackLink />
+        )}
         <h2 className="font-medium">Chats</h2>
         <span className="ml-auto">
           <NewAgent place="chats" />
@@ -133,7 +145,9 @@ function ChatsMenu({ open }: { open: boolean }) {
         ) : (
           groups.map((group) => (
             <section key={group.project} aria-label={group.project || "No project"}>
-              <h3 className={head}><span className="truncate">{group.project || "No project"}</span></h3>
+              <h3 className={head}>
+                <span className="truncate">{group.project || "No project"}</span>
+              </h3>
               <ul>
                 {group.chats.map((chat) => (
                   <ChatRow key={chat.id} chat={chat} />
@@ -161,6 +175,7 @@ function ChatStrip({ children }: { children: ReactNode }) {
       onTouchStart={(event) => {
         if (!matchMedia("(min-width: 40rem)").matches) swiper.begin(event);
       }}
+      onTouchCancel={swiper.cancel}
       onTouchMove={(event) => swiper.drag(event, true)}
       onTouchEnd={(event) => swiper.fold(event, true) || swiper.spring(event)}
       onClickCapture={(event) => {

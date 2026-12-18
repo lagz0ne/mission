@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, pushState, testPush } from "@/push/device";
-import { BackSwipe } from "@/shell/back-swipe";
 import { ownBuild } from "@/shell/build";
 import {
   codeFace,
@@ -85,7 +84,7 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
   );
   if (!one || !item) return <NotRunning title="Settings" />;
   return (
-    <BackSwipe>
+    <>
       <TopBar>
         <Heading>
           <Link to="/settings" className="font-normal text-muted-foreground hover:text-foreground">
@@ -104,7 +103,7 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
           </Suspense>
         </div>
       </div>
-    </BackSwipe>
+    </>
   );
 }
 
@@ -282,7 +281,7 @@ export function SettingsScreen() {
   const pickCode = useRun(setCodeFace);
 
   return (
-    <BackSwipe>
+    <>
       <TopBar
         actions={
           <Button
@@ -403,6 +402,6 @@ export function SettingsScreen() {
           </SettingsSection>
         </div>
       </div>
-    </BackSwipe>
+    </>
   );
 }

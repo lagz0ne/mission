@@ -1,10 +1,19 @@
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { ListOrdered, MessagesSquare, PanelLeft, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import {
+  Layers,
+  ListOrdered,
+  MessagesSquare,
+  PanelLeft,
+  SlidersHorizontal,
+  SquareTerminal,
+} from "lucide-react";
+import type { MouseEvent } from "react";
 
 import { board } from "@/board";
 import { Logo } from "@/brand/logo";
+import { swipe } from "@/chats/swipe";
 import { Tip } from "@/components/tip";
 
 import { recents, setMenu, type MissionKey } from "./state";
@@ -33,23 +42,50 @@ function RailLink({ place }: { place: (typeof places)[number] | typeof settings 
   );
 }
 
-/** At the foot of the phone menu, each label sits below its icon. */
+const destinations = [{ to: "/", label: "Missions", Icon: Layers }, ...places, settings] as const;
+
+/** The phone dock belongs to the frame and stays still when a screen slides.
+ *  A second tap on Missions opens or closes the drawer without adding another history entry. */
 export function PhonePlaces() {
+  const path = useLocation({ select: (location) => location.pathname });
+  const swiper = useResource(swipe);
+  const mission = path.startsWith("/m/");
+  const toggle = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const strip = event.currentTarget
+      .closest("[data-frame]")
+      ?.querySelector("[data-panes] > [data-swipe]");
+    if (!strip) return;
+    event.preventDefault();
+
+    if (strip.hasAttribute("data-menu")) swiper.shut(strip);
+    else swiper.open(strip);
+  };
+
   return (
     <footer
       aria-label="Places"
-      className="grid shrink-0 grid-cols-4 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden"
+      data-phone-dock
+      className="shrink-0 overflow-clip bg-card sm:hidden"
     >
-      {[...places, settings].map(({ to, label, Icon }) => (
-        <Link
-          key={to}
-          to={to}
-          className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-md text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent"
-        >
-          <Icon className="size-5" />
-          {label}
-        </Link>
-      ))}
+      <div className="grid h-14 grid-cols-5 border-t">
+        {destinations.map(({ to, label, Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            hash={to === "/" ? "missions" : undefined}
+            activeOptions={{ exact: to === "/", includeSearch: false }}
+            aria-current={to === "/" && mission ? "page" : undefined}
+            onClick={to === "/" && mission ? toggle : undefined}
+            className="group/place flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
+          >
+            <span className="grid h-7 w-12 place-items-center rounded-full transition-colors duration-100 group-aria-[current=page]/place:bg-accent group-active/place:bg-accent motion-reduce:transition-none">
+              <Icon className="size-5" />
+            </span>
+            {label}
+          </Link>
+        ))}
+      </div>
     </footer>
   );
 }
@@ -153,7 +189,9 @@ function RailMission() {
           data-recent={`${project}/${slug}`}
           aria-current="page"
           aria-label={`${project}/${slug}: show the missions`}
-          onClick={() => fold.run({ input: window.matchMedia("(min-width: 64rem)").matches ? "open" : "over" })}
+          onClick={() =>
+            fold.run({ input: window.matchMedia("(min-width: 64rem)").matches ? "open" : "over" })
+          }
           className={cn(upright, "bg-accent font-medium")}
         >
           <KeyName project={project} slug={slug} />
@@ -169,7 +207,7 @@ function RailMission() {
 /**
  * The Rail: the mark, the missions' toggle and, folded, the mission on screen; the settings at the foot. No plugin
  * places and no theme (the human, 12-14: "the gallary icon and whatever else, remove those"): ⌘K and Settings have
- * them. A phone has none: the missions menu is its way round, and each other screen's bar has the way back (TopBar).
+ * them. On phones PhonePlaces takes its place below the screen.
  */
 export function Rail() {
   return (
@@ -181,7 +219,9 @@ export function Rail() {
         <Logo word={false} />
       </Link>
       <MissionsToggle />
-      {places.map((place) => <RailLink key={place.to} place={place} />)}
+      {places.map((place) => (
+        <RailLink key={place.to} place={place} />
+      ))}
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
         <RailLink place={settings} />

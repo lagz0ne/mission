@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
@@ -7,25 +8,27 @@ import {
   PanelRightOpen,
   ScrollText,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { answered } from "@/board/answer";
 import { AskText } from "@/board/ask-view";
 import { Answer } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
+import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { groupsOf } from "@/board/order";
-import { AdminFailed, NewMission } from "@/board/life";
 import { LegIcon } from "@/board/road";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
-import { homes } from "@/paseo/homes";
 import { marks, toggleFind } from "@/paseo/find";
-import { PhonePlaces } from "@/shell/rail";
+import { homes } from "@/paseo/homes";
+import { MissionSpace } from "@/paseo/spaces-screen";
+import { BackLink } from "@/shell/back-swipe";
+import { keys } from "@/shell/keys";
 import {
   activeDays,
   briefOpen,
@@ -38,8 +41,6 @@ import {
   setMenu,
   setOlder,
 } from "@/shell/state";
-import { MissionSpace } from "@/paseo/spaces-screen";
-import { keys } from "@/shell/keys";
 import { TopBar } from "@/shell/top-bar";
 import { OwnedTerms } from "@/terms/owned";
 
@@ -456,7 +457,8 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
         // as it slides off the menu to the right (swipe.ts slide): transform only, ease-out, 200 ms
         // (below 58rem of the mission's width: 30rem of chat and the brief's 28rem do not fit side by side)
         "@max-[58rem]/mission:relative @max-[58rem]/mission:z-10 @max-[58rem]/mission:bg-background @max-[58rem]/mission:transition-transform @max-[58rem]/mission:duration-200 @max-[58rem]/mission:ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-        !shown && "@max-[58rem]/mission:-translate-x-[calc(100%-3.5rem)] @max-[58rem]/mission:shadow-[1px_0_0_var(--border)]",
+        !shown &&
+          "@max-[58rem]/mission:-translate-x-[calc(100%-3.5rem)] @max-[58rem]/mission:shadow-[1px_0_0_var(--border)]",
       )}
       onClickCapture={(event) => {
         // aside, a tap on the chat at the edge brings it back, and does nothing else (wide, it is never aside)
@@ -466,12 +468,15 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
         brief.run({ input: true });
       }}
     >
-      <ChatBody agent={lead} dock={
+      <ChatBody
+        agent={lead}
+        dock={
           <>
             <OwnedTerms project={project} slug={slug} />
             <AskBar project={project} slug={slug} lead={lead} />
           </>
-        } />
+        }
+      />
     </section>
   );
 }
@@ -493,29 +498,35 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   const asks = mission.legs.filter((leg) => leg.state === "ask").length;
   return (
     <Tip label="Open the brief" keys="brief" side="left">
-    <button
-      type="button"
-      data-brief-strip
-      aria-label="Open the brief"
-      onClick={() => unfold.run({ input: true })}
-      className="hidden min-h-0 flex-1 flex-col items-center gap-3 bg-primary/8 py-3 text-muted-foreground hover:bg-primary/12 hover:text-foreground @min-[58rem]/mission:flex"
-    >
-      <PanelRightOpen className="size-4 shrink-0" />
-      <span data-strip-done className="font-mono text-xs text-foreground tabular-nums [writing-mode:vertical-rl]">
-        {done} of {total}
-      </span>
-      <span aria-hidden="true" className="relative min-h-8 w-1 flex-1 overflow-hidden rounded-full bg-muted">
+      <button
+        type="button"
+        data-brief-strip
+        aria-label="Open the brief"
+        onClick={() => unfold.run({ input: true })}
+        className="hidden min-h-0 flex-1 flex-col items-center gap-3 bg-primary/8 py-3 text-muted-foreground hover:bg-primary/12 hover:text-foreground @min-[58rem]/mission:flex"
+      >
+        <PanelRightOpen className="size-4 shrink-0" />
         <span
-          className="absolute inset-x-0 top-0 rounded-full bg-foreground"
-          style={{ height: `${(done / total) * 100 || 0}%` }}
-        />
-      </span>
-      {asks ? (
-        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-signal font-mono text-[10px] text-signal-foreground">
-          {asks}
+          data-strip-done
+          className="font-mono text-xs text-foreground tabular-nums [writing-mode:vertical-rl]"
+        >
+          {done} of {total}
         </span>
-      ) : null}
-    </button>
+        <span
+          aria-hidden="true"
+          className="relative min-h-8 w-1 flex-1 overflow-hidden rounded-full bg-muted"
+        >
+          <span
+            className="absolute inset-x-0 top-0 rounded-full bg-foreground"
+            style={{ height: `${(done / total) * 100 || 0}%` }}
+          />
+        </span>
+        {asks ? (
+          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-signal font-mono text-[10px] text-signal-foreground">
+            {asks}
+          </span>
+        ) : null}
+      </button>
     </Tip>
   );
 }
@@ -523,7 +534,11 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
 /** The brief's left edge, a handle, while it lies beside a lead's chat (none on its own, or under the chat). */
 function BriefEdge({ lead }: { lead: string }) {
   return lead ? (
-    <Splitter pane="brief" label="Resize the brief" className="-left-1 hidden @min-[58rem]/mission:block" />
+    <Splitter
+      pane="brief"
+      label="Resize the brief"
+      className="-left-1 hidden @min-[58rem]/mission:block"
+    />
   ) : null;
 }
 
@@ -547,7 +562,8 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
         lead &&
           "@min-[58rem]/mission:relative @min-[58rem]/mission:w-(--brief-w,28rem) @min-[58rem]/mission:max-w-[calc(100cqi-30rem)] @min-[58rem]/mission:flex-none @min-[58rem]/mission:border-l @min-[58rem]/mission:bg-card @min-[58rem]/mission:data-folded:w-10",
         // on a phone, under the chat, beside the edge it rests at; hidden while the chat covers it, after it has
-        lead && "@max-[58rem]/mission:absolute @max-[58rem]/mission:inset-y-0 @max-[58rem]/mission:right-0 @max-[58rem]/mission:left-14 @max-[58rem]/mission:transition-[visibility] @max-[58rem]/mission:duration-200",
+        lead &&
+          "@max-[58rem]/mission:absolute @max-[58rem]/mission:inset-y-0 @max-[58rem]/mission:right-0 @max-[58rem]/mission:left-14 @max-[58rem]/mission:transition-[visibility] @max-[58rem]/mission:duration-200",
         lead && shown && "@max-[58rem]/mission:invisible",
       )}
     >
@@ -564,7 +580,10 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
           <BriefMore project={project} slug={slug} />
         </div>
       </div>
-      <footer data-brief-foot className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
+      <footer
+        data-brief-foot
+        className="shrink-0 border-t bg-card sm:pb-[env(safe-area-inset-bottom)]"
+      >
         {/* what to do with the mission: start or stop its lead, retire it */}
         <Admin project={project} slug={slug} />
       </footer>
@@ -583,21 +602,34 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   const shown = useData(chat);
   const flip = useRun(setChat);
 
+  const fromDock = useLocation({ select: (location) => location.hash === "missions" });
+  const reveal = useCallback(
+    (strip: HTMLDivElement | null) => {
+      if (strip && matchMedia("(width < 40rem)").matches) swiper.open(strip);
+    },
+    [swiper],
+  );
   const onChat = lead !== "" && shown;
   const onBrief = lead !== "" && !shown;
   return (
     <div
       data-swipe
+      ref={fromDock ? reveal : undefined}
       // the mission's width, not the window's, says whether the chat and its brief fit side by side (@container)
       className="@container/mission relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"
       onTouchStart={(event) => {
         // wide, the menu is a column beside the chat: a finger moves nothing aside
         if (!matchMedia("(min-width: 48rem)").matches) swiper.begin(event);
       }}
+      onTouchCancel={swiper.cancel}
       onTouchMove={(event) => {
         // the chat slides over its brief (left from the chat, right from the brief); the rest moves the screen
         const pane = event.currentTarget.querySelector("[data-chat-pane]");
-        const toward = event.currentTarget.hasAttribute("data-menu") ? 0 : onChat ? -1 : Number(onBrief);
+        const toward = event.currentTarget.hasAttribute("data-menu")
+          ? 0
+          : onChat
+            ? -1
+            : Number(onBrief);
         if (pane instanceof HTMLElement && swiper.slide(event, pane, toward)) return;
         swiper.drag(event, !onBrief);
       }}
@@ -641,7 +673,7 @@ const folds = {
  * edge goes back to it, a tap on a mission's line goes to that one; the open one is marked. Hidden until the chat
  * moves (style.css, data-under). Wide, it is a column beside the chat. It is the app's one list of missions (the human,
  * 12-13: "I also don't need the home screen, the current menu is fine"): the active ones, then the older ones a tap
- * away at its end; at its foot only the settings.
+ * away at its end. The phone dock sits outside this menu, under the whole screen.
  */
 function Menu({ lead }: { lead: string }) {
   const swiper = useResource(swipe);
@@ -649,7 +681,9 @@ function Menu({ lead }: { lead: string }) {
   const pick = useRun(setMenu);
   const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
   const groups = useData(groupsOf({}));
-  const row = (project: string, slug: string) => <MissionRow project={project} slug={slug} grouped />;
+  const row = (project: string, slug: string) => (
+    <MissionRow project={project} slug={slug} grouped />
+  );
 
   return (
     <nav
@@ -665,6 +699,7 @@ function Menu({ lead }: { lead: string }) {
       // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged). It begins
       // as the touch comes down, before a mission's line: the line's held menu (Base UI) keeps its touch from the menu
       onTouchStartCapture={swiper.begin}
+      onTouchCancel={swiper.cancel}
       onTouchMove={(event) => {
         const strip = event.currentTarget.nextElementSibling;
         if (strip instanceof HTMLElement) swiper.pull(event, strip);
@@ -686,6 +721,16 @@ function Menu({ lead }: { lead: string }) {
       }}
     >
       <div className="flex h-12 shrink-0 items-center border-b pr-2 pl-4 text-sm md:h-11">
+        <button
+          type="button"
+          aria-label="Back to the mission"
+          className="-ml-2 mr-1 grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground md:hidden"
+          onClick={(event) =>
+            swiper.shut(event.currentTarget.closest("nav")?.nextElementSibling ?? null)
+          }
+        >
+          <ChevronRight className="size-5" />
+        </button>
         <h2 className="font-medium">Missions</h2>
         <span className="ml-auto">
           <NewMission />
@@ -701,7 +746,6 @@ function Menu({ lead }: { lead: string }) {
       </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
-      <PhonePlaces />
       <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />
     </nav>
   );
@@ -812,6 +856,7 @@ export function MissionChat({ project, slug }: Key) {
           }
         >
           <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+            <BackLink historyOnly />
             <Button
               size="icon-sm"
               variant="ghost"
