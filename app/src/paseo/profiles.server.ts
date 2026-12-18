@@ -16,8 +16,6 @@ import {
 import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { cli, settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
 
-export { cli, signedIn } from "./profile-cli.server";
-
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
 // proper channel to help user login"). A profile is one of Paseo's providers, or one built on another with its own
 // label and env (agents.providers.<id> in the daemon's config: extends, label, env such as CLAUDE_CONFIG_DIR). Paseo says
@@ -385,7 +383,6 @@ export const profileSignIn = operation({
   run: async ({ link, signInLine }, { input }): Promise<ProfileSigning> => {
     try {
       const server = input.server;
-      const reason = (error?: string | null) => error || "Paseo made no terminal.";
       if (server !== undefined) {
         const identity = z
           .object({ serverId: z.string() })
@@ -395,8 +392,9 @@ export const profileSignIn = operation({
         }
       }
 
-      const sets =
-        settingsSaid.parse(await link.call("getDaemonConfig", [], server)).config.providers ?? {};
+      const sets = await link
+        .call("getDaemonConfig", [], server)
+        .then((data) => settingsSaid.parse(data).config.providers ?? {});
       const line = await signInLine.run({
         input: { id: input.id, set: sets[input.id], how: input.how, remote: server !== undefined },
       });
@@ -418,7 +416,7 @@ export const profileSignIn = operation({
       );
       return made.terminal
         ? { kind: "opened", terminal: made.terminal.id }
-        : { kind: "failed", error: reason(made.error) };
+        : { kind: "failed", error: made.error || "Paseo made no terminal." };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

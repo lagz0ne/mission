@@ -4,14 +4,14 @@ import type { Pairing } from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { daemonEnv } from "./own.server";
-import { cli, settingsSaid, signedIn } from "./profile-cli.server";
+import { cli, childModule, settingsSaid, signedIn } from "./profile-cli.server";
 import { placeOf } from "./profiles.server";
 
 type Job = {
   id: string;
   folder: string;
   base: "claude" | "codex";
-  stop: () => void;
+  stop?: () => void;
   result: Pairing;
   exit?: number;
 };
@@ -51,9 +51,8 @@ export const loginPrompt = operation({
 
 export const loginProcess = resource({
   label: "accounts.process",
-  depends: { env: daemonEnv, cli, loginPrompt },
-  factory: async ({ env, cli, loginPrompt }) => {
-    const { spawn } = await import("node:child_process");
+  depends: { env: daemonEnv, cli, loginPrompt, child: childModule },
+  factory: async ({ env, cli, loginPrompt, child: { spawn } }) => {
     return async (base: "claude" | "codex", folder: string, own: string, job: Job) => {
       const file = await cli.where(base);
       const args = base === "claude" ? ["auth", "login"] : ["login", "--device-auth"];
@@ -101,7 +100,7 @@ const sessions = resource({
   factory: (_, { defer }) => {
     const jobs = new Map<string, Job>();
     const remove = (key: string) => {
-      jobs.get(key)?.stop();
+      jobs.get(key)?.stop?.();
       jobs.delete(key);
     };
     defer(() => jobs.forEach((_, key) => remove(key)));
@@ -146,7 +145,7 @@ const beginLogin = operation({
       attempt,
       message: "Waiting for provider approval…",
     };
-    const job: Job = { base, id, folder, result, stop: () => undefined };
+    const job: Job = { base, id, folder, result };
     sessions.jobs.set(attempt, job);
 
     try {
@@ -155,7 +154,7 @@ const beginLogin = operation({
       const stop = job.stop;
       job.stop = () => {
         clearTimeout(timer);
-        stop();
+        stop?.();
       };
       return job.result;
     } catch {

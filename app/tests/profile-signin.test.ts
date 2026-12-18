@@ -5,7 +5,8 @@ import { expect, test } from "vite-plus/test";
 
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
-import { cli, profileSignIn } from "@/paseo/profiles.server";
+import { cli } from "@/paseo/profile-cli.server";
+import { profileSignIn } from "@/paseo/profiles.server";
 
 import { fakeLink } from "./browser/paseo-side";
 

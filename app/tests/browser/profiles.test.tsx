@@ -15,8 +15,9 @@ import { page as browser } from "vite-plus/test/browser/context";
 
 import { fsModule } from "@/paseo/own.server";
 import { loginProcess } from "@/paseo/pairing.server";
+import { cli } from "@/paseo/profile-cli.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
-import { cli, osModule } from "@/paseo/profiles.server";
+import { osModule } from "@/paseo/profiles.server";
 
 import "@/style.css";
 

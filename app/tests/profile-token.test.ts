@@ -8,7 +8,8 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { link, paseoServer } from "@/paseo/bridge.server";
-import { cli, profileToken } from "@/paseo/profiles.server";
+import { cli } from "@/paseo/profile-cli.server";
+import { profileToken } from "@/paseo/profiles.server";
 
 import { fakeLink } from "./browser/paseo-side";
 

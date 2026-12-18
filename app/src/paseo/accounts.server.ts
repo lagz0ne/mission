@@ -432,8 +432,9 @@ const toggleAccount = operation({
 
     const commit = async () => {
       const fresh = await accountInventory.run({ input: { server } });
-      if (fresh.book.server !== server || !assignmentsMatch(fresh.leads))
+      if (fresh.book.server !== server || !assignmentsMatch(fresh.leads)) {
         throw new Error("Lead assignment changed");
+      }
       if (JSON.stringify(config.providers) !== JSON.stringify(fresh.config.providers)) {
         throw new Error("Changed configuration");
       }

@@ -4,11 +4,11 @@ import { z } from "zod/mini";
 import { daemonEnv, jsonOf } from "./own.server";
 
 /** Node's child processes, loaded when a CLI is first asked. */
-const childModule = resource({
+export const childModule = resource({
   label: "module:node:child_process",
   factory: async () => {
-    const { execFile } = await import("node:child_process");
-    return { execFile };
+    const { execFile, spawn } = await import("node:child_process");
+    return { execFile, spawn };
   },
 });
 
