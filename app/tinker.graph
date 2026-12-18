@@ -155,7 +155,7 @@ paseo.new.model exits{value} faults{} reads{paseo.chat.picker.get,paseo.new.mode
 paseo.new.model.clear exits{value} faults{} reads{paseo.new.models.get} writes{paseo.new.models.set} calls{} uses{} tree{.filter} own{0} depth{1} reach{0} weight{0}
 paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.new.providers.get} writes{paseo.new.providers.set,paseo.new.unprovided.set} calls{paseo.bridge.api/daemon.call} uses{} tree{if paseo.bridge.api/daemon.call switch(case case(.filter .map))} own{2} depth{2} reach{1} weight{2}
 paseo.new.scratch exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/scratch.make,paseo.new.start} uses{} tree{paseo.bridge.api/scratch.make if paseo.new.start} own{1} depth{1} reach{3} weight{3}
-paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.new.open.set} calls{paseo.bridge.api/daemon.call} uses{} tree{?: .filter paseo.bridge.api/daemon.call switch(case case)} own{2} depth{1} reach{1} weight{2}
+paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{?: .filter paseo.bridge.api/daemon.call switch(case case)} own{2} depth{1} reach{1} weight{2}
 paseo.own.alive exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs,module:node:process} tree{?: || && if catch} own{5} depth{1} reach{0} weight{5}
 paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{4} weight{10}
 paseo.own.besideHome exits{value} faults{} reads{} writes{} calls{paseo.own.homes} uses{} tree{paseo.own.homes || ?:(?:)} own{4} depth{2} reach{5} weight{13}
@@ -370,7 +370,7 @@ view src/chats/mission-chat.tsx#Paged reads{shell.panes.get} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
-view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.open.get,paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.providers.load,paseo.new.scratch}
+view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.providers.load,paseo.new.scratch}
 view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
@@ -435,7 +435,7 @@ view src/paseo/links.tsx#PaseoLink reads{} runs{paseo.files.open,paseo.subagents
 view src/paseo/model-picker.tsx#ModelPicker reads{paseo.chat.models.get,paseo.chat.picker.get,paseo.chat.unlisted.get} runs{paseo.chat.picker.close,paseo.chat.picker.search}
 view src/paseo/new-agent.tsx#Folders reads{paseo.agents.get} runs{}
 view src/paseo/new-agent.tsx#ModelField reads{paseo.new.models.get} runs{paseo.chat.picker.open,paseo.new.model}
-view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.open.get,paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.model.clear,paseo.new.providers.load,paseo.new.start}
+view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.model.clear,paseo.new.providers.load,paseo.new.start}
 view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models.get} runs{}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
@@ -496,7 +496,7 @@ view src/shell/rail.tsx#RailMission reads{board.missions.where,shell.recents.get
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
 view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
-view src/terms/terms-screen.tsx#Destination reads{paseo.hosts.views.get} runs{}
+view src/terms/terms-screen.tsx#Destination reads{paseo.hosts.views.get,terms.server.get} runs{}
 view src/terms/terms-screen.tsx#EndOne reads{} runs{terms.endOne}
 view src/terms/terms-screen.tsx#HandPick reads{board.missions.where} runs{terms.api/terms.hand}
 view src/terms/terms-screen.tsx#HandToOwner reads{} runs{terms.api/terms.hand}
@@ -570,4 +570,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3047}
-outside tests files{169} lines{31906}
+outside tests files{169} lines{31927}
