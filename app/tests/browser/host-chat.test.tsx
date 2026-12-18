@@ -255,6 +255,46 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   await close();
 });
 
+test("a linked chat tracks the turn, queues on that host and clears Working without moving the box", async () => {
+  const { calls, element, router, tell, close } = await setUp();
+  try {
+    await router.navigate({
+      to: "/hosts/$server/a/$agent",
+      params: { server: "srv-h1", agent: "ra1" },
+    });
+    await expect.poll(() => element.textContent).toContain("All green.");
+    const startedAt = new Date(Date.now() - 75_000).toISOString();
+    const current = agentWith("running", []);
+
+    current.agent.activeTurn = { turnId: "t1", startedAt };
+    tell({ kind: "upsert", entry: current });
+    const progress = () => element.querySelector("[data-working]");
+    await expect.poll(() => progress()?.textContent).toMatch(/^Working1m /);
+
+    const field = element.querySelector("textarea");
+    const queue = element.querySelector<HTMLButtonElement>('button[name="queue"]');
+    if (!field || !queue) throw new Error("Missing chat controls");
+    field.value = "Next step";
+    await act(async () => field.form?.requestSubmit(queue));
+    await expect.poll(() => calls).toContain("message ra1 srv-h1 queue: Next step");
+
+    await expect.poll(() => element.querySelector('[aria-label="Stop"]')).toBeTruthy();
+    const top = field.getBoundingClientRect().top;
+    tell({ kind: "upsert", entry: agentWith("idle", []) });
+    await expect.poll(progress).toBeNull();
+    expect(element.querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(field.getBoundingClientRect().top).toBe(top);
+
+    tell({ kind: "upsert", entry: current });
+    await expect.poll(progress).toBeTruthy();
+    tell({ kind: "reach", reach: "out" });
+    await expect.poll(progress).toBeNull();
+    expect(element.querySelector('[aria-label="Stop"]')).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
 test("a host's agent's permits show in its chat as the host's watch tells them, and the answer goes to that host", async () => {
   const { calls, element, router, tell, close } = await setUp();
 

@@ -1,13 +1,10 @@
-import { useData, useRun } from "@tinkered/react";
+import { useRun } from "@tinkered/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkingRing } from "@/components/working-ring";
 
 import { bridge } from "./bridge";
-import { agents } from "./chat";
 import type { Agent } from "./contract";
-import { homes } from "./homes";
-import { hostViews } from "./hosts";
 import { SubagentList } from "./subagent-list";
 import { RingAccounts } from "./usage";
 
@@ -26,11 +23,7 @@ import { RingAccounts } from "./usage";
  * whether this line is drawn or not, so there too the line coming or going moves nothing (b-jobs-shift). With nothing
  * to say, the line is not drawn. Its height (subagent-list.tsx's h-6) and the composer's pt-1 set how much room it needs.
  */
-export function Working({ agent }: { agent: string }) {
-  const since = useData(agents, (list) => {
-    const one = list.find((each) => each.id === agent);
-    return one?.status === "running" ? (one.turnSince ?? "") : null;
-  });
+export function Working({ agent, since }: { agent: string; since: string | null }) {
   return (
     <div className="relative -mb-1.5 h-0">
       <div
@@ -86,20 +79,9 @@ function Strip({ since }: { since: string }) {
 }
 
 /** How full the agent's context is: a ring beside the send button; a tap shows it in tokens, and the provider's figures. */
-export function ContextRing({ agent }: { agent: string }) {
-  const local = useData(agents, (list) => list.find((one) => one.id === agent));
-  const far = useData(bridge.live.farLeads.of({ id: agent }));
-  const server =
-    useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined)) ?? far?.server;
-
-  const remote = useData(hostViews, (views) =>
-    server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
-  );
-  const row = server ? (far?.server === server ? far.agent : remote) : local;
-  if (!row) return null;
-
+export function ContextRing({ row, server }: { row: Agent; server?: string }) {
   return (
-    <AccountRing key={JSON.stringify([server, agent, row.provider])} row={row} server={server} />
+    <AccountRing key={JSON.stringify([server, row.id, row.provider])} row={row} server={server} />
   );
 }
 

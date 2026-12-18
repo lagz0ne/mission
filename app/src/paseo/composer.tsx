@@ -169,11 +169,34 @@ function ResolveMessage({
   );
 }
 
+/** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
+export function Composer({ agent }: { agent: string }) {
+  const local = useData(agents, (list) => list.find((one) => one.id === agent));
+  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  const server =
+    useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined)) ?? far?.server;
+  const remote = useData(hostViews, (views) =>
+    server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
+  );
+  const out = useData(hostViews, (views) => server && views[server]?.out);
+
+  const resolve = () => {
+    if (!server) return { row: local, stale: false };
+    if (far?.server === server) return { row: far.agent, stale: far.stale };
+    return { row: remote, stale: out };
+  };
+  const { row, stale } = resolve();
+  const since = !stale && row?.status === "running" ? (row.turnSince ?? "") : null;
+  return <MessageBox agent={agent} since={since} row={row} server={server} />;
+}
+
+type Box = { agent: string; since: string | null; row?: Agent; server?: string };
+
 /**
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
-export function Composer({ agent }: { agent: string }) {
+function MessageBox({ agent, since, row, server }: Box) {
   const send = useRun(say);
   const store = useController(drafts);
   const photos = useController(pictures);
@@ -286,7 +309,7 @@ export function Composer({ agent }: { agent: string }) {
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
         {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
-        <Working agent={agent} />
+        <Working agent={agent} since={since} />
         <SubmittedMessage agent={agent} draft={draft} resolve={resolve} />
         <Pictures agent={agent} />
         <div
@@ -359,14 +382,15 @@ export function Composer({ agent }: { agent: string }) {
           />
           <div className="flex items-center gap-1 pt-1">
             <AddPicture prepare={prepare} />
-            <AgentSettings agent={agent} />
+            {row ? <ChatSettings key={agent} current={row} server={server} /> : null}
             {pills ? (
               <Suspense fallback={null}>
                 <ComposerPills agent={agent} />
               </Suspense>
             ) : null}
             <span className="flex-1" />
-            <Act agent={agent} submitted={draft?.submitted} />
+            {row ? <ContextRing row={row} server={server} /> : null}
+            <Act agent={agent} busy={since !== null} submitted={draft?.submitted} />
           </div>
         </div>
       </div>
@@ -418,19 +442,15 @@ function Offered({ agent, edit }: { agent: string; edit: (text: string) => void 
 }
 
 /** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
-function Act({ agent, submitted }: { agent: string; submitted?: Submitted }) {
+function Act({ agent, busy, submitted }: { agent: string; busy: boolean; submitted?: Submitted }) {
   const reading = useData(drafts, (all) => !!all.get(agent)?.().reading);
   const locked = !!submitted || reading;
-  const busy = useData(agents, (list) =>
-    list.some((one) => one.id === agent && one.status === "running"),
-  );
   const halt = useRun(stop);
   return (
     <>
       {halt.data?.kind === "failed" ? (
         <p className="text-xs text-destructive">Not stopped: {halt.data.error}</p>
       ) : null}
-      <ContextRing agent={agent} />
       {busy ? (
         <>
           <Tip label="Send after this turn" side="top">
@@ -543,18 +563,6 @@ function AddPicture({ prepare }: { prepare: (files: File[]) => void }) {
  * The agent's model and how hard it thinks, as a chip; it opens the agent's settings: a sheet from the bottom on a
  * phone, a panel over the chip on a wide screen. Model, thinking, the provider's features, then the mode.
  */
-function AgentSettings({ agent }: { agent: string }) {
-  const here = useData(agents, (list) => list.find((one) => one.id === agent));
-  const server = useData(homes, (byId) => (Object.hasOwn(byId, agent) ? byId[agent] : undefined));
-  const lead = useData(bridge.live.farLeads.of({ id: agent }));
-  const there = useData(hostViews, (views) =>
-    server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
-  );
-
-  const current = server ? (lead?.agent ?? there) : here;
-  return current ? <ChatSettings key={agent} current={current} server={server} /> : null;
-}
-
 function ChatSettings({ current, server }: { current: Agent; server?: string }) {
   const agent = current.id;
   const next = useData(nextProfiles, (list) =>

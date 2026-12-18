@@ -8,6 +8,7 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
+import { farLeads } from "@/paseo/far";
 
 import "@/style.css";
 
@@ -222,6 +223,34 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
   await act(async () => root.unmount());
   host.remove();
   await live.close();
+});
+
+test("a linked mission shows Working without a turn timestamp and stops on its own host", async () => {
+  const screen = await openMission("/m/mission/design", {
+    missions: [mission("design", [leg("build", "now")])],
+    farLeads: { design: "running" },
+    timelines: { "far-design": [] },
+  });
+  try {
+    const box = () => screen.element.querySelector("[data-composer]");
+    await expect.poll(() => box()?.querySelector("[data-working]")?.textContent).toBe("Working");
+    expect(box()?.querySelector("[data-working] .working-ring")).toBeTruthy();
+    expect(box()?.querySelector('[name="queue"]')).toBeTruthy();
+
+    box()?.querySelector<HTMLButtonElement>('[aria-label="Stop"]')?.click();
+    await expect.poll(() => screen.stopped).toEqual(["far-design"]);
+    expect(screen.routed).toContain("cancelAgent srv-far");
+    expect(screen.routed).not.toContain("cancelAgent home");
+
+    const lead = screen.server.resolve(farLeads.of({ id: "far-design" })).get();
+    if (!lead) throw new Error("Missing linked lead");
+    screen.server.controller(farLeads).set({ ...lead, stale: true });
+    await expect.poll(() => box()?.querySelector("[data-working]")).toBeNull();
+    expect(box()?.querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(box()?.querySelector('[aria-label="Account usage"]')).toBeTruthy();
+  } finally {
+    await screen.close();
+  }
 });
 
 test("a mission without context still reads the accounts of its own host", async () => {
