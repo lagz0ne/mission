@@ -333,8 +333,10 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
     if (turns) {
       const control = await w.agents.create({ config: { provider: "codex/gpt-5.4" }, title: "Ordinary Codex control" });
-      try { await turns.check(control, host, "control"); }
+      let pid: number;
+      try { pid = (await turns.check(control, host, "control")).pid; }
       finally { await control.archive(); }
+      await expectExit(pid, H + " Codex control archive");
     } else if (isolationOnly) for (const provider of ["probe", "alternate"]) {
       const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
       const label = H + " ordinary " + provider;
@@ -371,7 +373,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   if (turns) {
     const previous = await turns.check(agent, host, "start");
     await agent.reload();
-    await turns.check(agent, host, "reload", previous);
+    const resumed = await turns.check(agent, host, "reload", previous.answer);
+    if (previous.pid === resumed.pid) throw new Error(H + " Codex reload kept the same process");
+    await expectExit(previous.pid, H + " Codex reload");
+    if (!(await agent.archive())?.archivedAt) throw new Error(H + " Codex archive failed");
+    archived = true;
+    await expectExit(resumed.pid, H + " Codex archive");
     return;
   }
   const out = outOf(host), id = String(agent.id).replace(/[^A-Za-z0-9_-]/g, "_");

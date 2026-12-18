@@ -1,6 +1,8 @@
 // The actual Paseo Codex adapter, with a local Responses endpoint in place of a remote model.
 // Use only from an offline network namespace. Never keep the prompt, headers or transcript.
 import { networkInterfaces } from "node:os";
+import { readlinkSync } from "node:fs";
+import { basename } from "node:path";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
@@ -28,8 +30,10 @@ function reply(text: string) {
 }
 
 function codexCommand(executable: string, port: number) {
-  return [executable, "-c", 'model_provider="scratch"', "-c", 'model_providers.scratch.name="Scratch"', "-c",
-    'model_providers.scratch.base_url="http://127.0.0.1:' + port + '/v1"', "-c", 'model_providers.scratch.wire_api="responses"',
+  // exec preserves $$ into the CLI. Keep the executable and all arguments out of the shell source.
+  const launch = `exec "$0" -c 'model_providers.scratch.base_url="http://127.0.0.1:${port}/'$$'/v1"' "$@"`;
+  return ["/bin/sh", "-c", launch, executable, "-c", 'model_provider="scratch"',
+    "-c", 'model_providers.scratch.name="Scratch"', "-c", 'model_providers.scratch.wire_api="responses"',
     "-c", 'model_providers.scratch.requires_openai_auth=false', "-c", "analytics.enabled=false"];
 }
 
@@ -39,7 +43,7 @@ type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
   prompt: string; answer: string; previous?: string; host: Host; stage: Stage;
-  markers?: string[]; instructions?: boolean; replay?: boolean; duplicate?: boolean;
+  pid?: number; markers?: string[]; instructions?: boolean; replay?: boolean;
 };
 
 function inspect(turn: Turn, body: unknown, fixture: Probe) {
@@ -48,7 +52,7 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
   const texts = (role: string) => messages.filter(m => m.role === role)
     .flatMap(m => Array.isArray(m.content) ? m.content.map(c => c.text ?? "") : []);
   if (!texts("user").some(t => t.includes(turn.prompt))) return false;
-  if (turn.markers) { turn.duplicate = true; return false; }
+  if (turn.markers) return false;
   turn.markers = fixture.match(JSON.stringify(body));
   const instructions = "instructions" in body && typeof body.instructions === "string" ? body.instructions : "";
   const developer = [...texts("developer"), instructions].join("\n");
@@ -62,20 +66,29 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
 
 export function localCodex(executable: string, fixture: Probe, print: (message: string) => void) {
   let pending: Turn | undefined;
+  let refused = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(request) {
-      if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/responses") return new Response(null, { status: 404 });
-      const body = await request.json();
+      const path = new URL(request.url).pathname;
+      const pid = Number(/^\/(\d+)\/v1\/responses$/.exec(path)?.[1]);
+      const body = await request.json().catch(() => null);
       const turn = pending;
-      if (!turn || !inspect(turn, body, fixture)) return new Response(null, { status: 400 });
+      if (request.method !== "POST" || !Number.isSafeInteger(pid) || pid <= 1 || !turn || !inspect(turn, body, fixture)) {
+        refused++;
+        return new Response(null, { status: 400 });
+      }
+      turn.pid = pid;
       return reply(turn.answer);
     },
   });
   if (!server.port) throw new Error("No local port for the scratch model");
   return {
     command: codexCommand(executable, server.port),
-    stop: () => server.stop(true),
+    async stop() {
+      await server.stop(true);
+      if (refused) throw new Error("Unexpected scratch model requests: " + refused);
+    },
     async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
       const label = host + " Codex " + stage;
       const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous };
@@ -83,7 +96,9 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       try {
         const result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
         if (result.status !== "idle" || !turn.markers) throw new Error(label + " did not finish through the local endpoint: " + result.status);
-        if (turn.duplicate) throw new Error(label + " duplicate request");
+        if (!turn.pid || !basename(readlinkSync("/proc/" + turn.pid + "/exe")).startsWith("codex")) {
+          throw new Error(label + " did not identify a live Codex executable");
+        }
         print(fixture.verify(host + " " + stage, turn.markers, stage === "control" ? host : undefined));
         if (!turn.instructions) throw new Error(label + " unexpected Mission instructions");
         if (!turn.replay) throw new Error(label + " lost the previous reply");
@@ -92,7 +107,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           throw new Error(label + " missing unique assistant reply");
         }
         print(label + " instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
-        return turn.answer;
+        return { answer: turn.answer, pid: turn.pid };
       } finally { pending = undefined; }
     },
   };

@@ -107,8 +107,11 @@ On each daemon the control must send the project and personal markers and no
 Mission lead instructions. The isolated lead must send just the project markers,
 with the local lead introduction on home or the linked skill on B in the
 developer instructions. After reload its next request must also include the
-previous assistant reply. Each reply must appear in the agent timeline. This
-checks one reload per lead on two local daemons. Native provider switches, tool
+previous assistant reply. Each reply must appear in the agent timeline. The
+launcher puts its PID in the local URL and replaces itself with Codex. The
+fixture checks the executable, a different PID after reload and exit of each
+replaced or archived process. Any refused request fails the run. This checks
+one reload per lead on two local daemons. Native provider switches, tool
 calls, real model behavior, account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
@@ -240,7 +243,9 @@ The older terminal path still handles checks outside a linked call, including ma
   cache with the ordinary isolation check and use
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
   Use a fresh scratch cache and the same npm cache for both runs. The mode
-  requires a loopback-only network. The scratch model uses no credentials.
+  requires a loopback-only network, readable Linux `/proc` and a Codex launcher
+  that preserves its PID into the native executable. The npm launcher used
+  Node 26 with `execve` here. The scratch model uses no credentials.
   It compares the request in memory and records the result without the prompt.
 - After building the CLI, run `bun run smoke:ops -- isolation --codex-prompt`
   with a Codex CLI that supports `debug prompt-input`. This adds a Node symlink
