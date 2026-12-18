@@ -162,13 +162,13 @@ test("isolated local MCP exposes only granted home HTTP servers and checks each 
   const file = join(root, "config.json"), agentId = "local-grants";
   const seen: string[] = [];
   const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
-    seen.push([new URL(req.url).pathname, req.headers.has("authorization"), req.headers.has("cookie")].join(" "));
+    seen.push([req.method, new URL(req.url).pathname, req.headers.has("authorization"), req.headers.has("cookie")].join(" "));
     return new Response("pong", { headers: { "mcp-session-id": "session", "set-cookie": "omit=1" } });
   } });
   const url = `http://127.0.0.1:${upstream.port}/fixed`;
   const allow = { host: "home", url, missions: ["alpha/*"] };
   const configure = (granted: typeof allow) => writeFileSync(file, JSON.stringify({ projects: { alpha: root }, mcp: {
-    granted, denied: { ...allow, missions: ["alpha/other"] }, remote: { ...allow, host: "elsewhere" },
+    granted, paseo: allow, denied: { ...allow, missions: ["alpha/other"] }, remote: { ...allow, host: "elsewhere" },
     stdio: { host: "home", command: "unused", missions: ["alpha/*"] },
   } }));
   try {
@@ -184,6 +184,7 @@ test("isolated local MCP exposes only granted home HTTP servers and checks each 
     expect(answer.headers.get("mcp-session-id")).toBe("session");
     expect(answer.headers.has("set-cookie")).toBe(false);
     expect(await answer.text()).toBe("pong");
+    expect((await fetch(server.url, { method: "DELETE", headers: server.headers })).status).toBe(200);
     configure({ ...allow, missions: ["alpha/other"] });
     expect((await ping()).status).toBe(403);
     configure({ ...allow, url: url + "-changed" });
@@ -191,7 +192,7 @@ test("isolated local MCP exposes only granted home HTTP servers and checks each 
     configure(allow);
     await open("custom", "resume", { agentId, labels: {} });
     await expect(ping()).rejects.toThrow();
-    expect(seen).toEqual(["/fixed false false"]);
+    expect(seen).toEqual(["POST /fixed false false", "DELETE /fixed false false"]);
   } finally {
     await hooks["agent.archive.after"]({ agent: { id: agentId } });
     writeFileSync(file, JSON.stringify({ projects: { alpha: root } }));

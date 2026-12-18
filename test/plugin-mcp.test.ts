@@ -11,6 +11,25 @@ import { missionLink } from "../server/mission-link.ts";
 import { pluginMcp } from "../server/plugin-mcp.ts";
 import { linkedMcp } from "../server/linked-mcp.ts";
 
+test("the isolated home proxy stops waiting when a server sends no headers", async () => {
+  const plugin = pluginMcp(async () => { throw new Error("unexpected link call"); }, 500);
+  let reached = false;
+  const server = createServer(() => { reached = true; });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("missing port");
+    const { probe } = await plugin.open("home", () => new Map([["probe", `http://127.0.0.1:${addr.port}/mcp`]]));
+    if (!probe) throw new Error("missing grant");
+    expect((await fetch(probe.url, { headers: probe.headers })).status).toBe(502);
+    expect(reached).toBe(true);
+  } finally {
+    plugin.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("an isolated home grant revoked during an idle stream closes the upstream connection", async () => {
   const plugin = pluginMcp(async () => { throw new Error("unexpected link call"); });
   let closed!: () => void;

@@ -82,7 +82,12 @@ checkout revokes the old shell.
 The isolated local lead gets a private proxy for granted HTTP MCP servers on
 home's loopback. It checks the project, mission grant and endpoint on each call
 and every five seconds on an open stream. The upstream receives neither the
-session bearer nor cookies. A changed address needs a fresh session. The local
+session bearer nor cookies. The proxy waits up to 125 seconds for response
+headers. That deadline ends once the stream opens. The proxy controls calls
+through its own endpoint. A process that knows a local server's port can still
+contact it directly over loopback. A changed address needs a fresh session.
+An interactive reopen replaces the endpoint and session bearer. Verify that
+real providers pick them up on resume and switch. The local
 proxy excludes stdio servers, servers on other hosts and the reserved name
 `paseo`. The linked lead still gets its grants through the controller at home.
 The scratch test gives B a different grant to detect reading the wrong config.

@@ -22,7 +22,7 @@ export function homeGrants(file: string, mission: string, verified: () => boolea
 // Pin the endpoint at open. Recheck the grant on each request and during
 // long-lived streams. Use the same header allowlists as the linked route.
 async function forwardHome(url: string, method: string, headers: IncomingMessage["headers"], body: Buffer,
-  res: ServerResponse, allowed: () => boolean) {
+  res: ServerResponse, allowed: () => boolean, firstReplyMs: number) {
   if (!allowed()) { res.writeHead(403).end(); return; }
   const target = new URL(url);
   const upstream = request({
@@ -32,12 +32,15 @@ async function forwardHome(url: string, method: string, headers: IncomingMessage
   const stop = () => upstream.destroy(new Error("MCP session ended"));
   res.once("close", stop);
   const timer = setInterval(() => { if (!allowed()) stop(); }, 5000);
+  // Bound the wait for response headers, without cutting off idle SSE streams.
+  const deadline = setTimeout(stop, firstReplyMs);
   try {
     const reply = await new Promise<IncomingMessage>((resolve, reject) => {
       upstream.once("error", reject);
       upstream.once("response", resolve);
       upstream.end(method === "POST" ? body : undefined);
     });
+    clearTimeout(deadline);
     if (!allowed()) { res.writeHead(403).end(); return; }
     const back = Object.fromEntries(Object.entries(reply.headers).filter(([k]) => responseHeaders.includes(k)));
     res.writeHead(reply.statusCode ?? 502, back);
@@ -45,13 +48,14 @@ async function forwardHome(url: string, method: string, headers: IncomingMessage
     await pipeline(reply, res);
   } finally {
     clearInterval(timer);
+    clearTimeout(deadline);
     res.off("close", stop);
     upstream.destroy();
   }
 }
 
 // Each session gets a private loopback endpoint. The host knows only granted names.
-export function pluginMcp(call: ReturnType<typeof missionLink>["call"]) {
+export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstReplyMs = 125_000) {
   const sessions = new Map<string, ReturnType<typeof createServer>>();
   const pending = new Map<string, { agent: string; res: ServerResponse; refresh?: () => void }>();
   function archive(agent: string) {
@@ -122,7 +126,7 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"]) {
           const url = urls.get(name);
           if (!url) { res.writeHead(403).end(); return; }
           await forwardHome(url, method, headers, Buffer.concat(chunks), res,
-            () => sessions.get(agent) === server && local().get(name) === url);
+            () => sessions.get(agent) === server && local().get(name) === url, firstReplyMs);
           return;
         }
         const active = { agent, res, refresh: undefined };
