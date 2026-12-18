@@ -383,7 +383,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   its words truncate so the line never wraps on a phone). Its rows open over the chat from the line (absolute, no
   room taken); a tapped row, Escape or a press outside shuts them. chat-screen.tsx no longer draws SubagentList.
 - Profiles (12-15, leg profiles; the human: "let user managing profiles (as in claude and codex etc)" and sign in to
-  them): Settings > Profiles (profiles-screen.tsx, profiles.ts, profiles.server.ts). A profile is a Paseo provider:
+  them): Accounts at /accounts (profiles-screen.tsx, profiles.ts, profiles.server.ts). A profile is a Paseo provider:
   builtin, or custom in the daemon's config (providers.<id>: extends claude|codex, label, env with its own
   CLAUDE_CONFIG_DIR / CODEX_HOME). profiles.read asks each CLI if it is signed in ('claude auth status --json',
   'codex login status') with a clean env (claude counts a CLAUDE_CODE_OAUTH_TOKEN in env as signed in). profiles.add
@@ -393,10 +393,26 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   profiles-login) stays in the profile's folder, never in Paseo's config: Claude's as CLAUDE_CODE_OAUTH_TOKEN in the env
   of <folder>/settings.json (0600; claude reads it for that CLAUDE_CONFIG_DIR, and Paseo loads user settings), Codex's
   by 'codex login --with-api-key' on stdin (codex keeps it in CODEX_HOME). "Make one" runs 'claude setup-token' in a
-  terminal (profiles.signin how token). A provider with no folder of its own is refused: Mission leaves ~/.claude alone. Sign in (profiles.signin): a row's
-  LogIn button makes a terminal on the daemon running `env <CLAUDE_CONFIG_DIR|CODEX_HOME>=<folder> <cli> auth login`
-  (codex: `login --device-auth`), the CLI found by a login shell; only that variable goes on the line, never a token;
-  the app opens /terminals/<id>. Paseo's createTerminal takes no env, hence `env`.
+  terminal (profiles.signin how token). A provider with no folder of its own is refused: Mission leaves ~/.claude alone.
+- Accounts (12-18, leg accounts) sits beside Settings on both rails. Settings links there too.
+  Guided sign-in runs the local provider CLI after an explicit tap. The CLI handles the Claude browser
+  callback or Codex device exchange. Pairing state expires after five minutes in server memory. The
+  provider stores the login. A successful exit still requires a fresh status check in the same folder.
+  For a manual Claude prompt, cancel guided sign-in and use Sign in to open a fresh CLI terminal.
+  Keep approval URLs, codes, token fields and raw CLI output out of traces, screenshots and handoffs.
+- Availability, CLI login and quota are independent. Check login on a linked host runs a temporary
+  terminal there and returns only a status word. Profiles that would require passing secret environment
+  values on the command line stay unverified. Sign in on host opens that host's CLI. Return to Accounts
+  and use Check login. A profile sharing another profile's credential directory shares its login.
+- Manage profile saves model and thinking defaults in the selected daemon's agentProfiles under
+  mission-<provider>. start-agent.ts reads them for new chats and scratch work. server/daemon-port.ts
+  resolves them for leads after routing and rotation, so ship the matching app CLI with each release.
+- Disable operates on one server and provider ID at a time. accounts.server.ts checks host identity,
+  pages fetchAgents with includeBackground and matches unarchived role=lead labels. The confirmation
+  includes the reviewed lead IDs. A move requires an enabled, ready and verified replacement on the
+  same host and provider family with a separate login and no reported full window. Queued switches
+  keep agent IDs. If a move is incomplete, refresh before trying again. Already moved leads stay moved.
+  Enable restores availability without moving assignments back. Neither action edits parked login files.
 - Host page and folders (12-15, leg host-empty, 9c98567, from bugee's sweep run 11): HostView has `read` (a host.read
   landed) and `out` (the agents' watch lost the host) apart from `state`; only the read marks it read. The page draws
   its lists once read, both at once (a spinner till then), and says "No workspaces/agents on this host." readFolder
