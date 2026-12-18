@@ -134,7 +134,7 @@ read the road again and receive a fresh ping receipt. Both daemons passed.
 All eight additional calls required one-time approval, including the two
 that the proxy denied.
 
-The local extension also tests a request already in flight. On reload
+The in-flight check on main also tests a request before headers. On reload
 the scratch server holds its response for the full 15-second withdrawal
 window, spanning three grant checks. The granted ping must still succeed.
 On the next turn the server withdraws the grant only after receiving
@@ -143,8 +143,20 @@ within 15 seconds. Codex must report HTTP 502 for that call without a
 receipt and still read the road. The same process must then pass the
 403 and recovery checks above. Both daemons passed with Codex 0.178.0.
 All 20 calls needed one-time approval. The error wording is version
-dependent. Native streams after headers, provider switches, real model
-behavior, account access and two physical hosts remain open.
+dependent.
+
+The local `--codex-stream` check withdraws the grant after Codex receives
+the response headers and the first server-sent event. The scratch server
+sends a JSON-RPC ping with a fresh ID inside the open tool response. Only
+the matching client reply starts the 15-second hold or withdrawal. In the
+granted control the original call must return a fresh receipt after the hold.
+On withdrawal the server must see the connection close within that window,
+and Codex must report a closed transport for the matching call without a
+receipt. The same process then reads the road, gets HTTP 403 on the next
+attempt and regains access after restoration. Both scratch daemons passed.
+This covers an open response awaiting its final result. Mid-payload cuts,
+native provider switches, real model behavior, account access and two
+physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -258,7 +270,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Codex in-flight check local until approved. No
+- Keep the native Codex streaming check local until approved. No
   deployment was requested.
 - Keep live changes for ask-switch.
 
@@ -276,6 +288,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
   Replace `--codex-turn` with `--codex-tools` for road access, a pending ping,
   grant withdrawal and recovery.
+  Run separately with `--codex-stream` for withdrawal during an acknowledged
+  server-sent event stream. Both tool modes need the private loopback network.
   Use a fresh scratch cache and the same npm cache for both runs. Each mode
   requires a loopback-only network, readable Linux `/proc` and a Codex launcher
   that preserves its PID into the native executable. The npm launcher used

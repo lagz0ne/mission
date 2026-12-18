@@ -37,11 +37,11 @@ export async function holdPing(signal: PingSignal, withdraw?: () => void, waitMs
 }
 
 // A separate exchange per turn. Only the current call's output can advance it.
-export function toolExchange(access: "control" | "granted" | "interrupted" | "revoked", roadMarker: string) {
+export function toolExchange(access: "control" | "granted" | "interrupted" | "stream-cut" | "revoked", roadMarker: string) {
   const control = access === "control";
   const calls = control ? [] : [call("mcp__paseo", road, { mission: "ops/probe" }), call("mcp__probe_mcp", ping, {})];
   // Exercise the cached tool first, then prove the lead can still read home's road.
-  if (access === "revoked" || access === "interrupted") calls.reverse();
+  if (access === "revoked" || access === "interrupted" || access === "stream-cut") calls.reverse();
   const servers = control ? ["mcp__paseo"] : ["mcp__paseo", "mcp__probe_mcp"];
   let step = 0, receipt = "", approved = -1;
   return {
@@ -68,6 +68,7 @@ export function toolExchange(access: "control" | "granted" | "interrupted" | "re
         let found = !!expected && parts.some(text => text.includes(expected));
         if (last.name === ping && access === "revoked") found = failed(/\bHTTP 403\b/);
         if (last.name === ping && access === "interrupted") found = !!receipt && failed(/\bHTTP 502\b/);
+        if (last.name === ping && access === "stream-cut") found = !!receipt && failed(/\btransport closed\b/i);
         if (matches.length !== 2 || sent.type !== "function_call" || sent.namespace !== last.namespace || sent.name !== last.name ||
             result.type !== "function_call_output" || !found) {
           throw new Error(last.name + " did not return its expected result");

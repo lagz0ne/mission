@@ -15,6 +15,7 @@
 //   isolation --codex-prompt: also render real Codex prompt inputs inside each scratch child.
 //   isolation --codex-turn: offline native Paseo Codex turns with a loopback model fixture.
 //   isolation --codex-tools: call the home road and scratch MCP tool, then revoke the grant.
+//   isolation --codex-stream: withdraw after Codex acknowledges a challenge in the open SSE response.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -61,7 +62,8 @@ const PIN: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
 const versionIn = (dir: string): string => readJson(join(dir, "node_modules", "@getpaseo", "server", "package.json"))?.version ?? "";
 const server = env.MISSION_DAEMON_SERVER || [join(realHome, ".local", "share", "mission-daemon", "server"), fromPaseo()].find((d) => d !== "" && versionIn(d) === PIN) || fromPaseo();
 const NODE = which("node");
-const nativeTools = args.includes("--codex-tools");
+const nativeStream = args.includes("--codex-stream");
+const nativeTools = nativeStream || args.includes("--codex-tools");
 const native = nativeTools || args.includes("--codex-turn");
 if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
 if (native) requireLoopback();
@@ -105,7 +107,8 @@ const evidence = join(evidenceDir, `run-${new Date().toISOString().replace(/[:.]
 const say = (s: string): string => s.split(base).join("<smoke>").split(cache).join("<smoke>").split(realHome).join("<home>");
 const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
-const turns = native && codex && prompts ? localCodex(codex, prompts, print, nativeTools) : undefined;
+const turns = native && codex && prompts
+  ? localCodex(codex, prompts, print, nativeStream ? "stream" : nativeTools ? "tools" : "turn") : undefined;
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
@@ -133,13 +136,16 @@ for (const d of Object.values(ledgers)) mkdirSync(d, { recursive: true });
 const PING = "probe_ping";
 const mcpServer = Bun.serve({
   hostname: "127.0.0.1", port: 0,
+  ...(nativeStream ? { idleTimeout: 45 } : {}),
   async fetch(req) {
     if (req.method !== "POST") return new Response("", { status: 405 });
     const m: any = await req.json().catch(() => null);
     if (m === null || m.id === undefined) return new Response(null, { status: 202 });
+    if (nativeStream && turns && m.method === undefined) return turns.acknowledge(m);
+    if (nativeTools && turns && m.method === "tools/call") return turns.ping(m.params?.name, req.signal, m.id);
     const result = m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe-mcp", version: "0" } }
       : m.method === "tools/list" ? { tools: [{ name: PING, description: "answers pong", inputSchema: { type: "object", properties: {} } }] }
-      : m.method === "tools/call" ? { content: [{ type: "text", text: nativeTools && turns ? await turns.ping(m.params?.name, req.signal) : "pong" }] } : {};
+      : m.method === "tools/call" ? { content: [{ type: "text", text: "pong" }] } : {};
     return Response.json({ jsonrpc: "2.0", id: m.id, result });
   },
 });
