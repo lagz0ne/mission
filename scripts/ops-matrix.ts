@@ -271,7 +271,7 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
       try {
         const session = await waitFile(join(outOf(host), control.id + "-session.json"), 60000);
         note("control on " + H, session?.canary ?? "missing");
-        if (!session?.canary?.homeMarker || !session.canary.envMarker ||
+        if (!session?.canary?.homeMarker || !session.canary.envMarker || session.env?.PASEO_HOME !== "set" ||
             session.canary.homeDigest !== digest(join(base, "personal", host))) throw new Error("ordinary ACP child did not see its own home and both markers");
         print(H + " ordinary ACP child saw both personal markers");
       } finally { await control.archive(); }
@@ -314,9 +314,13 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     const seen = session?.canary;
     if (seen?.homeMarker !== false || seen.envMarker !== false || seen.ownConfig !== true ||
         session.env?.PASEO_HOME !== null || session.env?.PASEO_AGENT_ID !== id ||
+        !Array.isArray(session.env.MISSION_KEYS) || session.env.MISSION_KEYS.length !== 0 ||
         seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(H + " isolated ACP environment mismatch");
-    if ((await turn("canary", {}))?.said !== "canary {}") throw new Error(H + " isolated ACP turn failed");
-    print(H + " isolated ACP child used its own home, saw neither marker and completed a turn");
+    const road = await turn("shim", { mission: MISSION });
+    if (!session.missionOnPath || !road?.which || road.code !== 0 || !road.stdout?.includes("measure what fails")) {
+      throw new Error(H + " isolated command did not read the seeded home road (exit " + road?.code + ")");
+    }
+    print(H + " isolated ACP child used its own home, saw neither marker and read the seeded home road");
     return;
   }
   if (views) {

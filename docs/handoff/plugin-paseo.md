@@ -67,8 +67,15 @@ matrix also launches a scripted custom ACP provider in two local Mission daemons
 An ordinary child on each side saw a marker file in its configured home and a marker
 variable. Both isolated leads saw neither marker, used their own expected home and
 completed a turn. The fixture sets the isolation root only in the staged plugin.
-The local lead lacked `mission` on PATH while the linked one had it. Check the local
-command and MCP grants under lead-kit. Neither reported a system prompt at session/new.
+The first probe found no `mission` on the local lead's PATH. The local follow-up gives
+isolated leads a private command using the plugin's runtime. On home it accepts
+`road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.
+The linked command still routes to home. Both scripted children must run `mission road`
+and read the leg seeded only at home. The controls must see PASEO_HOME, and the leads
+must receive neither PASEO_HOME nor any MISSION variables at launch. Checks get
+`MISSION_IN_CHECK=1` so the command refuses writes from a check.
+Check MCP grants and the remaining lead commands under lead-kit. Neither scripted
+lead reported a system prompt at session/new.
 Measure what ultimately reaches each harness, including resume and switch. Check the session
 after Paseo merges prompts, tools and MCP servers. Include OpenCode bridge settings,
 Pi discovery and history on a harness switch. Compare two hosts against the intended
@@ -151,8 +158,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The File click fix and row 8 harness reached main at 1bc7105. Keep the scratch
-  isolation proofs local until approved. No deployment was requested.
+- The scratch isolation probes are on main. Keep the isolated command changes
+  local pending review and approval. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -169,6 +176,8 @@ The older terminal path still handles checks outside a linked call, including ma
   A trace of the browser run showed Codex app-server creating `.codex` under
   the shared scratch HOME. Browser runs now set a separate CODEX_HOME per host
   for discovery. Both probes fail if any entry remains in the shared HOME.
+  In a fresh scratch home a late install reply is accepted only after confirming
+  the plugin is enabled and running. The install-only test still requires a reply.
   These checks use no account credentials and prove no real account behavior.
 - If the mobile Queue assertion times out under load, run the entire app gate
   with `VITEST_MAX_WORKERS=1 bunx tinker check --write` from app. This keeps all
