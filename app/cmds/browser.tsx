@@ -27,6 +27,8 @@ import { lastChatKey } from "@/shell/state";
 import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
+import { offlineSocket } from "./offline-socket";
+
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
  * the socket brings only the changes. None in dev.
@@ -50,16 +52,30 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
 // The heartbeat observes the same socket that carries the app’s calls and watches.
 const wire: { current?: WebSocket; generation: number } = { generation: 0 };
 
+const handshakes = new EventTarget();
+
 const app = createScope({
   signal: stop.signal,
   capsules: [
     // First, so it sees every write: the scope's cells for an inspection from the server (src/inspect).
     inspectBook,
     telemetry.browser({ service: "mission-browser", console }),
+    offlineSocket({ link: { events: handshakes } }),
     ws.client({
       url: `${location.origin.replace(/^http/, "ws")}/rpc`,
       socket: (url) => {
-        wire.current = new WebSocket(url);
+        const socket = new WebSocket(url);
+        let opened = false;
+
+        socket.addEventListener("open", () => {
+          opened = true;
+          if (wire.current === socket) handshakes.dispatchEvent(new Event("open"));
+        });
+        socket.addEventListener("close", () => {
+          if (!opened && wire.current === socket) handshakes.dispatchEvent(new Event("failed"));
+        });
+
+        wire.current = socket;
         wire.generation += 1;
         return wire.current;
       },

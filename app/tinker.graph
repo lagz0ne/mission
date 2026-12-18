@@ -541,6 +541,7 @@ capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,boar
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule board.live.wire exports{answer=remoteData.answer,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.order.server exports{follow=board.order.follow,kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
+capsule browser.offlineSocket exports{} governs{call,watch} config{link} hooks{run,start}
 capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule build.live.wire exports{answer=remoteData.answer,build=build.live.wire/build,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
@@ -582,6 +583,7 @@ capsule terms.live.wire exports{answer=remoteData.answer,stream=remoteData.strea
 capsule terms.server exports{end=terms.end.do,follow=terms.follow,hand=terms.hand.do,own=terms.own.do,read=terms.read,sync=terms.sync} governs{} config{dir,host} hooks{start}
 capsule wake exports{check=shell.wake.check} governs{} config{drop,socket} hooks{start}
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
+hook browser.offlineSocket#run reads{} writes{} runs{} wraps{?} uses{}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
 hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
@@ -599,4 +601,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3061}
-outside tests files{176} lines{33692}
+outside tests files{177} lines{33855}

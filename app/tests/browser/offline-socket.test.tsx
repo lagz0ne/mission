@@ -1,0 +1,182 @@
+import { offlineSocket } from "@repo/app/cmds/offline-socket";
+import { ws } from "@tinkered/bun/client";
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope, isEventFor } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+import { expect, test, vi } from "vite-plus/test";
+
+// Observe the calls that reach the real transport's operations, before they can dial the network.
+async function tab(sent: string[], events = new EventTarget(), clock = makeTestClock({ now: 0 })) {
+  const record = capsule({
+    label: "test.socket.record",
+    govern: { call: ws.client.call, watch: ws.client.watch },
+    hooks: {
+      run(event) {
+        sent.push(event.input.address);
+        if (isEventFor(event, ws.client.call)) return Promise.resolve({ ok: true, value: null });
+        return Promise.resolve();
+      },
+    },
+  });
+  return createScope({
+    clock,
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link: { events } }),
+      record,
+      ws.client({ url: "ws://localhost/rpc" }),
+    ],
+  }).ready;
+}
+
+const input = { address: "send", value: null, meta: {} };
+const watch = (address: string) => ({ ...input, address, push: () => {} });
+
+test("offline reload suspends watches, fails calls unsent and resumes only live watches", async () => {
+  const sent: string[] = [];
+  const app = await tab(sent);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    const read = app.run(ws.client.watch, { input: watch("read") });
+    const stop = new AbortController();
+    const stale = app.run(ws.client.watch, { input: watch("stale"), signal: stop.signal });
+
+    const reply = await app.run(ws.client.call, { input });
+    expect(sent).toEqual([]);
+    expect(reply).toEqual({ ok: false, kind: "link", payload: { sent: false } });
+
+    stop.abort();
+    await stale.catch(() => undefined);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event("online"));
+    await read;
+    expect(sent).toEqual(["read"]);
+
+    await app.run(ws.client.call, { input });
+    expect(sent).toEqual(["read", "send"]);
+  } finally {
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("a failed handshake shares a bounded health check across watches even when the browser says online", async () => {
+  const sent: string[] = [];
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const app = await tab(sent, events, clock);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const probe = vi
+    .spyOn(window, "fetch")
+    .mockRejectedValueOnce(new TypeError("no network"))
+    .mockResolvedValue(Response.json({ ok: true }));
+
+  try {
+    events.dispatchEvent(new Event("failed"));
+    const a = app.run(ws.client.watch, { input: watch("a") });
+    const b = app.run(ws.client.watch, { input: watch("b") });
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+
+    clock.advance(500);
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+    expect(sent).toEqual([]);
+
+    clock.advance(1000);
+    await Promise.all([a, b]);
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual(["a", "b"]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("online resumes waiting watches immediately and cancels the handshake retry", async () => {
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const app = await tab(sent, events, clock);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const probe = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ ok: true }));
+
+  try {
+    events.dispatchEvent(new Event("failed"));
+    const a = app.run(ws.client.watch, { input: watch("a") });
+    window.dispatchEvent(new Event("online"));
+    await a;
+
+    clock.advance(5000);
+    await app.run(ws.client.call, { input });
+    expect(probe).not.toHaveBeenCalled();
+    expect(sent).toEqual(["a", "send"]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("offline startup delivers a link fault so unseeded subscriptions can finish starting", async () => {
+  const got: unknown[] = [];
+  const start = capsule({
+    label: "test.socket.start",
+    hooks: {
+      async start({ run, next }) {
+        await run(
+          ws.client.watch,
+          {
+            input: { ...watch("unseeded"), push: (reply) => void got.push(reply) },
+          },
+          { role: "worker", explain: "Initial subscription" },
+        );
+        return next();
+      },
+    },
+  });
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    const app = await createScope({
+      capsules: [
+        exits({ store: localStorage }),
+        offlineSocket({ link: { events: new EventTarget() } }),
+        ws.client({ url: "ws://localhost/rpc" }),
+        start,
+      ],
+    }).ready;
+    expect(got).toEqual([{ ok: false, kind: "link", payload: { sent: false } }]);
+    await app.close();
+  } finally {
+    online.mockRestore();
+  }
+});
+
+test("a visible restored page resumes watches when a sleeping tab missed online", async () => {
+  const sent: string[] = [];
+  const app = await tab(sent);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+
+  try {
+    const read = app.run(ws.client.watch, { input: watch("read") });
+    await app.run(ws.client.call, { input });
+    online.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    visibility.mockReturnValue("visible");
+    window.dispatchEvent(new PageTransitionEvent("pageshow"));
+    await app.run(ws.client.call, { input });
+    expect(sent).toEqual([]);
+
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await read;
+    expect(sent).toEqual(["read"]);
+  } finally {
+    visibility.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
