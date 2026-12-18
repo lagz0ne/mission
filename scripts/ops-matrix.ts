@@ -312,13 +312,13 @@ async function expectExit(pid: number, label: string): Promise<void> {
   throw new Error(label + " previous provider still present");
 }
 
-async function withRevokedGrant(check: () => Promise<void>) {
+async function withRevokedGrant<T>(check: () => Promise<T>) {
   const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
   try {
     const changed = JSON.parse(before);
     changed.mcp[GRANTED].missions = ["other/*"];
     writeFileSync(cfg, JSON.stringify(changed));
-    await check();
+    return await check();
   } finally { writeFileSync(cfg, before); }
 }
 
@@ -388,10 +388,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const resumed = await turns.check(agent, host, "reload", previous.answer);
     if (previous.pid === resumed.pid) throw new Error(H + " Codex reload kept the same process");
     await expectExit(previous.pid, H + " Codex reload");
-    if (nativeTools) await withRevokedGrant(async () => {
-      const denied = await turns.check(agent, host, "revoked", resumed.answer);
+    if (nativeTools) {
+      const denied = await withRevokedGrant(() => turns.check(agent, host, "revoked", resumed.answer));
       if (denied.pid !== resumed.pid) throw new Error(H + " Codex changed process during revocation");
-    });
+      const restored = await turns.check(agent, host, "restored", denied.answer);
+      if (restored.pid !== resumed.pid) throw new Error(H + " Codex changed process after grant restoration");
+    }
     if (!(await agent.archive())?.archivedAt) throw new Error(H + " Codex archive failed");
     archived = true;
     await expectExit(resumed.pid, H + " Codex archive");

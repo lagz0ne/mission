@@ -41,7 +41,7 @@ function codexCommand(executable: string, port: number) {
 }
 
 type Host = "home" | "b";
-type Stage = "control" | "start" | "reload" | "revoked";
+type Stage = "control" | "start" | "reload" | "revoked" | "restored";
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -114,7 +114,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       const label = host + " Codex " + stage;
       const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous };
       const approvals: string[] = [];
-      if (tools) turn.exchange = toolExchange(stage === "start" || stage === "reload" ? "granted" : stage, roadMarker);
+      if (tools) turn.exchange = toolExchange(stage === "control" || stage === "revoked" ? stage : "granted", roadMarker);
       pending = turn;
       try {
         let result = await agent.run(turn.prompt, { timeoutMs: 90_000 });

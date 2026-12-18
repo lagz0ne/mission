@@ -128,12 +128,13 @@ The local extension withdraws the scratch home grant after reload on each
 daemon. The same Codex process must call its cached ping tool and return
 a tool call error with HTTP 403 for that call ID. Any ping reaching the
 scratch server during this turn fails the run. The lead must then read
-the home road while the grant is still absent. Both daemons passed. All
-four additional calls required one-time approval, including the two that
-the proxy denied. The harness restores the scratch config in a finally
-block. This checks subsequent calls through
-the proxy. Calls already in flight, native provider switches, real model
-behavior, account access and two physical hosts remain open.
+the home road while the grant is still absent. The harness restores the
+scratch config in a finally block. Without restarting, Codex must then
+read the road again and receive a fresh ping receipt. Both daemons passed.
+All eight additional calls required one-time approval, including the two
+that the proxy denied. This checks subsequent calls through the proxy.
+Calls already in flight, native provider switches, real model behavior,
+account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
