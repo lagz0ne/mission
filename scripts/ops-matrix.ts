@@ -338,7 +338,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   if (isolationOnly) {
     const file = join(out, id + "-session.json");
     const launches = new Set<string>();
-    const verify = async (phase: "start" | "reload" | "switch", current: any) => {
+    const nativeSessions = new Set<string>();
+    const verify = async (phase: "start" | "reload" | "switch" | "switch-back", current: any) => {
       const label = H + " " + phase, seen = current?.canary;
       note(label + " canary", seen ?? "missing");
       const provider = phase === "switch" ? "alternate" : "probe";
@@ -348,12 +349,13 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
           !Array.isArray(current.env.MISSION_KEYS) || current.env.MISSION_KEYS.length !== 0 ||
           seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(label + " isolated ACP environment mismatch");
       const reload = phase === "reload";
-      const sameSession = seen.native === session.canary.native;
-      if (!seen.launch || launches.has(seen.launch) || !seen.native || seen.saved !== reload ||
-          seen.method !== (reload ? "session/load" : "session/new") || (phase !== "start" && sameSession !== reload)) {
+      const saved = reload || phase === "switch-back";
+      if (!seen.launch || launches.has(seen.launch) || !seen.native || seen.saved !== saved ||
+          seen.method !== (reload ? "session/load" : "session/new") || nativeSessions.has(seen.native) !== reload) {
         throw new Error(label + " native session or saved state mismatch");
       }
       launches.add(seen.launch);
+      nativeSessions.add(seen.native);
       const road = await turn("shim", { mission: MISSION });
       if (!current.missionOnPath || !road?.which || road.launch !== seen.launch || road.code !== 0 || !road.stdout?.includes("measure what fails")) {
         throw new Error(label + " isolated command did not read the seeded home road (exit " + road?.code + ")");
@@ -371,11 +373,20 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     rmSync(file);
     await agent.reload();
     await verify("reload", await waitFile(file, 30_000));
-    rmSync(file);
-    await client.switchAgentProvider(id, {
-      provider: "alternate", model: "probe", text: "switch {}", activeTurnBehavior: "queue",
-    });
-    await verify("switch", await waitFile(file, 30_000));
+    for (const phase of ["switch", "switch-back"] as const) {
+      rmSync(file);
+      const marker = "handoff-" + crypto.randomUUID();
+      await client.switchAgentProvider(id, {
+        provider: phase === "switch" ? "alternate" : "probe", model: "probe", text: marker, activeTurnBehavior: "queue",
+      });
+      const next = await waitFile(file, 30_000);
+      const reply = await waitFile(join(out, id + "-" + marker + ".json"), 30_000);
+      if (!reply?.received || !reply.launch || reply.launch !== next?.canary?.launch ||
+          (await agent.waitForFinish(60_000))?.status !== "idle") {
+        throw new Error(H + " " + phase + " did not complete the handoff in the new process");
+      }
+      await verify(phase, next);
+    }
     return;
   }
   if (views) {

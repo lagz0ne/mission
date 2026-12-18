@@ -125,7 +125,10 @@ async function prompt(id, p) {
     else if (word === "commit") res = doCommit(s, arg);
     else res = { said: text.slice(0, 200) };
   } catch (e) { res = { error: e.message }; }
-  put(word || "prompt", canary ? { ...res, launch } : res);
+  // Paseo can prefix a switch prompt with context from the previous provider.
+  const marker = canary && text.match(/handoff-[0-9a-f-]{36}/g)?.at(-1);
+  if (marker) put(marker, { launch, received: !!s });
+  else put(word || "prompt", canary ? { ...res, launch } : res);
   const reply = word === "views" ? [
     "Checkout review", "", "[Open source](example.ts:2)", "",
     "```ui",

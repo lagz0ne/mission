@@ -71,10 +71,14 @@ The isolated lead starts clean. After the first turn checks, the harness writes 
 marker in its private home. Paseo reload must start a fresh process, issue
 `session/load` for the same native session and find that marker. A provider switch
 must start a third process with `session/new`, a different session and a different
-home without the marker. Each phase checks the provider argument, expected home
-and absence of personal markers. The command and MCP probes must answer from the
-process opened for that phase. This checks the session ID and private directory.
-Transcript replay, real provider memory and sign-in remain unverified.
+home without the marker. Switching back must create another new session in the
+first provider's home with its marker intact. On each switch a unique handoff
+message must reach the new process and the turn must finish before the next check.
+Each phase checks the provider argument, expected home and absence of personal
+markers. The command and MCP probes must answer from the process opened for that
+phase. The run checks distinct processes. It does not measure when each previous
+process exits. Only unit tests cover history opens. Transcript replay, real
+provider memory and sign-in remain unverified.
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
 `road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.
