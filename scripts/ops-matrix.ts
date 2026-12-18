@@ -260,6 +260,12 @@ async function installMission(client: {
 }
 
 // The scratch daemons and their providers run on this machine. Signal 0 only checks for existence.
+function liveProviderPid(pid: unknown, label: string): number {
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 1) throw new Error(label + " missing provider pid");
+  process.kill(pid, 0);
+  return pid;
+}
+
 async function expectExit(pid: number, label: string): Promise<void> {
   for (const start = Date.now(); Date.now() - start < 15_000; await Bun.sleep(100)) {
     try { process.kill(pid, 0); }
@@ -295,13 +301,17 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
     if (isolationOnly) for (const provider of ["probe", "alternate"]) {
       const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
+      const label = H + " ordinary " + provider;
+      let controlPid: number;
       try {
         const session = await waitFile(join(outOf(host), control.id + "-session.json"), 60000);
         note(provider + " control on " + H, session?.canary ?? "missing");
         if (session?.canary?.provider !== provider || !session.canary.homeMarker || !session.canary.envMarker || session.env?.PASEO_HOME !== "set" ||
             session.canary.homeDigest !== digest(join(base, "personal", host))) throw new Error("ordinary ACP child did not see its own home and both markers");
-        print(H + " ordinary " + provider + " child saw both personal markers");
+        controlPid = liveProviderPid(session.canary.pid, label);
+        print(label + " child saw both personal markers");
       } finally { await control.archive(); }
+      await expectExit(controlPid, label + " archive");
     }
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
@@ -371,10 +381,9 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       }
       launches.add(seen.launch);
       nativeSessions.add(seen.native);
-      if (!Number.isSafeInteger(seen.pid) || seen.pid <= 1) throw new Error(label + " missing provider pid");
-      process.kill(seen.pid, 0);
+      const nextPid = liveProviderPid(seen.pid, label);
       if (activePid !== undefined) await expectExit(activePid, label);
-      activePid = seen.pid;
+      activePid = nextPid;
       const checkpoint = "checkpoint-" + crypto.randomUUID();
       const answer = await turn(checkpoint, {});
       if (answer?.launch !== seen.launch || answer.said !== checkpoint + " {}") {

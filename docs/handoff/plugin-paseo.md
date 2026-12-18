@@ -78,8 +78,9 @@ Each phase checks the provider argument, expected home and absence of personal
 markers. The command and MCP probes must answer from the process opened for that
 phase. The scratch daemons share one machine. The harness checks the active
 provider PID with signal 0 and waits up to 15 seconds for the previous PID to
-disappear on reload and each switch. It checks the last PID after archive too.
-Each phase sends a unique prompt, refetches the projected Paseo timeline and
+disappear on reload and each switch. It checks the last PID after archive for
+both the isolated leads and the ordinary controls.
+Each phase sends a unique prompt, refetches the last 128 projected timeline entries and
 requires every checkpoint reply in order before checking the command and grants.
 This covers the displayed history. Only unit tests exercise the history-only
 open hook. Transcript replay into a provider, real memory and sign-in remain
