@@ -1,6 +1,9 @@
 # Mission: work-hub
 
+State: done 2026-12-18
+
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
+Later that day the human approved the isolated carryover and queue performance slice.
 
 A lead can request a change on the machine running its mission, follow progress
 in Mission and check the result without gaining host privileges.
@@ -64,6 +67,39 @@ closed work, labels, sender and writer, timestamps, comments, leases, outcomes
 and attachment digests. Verify object bytes separately. Replay concurrent
 updates and reconcile again before any cutover. Stop on a mismatch. Turning
 off the projection leaves Hub intact. Never re-enqueue an imported request.
+
+## Isolated carryover and queue replay
+
+The rehearsal in `test/work-hub-carryover.test.ts` copies two synthetic Hubs,
+including colliding IDs, all four states, and active and expired attachments.
+The copy retains complete records and indexes by Hub and ID. It applies only
+newer revisions. Reconciliation compares the final authoritative inventory,
+record contents and revisions. It checks each active object's size and SHA-256
+against both sets of bytes. An explicitly expired object keeps its metadata.
+Any discrepancy stops the rehearsal. The fixture assumes an inventory with
+no hard deletions. A missing record fails reconciliation.
+
+Run `cd app && bun tests/browser/hub-report.ts --run` for three alternating
+Chromium pairs. The report is in `.tinker/hub-medians.json`. Each fresh tab
+opens the queue from the rail, manually refreshes unchanged rows, then sees
+a revision just after refresh. Both paths use six synthetic rows and replay
+the same remote delay. The existing screen polls a remote snapshot. The
+alternative reads an already synchronized local copy and refreshes on a
+feed notification. The change measurement includes ingesting the revision.
+Opening and refreshing the copy exclude its initial synchronization. Manual
+refresh reads the connected copy and does not force a remote round trip.
+
+On December 18 the median open fell from 4,768 to 48 ms and the median
+manual refresh from 4,770 to 33 ms with the copy ready. A changed row
+appeared after 55,201 ms with polling and 4,735 ms with notification.
+The median wait before reading that change fell from 50,493 ms to zero.
+Source time was 4,691 versus 4,695 ms. Time from source completion to
+observing the updated DOM was 16 versus 44 ms. Each median is independent.
+
+These are rough shared-machine timings. The browser test simulates feed
+delivery and explicit disconnects. It retains the last successful read time
+and rows on failure. A live adapter still needs a source watermark and a
+way to detect a silent feed stall before serving cached data as current.
 
 ## Done when
 

@@ -28,6 +28,7 @@ import { Rail } from "@/shell/rail";
 import "@/style.css";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
+import { hubReplay } from "./hub-replay";
 
 const row = (
   id: string,
@@ -87,7 +88,7 @@ const daemon: Daemon = {
 };
 
 /** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
-const open = async (path: string, daemonLink = link.link, queue?: () => Promise<string>) => {
+const open = async (path: string, daemonLink = link.link, queue?: () => Promise<string>, screen = QueueScreen) => {
   const paseoSide = serverSide(daemonLink);
   const server = await createScope({
     capsules: [
@@ -132,7 +133,7 @@ const open = async (path: string, daemonLink = link.link, queue?: () => Promise<
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/chats", component: () => <ChatsScreen /> }),
-      createRoute({ getParentRoute: () => root, path: "/queue", component: QueueScreen }),
+      createRoute({ getParentRoute: () => root, path: "/queue", component: screen }),
       one,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -374,6 +375,8 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
 
   await close();
 });
+
+hubReplay((read, screen) => open("/chats", link.link, read, screen));
 
 test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
   await browser.viewport(1280, 800);
