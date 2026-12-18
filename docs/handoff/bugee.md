@@ -271,6 +271,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- For a missing Working line or unclear sub-agent controls, run from `app`
+  `offload -- bun --bun vp test run --project browser tests/browser/{working,host-chat,foot-line,work-hover,subagents}.test.tsx`.
+  Check both a linked mission and a host chat whose agent is absent from the local list. The status, timer,
+  Stop and queue controls should follow the current host and clear when its snapshot goes stale. The context
+  ring can keep the last usage. Check hover and keyboard focus on the row itself and compare its bounds.
 - From `app`, run `offload -- bun --bun vp test run --project browser tests/browser/{chat-fit,chat-image,far-attachment,genui,phone}.test.tsx`.
   Check a previous Markdown screenshot in the chat, then open it and use Full size. The screenshot renderer
   uses the agent's approved GenUI image reader. Hashed attachments keep their separate route. For a long

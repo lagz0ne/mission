@@ -65,6 +65,26 @@
   display: none;
 }
 
+/* Highlight just the control under the pointer or keyboard, never a whole fold.
+   An inset outline stays visible inside the clipped steps and scrolling list. */
+.work-row {
+  border-radius: var(--radius-sm);
+}
+@media (hover: hover) {
+  .work-row:hover {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+}
+.work-row:active,
+.work-row:focus-visible {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
+.work-row:focus-visible {
+  outline-offset: -2px;
+}
+
 /* In GenUI's horizontally scrolling tables a long value can size every column.
    Bound each React Native Web text root to the block, leaving space for card,
    cell and button padding. Narrow panes keep at least 70% for the text. */

@@ -638,7 +638,7 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
       data-steps
       className="group [contain-intrinsic-size:auto_1rem] [content-visibility:auto]"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
         <span className="min-w-0 truncate">{said}</span>
       </summary>
@@ -772,7 +772,7 @@ function Thinking({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "reasoning" ? (
     <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none">Thinking</summary>
+      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring cursor-pointer select-none">Thinking</summary>
       <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
     </details>
   ) : null;

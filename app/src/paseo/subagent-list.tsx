@@ -89,7 +89,7 @@ export function SubagentList({ agent }: { agent: string }) {
       {/* after the turn's facets its chevron parts them; a narrow line cuts its words short, never wraps */}
       {/* h-6 is the working line's height: the chat column's pb-6 (chat-screen.tsx) and the ask bar's pb-6
           (chats/mission-chat.tsx AskBar) keep room for it */}
-      <summary className="flex h-6 cursor-pointer list-none items-center gap-1.5 rounded-sm whitespace-nowrap hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden min-w-0">
+      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-6 cursor-pointer list-none items-center gap-1.5 whitespace-nowrap [&::-webkit-details-marker]:hidden min-w-0">
         <ChevronRight
           data-chevron
           aria-hidden
@@ -117,7 +117,7 @@ export function SubagentList({ agent }: { agent: string }) {
                 <button
                   type="button"
                   data-entry={one.id}
-                  className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left hover:bg-muted hover:text-foreground"
+                  className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left"
                   onClick={(event) => {
                     // the chat this line serves: the nearest place round it that holds a scroller
                     const card = one.callId
@@ -216,7 +216,7 @@ function JobRow({ job }: { job: Job }) {
     <li
       data-job={job.id}
       data-kind={job.kind}
-      className="flex min-h-7 flex-wrap items-center gap-x-2 px-2"
+      className="flex min-h-7 flex-wrap items-center gap-x-2 rounded-md px-2 hover:bg-accent has-[:focus-visible]:bg-accent"
     >
       <Icon aria-label={job.kind} className="size-3.5 shrink-0" />
       <span

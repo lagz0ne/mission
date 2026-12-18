@@ -277,7 +277,7 @@ function Head({ call, found, sub }: Omit<Props, "agent">) {
   const status = found ? found.status : call.status;
   const Icon = icons[status];
   return (
-    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+    <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex cursor-pointer list-none items-center gap-2 text-muted-foreground [&::-webkit-details-marker]:hidden">
       <Icon className={spins[status]} />
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {found?.title || sub?.description || call.name}
@@ -365,7 +365,7 @@ function CallLine({ line }: { line: Line }) {
   const View = views[item.detail.type];
   return (
     <details>
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex cursor-pointer list-none items-center gap-2 font-mono text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
         <Icon className="size-3.5 shrink-0" />
         <span className="text-foreground">{item.name}</span>
         <Subject detail={item.detail} />

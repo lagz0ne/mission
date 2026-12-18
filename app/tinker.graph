@@ -399,11 +399,11 @@ view src/paseo/commits-list.tsx#CommitFileRow reads{paseo.commits.open.get} runs
 view src/paseo/commits-list.tsx#CommitRow reads{paseo.commits.open.get} runs{paseo.commits.toggle}
 view src/paseo/commits-list.tsx#CommitsList reads{paseo.commits.shown.get} runs{paseo.commits.fold}
 view src/paseo/commits-list.tsx#CommitsShown reads{paseo.commits.of} runs{}
-view src/paseo/composer.tsx#Act reads{paseo.agents.get,paseo.chat.drafts.get} runs{paseo.chat.stop}
-view src/paseo/composer.tsx#AgentSettings reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farLeads.of} runs{}
+view src/paseo/composer.tsx#Act reads{paseo.chat.drafts.get} runs{paseo.chat.stop}
 view src/paseo/composer.tsx#ChatSettings reads{paseo.chat.nextProfiles.get} runs{paseo.chat.models.load}
 view src/paseo/composer.tsx#Chip reads{paseo.chat.models.get} runs{}
-view src/paseo/composer.tsx#Composer reads{paseo.agents.get,paseo.chat.drafts.get,paseo.composer.offer.get,paseo.plugins.running.get} runs{paseo.chat.attach,paseo.chat.say,paseo.composer.commands,paseo.composer.files,paseo.composer.step,paseo.composer.unoffer}
+view src/paseo/composer.tsx#Composer reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farLeads.of} runs{}
+view src/paseo/composer.tsx#MessageBox reads{paseo.agents.get,paseo.chat.drafts.get,paseo.composer.offer.get,paseo.plugins.running.get} runs{paseo.chat.attach,paseo.chat.say,paseo.composer.commands,paseo.composer.files,paseo.composer.step,paseo.composer.unoffer}
 view src/paseo/composer.tsx#ModelRow reads{paseo.chat.models.get} runs{paseo.chat.model.choose,paseo.chat.picker.open,paseo.chat.planProfile}
 view src/paseo/composer.tsx#Modes reads{} runs{paseo.chat.tune}
 view src/paseo/composer.tsx#Offered reads{paseo.composer.offer.get} runs{paseo.composer.unoffer}
@@ -473,8 +473,6 @@ view src/paseo/timeline.tsx#Launched reads{?,paseo.subagents.of} runs{}
 view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
 view src/paseo/timeline.tsx#SubagentTimeline reads{paseo.subagents.of,paseo.subagents.views.of} runs{}
 view src/paseo/working.tsx#AccountRing reads{} runs{paseo.bridge.api/profiles.usage}
-view src/paseo/working.tsx#ContextRing reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farLeads.of} runs{}
-view src/paseo/working.tsx#Working reads{paseo.agents.get} runs{}
 view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{}
 view src/shell/connection-bar.tsx#Line reads{connection.detail.get} runs{connection.showDetail}
 view src/shell/connection-bar.tsx#Reconnecting reads{} runs{connection.retry}
@@ -563,4 +561,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3047}
-outside tests files{167} lines{31084}
+outside tests files{168} lines{31252}
