@@ -103,7 +103,8 @@ for (const path of ["/queue", "/terminals"] as const) {
 
         chunk.resolve();
         const action = path === "/queue" ? "[aria-label='Refresh queue']" : "[aria-label='New terminal']";
-        await expect.poll(() => Boolean(host.querySelector(action))).toBe(true);
+        // Loading the lazy screen includes its first Vite transform. The data request stays held.
+        await expect.poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 }).toBe(true);
         expect(back()).toBeGreaterThan(0);
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
