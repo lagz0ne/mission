@@ -6,21 +6,24 @@ import { basename } from "node:path";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
+import { toolExchange } from "./ops-codex-tools.ts";
 
 export function requireLoopback() {
   const addresses = Object.values(networkInterfaces()).flat();
   if (!addresses.some(a => a?.address === "127.0.0.1") || addresses.some(a => !a?.internal)) {
-    throw new Error("Run --codex-turn in a private loopback-only network namespace");
+    throw new Error("Run native Codex checks in a private loopback-only network namespace");
   }
 }
 
-function reply(text: string) {
-  const item = { id: "msg_" + crypto.randomUUID(), type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
+type Exchange = ReturnType<typeof toolExchange>;
+
+function reply(text: string, call?: ReturnType<Exchange["next"]>) {
+  const item = call ?? { id: "msg_" + crypto.randomUUID(), type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
   const id = "resp_" + crypto.randomUUID();
   const payload = [
     { type: "response.created", response: { id, status: "in_progress", output: [] } },
-    { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } },
-    { type: "response.output_text.delta", item_id: item.id, output_index: 0, content_index: 0, delta: text },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", ...(call ? { arguments: "" } : { content: [] }) } },
+    ...(call ? [] : [{ type: "response.output_text.delta", item_id: item.id, output_index: 0, content_index: 0, delta: text }]),
     { type: "response.output_item.done", output_index: 0, item },
     { type: "response.completed", response: { id, status: "completed", output: [item] } },
   ];
@@ -44,6 +47,7 @@ type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
   prompt: string; answer: string; previous?: string; host: Host; stage: Stage;
   pid?: number; markers?: string[]; instructions?: boolean; replay?: boolean;
+  exchange?: Exchange; failure?: string;
 };
 
 function inspect(turn: Turn, body: unknown, fixture: Probe) {
@@ -52,19 +56,21 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
   const texts = (role: string) => messages.filter(m => m.role === role)
     .flatMap(m => Array.isArray(m.content) ? m.content.map(c => c.text ?? "") : []);
   if (!texts("user").some(t => t.includes(turn.prompt))) return false;
-  if (turn.markers) return false;
-  turn.markers = fixture.match(JSON.stringify(body));
+  const markers = fixture.match(JSON.stringify(body));
+  if (turn.markers && (!turn.exchange || JSON.stringify(markers) !== JSON.stringify(turn.markers))) return false;
+  turn.markers = markers;
   const instructions = "instructions" in body && typeof body.instructions === "string" ? body.instructions : "";
   const developer = [...texts("developer"), instructions].join("\n");
   const local = developer.includes("You are the lead of the mission ops/probe");
   const linked = developer.includes(linkedLeadSkill);
-  turn.instructions = local === (turn.stage !== "control" && turn.host === "home") &&
+  turn.instructions = turn.instructions !== false && local === (turn.stage !== "control" && turn.host === "home") &&
     linked === (turn.stage !== "control" && turn.host === "b");
-  turn.replay = !turn.previous || texts("assistant").includes(turn.previous);
+  turn.replay = turn.replay !== false && (!turn.previous || texts("assistant").includes(turn.previous));
   return true;
 }
 
-export function localCodex(executable: string, fixture: Probe, print: (message: string) => void) {
+export function localCodex(executable: string, fixture: Probe, print: (message: string) => void, tools: boolean) {
+  const roadMarker = "home-road-" + crypto.randomUUID().slice(0, 12);
   let pending: Turn | undefined;
   let refused = 0;
   const server = Bun.serve({
@@ -78,23 +84,46 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         refused++;
         return new Response(null, { status: 400 });
       }
+      if (turn.pid && turn.pid !== pid) turn.failure = "Codex process changed during a turn";
       turn.pid = pid;
-      return reply(turn.answer);
+      try { return reply(turn.answer, turn.exchange?.next(body)); }
+      catch (error) {
+        turn.failure = (error as Error).message;
+        return reply("scratch check failed");
+      }
     },
   });
   if (!server.port) throw new Error("No local port for the scratch model");
   return {
+    roadMarker,
     command: codexCommand(executable, server.port),
+    ping(name: unknown) {
+      try {
+        if (!pending?.exchange) throw new Error("unexpected MCP call outside a scratch turn");
+        return pending.exchange.ping(name);
+      } catch (error) {
+        refused++;
+        throw error;
+      }
+    },
     async stop() {
       await server.stop(true);
-      if (refused) throw new Error("Unexpected scratch model requests: " + refused);
+      if (refused) throw new Error("Unexpected scratch model or MCP requests: " + refused);
     },
     async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
       const label = host + " Codex " + stage;
       const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous };
+      const approvals: string[] = [];
+      if (tools) turn.exchange = toolExchange(stage === "control", roadMarker);
       pending = turn;
       try {
-        const result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
+        let result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
+        while (result.status === "permission" && turn.exchange) {
+          approvals.push(await turn.exchange.approve(agent));
+          result = await agent.waitForFinish(90_000);
+        }
+        if (turn.failure) throw new Error(label + " " + turn.failure);
+        if (turn.exchange && !turn.exchange.complete()) throw new Error(label + " incomplete tool exchange: " + result.status);
         if (result.status !== "idle" || !turn.markers) throw new Error(label + " did not finish through the local endpoint: " + result.status);
         if (!turn.pid || !basename(readlinkSync("/proc/" + turn.pid + "/exe")).startsWith("codex")) {
           throw new Error(label + " did not identify a live Codex executable");
@@ -107,6 +136,9 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           throw new Error(label + " missing unique assistant reply");
         }
         print(label + " instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
+        if (turn.exchange && stage !== "control") {
+          print(label + " mission_road and granted probe_ping returned verified results, one-time approvals: " + (approvals.join(", ") || "none"));
+        }
         return { answer: turn.answer, pid: turn.pid };
       } finally { pending = undefined; }
     },

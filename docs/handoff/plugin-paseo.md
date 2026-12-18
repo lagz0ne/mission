@@ -110,9 +110,18 @@ developer instructions. After reload its next request must also include the
 previous assistant reply. Each reply must appear in the agent timeline. The
 launcher puts its PID in the local URL and replaces itself with Codex. The
 fixture checks the executable, a different PID after reload and exit of each
-replaced or archived process. Any refused request fails the run. This checks
-one reload per lead on two local daemons. Native provider switches, tool
-calls, real model behavior, account access and two physical hosts remain open.
+replaced or archived process. Any refused request fails the run. This check
+is on main and covers one reload per lead on two local daemons.
+
+The local `--codex-tools` check adds two calls to each lead turn, before
+and after reload. The fixture asks Codex to read the home road and call the
+granted ping tool. Only home has the random road marker. Each ping returns a
+fresh receipt. Both must appear in the corresponding tool result for that
+call ID. Controls must see only Paseo among MCP servers. Leads must also see
+the home grant and no other MCP server. If the scratch agent requests permission,
+the harness allows only a single matching Codex tool request once per call and
+records which calls needed it. Native grant revocation, provider switches,
+real model behavior, account access and two physical hosts remain open.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -226,7 +235,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Codex turn and reload checks local until approved. No
+- Keep the native Codex tool checks local until approved. No
   deployment was requested.
 - Keep live changes for ask-switch.
 
@@ -242,7 +251,8 @@ The older terminal path still handles checks outside a linked call, including ma
 - For native Codex turns on Linux, build the CLI, warm the scratch plugin's npm
   cache with the ordinary isolation check and use
   `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo up && exec bun scripts/ops-matrix.ts isolation --codex-turn'`.
-  Use a fresh scratch cache and the same npm cache for both runs. The mode
+  Replace `--codex-turn` with `--codex-tools` for the road and ping check.
+  Use a fresh scratch cache and the same npm cache for both runs. Each mode
   requires a loopback-only network, readable Linux `/proc` and a Codex launcher
   that preserves its PID into the native executable. The npm launcher used
   Node 26 with `execve` here. The scratch model uses no credentials.
