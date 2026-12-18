@@ -149,15 +149,21 @@ for (const n of names) {
     mkdirSync(personal, { recursive: true, mode: 0o700 });
     writeFileSync(join(personal, ".personal-marker"), crypto.randomUUID());
   }
-  const probe = isolationOnly
-    ? { command: [NODE, PROBE, "--canary", outOf(n)], env: { HOME: personal, OPS_PERSONAL_MARKER: crypto.randomUUID() } }
-    : { command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) } };
+  const provider = (name: string) => ({
+    extends: "acp", label: name === "probe" ? "Probe" : "Alternate",
+    models: [{ id: "probe", label: "Probe", isDefault: true }],
+    ...(isolationOnly
+      ? { command: [NODE, PROBE, "--canary", outOf(n), name], env: { HOME: personal, OPS_PERSONAL_MARKER: crypto.randomUUID() } }
+      : { command: [NODE, PROBE], env: { OPS_PROBE_OUT: outOf(n) } }),
+  });
   writeFileSync(join(homes[n], ".mission-daemon"), "This folder is the Paseo home of mission daemon.\n");
   writeFileSync(join(homes[n], "config.json"), JSON.stringify({
     version: 1,
     daemon: { listen: `unix://${join(homes[n], "paseo.sock")}`, relay: { enabled: false } },
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
-    agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: { probe: { extends: "acp", label: "Probe", ...probe, models: [{ id: "probe", label: "Probe", isDefault: true }] } } },
+    agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: {
+      probe: provider("probe"), ...(isolationOnly ? { alternate: provider("alternate") } : {}),
+    } },
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
 }
@@ -254,7 +260,8 @@ async function installMission(client: {
 }
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
-async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: string, views = false): Promise<void> {
+async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: string, views = false): Promise<void> {
+  const route = host === "b" ? client : undefined;
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
   const agentId = crypto.randomUUID();
   if (linkedHost) {
@@ -273,14 +280,14 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
     const w = await api.workspaces.open(ws);
     workspaceId = w.id ?? w;
     cleanup.unshift([`archive the workspace on ${H}`, () => api.workspaces.archive(w.id ?? w)]);
-    if (isolationOnly) {
-      const control = await w.agents.create({ config: { provider: "probe/probe" }, title: "ordinary ACP control" });
+    if (isolationOnly) for (const provider of ["probe", "alternate"]) {
+      const control = await w.agents.create({ config: { provider: provider + "/probe" }, title: "ordinary ACP control" });
       try {
         const session = await waitFile(join(outOf(host), control.id + "-session.json"), 60000);
-        note("control on " + H, session?.canary ?? "missing");
-        if (!session?.canary?.homeMarker || !session.canary.envMarker || session.env?.PASEO_HOME !== "set" ||
+        note(provider + " control on " + H, session?.canary ?? "missing");
+        if (session?.canary?.provider !== provider || !session.canary.homeMarker || !session.canary.envMarker || session.env?.PASEO_HOME !== "set" ||
             session.canary.homeDigest !== digest(join(base, "personal", host))) throw new Error("ordinary ACP child did not see its own home and both markers");
-        print(H + " ordinary ACP child saw both personal markers");
+        print(H + " ordinary " + provider + " child saw both personal markers");
       } finally { await control.archive(); }
     }
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider: "probe/probe" }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
@@ -316,35 +323,59 @@ async function lead(host: "home" | "b", api: Api, route?: any, linkedHost?: stri
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
-  const verifyRevocation = async () => {
+  const verifyRevocation = async (launch?: string) => {
     const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
     try {
       const changed = JSON.parse(before);
       changed.mcp[GRANTED].missions = ["other/*"];
       writeFileSync(cfg, JSON.stringify(changed));
       const denied = await turn("revoked", { name: GRANTED });
+      if (launch && denied?.launch !== launch) throw new Error(H + " wrong process checked revocation");
       if (!denied?.error?.includes("HTTP 403")) throw new Error(H + " lost grant did not return 403");
       print(H + " MCP: home revoked the grant and the next request returned 403");
     } finally { writeFileSync(cfg, before); }
   };
   if (isolationOnly) {
-    const expected = join(homes[host], "lead-homes", digest(JSON.stringify([id, "probe"])));
-    const seen = session?.canary;
-    if (seen?.homeMarker !== false || seen.envMarker !== false || seen.ownConfig !== true ||
-        session.env?.PASEO_HOME !== null || session.env?.PASEO_AGENT_ID !== id ||
-        !Array.isArray(session.env.MISSION_KEYS) || session.env.MISSION_KEYS.length !== 0 ||
-        seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(H + " isolated ACP environment mismatch");
-    const road = await turn("shim", { mission: MISSION });
-    if (!session.missionOnPath || !road?.which || road.code !== 0 || !road.stdout?.includes("measure what fails")) {
-      throw new Error(H + " isolated command did not read the seeded home road (exit " + road?.code + ")");
-    }
-    print(H + " isolated ACP child used its own home, saw neither marker and read the seeded home road");
-    const names = session.mcpServers.map((s: { name: string }) => s.name).sort();
-    if (JSON.stringify(names) !== JSON.stringify(["paseo", GRANTED])) throw new Error(H + " unexpected isolated MCP list");
-    const grant = await turn("grant", { name: GRANTED, tool: PING });
-    if (!grant?.listed || !grant.pong) throw new Error(H + " isolated MCP tool did not answer");
-    print(H + " isolated ACP child received only Paseo and the home grant and called probe_ping");
-    await verifyRevocation();
+    const file = join(out, id + "-session.json");
+    const launches = new Set<string>();
+    const verify = async (phase: "start" | "reload" | "switch", current: any) => {
+      const label = H + " " + phase, seen = current?.canary;
+      note(label + " canary", seen ?? "missing");
+      const provider = phase === "switch" ? "alternate" : "probe";
+      const expected = join(homes[host], "lead-homes", digest(JSON.stringify([id, provider])));
+      if (seen?.provider !== provider || seen.homeMarker !== false || seen.envMarker !== false || seen.ownConfig !== true ||
+          current.env?.PASEO_HOME !== null || current.env?.PASEO_AGENT_ID !== id ||
+          !Array.isArray(current.env.MISSION_KEYS) || current.env.MISSION_KEYS.length !== 0 ||
+          seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(label + " isolated ACP environment mismatch");
+      const reload = phase === "reload";
+      const sameSession = seen.native === session.canary.native;
+      if (!seen.launch || launches.has(seen.launch) || !seen.native || seen.saved !== reload ||
+          seen.method !== (reload ? "session/load" : "session/new") || (phase !== "start" && sameSession !== reload)) {
+        throw new Error(label + " native session or saved state mismatch");
+      }
+      launches.add(seen.launch);
+      const road = await turn("shim", { mission: MISSION });
+      if (!current.missionOnPath || !road?.which || road.launch !== seen.launch || road.code !== 0 || !road.stdout?.includes("measure what fails")) {
+        throw new Error(label + " isolated command did not read the seeded home road (exit " + road?.code + ")");
+      }
+      const names = current.mcpServers.map((s: { name: string }) => s.name).sort();
+      if (JSON.stringify(names) !== JSON.stringify(["paseo", GRANTED])) throw new Error(label + " unexpected isolated MCP list");
+      const grant = await turn("grant", { name: GRANTED, tool: PING });
+      if (!grant?.listed || !grant.pong || grant.launch !== seen.launch) throw new Error(label + " isolated MCP tool did not answer");
+      await verifyRevocation(seen.launch);
+      print(label + " " + seen.method + " clean home, saved state " + seen.saved + ", home road, grant and revocation passed");
+      return expected;
+    };
+    const first = await verify("start", session);
+    writeFileSync(join(first, ".probe-state"), "saved");
+    rmSync(file);
+    await agent.reload();
+    await verify("reload", await waitFile(file, 30_000));
+    rmSync(file);
+    await client.switchAgentProvider(id, {
+      provider: "alternate", model: "probe", text: "switch {}", activeTurnBehavior: "queue",
+    });
+    await verify("switch", await waitFile(file, 30_000));
     return;
   }
   if (views) {
@@ -602,7 +633,7 @@ run: try {
     if (await route.c.invokePluginRpc("mission", "mission.tools", {}) !== 1) throw new Error("missing tools capability");
     const remote = await H.api.hosts.client(sid.b);
     cleanup.unshift(["close the route to B", () => remote.dispose()]);
-    if (isolationOnly) await lead("home", H.api);
+    if (isolationOnly) await lead("home", H.api, H.c);
     await lead("b", remote, route.c, sid.b);
     if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
     probed = true;

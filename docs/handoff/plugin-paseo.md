@@ -63,10 +63,18 @@ commits through 94d91a2 are ancestors of main. Mission retired the isolated lead
 with no open streams. This is the only lead for both.
 Follow [the isolation criteria](../missions/isolated.md) and [original scratch findings](isolated.md).
 The scratch hook tests exercise provider names and a child environment. The isolation
-matrix also launches a scripted custom ACP provider in two local Mission daemons.
-An ordinary child on each side saw a marker file in its configured home and a marker
-variable. Both isolated leads saw neither marker, used their own expected home and
-completed a turn. The fixture sets the isolation root only in the staged plugin.
+matrix runs one ACP script as two provider configurations on each of two local
+Mission daemons. Each ordinary control sees a personal marker file and variable.
+The fixture sets the isolation root only in the staged plugin.
+
+The isolated lead starts clean. After the first turn checks, the harness writes a
+marker in its private home. Paseo reload must start a fresh process, issue
+`session/load` for the same native session and find that marker. A provider switch
+must start a third process with `session/new`, a different session and a different
+home without the marker. Each phase checks the provider argument, expected home
+and absence of personal markers. The command and MCP probes must answer from the
+process opened for that phase. This checks the session ID and private directory.
+Transcript replay, real provider memory and sign-in remain unverified.
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
 `road`, `rules`, `ledger` (read only), `open`, `log` and `close` for the verified mission.
@@ -179,8 +187,8 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- The scratch probes and isolated command are on main. Keep isolated local MCP
-  grants and their proof local until approved. No deployment was requested.
+- The isolated command and home HTTP grants are on main. Keep the scripted
+  reload and provider switch proof local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -188,18 +196,22 @@ The older terminal path still handles checks outside a linked call, including ma
   when refreshing the bundle. The app gives only the GenUI chat block a different callback.
 - Do not `find /`: it ran 10 min. The Paseo packages are under the global `@getpaseo/cli` node_modules.
 - Run `bun install` in a fresh worktree. Run one Bun suite at a time. Tests share a folder lock in test/world.ts.
-- The ops test takes 80-110 s; a check's run limit is 90 s. Close its streams with
-  `MISSION_CHECK_TIMEOUT_RUN=300 mission close ...`. Do not edit the shared config (auto mode refused it 12-17).
+- Scratch runs can exceed the 90-second check limit. Allow time for installs with
+  `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
 - After building the CLI, run `bun run smoke:ops -- isolation` for the ordinary
-  control and isolated lead on home and B. Use a separate invocation for views.
+  controls and isolated start, reload and provider switch on home and B.
+  Use a separate invocation for views.
   A trace of the browser run showed Codex app-server creating `.codex` under
   the shared scratch HOME. Browser runs now set a separate CODEX_HOME per host
   for discovery. Both probes fail if any entry remains in the shared HOME.
   In a fresh scratch home a late install reply is accepted only after confirming
   the plugin is enabled and running. The install-only test still requires a reply.
   These checks use no account credentials and prove no real account behavior.
+- When the shell mask is 077, use `(umask 022 && bun test --timeout 60000)`.
+  The installer tests create fixtures with modes 0640 and 0755 and check that
+  those modes survive setup.
 - If the mobile Queue assertion times out under load, run the entire app gate
   with `VITEST_MAX_WORKERS=1 bunx tinker check --write` from app. This keeps all
   eight browser groups and the original timeouts.

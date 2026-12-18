@@ -11,6 +11,7 @@ const { join, delimiter } = require("node:path");
 // The wrapper drops provider environment variables. Return these measurements
 // through a directory passed separately on the scripted provider command line.
 const canary = process.argv[2] === "--canary";
+const launch = canary ? require("node:crypto").randomUUID() : undefined;
 const OUT = canary ? process.argv[3] : process.env.OPS_PROBE_OUT || "";
 const who = (process.env.PASEO_AGENT_ID || "noid").replace(/[^A-Za-z0-9_-]/g, "_");
 const put = (name, v) => { if (OUT === "") return; mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, who + "-" + name + ".json"), JSON.stringify(v, null, 2)); };
@@ -124,7 +125,7 @@ async function prompt(id, p) {
     else if (word === "commit") res = doCommit(s, arg);
     else res = { said: text.slice(0, 200) };
   } catch (e) { res = { error: e.message }; }
-  put(word || "prompt", res);
+  put(word || "prompt", canary ? { ...res, launch } : res);
   const reply = word === "views" ? [
     "Checkout review", "", "[Open source](example.ts:2)", "",
     "```ui",
@@ -137,14 +138,18 @@ async function prompt(id, p) {
 
 function onRequest(m) {
   const p = m.params || {};
-  if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, mcpCapabilities: { http: true, sse: false }, promptCapabilities: {} }, authMethods: [] } });
-  if (m.method === "session/new") {
-    const sessionId = "probe-" + process.pid + "-" + ++seq;
+  if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: canary, mcpCapabilities: { http: true, sse: false }, promptCapabilities: {} }, authMethods: [] } });
+  if (m.method === "session/new" || (canary && m.method === "session/load")) {
+    const loading = m.method === "session/load";
+    const sessionId = loading ? p.sessionId : "probe-" + process.pid + "-" + ++seq;
     const servers = (p.mcpServers || []).map((x) => ({ ...x, type: x.type || (x.command ? "stdio" : "unknown") }));
     sessions.set(sessionId, { cwd: p.cwd, mcpServers: servers });
-    const known = new Set(["cwd", "mcpServers"]);
+    const known = new Set(["cwd", "mcpServers", "sessionId"]);
     put("session", {
       ...(canary ? { canary: {
+        launch, method: m.method, provider: process.argv[4],
+        native: require("node:crypto").createHash("sha256").update(sessionId).digest("hex"),
+        saved: !!process.env.HOME && existsSync(join(process.env.HOME, ".probe-state")),
         homeMarker: !!process.env.HOME && existsSync(join(process.env.HOME, ".personal-marker")),
         envMarker: process.env.OPS_PERSONAL_MARKER !== undefined,
         homeDigest: require("node:crypto").createHash("sha256").update(process.env.HOME || "").digest("hex"),
@@ -158,7 +163,7 @@ function onRequest(m) {
       otherParams: Object.keys(p).filter((k) => !known.has(k)),
       env: { PASEO_HOME: process.env.PASEO_HOME ? "set" : null, PASEO_AGENT_ID: process.env.PASEO_AGENT_ID ?? null, MISSION_KEYS: Object.keys(process.env).filter((k) => k.startsWith("MISSION")) },
     });
-    return send({ id: m.id, result: { sessionId } });
+    return send({ id: m.id, result: loading ? {} : { sessionId } });
   }
   if (m.method === "session/prompt") { void prompt(m.id, p); return; }
   return send({ id: m.id, result: {} });
