@@ -479,6 +479,7 @@ view src/paseo/queue-screen.tsx#QueueActions reads{queue.edit.get,queue.list.get
 view src/paseo/queue-screen.tsx#QueueForm reads{queue.edit.get} runs{queue.choose,queue.submit}
 view src/paseo/queue-screen.tsx#QueueScreen reads{queue.edit.get,queue.list.get} runs{queue.refresh}
 view src/paseo/queue-screen.tsx#QueueStatus reads{queue.edit.get,queue.list.get} runs{}
+view src/paseo/queue-screen.tsx#RequestRow reads{queue.edit.get} runs{}
 view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
 view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
@@ -598,4 +599,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3058}
-outside tests files{176} lines{33571}
+outside tests files{176} lines{33635}

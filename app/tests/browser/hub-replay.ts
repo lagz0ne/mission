@@ -138,7 +138,8 @@ export function hubReplay(open: Open) {
     const alert = () => element.querySelector("[role=alert]")?.textContent;
 
     const status = () => element.querySelector("[role=status]")?.textContent;
-    const row = () => element.querySelector("[aria-label=Blocked] [data-request]")?.textContent;
+    const first = () => element.querySelector<HTMLElement>("[aria-label=Blocked] [data-request]");
+    const row = () => first()?.innerText;
 
     try {
       await enter(element);
@@ -151,8 +152,11 @@ export function hubReplay(open: Open) {
       cache.apply(batch(1));
       await expect.poll(row).toContain("revision 1");
 
-      expect(row()).toContain("From tools");
       expect(row()).toContain("P2");
+      expect(row()).not.toContain("From tools");
+      await act(async () => first()?.querySelector("summary")?.click());
+      expect(row()).toContain("From tools");
+
       const last = status();
 
       expect(last).toContain("Updated");
@@ -166,6 +170,7 @@ export function hubReplay(open: Open) {
       await expect.poll(alert).toBeUndefined();
       cache.apply(batch(2));
       await expect.poll(row).toContain("revision 2");
+      expect(row()).toContain("From tools");
     } finally {
       await close();
     }

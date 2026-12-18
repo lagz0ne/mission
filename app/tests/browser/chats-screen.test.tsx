@@ -427,6 +427,12 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
 
 hubReplay((read, screen) => open("/chats", link.link, read, screen));
 
+function requestSummary(element: Element, id: string) {
+  const summary = element.querySelector<HTMLElement>(`[data-request="${id}"] summary`);
+  if (!summary) throw new Error("Missing request summary for " + id);
+  return summary;
+}
+
 test("Queue opens from the rail, orders work, and keeps the last good list on a failed refresh", async () => {
   await browser.viewport(1280, 800);
   const row = (id: string, status: string, priority: number) => ({
@@ -455,13 +461,16 @@ test("Queue opens from the rail, orders work, and keeps the last good list on a 
         one.getAttribute("data-request"),
       );
     await expect.poll(rows).toEqual(["hq-b", "hq-c", "hq-a", "hq-d"]);
-    expect(element.textContent).toContain("From tools");
+    expect(element.innerText).not.toContain("From tools");
+    await userEvent.click(requestSummary(element, "hq-b"));
+    expect(element.innerText).toContain("From tools");
 
     const refresh = () =>
       element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click();
     await act(async () => refresh());
     await expect.poll(() => element.querySelector("[role='alert']")?.textContent).toContain("last");
     expect(rows()).toHaveLength(4);
+    expect(element.innerText).toContain("From tools");
 
     await act(async () => refresh());
     await expect.poll(rows).toEqual([]);
@@ -500,6 +509,57 @@ test("long chat and project names keep both New buttons inside a narrow phone", 
       expect(rect.width).toBeGreaterThanOrEqual(40);
       expect(document.elementFromPoint(rect.x + 18, rect.y + 18)?.closest("button")).toBe(button);
     }
+  } finally {
+    await close();
+  }
+});
+
+test("Queue entries start collapsed, expand independently and wrap long details on a narrow phone", async () => {
+  await browser.viewport(320, 640);
+  const base = {
+    from: "tools",
+    priority: 2,
+    created_at: "2026-12-17T01:00:00Z",
+    version: "v1",
+  };
+  const blocked = {
+    ...base,
+    id: "hq-backup",
+    status: "blocked",
+    title: "Verify the backup before switching to the new workspace and restoring files",
+    reason: "Check the backup " + "a".repeat(120),
+  };
+
+  const read = async () =>
+    JSON.stringify([
+      { ...base, id: "hq-build", status: "in_progress", title: "Build the app" },
+      { ...base, id: "hq-docs", status: "open", title: "Publish release notes" },
+      blocked,
+    ]);
+  const { element, close } = await open("/queue", link.link, read);
+
+  try {
+    await expect.poll(() => element.innerText).toContain("Verify the backup");
+    expect(element.innerText).not.toMatch(/Add note|Unblock|Check the backup|From tools/);
+
+    const summary = requestSummary(element, blocked.id);
+    const height = summary.offsetHeight;
+    if (import.meta.env.VITE_SHOT) {
+      await browser.screenshot({ path: "../../.shots/queue-folded.png" });
+    }
+
+    await userEvent.click(summary);
+    expect(summary.offsetHeight).toBeGreaterThan(height);
+    expect(element.innerText).toContain(blocked.reason);
+    expect(element.innerText).toContain("Unblock");
+    expect(summary.closest("details")?.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
+
+    await userEvent.click(requestSummary(element, "hq-build"));
+    expect(element.querySelectorAll("[data-request] details[open]")).toHaveLength(2);
+
+    await userEvent.click(summary);
+    expect(element.innerText).not.toContain("Unblock");
+    expect(element.innerText).toContain("Add note");
   } finally {
     await close();
   }
@@ -544,6 +604,7 @@ test("Queue actions add notes and require explicit confirmation to resume a bloc
 
   try {
     await expect.poll(() => request()?.textContent).toContain("Check the backup");
+    await userEvent.click(requestSummary(element, row.id));
     expect(element.querySelector("[data-request=hq-two]")?.textContent).not.toContain("Unblock");
 
     await click("Add note");
@@ -555,13 +616,19 @@ test("Queue actions add notes and require explicit confirmation to resume a bloc
     expect(writes).toHaveLength(0);
 
     await userEvent.fill(field, "Verified backup");
+    await userEvent.click(requestSummary(element, row.id));
+    expect(element.innerText).toContain("Editing note");
+    await userEvent.click(requestSummary(element, row.id));
+    expect(field.value).toBe("Verified backup");
     await expect.poll(() => request()?.textContent).not.toContain("Enter a note");
     if (import.meta.env.VITE_SHOT) {
       await browser.screenshot({ path: "../../.shots/queue-note.png" });
     }
 
     await click("Save note");
-    await expect.poll(() => request()?.textContent).toContain("did not confirm");
+    await userEvent.click(requestSummary(element, row.id));
+    await expect.poll(() => requestSummary(element, row.id).innerText).toContain("did not confirm");
+    await userEvent.click(requestSummary(element, row.id));
     expect(field.value).toBe("Verified backup");
 
     await click("Save note");
@@ -624,6 +691,7 @@ test("Queue actions reject a changed request and disable stale rows", async () =
     [...element.querySelectorAll("button")].find((b) => b.textContent === name);
   try {
     await expect.poll(() => button("Unblock")?.disabled).toBe(false);
+    await userEvent.click(requestSummary(element, row.id));
     await act(async () => button("Unblock")?.click());
     await act(async () => button("Confirm unblock")?.click());
     await expect.poll(() => element.textContent).toContain("This request changed");

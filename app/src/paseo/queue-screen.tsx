@@ -1,5 +1,5 @@
 import { useData, useResource, useRun } from "@tinkered/react";
-import { CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
+import { ChevronRight, CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
 
 import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
@@ -131,23 +131,50 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
 }
 
 function RequestRow({ row }: { row: QueueRow }) {
+  const editStatus = useData(queueEdit, ({ editor, busy, error }) => {
+    if (editor?.id !== row.id) return null;
+    if (busy) return "Sending…";
+    if (error) return error;
+    return editor.action === "note" ? "Editing note" : "Awaiting confirmation";
+  });
+
   return (
-    <li data-request={row.id} className="flex items-start gap-3 px-4 py-3">
-      <span className="rounded border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-        P{row.priority}
-      </span>
-      <div className="min-w-0 flex-1 text-sm wrap-anywhere">
-        <p className="font-medium">{row.title}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          From {row.from} <span className="px-1">·</span>{" "}
-          <span className="font-mono">{row.id}</span>
-        </p>
-        {row.status === "blocked" && row.reason ? (
-          <p className="mt-2 whitespace-pre-wrap text-signal-text">{row.reason}</p>
-        ) : null}
-        {row.version ? <QueueActions row={row} version={row.version} /> : null}
-      </div>
-      <Age at={row.created_at} />
+    <li data-request={row.id}>
+      <details className="group/request text-sm wrap-anywhere">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring sm:gap-3 sm:px-4 [&::-webkit-details-marker]:hidden">
+          <span className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+            P{row.priority}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-2 font-medium group-open/request:line-clamp-none">
+              {row.title}
+            </span>
+            {editStatus ? (
+              <span
+                role="status"
+                className="block text-xs text-signal-text group-open/request:hidden"
+              >
+                {editStatus}
+              </span>
+            ) : null}
+          </span>
+          <Age at={row.created_at} />
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-open/request:rotate-90 motion-reduce:transition-none"
+          />
+        </summary>
+        <div className="px-3 pb-3 sm:px-4">
+          <p className="text-xs text-muted-foreground">
+            From {row.from} <span className="px-1">·</span>{" "}
+            <span className="font-mono">{row.id}</span>
+          </p>
+          {row.status === "blocked" && row.reason ? (
+            <p className="mt-2 whitespace-pre-wrap text-signal-text">{row.reason}</p>
+          ) : null}
+          {row.version ? <QueueActions row={row} version={row.version} /> : null}
+        </div>
+      </details>
     </li>
   );
 }
