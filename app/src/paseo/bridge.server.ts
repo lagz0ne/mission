@@ -86,10 +86,21 @@ export type Link = {
   call(method: string, args: readonly unknown[], server?: string): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
   observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
-  /** Follows a terminal: the replay of its screen, then its output, then its end. The call it gives stops it. */
-  term(terminal: string, listener: (seen: TermSeen) => void): () => void;
-  /** Keys or a new size for a terminal. */
-  input(terminal: string, message: TermInput): void;
+  /**
+   * Follows a terminal: the replay of its screen, then its output, then its end; with `server`, of that host's, through
+   * its route. The call it gives stops it.
+   */
+  term(terminal: string, listener: (seen: TermSeen) => void, server?: string): () => void;
+  /**
+   * Keys or a new size for a terminal: this daemon's throws when its link is gone. With `server`, of that host's,
+   * through its route: `told` hears null once they are sent, or why not.
+   */
+  input(
+    terminal: string,
+    message: TermInput,
+    server?: string,
+    told?: (error: string | null) => void,
+  ): void;
   /** A file of a workspace, as Paseo reads it: its kind, its type, its size, and its bytes up to `most`. */
   file(
     dir: string,
@@ -284,6 +295,130 @@ export const followTerm = operation({
   },
 });
 
+/** A daemon's client, as a terminal's follow and keys need it: its streams, its input, whether its link holds. */
+type TermClient = Pick<DaemonClient, "observeTerminal" | "subscribeConnectionStatus" | "sendTerminalInput">;
+
+/** How often a host's terminal follow opens its route again after it drops, and the first wait, in ms (it doubles). */
+const reopenTries = 4;
+const reopenAfter = 500;
+
+/**
+ * A terminal followed on the daemon that has it: this one, or with `server` a host's, through its route (`via`). A
+ * route that cannot open ends the follow with why; one that drops is opened again (`reopenTries` times, waits that
+ * double), and the follow with it, as a terminal here comes back with its daemon; only then the follow ends with why.
+ * Never Paseo's "Terminal not found", so a tab cannot read a host it does not reach as a terminal that is gone. Gives the
+ * call that lets it go, also before the route opens.
+ */
+export const followVia = operation({
+  label: "paseo.server.term.via",
+  depends: { followTerm },
+  run: (
+    { followTerm },
+    {
+      input: { via, terminal, listener, server },
+      clock,
+    }: Operation.Ctx<{
+      via: (server?: string) => Promise<TermClient>;
+      terminal: string;
+      listener: (seen: TermSeen) => void;
+      server?: string;
+    }>,
+  ) => {
+    const quit = new AbortController();
+    // `tried`: the reopens since the terminal was last ready; a route that drops before then does not start again at 0
+    const held: { stops: (() => void)[]; dropped: boolean; tried: number } = {
+      stops: [],
+      dropped: false,
+      tried: 0,
+    };
+    const told = (seen: TermSeen) => {
+      if (seen.kind === "ready") held.tried = 0;
+      listener(seen);
+    };
+    const letGo = () => {
+      for (const stop of held.stops.splice(0)) stop();
+    };
+    const open = (on: TermClient) => {
+      if (quit.signal.aborted) return;
+
+      held.dropped = false;
+      held.stops.push(followTerm.run({ input: { client: on, terminal, listener: told } }));
+      if (server === undefined) return;
+
+      // the status watch tells the state now, then each change: a drop lets this follow go, and opens a new route
+      held.stops.push(
+        on.subscribeConnectionStatus((state) => {
+          if (state.status !== "disconnected" || held.dropped || quit.signal.aborted) return;
+          held.dropped = true;
+          queueMicrotask(() => {
+            letGo();
+            void again();
+          });
+        }),
+      );
+    };
+    const again = async (): Promise<void> => {
+      const tried = held.tried;
+      if (tried >= reopenTries) {
+        listener({ kind: "end", error: `The route to host ${server ?? ""} closed` });
+        return;
+      }
+
+      const waited = await clock.sleep(reopenAfter * 2 ** tried, quit.signal).then(
+        () => true,
+        () => false,
+      );
+      if (!waited) return;
+
+      held.tried = tried + 1;
+      const on = await via(server).catch(() => null);
+      if (quit.signal.aborted) return;
+      if (on === null) return again();
+
+      open(on);
+    };
+
+    void via(server).then(open, (failed: unknown) => {
+      if (quit.signal.aborted) return;
+      const why = failed instanceof Error ? failed.message : String(failed);
+      listener({ kind: "end", error: `Host ${server ?? ""} out of reach: ${why}` });
+    });
+    return () => {
+      quit.abort();
+      letGo();
+    };
+  },
+});
+
+/**
+ * Keys or a new size to a host's terminal, through its route (`via`): sent, or why not (no route, or its link gone),
+ * never a throw that nobody hears.
+ */
+export const inputVia = operation({
+  label: "paseo.server.term.input",
+  run: async (
+    _,
+    {
+      input: { via, terminal, message, server },
+    }: Operation.Ctx<{
+      via: (server?: string) => Promise<TermClient>;
+      terminal: string;
+      message: TermInput;
+      server?: string;
+    }>,
+  ) => {
+    try {
+      (await via(server)).sendTerminalInput(terminal, message);
+      return { kind: "sent" } as const;
+    } catch (failed) {
+      return {
+        kind: "failed",
+        error: failed instanceof Error ? failed.message : String(failed),
+      } as const;
+    }
+  },
+});
+
 /**
  * The daemons, through `@getpaseo/client` on the server: home, the one the config's daemon word names; other, the one
  * beside it while both run (null: none). Each connects, and again after a loss, by itself; at each connect the agents
@@ -300,10 +435,11 @@ export const daemonLinks = resource({
     host: hostClientModule,
     paseo: paseoApiModule,
     hosts: routeModule,
-    followTerm,
+    followVia,
+    inputVia,
   },
   factory: async (
-    { url, own, beside, textOf, lib, host, paseo, hosts, followTerm },
+    { url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
     // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
@@ -613,11 +749,20 @@ export const daemonLinks = resource({
           tell: (listener: (seen: Observed) => void, seen: Observed) => {
             if (!closing.aborted) listener(seen);
           },
-          term: (terminal: string, listener: (seen: TermSeen) => void) => {
-            return followTerm.run({ input: { client, terminal, listener } });
+          term: (terminal: string, listener: (seen: TermSeen) => void, server?: string) =>
+            followVia.run({ input: { via: self.via, terminal, listener, server } }),
+          input: (
+            terminal: string,
+            message: TermInput,
+            server?: string,
+            told?: (error: string | null) => void,
+          ) => {
+            if (server === undefined) return client.sendTerminalInput(terminal, message);
+
+            void inputVia
+              .run({ input: { via: self.via, terminal, message, server } })
+              .then((sent) => told?.(sent.kind === "sent" ? null : sent.error));
           },
-          input: (terminal: string, message: TermInput) =>
-            client.sendTerminalInput(terminal, message),
           hosts: () => client.listHosts(),
           host: async (server: string) => {
             // one route for one read: it opens, reads the host's first pages, and closes
@@ -815,9 +960,20 @@ export const link = resource({
       },
       observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) =>
         self.at(args).observe(method, args, listener),
-      term: (terminal: string, listener: (seen: TermSeen) => void) =>
-        self.at([terminal]).term(terminal, listener),
-      input: (terminal: string, message: TermInput) => self.at([terminal]).input(terminal, message),
+      // a host's through home
+      term: (terminal: string, listener: (seen: TermSeen) => void, server?: string) =>
+        server === undefined
+          ? self.at([terminal]).term(terminal, listener)
+          : home.term(terminal, listener, server),
+      input: (
+        terminal: string,
+        message: TermInput,
+        server?: string,
+        told?: (error: string | null) => void,
+      ) =>
+        server === undefined
+          ? self.at([terminal]).input(terminal, message)
+          : home.input(terminal, message, server, told),
       // the same disk: a file reads the same from either
       file: (dir: string, path: string, most: number, server?: string) =>
         home.file(dir, path, most, server),
@@ -1174,7 +1330,7 @@ export const termFollowOf = operation({
   input: paseoApi["terminal.follow"].input,
   depends: { link, channel },
   run: async ({ link, channel }, { input }) => {
-    const stop = link.term(input.terminal, (seen) => channel.send(seen));
+    const stop = link.term(input.terminal, (seen) => channel.send(seen), input.server);
     if (!channel.closed.aborted) {
       await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
     }
@@ -1442,14 +1598,25 @@ export const hostReadOf = operation({
   },
 });
 
-/** A tab's keys or new size, to a terminal. The daemon takes input with no answer: a gone link fails here. */
+/**
+ * A tab's keys or new size, to a terminal. The daemon takes input with no answer: a gone link fails here; a host's
+ * route that cannot open, or whose link is gone, too.
+ */
 export const termInputOf = operation({
   label: "paseo.server.terminal.input",
   input: paseoApi["terminal.input"].input,
   depends: { link },
   run: async ({ link }, { input }) => {
     try {
-      link.input(input.terminal, input.message);
+      const { server } = input;
+      const error =
+        server === undefined
+          ? link.input(input.terminal, input.message)
+          : await new Promise<string | null>((told) =>
+              link.input(input.terminal, input.message, server, told),
+            );
+      if (typeof error === "string") return { kind: "failed", error } as const;
+
       return { kind: "sent" } as const;
     } catch (failed) {
       return {

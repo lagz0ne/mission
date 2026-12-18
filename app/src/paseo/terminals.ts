@@ -60,16 +60,49 @@ const space = z.object({ workspace: z.string(), dir: z.string() });
 // stream slot) say nothing of the terminal
 const notFound = /^Terminal (\S+ )?not found$/;
 
+/**
+ * The terminals a linked host listed (here and in src/terms/terms.ts), by id: that host's server id. Their screen, keys
+ * and end go there (mission/bugee S7: home's "Terminal not found" is not theirs).
+ */
+export const farTerms = data<Readonly<Record<string, string>>>({
+  label: "paseo.terminals.farTerms",
+  initial: {},
+});
+
+/**
+ * The host a terminal is on, by its server id: a far lead's (its row names the terminal it waits in), or one a host
+ * listed (`farTerms`); none: this daemon's. Its screen, keys, ask and end go there (mission/bugee S7).
+ */
+export const termHost = operation({
+  label: "paseo.terminals.host",
+  input: z.object({ terminal: z.string(), server: z.optional(z.string()) }),
+  depends: { far: bridge.live.farLeads.where({}), listed: farTerms.controller },
+  run: ({ far, listed }, { input: { terminal, server } }) => {
+    // the host its link names (a reload or a link from elsewhere keeps it), first
+    if (server) return server;
+
+    const lead = [...far.get()].find((one) => one.agent.terminal?.id === terminal);
+    if (lead) return lead.server;
+
+    const now = listed.get();
+    return Object.hasOwn(now, terminal) ? now[terminal] : undefined;
+  },
+});
+
+/** A terminal, and the host it is on (none: this daemon). */
+const asked = z.object({ terminal: z.string(), server: z.optional(z.string()) });
+
 /** How long an ask waits for the daemon's first word: then it cannot know, and lets the terminal go. */
 const askFor = 3_000;
 
 /**
- * A terminal's first word from the daemon, on a follow that ends with the run's signal. "gone" only when Paseo says it
- * has no terminal by that id; a failed follow, or any other end, cannot know.
+ * A terminal's first word from the daemon that has it (with `server`, that host's), on a follow that ends with the
+ * run's signal. "gone" only when Paseo there says it has no terminal by that id; a failed follow, a host out of reach,
+ * or any other end, cannot know.
  */
 const firstWord = operation({
   label: "paseo.terminals.first",
-  input: z.object({ terminal: z.string() }),
+  input: asked,
   depends: { follow: bridge.api["terminal.follow"] },
   run: async ({ follow }, { input, signal }) => {
     try {
@@ -95,7 +128,7 @@ const firstWord = operation({
  */
 export const askTerminal = operation({
   label: "paseo.terminals.ask",
-  input: z.object({ terminal: z.string() }),
+  input: asked,
   depends: { firstWord },
   run: async ({ firstWord }, { input, clock, signal }) => {
     const quit = new AbortController();
@@ -112,7 +145,10 @@ export const askTerminal = operation({
   },
 });
 
-/** What the daemon said of a lead's terminal, by "<workspace> <terminal>": an ask that cannot know does not undo a "gone". */
+/**
+ * What the daemon said of a lead's terminal, by "<workspace> <terminal>" (a host's: "<server> <workspace> <terminal>"):
+ * an ask that cannot know does not undo a "gone".
+ */
 const noteHeard = operation({
   label: "paseo.terminals.heard",
   depends: { list: terminalList.controller },
@@ -124,23 +160,47 @@ const noteHeard = operation({
   },
 });
 
+/** Terminals a host listed (`server`; none: this daemon's, nothing to note), kept as that host's in `farTerms`. */
+const noteHosts = operation({
+  label: "paseo.terminals.hosts",
+  input: z.object({ server: z.optional(z.string()), ids: z.array(z.string()) }),
+  depends: { hosts: farTerms.controller },
+  run: ({ hosts }, { input: { server, ids } }) => {
+    if (server === undefined) return 0;
+
+    const named = ids.filter((id) => id !== "").map((id) => [id, server]);
+    hosts.set({ ...hosts.get(), ...Object.fromEntries(named) });
+    return named.length;
+  },
+});
+
 /**
  * Reads a workspace's terminals into `terminalList`; with `waiting`, also what the daemon says of that terminal: when
  * the list does not have it (empty, as when it was the workspace's only one), the daemon is asked about it, after the
- * list is written.
+ * list is written. With `server`: the workspace is that host's, and its terminals are kept as that host's.
  */
 export const loadTerminals = operation({
   label: "paseo.terminals.load",
-  input: z.object({ ...space.shape, waiting: z.optional(z.string()) }),
+  input: z.object({
+    ...space.shape,
+    waiting: z.optional(z.string()),
+    server: z.optional(z.string()),
+  }),
   depends: {
     call: bridge.api["daemon.call"],
     list: terminalList.controller,
     askTerminal,
     noteHeard,
+    noteHosts,
   },
-  run: async ({ call, list, askTerminal, noteHeard }, { input, signal }) => {
+  run: async ({ call, list, askTerminal, noteHeard, noteHosts }, { input, signal }) => {
+    const { server } = input;
     const answer = await call.run({
-      input: { method: "listTerminals", args: [input.dir, null, { workspaceId: input.workspace }] },
+      input: {
+        method: "listTerminals",
+        args: [input.dir, null, { workspaceId: input.workspace }],
+        server,
+      },
     });
     const read = listed.safeParse(answer.kind === "done" ? answer.value : null);
     if (!read.success) {
@@ -155,13 +215,16 @@ export const loadTerminals = operation({
     const now = list.get();
     list.set({ ...now, terms: { ...now.terms, [input.workspace]: terms }, error: "" });
     const waiting = input.waiting ?? "";
+    // a host's terminals: their screen, keys and end go there
+    noteHosts.run({ input: { server, ids: [...terms.map((one) => one.id), waiting] } });
     // no wait, or the list has it: what was heard stays
     if (waiting === "" || terms.some((one) => one.id === waiting)) {
       return { kind: "read", count: terms.length } as const;
     }
 
-    const asked = await askTerminal.run({ input: { terminal: waiting }, signal });
-    noteHeard.run({ input: { key: `${input.workspace} ${waiting}`, heard: asked.kind } });
+    const said = await askTerminal.run({ input: { terminal: waiting, server }, signal });
+    const key = `${server === undefined ? "" : `${server} `}${input.workspace} ${waiting}`;
+    noteHeard.run({ input: { key, heard: said.kind } });
     return { kind: "read", count: terms.length } as const;
   },
 });
@@ -176,8 +239,8 @@ export const listKit = resource({
   factory: ({ loadTerminals }) => {
     const refs = new Map<string, (box: HTMLElement | null) => (() => void) | undefined>();
     return {
-      list: (workspace: string, dir: string, terminal = "") => {
-        const key = `${terminal} ${workspace} ${dir}`;
+      list: (workspace: string, dir: string, terminal = "", server?: string) => {
+        const key = `${terminal} ${workspace} ${dir} ${server ?? ""}`;
         const known = refs.get(key);
         if (known) return known;
 
@@ -186,7 +249,10 @@ export const listKit = resource({
           if (!box || dir === "") return undefined;
           const quit = new AbortController();
           void loadTerminals
-            .run({ input: { workspace, dir, waiting: terminal || undefined }, signal: quit.signal })
+            .run({
+              input: { workspace, dir, waiting: terminal || undefined, server },
+              signal: quit.signal,
+            })
             .catch(() => undefined);
           return () => quit.abort();
         };
@@ -219,26 +285,37 @@ export const newTerminal = operation({
   },
 });
 
-/** Ends a terminal: its process goes, and it leaves the list. */
+/**
+ * Ends a terminal on the daemon that has it (`server`, else `termHost`): its process goes, and it leaves its
+ * workspace's list (a host's is not listed here: every terminal's list reads it again when it shows).
+ */
 export const killTerminal = operation({
   label: "paseo.terminals.kill",
-  input: z.object({ ...space.shape, terminal: z.string() }),
-  depends: { call: bridge.api["daemon.call"], loadTerminals },
-  run: async ({ call, loadTerminals }, { input }) => {
-    const answer = await call.run({ input: { method: "killTerminal", args: [input.terminal] } });
+  input: z.object({ ...space.shape, terminal: z.string(), server: z.optional(z.string()) }),
+  depends: { call: bridge.api["daemon.call"], loadTerminals, termHost },
+  run: async ({ call, loadTerminals, termHost }, { input }) => {
+    const server = termHost.run({ input: { terminal: input.terminal, server: input.server } });
+    const answer = await call.run({
+      input: { method: "killTerminal", args: [input.terminal], server },
+    });
     if (answer.kind === "failed") return answer;
 
-    await loadTerminals.run({ input });
+    if (server === undefined) await loadTerminals.run({ input });
     return { kind: "killed" } as const;
   },
 });
 
-/** Keys or a new size to a terminal; a failure says why. */
+/** Keys or a new size to a terminal, on the daemon that has it (`server`, else `termHost`); a failure says why. */
 export const typeTerminal = operation({
   label: "paseo.terminals.type",
-  input: z.object({ terminal: z.string(), message: z.custom<TermInput>() }),
-  depends: { input: bridge.api["terminal.input"] },
-  run: async ({ input }, ctx) => input.run({ input: ctx.input }),
+  input: z.object({
+    terminal: z.string(),
+    message: z.custom<TermInput>(),
+    server: z.optional(z.string()),
+  }),
+  depends: { input: bridge.api["terminal.input"], termHost },
+  run: async ({ input, termHost }, ctx) =>
+    input.run({ input: { ...ctx.input, server: termHost.run({ input: ctx.input }) } }),
 });
 
 /** xterm.js, as Paseo's client draws a terminal: loaded when one opens. */
@@ -286,27 +363,37 @@ export const terminalKit = resource({
     follow: bridge.api["terminal.follow"],
     typeTerminal,
     markTerminal,
+    termHost,
     listKit,
     xterm: xtermModule,
     fit: fitModule,
   },
-  factory: async ({ follow, typeTerminal, markTerminal, listKit, xterm, fit }) => {
+  factory: async ({ follow, typeTerminal, markTerminal, termHost, listKit, xterm, fit }) => {
     // a box's ref is the same call for the same terminal (or list): a render does not open it again
     const refs = new Map<string, (box: HTMLElement | null) => (() => void) | undefined>();
+    // the host each open terminal follows: its keys go there too
+    const hosts = new Map<string, string | undefined>();
     const self = {
-      /** The ref of a terminal's box: it opens there, and goes when the box does. */
-      screen: (terminal: string) => {
-        const known = refs.get(`screen ${terminal}`);
+      /** The ref of a terminal's box (`server`: the host its link names): it opens there, and goes when the box does. */
+      screen: (terminal: string, server?: string) => {
+        const key = `screen ${terminal} ${server ?? ""}`;
+        const known = refs.get(key);
         if (known) return known;
 
-        const made = (box: HTMLElement | null) => (box ? self.open(box, terminal) : undefined);
-        refs.set(`screen ${terminal}`, made);
+        const made = (box: HTMLElement | null) =>
+          box ? self.open(box, terminal, server) : undefined;
+        refs.set(key, made);
         return made;
       },
+      /** The host an open terminal follows (none: this daemon). */
+      host: (terminal: string) => hosts.get(terminal),
       /** The ref of a workspace's list: it reads the terminals when it shows. */
       list: (workspace: string, dir: string) => listKit.list(workspace, dir),
-      open: (box: HTMLElement, terminal: string) => {
+      open: (box: HTMLElement, terminal: string, given?: string) => {
         const quit = new AbortController();
+        // on the daemon that has it, read once: its screen and its keys go to one host
+        const server = termHost.run({ input: { terminal, server: given } });
+        hosts.set(terminal, server);
         void markTerminal.run({ input: { terminal, state: "opening" } });
         const look = getComputedStyle(box);
         const screen = new xterm.Terminal({
@@ -323,17 +410,21 @@ export const terminalKit = resource({
 
         screen.onData(
           (keys) =>
-            void typeTerminal.run({ input: { terminal, message: { type: "input", data: keys } } }),
+            void typeTerminal.run({
+              input: { terminal, server, message: { type: "input", data: keys } },
+            }),
         );
         screen.onResize(
           ({ rows, cols }) =>
-            void typeTerminal.run({ input: { terminal, message: { type: "resize", rows, cols } } }),
+            void typeTerminal.run({
+              input: { terminal, server, message: { type: "resize", rows, cols } },
+            }),
         );
         const sized = new ResizeObserver(() => fitter.fit());
         sized.observe(box);
 
         void follow
-          .run({ input: { terminal }, signal: quit.signal })
+          .run({ input: { terminal, server }, signal: quit.signal })
           .then(async (stream) => {
             for await (const seen of stream) {
               if (seen.kind === "begin") screen.reset();
@@ -346,6 +437,7 @@ export const terminalKit = resource({
                 void typeTerminal.run({
                   input: {
                     terminal,
+                    server,
                     message: { type: "resize", rows: screen.rows, cols: screen.cols },
                   },
                 });

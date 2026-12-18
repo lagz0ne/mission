@@ -283,6 +283,7 @@ const terminals = createRoute({
 const terminal = createRoute({
   getParentRoute: () => root,
   path: "/terminals/$terminal",
+  // `host`: the linked host a far lead's terminal is on (mission/bugee S7), so a reload follows it there
   validateSearch: (search: Record<string, unknown>) => ({
     space:
       typeof search.space === "number"
@@ -290,6 +291,12 @@ const terminal = createRoute({
         : typeof search.space === "string"
           ? search.space
           : "",
+    // a host id of digits is read as a number: its text again
+    ...(typeof search.host === "number"
+      ? { host: String(search.host) }
+      : typeof search.host === "string" && search.host !== ""
+        ? { host: search.host }
+        : {}),
   }),
   component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
 });

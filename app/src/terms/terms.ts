@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
+import { farTerms, termHost } from "@/paseo/terminals";
 
 import { termsApi } from "./contract";
 
@@ -20,8 +21,8 @@ const term = z.object({
   createdAt: z.optional(z.nullable(z.string())),
 });
 
-/** A live terminal. */
-export type LiveTerm = z.infer<typeof term>;
+/** A live terminal; `server`: the linked host it is on (a far lead's host), none for this daemon. */
+export type LiveTerm = z.infer<typeof term> & { server?: string };
 
 const listed = z.object({ terminals: z.array(term) });
 
@@ -31,32 +32,76 @@ export const liveTerms = data<{ terms: readonly LiveTerm[]; read: boolean; error
   initial: { terms: [], read: false, error: "" },
 });
 
-/** Reads every terminal of the daemon (no folder, no workspace: all of them) into `liveTerms`. */
+/** One far lead's host's terminals, written into `liveTerms` as they come; why not, when that host cannot list them. */
+const loadHost = operation({
+  label: "terms.loadHost",
+  input: z.object({ server: z.string() }),
+  depends: { call: bridge.api["daemon.call"], list: liveTerms.controller, hosts: farTerms.controller },
+  run: async ({ call, list, hosts }, { input: { server } }) => {
+    const answer = await call.run({ input: { method: "listTerminals", args: [], server } });
+    const got = listed.safeParse(answer.kind === "done" ? answer.value : null);
+    // a host that cannot list them cannot know: its last ones stay
+    if (!got.success) return answer.kind === "failed" ? answer.error : `Host ${server} gave no terminals`;
+
+    const fresh = got.data.terminals.map((each) => ({ ...each, server }));
+    const now = list.get();
+    list.set({ ...now, terms: [...now.terms.filter((each) => each.server !== server), ...fresh] });
+    hosts.set({ ...hosts.get(), ...Object.fromEntries(fresh.map((each) => [each.id, server])) });
+    return "";
+  },
+});
+
+/**
+ * Reads every terminal (no folder, no workspace: all of them) into `liveTerms`: the daemon's, and each far lead's
+ * host's (mission/bugee S7). Each is written as it comes, home's first: a slow host does not hold the list. A host that
+ * cannot list them cannot know: its last ones stay, and the list says why once every host has answered.
+ */
 export const loadAll = operation({
   label: "terms.load",
   input: z.object({}),
-  depends: { call: bridge.api["daemon.call"], list: liveTerms.controller },
-  run: async ({ call, list }) => {
+  depends: {
+    call: bridge.api["daemon.call"],
+    list: liveTerms.controller,
+    far: bridge.live.farLeads.where({}),
+    loadHost,
+  },
+  run: async ({ call, list, far, loadHost }) => {
+    const servers = [...new Set([...far.get()].map((one) => one.server))];
+    const away = Promise.all(servers.map((server) => loadHost.run({ input: { server } })));
     const answer = await call.run({ input: { method: "listTerminals", args: [] } });
     const read = listed.safeParse(answer.kind === "done" ? answer.value : null);
     if (!read.success) {
       const error = answer.kind === "failed" ? answer.error : "Paseo gave no terminals";
       list.set({ ...list.get(), error });
+      await away;
       return { kind: "failed", error } as const;
     }
 
-    list.set({ terms: read.data.terminals, read: true, error: "" });
-    return { kind: "read", count: read.data.terminals.length } as const;
+    // home's now, beside the hosts' as they are (each host writes its own as it comes)
+    // a host with no far lead now is not read, and its terminals leave the list
+    const there = () =>
+      list.get().terms.filter((each) => each.server !== undefined && servers.includes(each.server));
+    list.set({ terms: [...read.data.terminals, ...there()], read: true, error: "" });
+
+    const errors = (await away).filter((error) => error !== "");
+    list.set({ ...list.get(), error: errors.join("; ") });
+    return { kind: "read", count: list.get().terms.length } as const;
   },
 });
 
-/** Ends a terminal: the daemon kills it, then its "end" line is written, and the list is read again. */
+/**
+ * Ends a terminal: the daemon that has it (`termHost`) kills it, then its "end" line is written, and the list is read
+ * again.
+ */
 export const endTerm = operation({
   label: "terms.endOne",
   input: z.object({ id: z.string() }),
-  depends: { call: bridge.api["daemon.call"], end: termsApi["terms.end"], loadAll },
-  run: async ({ call, end, loadAll }, { input }) => {
-    const killed = await call.run({ input: { method: "killTerminal", args: [input.id] } });
+  depends: { call: bridge.api["daemon.call"], end: termsApi["terms.end"], loadAll, termHost },
+  run: async ({ call, end, loadAll, termHost }, { input }) => {
+    const server = termHost.run({ input: { terminal: input.id } });
+    const killed = await call.run({
+      input: { method: "killTerminal", args: [input.id], server },
+    });
     if (killed.kind === "failed") return { kind: "failed", error: killed.error } as const;
 
     await end.run({ input: { id: input.id } });

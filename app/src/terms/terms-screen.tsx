@@ -360,7 +360,7 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
       <Link
         to="/terminals/$terminal"
         params={{ terminal: term.id }}
-        search={{ space: term.workspaceId ?? "" }}
+        search={{ space: term.workspaceId ?? "", ...(term.server ? { host: term.server } : {}) }}
         className="flex min-w-0 flex-1 items-center gap-3 py-1"
       >
         <RowName term={term} owner={owner} waits={waits} />

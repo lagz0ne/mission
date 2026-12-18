@@ -303,11 +303,14 @@ export const paseoApi = rpc({
   },
   "daemon.call": { input: daemonCall, output: z.custom<Called>() },
   "terminal.follow": {
-    input: z.object({ terminal: z.string() }),
+    input: z.object({ terminal: z.string(), server: z.optional(z.string()) }),
     output: z.custom<TermSeen>(),
     mode: "stream" as const,
   },
-  "terminal.input": { input: z.object({ terminal: z.string(), message: termInput }), output: sent },
+  "terminal.input": {
+    input: z.object({ terminal: z.string(), message: termInput, server: z.optional(z.string()) }),
+    output: sent,
+  },
   "host.agents": {
     input: z.object({ server: z.string() }),
     output: z.custom<HostSeen>(),

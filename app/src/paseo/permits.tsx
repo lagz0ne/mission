@@ -225,30 +225,56 @@ export function Permits({ agent }: { agent: string }) {
  * link stays.
  */
 function TermWait({ agent }: { agent: string }) {
-  const kit = useResource(listKit);
-  const term = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
-  const spaces = useData(bridge.live.workspaces.where({}));
-  // gone only once the daemon, asked for this terminal, says it has none
-  const gone = useData(terminalList, (list) =>
-    term ? list.heard[`${term.workspace} ${term.id}`] === "gone" : false,
-  );
-  if (!term) return null;
+  const here = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
+  // a far lead (a lead on a linked host): its terminal is on that host, and only that host can say it is gone
+  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  if (here) return <TermWaitAt term={here} />;
 
-  const dir = [...spaces].find((one) => one.id === term.workspace)?.dir ?? "";
+  const there = far?.agent.terminal;
+  // a far lead's workspace is not this daemon's: its folder is the lead's own
+  return there ? <TermWaitAt term={there} server={far?.server} dir={far?.agent.cwd} /> : null;
+}
+
+/** A lead's wait in a terminal of this daemon, or with `server` of that host (its folder `dir`). */
+function TermWaitAt({
+  term,
+  server,
+  dir,
+}: {
+  term: { id: string; workspace: string; name: string };
+  server?: string;
+  dir?: string;
+}) {
+  const kit = useResource(listKit);
+  const spaces = useData(bridge.live.workspaces.where({}));
+  const key = `${server === undefined ? "" : `${server} `}${term.workspace} ${term.id}`;
+  // gone only once the daemon that has it, asked for this terminal, says it has none
+  const gone = useData(terminalList, (list) => list.heard[key] === "gone");
+  const folder = dir ?? [...spaces].find((one) => one.id === term.workspace)?.dir ?? "";
+
   return (
-    <div ref={kit.list(term.workspace, dir, term.id)} className={gone ? "hidden" : "contents"}>
-      {gone ? null : <Wait term={term} />}
+    <div
+      ref={kit.list(term.workspace, folder, term.id, server)}
+      className={gone ? "hidden" : "contents"}
+    >
+      {gone ? null : <Wait term={term} server={server} />}
     </div>
   );
 }
 
-/** The link to the terminal a lead waits in. */
-function Wait({ term }: { term: { id: string; workspace: string; name: string } }) {
+/** The link to the terminal a lead waits in; a far lead's names its host, so it opens there also after a reload. */
+function Wait({
+  term,
+  server,
+}: {
+  term: { id: string; workspace: string; name: string };
+  server?: string;
+}) {
   return (
     <Link
       to="/terminals/$terminal"
       params={{ terminal: term.id }}
-      search={{ space: term.workspace }}
+      search={{ space: term.workspace, ...(server ? { host: server } : {}) }}
       data-term-wait={term.id}
       className="flex items-center gap-2 border bg-card px-3 py-2 text-sm hover:bg-muted"
     >

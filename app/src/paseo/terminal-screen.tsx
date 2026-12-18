@@ -135,14 +135,14 @@ function TerminalRows({
  * A terminal's way back and its name: its workspace's terminals when it was opened from there, else every terminal
  * (src/terms); its name as either list read it.
  */
-function TermTitle({ terminal, space }: { terminal: string; space: string }) {
+function TermTitle({ terminal, space, host }: { terminal: string; space: string; host?: string }) {
   const name = useData(terminalList, (list) => list.terms[space]?.find((one) => one.id === terminal));
   const listed = useData(liveTerms, (list) => list.terms.find((one) => one.id === terminal));
   const shown = name ?? listed;
 
   return (
     <>
-      {space ? (
+      {space && !host ? (
         <Link
           to="/workspaces/$space/terminals"
           params={{ space }}
@@ -162,7 +162,16 @@ function TermTitle({ terminal, space }: { terminal: string; space: string }) {
 }
 
 /** One terminal, whole: its screen live, the keys a phone lacks, and a way to end it. */
-export function TerminalScreen({ terminal, space }: { terminal: string; space: string }) {
+export function TerminalScreen({
+  terminal,
+  space,
+  host,
+}: {
+  terminal: string;
+  space: string;
+  /** The linked host it is on (a far lead's), as its link says; none: this daemon's. */
+  host?: string;
+}) {
   const kit = useResource(terminalKit);
   const state = useData(terminalState, (all) => all[terminal] ?? "opening");
   const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
@@ -185,14 +194,23 @@ export function TerminalScreen({ terminal, space }: { terminal: string; space: s
             size="icon-sm"
             variant="ghost"
             aria-label="End this terminal"
-            disabled={!workspace || kill.status === "pending"}
+            disabled={(!workspace && !host) || kill.status === "pending"}
             onClick={() =>
               void kill
-                .runAsync({ input: { workspace: space, dir: workspace?.dir ?? "", terminal } })
+                .runAsync({
+                  input: {
+                    workspace: space,
+                    dir: workspace?.dir ?? "",
+                    terminal,
+                    server: kit.host(terminal) ?? host,
+                  },
+                })
                 .then((done) =>
-                  done.kind === "killed"
-                    ? navigate({ to: "/workspaces/$space/terminals", params: { space } })
-                    : undefined,
+                  done.kind !== "killed"
+                    ? undefined
+                    : host
+                      ? navigate({ to: "/terminals" })
+                      : navigate({ to: "/workspaces/$space/terminals", params: { space } }),
                 )
             }
           >
@@ -201,7 +219,7 @@ export function TerminalScreen({ terminal, space }: { terminal: string; space: s
         }
       >
         <Heading>
-          <TermTitle terminal={terminal} space={space} />
+          <TermTitle terminal={terminal} space={space} host={host} />
           <span data-terminal-state={state} className="font-mono text-xs text-muted-foreground">
             {state}
           </span>
@@ -215,7 +233,7 @@ export function TerminalScreen({ terminal, space }: { terminal: string; space: s
       <div
         data-terminal-screen={terminal}
         className="min-h-0 flex-1 bg-terminal p-2 font-mono text-terminal-foreground"
-        ref={kit.screen(terminal)}
+        ref={kit.screen(terminal, host)}
       />
       <div
         role="toolbar"
@@ -233,7 +251,11 @@ export function TerminalScreen({ terminal, space }: { terminal: string; space: s
             onPointerDown={(event) => event.preventDefault()}
             onClick={() =>
               void type.runAsync({
-                input: { terminal, message: { type: "input", data: key.data } },
+                input: {
+                  terminal,
+                  server: kit.host(terminal),
+                  message: { type: "input", data: key.data },
+                },
               })
             }
           >
