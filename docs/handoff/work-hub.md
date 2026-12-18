@@ -9,15 +9,16 @@ without receiving host privileges.
 ## Done
 - The human approved the page and first isolated slice on December 18.
 - The browser baseline and Hub workflow are on the mission page.
-- The isolated scratch request covers local and linked hosts, owner decisions,
+- The isolated scratch request (4d203df) covers local and linked hosts, owner decisions,
   stale placement, offline routing, a lost reply and receipt verification.
 - Separately authorized Hub rollout selected Codex with Auto-review for new
   workers. The live settings were checked without starting a worker.
 - The human approved synthetic carryover and queue performance on December 18.
-  The fixture and replay are described on the mission page.
+  The fixture and replay (6de1500) are described on the mission page.
+  All four acceptance checks passed on December 18.
 
 ## Next steps
-Read the road and ledger first. Keep the existing Hub authoritative.
+The approved isolated work is complete. Keep the existing Hub authoritative.
 No live migration, feed connection or queue page rollout is approved.
 
 ## Traps

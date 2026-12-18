@@ -1,5 +1,7 @@
 # Mission: work-hub
 
+State: done 2026-12-18
+
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 Later that day the human approved the isolated carryover and queue performance slice.
 
