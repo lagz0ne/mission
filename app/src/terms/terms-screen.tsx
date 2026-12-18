@@ -80,7 +80,6 @@ function Destination({ server }: { server: string }) {
   const view = useData(hostViews, (all) => all[server]);
   const target = useController(terminalServer);
   const workspace = useData(terminalServer, (one) => one.workspace);
-  const folder = view?.workspaces.find((space) => space.id === workspace)?.dir;
   if (!server) {
     return (
       <label className="flex flex-col gap-1.5">
@@ -101,6 +100,7 @@ function Destination({ server }: { server: string }) {
   }
   if (!view.workspaces.length) return <p role="status">No workspaces on this server.</p>;
 
+  const folder = view.workspaces.find((space) => space.id === workspace)?.dir;
   return (
     <label className="flex flex-col gap-1.5">
       Workspace

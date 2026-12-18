@@ -417,6 +417,7 @@ test("long chat and project names keep both New buttons inside a narrow phone", 
     for (const name of ["New chat", "New scratch chat"]) {
       const button = element.querySelector('[aria-label="' + name + '"]');
       if (!button) throw new Error("Missing " + name);
+
       const rect = button.getBoundingClientRect();
       expect(rect.right).toBeLessThanOrEqual(320);
       expect(rect.width).toBeGreaterThanOrEqual(40);
