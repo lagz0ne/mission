@@ -14,7 +14,7 @@
 //   isolation: compare normal and isolated scripted ACP children on home and B.
 //   isolation --codex-prompt: also render real Codex prompt inputs inside each scratch child.
 //   isolation --codex-turn: offline native Paseo Codex turns with a loopback model fixture.
-//   isolation --codex-tools: also call the home road and the granted scratch MCP tool.
+//   isolation --codex-tools: call the home road and scratch MCP tool, then revoke the grant.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -312,6 +312,16 @@ async function expectExit(pid: number, label: string): Promise<void> {
   throw new Error(label + " previous provider still present");
 }
 
+async function withRevokedGrant(check: () => Promise<void>) {
+  const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
+  try {
+    const changed = JSON.parse(before);
+    changed.mcp[GRANTED].missions = ["other/*"];
+    writeFileSync(cfg, JSON.stringify(changed));
+    await check();
+  } finally { writeFileSync(cfg, before); }
+}
+
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: string, views = false): Promise<void> {
   const route = host === "b" ? client : undefined;
@@ -378,6 +388,10 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const resumed = await turns.check(agent, host, "reload", previous.answer);
     if (previous.pid === resumed.pid) throw new Error(H + " Codex reload kept the same process");
     await expectExit(previous.pid, H + " Codex reload");
+    if (nativeTools) await withRevokedGrant(async () => {
+      const denied = await turns.check(agent, host, "revoked", resumed.answer);
+      if (denied.pid !== resumed.pid) throw new Error(H + " Codex changed process during revocation");
+    });
     if (!(await agent.archive())?.archivedAt) throw new Error(H + " Codex archive failed");
     archived = true;
     await expectExit(resumed.pid, H + " Codex archive");
@@ -398,18 +412,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   };
   const session = await waitFile(join(out, `${id}-session.json`), 60_000);
   note(`session on ${H}`, session ?? "none");
-  const verifyRevocation = async (launch?: string) => {
-    const cfg = cfgOf("home"), before = readFileSync(cfg, "utf8");
-    try {
-      const changed = JSON.parse(before);
-      changed.mcp[GRANTED].missions = ["other/*"];
-      writeFileSync(cfg, JSON.stringify(changed));
-      const denied = await turn("revoked", { name: GRANTED });
-      if (launch && denied?.launch !== launch) throw new Error(H + " wrong process checked revocation");
-      if (!denied?.error?.includes("HTTP 403")) throw new Error(H + " lost grant did not return 403");
-      print(H + " MCP: home revoked the grant and the next request returned 403");
-    } finally { writeFileSync(cfg, before); }
-  };
+  const verifyRevocation = (launch?: string) => withRevokedGrant(async () => {
+    const denied = await turn("revoked", { name: GRANTED });
+    if (launch && denied?.launch !== launch) throw new Error(H + " wrong process checked revocation");
+    if (!denied?.error?.includes("HTTP 403")) throw new Error(H + " lost grant did not return 403");
+    print(H + " MCP: home revoked the grant and the next request returned 403");
+  });
   if (isolationOnly) {
     const file = join(out, id + "-session.json");
     const launches = new Set<string>();

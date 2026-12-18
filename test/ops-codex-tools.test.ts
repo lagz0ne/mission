@@ -5,14 +5,14 @@ const paseo = { type: "namespace", name: "mcp__paseo", tools: [{ name: "mission_
 const grant = { type: "namespace", name: "mcp__probe_mcp", tools: [{ name: "probe_ping" }] };
 const tools = [paseo, grant];
 const start = { tools, input: [] };
-const lead = () => toolExchange(false, "home-road-current");
+const lead = () => toolExchange("granted", "home-road-current");
 function response(call: { call_id: string }, text: string) {
   return { type: "function_call_output", call_id: call.call_id, output: [{ type: "input_text", text }] };
 }
 
 test("controls have just Paseo, leads require the home grant and refuse other servers", () => {
-  expect(toolExchange(true, "").next({ tools: [paseo], input: [] })).toBeUndefined();
-  expect(() => toolExchange(true, "").next(start)).toThrow("unexpected native MCP");
+  expect(toolExchange("control", "").next({ tools: [paseo], input: [] })).toBeUndefined();
+  expect(() => toolExchange("control", "").next(start)).toThrow("unexpected native MCP");
   for (const list of [[paseo], [grant], [...tools, { ...grant, name: "mcp__decoy" }], [paseo, { ...grant, tools: [] }]]) {
     expect(() => lead().next({ tools: list, input: [] })).toThrow("unexpected native MCP");
   }
@@ -42,6 +42,26 @@ test("ping needs a fresh receipt from exactly one call in this turn", () => {
   expect(finish(receipt)).toBeUndefined();
   expect(exchange.complete()).toBe(true);
   expect(() => finish(receipt)).toThrow("extra Codex request");
+});
+
+test("a revoked ping must be forbidden before reaching the MCP server, then the road must still work", () => {
+  const exchange = toolExchange("revoked", "home-road-current");
+  const ping = exchange.next(start)!;
+  expect(ping.name).toBe("probe_ping");
+  expect(() => exchange.ping(ping.name)).toThrow("unexpected MCP ping");
+  const next = (text: string) => exchange.next({ tools, input: [ping, response(ping, text)] });
+  const error = "tool call error: unexpected server response HTTP 403";
+  for (const wrong of ["pong-stale", "tool call error: HTTP 502", error + " pong-stale", "HTTP 403", "permission denied", "timeout"]) {
+    expect(() => next(wrong)).toThrow("probe_ping");
+  }
+  const denied = response(ping, error);
+  expect(() => exchange.next({ tools, input: [ping, { ...denied, call_id: "other" }] })).toThrow("probe_ping");
+  const road = next(error)!;
+  expect(road.name).toBe("mission_road");
+  expect(exchange.complete()).toBe(false);
+  expect(() => exchange.next({ tools, input: [road, response(road, "403 Forbidden")] })).toThrow("mission_road");
+  exchange.next({ tools, input: [road, response(road, "home-road-current")] });
+  expect(exchange.complete()).toBe(true);
 });
 
 test("only one matching scratch Codex permission per call can receive a one-time reply", async () => {

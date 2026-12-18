@@ -10,8 +10,11 @@ function call(namespace: string, name: string, args: object) {
 }
 
 // A separate exchange per turn. Only the current call's output can advance it.
-export function toolExchange(control: boolean, roadMarker: string) {
+export function toolExchange(access: "control" | "granted" | "revoked", roadMarker: string) {
+  const control = access === "control";
   const calls = control ? [] : [call("mcp__paseo", road, { mission: "ops/probe" }), call("mcp__probe_mcp", ping, {})];
+  // Exercise the cached tool first, then prove the lead can still read home's road.
+  if (access === "revoked") calls.reverse();
   const servers = control ? ["mcp__paseo"] : ["mcp__paseo", "mcp__probe_mcp"];
   let step = 0, receipt = "", approved = -1;
   return {
@@ -31,17 +34,21 @@ export function toolExchange(control: boolean, roadMarker: string) {
         const [sent, result] = matches;
         const expected = last.name === road ? roadMarker : receipt;
         const output = result?.output;
-        const found = typeof output === "string" ? output.includes(expected) : Array.isArray(output) &&
-          output.some(part => part?.type === "input_text" && typeof part.text === "string" && part.text.includes(expected));
+        const parts = typeof output === "string" ? [output] : Array.isArray(output) ? output.flatMap(part =>
+          part?.type === "input_text" && typeof part.text === "string" ? [part.text as string] : []) : [];
+        const denied = last.name === ping && access === "revoked";
+        const found = denied ? parts.some(text => /\btool call error\b/i.test(text) && /\bHTTP 403\b/.test(text)) &&
+            !parts.some(text => text.includes("pong-"))
+          : !!expected && parts.some(text => text.includes(expected));
         if (matches.length !== 2 || sent.type !== "function_call" || sent.namespace !== last.namespace || sent.name !== last.name ||
-            result.type !== "function_call_output" || !expected || !found) {
+            result.type !== "function_call_output" || !found) {
           throw new Error(last.name + " did not return its expected result");
         }
       }
       return calls[step++];
     },
     ping(name: unknown) {
-      if (receipt || name !== ping || calls[step - 1]?.name !== ping) throw new Error("unexpected MCP ping");
+      if (access !== "granted" || receipt || name !== ping || calls[step - 1]?.name !== ping) throw new Error("unexpected MCP ping");
       receipt = "pong-" + crypto.randomUUID();
       return receipt;
     },

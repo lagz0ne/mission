@@ -41,7 +41,7 @@ function codexCommand(executable: string, port: number) {
 }
 
 type Host = "home" | "b";
-type Stage = "control" | "start" | "reload";
+type Stage = "control" | "start" | "reload" | "revoked";
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -114,7 +114,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       const label = host + " Codex " + stage;
       const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous };
       const approvals: string[] = [];
-      if (tools) turn.exchange = toolExchange(stage === "control", roadMarker);
+      if (tools) turn.exchange = toolExchange(stage === "start" || stage === "reload" ? "granted" : stage, roadMarker);
       pending = turn;
       try {
         let result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
@@ -137,7 +137,9 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         }
         print(label + " instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
         if (turn.exchange && stage !== "control") {
-          print(label + " mission_road and granted probe_ping returned verified results, one-time approvals: " + (approvals.join(", ") || "none"));
+          const result = stage === "revoked" ? "probe_ping denied with 403, mission_road still works"
+            : "mission_road and granted probe_ping returned verified results";
+          print(label + " " + result + ", one-time approvals: " + (approvals.join(", ") || "none"));
         }
         return { answer: turn.answer, pid: turn.pid };
       } finally { pending = undefined; }
