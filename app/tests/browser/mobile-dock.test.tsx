@@ -170,9 +170,11 @@ test("one phone dock survives screen changes, shows the current place and fits s
       "Settings",
     ]);
     expect(dock.innerText.trim()).toBe("");
+    const icons = [...dock.querySelectorAll('svg[aria-hidden="true"]')];
+    expect(new Set(icons.map((icon) => icon.innerHTML)).size).toBe(6);
 
     for (const a of links) {
-      expect(a.querySelector("svg")?.getBoundingClientRect().width).toBeGreaterThanOrEqual(20);
+      expect(a.querySelector("svg")?.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
       expect(a.clientWidth).toBeGreaterThanOrEqual(44);
       expect(a.clientHeight).toBeGreaterThanOrEqual(44);
       expect(a.scrollWidth).toBeLessThanOrEqual(a.clientWidth);

@@ -3,12 +3,17 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
   CircleUserRound,
-  Layers,
+  ListClock,
   ListOrdered,
+  MessageCircleMore,
   MessagesSquare,
   PanelLeft,
+  Rocket,
+  Settings,
   SlidersHorizontal,
   SquareTerminal,
+  Terminal,
+  UsersRound,
 } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -21,13 +26,23 @@ import { recents, setMenu, type MissionKey } from "./state";
 
 /** Both menus use the same names and order. Settings stays at the foot of the desktop rail. */
 const places = [
-  { to: "/chats", label: "Chats", Icon: MessagesSquare },
-  { to: "/queue", label: "Queue", Icon: ListOrdered },
-  { to: "/terminals", label: "Terminals", Icon: SquareTerminal },
+  { to: "/chats", label: "Chats", Icon: MessagesSquare, PhoneIcon: MessageCircleMore },
+  { to: "/queue", label: "Queue", Icon: ListOrdered, PhoneIcon: ListClock },
+  { to: "/terminals", label: "Terminals", Icon: SquareTerminal, PhoneIcon: Terminal },
 ] as const;
 
-const accounts = { to: "/accounts", label: "Accounts", Icon: CircleUserRound } as const;
-const settings = { to: "/settings", label: "Settings", Icon: SlidersHorizontal } as const;
+const accounts = {
+  to: "/accounts",
+  label: "Accounts",
+  Icon: CircleUserRound,
+  PhoneIcon: UsersRound,
+} as const;
+const settings = {
+  to: "/settings",
+  label: "Settings",
+  Icon: SlidersHorizontal,
+  PhoneIcon: Settings,
+} as const;
 
 function RailLink({
   place,
@@ -49,7 +64,7 @@ function RailLink({
 }
 
 const destinations = [
-  { to: "/", label: "Missions", Icon: Layers },
+  { to: "/", label: "Missions", PhoneIcon: Rocket },
   ...places,
   accounts,
   settings,
@@ -80,7 +95,7 @@ export function PhonePlaces() {
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
       <div className="grid h-14 grid-cols-6 border-t">
-        {destinations.map(({ to, label, Icon }) => (
+        {destinations.map(({ to, label, PhoneIcon }) => (
           <Link
             key={to}
             to={to}
@@ -89,10 +104,10 @@ export function PhonePlaces() {
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === "/" && mission ? "page" : undefined}
             onClick={to === "/" && mission ? toggle : undefined}
-            className="group/place grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent aria-[current=page]:text-foreground motion-reduce:transition-none"
+            className="group/place grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent motion-reduce:transition-none"
           >
-            <span className="grid size-10 place-items-center rounded-full transition-colors duration-100 group-aria-[current=page]/place:bg-accent group-active/place:bg-accent motion-reduce:transition-none">
-              <Icon aria-hidden="true" className="size-5.5" />
+            <span className="grid h-9 w-11 place-items-center rounded-full transition-colors duration-100 group-active/place:bg-accent group-aria-[current=page]/place:bg-primary group-aria-[current=page]/place:text-primary-foreground motion-reduce:transition-none">
+              <PhoneIcon aria-hidden="true" className="size-6" />
             </span>
           </Link>
         ))}
