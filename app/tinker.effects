@@ -239,6 +239,9 @@ queue.action changed writes{}
 queue.action failed writes{}
 queue.action invalid writes{}
 queue.action saved writes{}
+queue.detail failed writes{}
+queue.detail read writes{}
+queue.read cached writes{}
 queue.read failed writes{}
 queue.read read writes{}
 shell.flipPalette value writes{shell.palette}
