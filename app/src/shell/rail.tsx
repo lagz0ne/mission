@@ -37,6 +37,7 @@ const accounts = {
   Icon: CircleUserRound,
   PhoneIcon: UsersRound,
 } as const;
+
 const settings = {
   to: "/settings",
   label: "Settings",
