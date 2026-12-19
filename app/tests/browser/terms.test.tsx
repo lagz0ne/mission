@@ -127,6 +127,9 @@ async function setUp(first: string, fails: string[] = []) {
         calls.push(`${method} ${JSON.stringify(args)}`);
         if (fails.includes(method)) throw new Error("Paseo is down");
 
+        if (method === "killTerminal" && fails.includes("refused")) {
+          return { terminalId: args[0], success: false };
+        }
         if (method === "killTerminal") {
           terms.splice(
             terms.findIndex((one) => one.id === args[0]),
@@ -168,7 +171,7 @@ async function setUp(first: string, fails: string[] = []) {
             requestId: "r",
           },
           createTerminal: { terminal: terms.at(-1), error: null, requestId: "r" },
-          killTerminal: { success: true },
+          killTerminal: { terminalId: args[0], success: true },
         };
         return answers[method];
       },
@@ -406,6 +409,23 @@ test("from a row's menu: an owner set, handed to its mission and taken back, the
   expect(owners.get().map((one) => one.id)).toEqual(["t1"]);
 
   await close();
+});
+
+test("End requires daemon confirmation before removing a row and its owner", async () => {
+  const { host, owners, calls, close } = await setUp("/terminals", ["refused"]);
+  try {
+    await expect.poll(() => part(host, "t1", "name"), { timeout: 15_000 }).toBe("Build");
+    await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
+    await userEvent.click(button(pick(host, "[data-terminal=t1]"), "End terminal"));
+
+    await expect
+      .poll(() => host.querySelector("[data-terminal=t1] [role=alert]")?.textContent)
+      .toBe("Paseo did not confirm the terminal ended");
+    expect(calls).toContain('killTerminal ["t1"]');
+    expect(owners.get().map((one) => one.id)).toEqual(["t1"]);
+  } finally {
+    await close();
+  }
 });
 
 test("a new terminal asks its owner: a mission's opens in its workspace, a project's in its folder, then opens", async () => {
@@ -656,6 +676,24 @@ test("an unavailable linked workspace cannot create a terminal at home", async (
     expect(calls.some((one) => one.includes("createTerminal"))).toBe(false);
   } finally {
     await close();
+  }
+});
+
+test("End requires daemon confirmation before closing the active detail from its phone menu", async () => {
+  await browser.viewport(320, 700);
+  const { host, router, close } = await setUp("/terminals/t1?space=w1");
+  try {
+    await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+    await userEvent.click(pick(host, "[data-phone-dock] [aria-label=Terminals]"));
+    await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
+    await userEvent.click(button(pick(host, "[data-terminal=t1]"), "End terminal"));
+
+    await expect.poll(() => router.state.location.pathname).toBe("/terminals");
+    expect(host.querySelector("[data-open]")).toBeNull();
+    expect(part(host, "t1", "name")).toBeNull();
+  } finally {
+    await close();
+    await browser.viewport(1024, 768);
   }
 });
 

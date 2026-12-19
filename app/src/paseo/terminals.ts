@@ -1,6 +1,8 @@
 import { data, operation, type Operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { termsApi } from "@/terms/contract";
+
 import { bridge } from "./bridge";
 import type { TermInput } from "./contract";
 
@@ -22,6 +24,7 @@ export type Term = z.infer<typeof term>;
 
 /** The daemon's answers: a list, a new one (or why not). */
 const listed = z.object({ terminals: z.array(term) });
+const ended = z.object({ terminalId: z.string(), success: z.literal(true) });
 
 // a new terminal's id, or the daemon's words for why there is none
 const made = z.catch(
@@ -292,15 +295,22 @@ export const newTerminal = operation({
 export const killTerminal = operation({
   label: "paseo.terminals.kill",
   input: z.object({ ...space.shape, terminal: z.string(), server: z.optional(z.string()) }),
-  depends: { call: bridge.api["daemon.call"], loadTerminals, termHost },
-  run: async ({ call, loadTerminals, termHost }, { input }) => {
+  depends: { call: bridge.api["daemon.call"], loadTerminals, termHost, end: termsApi["terms.end"] },
+  run: async ({ call, loadTerminals, termHost, end }, { input }) => {
     const server = termHost.run({ input: { terminal: input.terminal, server: input.server } });
     const answer = await call.run({
       input: { method: "killTerminal", args: [input.terminal], server },
     });
     if (answer.kind === "failed") return answer;
 
-    if (server === undefined) await loadTerminals.run({ input });
+    // A resolved kill_terminal_response can still be a refusal. Keep its owner until confirmed.
+    const receipt = ended.safeParse(answer.value);
+    if (!receipt.success || receipt.data.terminalId !== input.terminal) {
+      return { kind: "failed", error: "Paseo did not confirm the terminal ended" } as const;
+    }
+
+    await end.run({ input: { id: input.terminal } });
+    if (server === undefined && input.workspace) await loadTerminals.run({ input });
     return { kind: "killed" } as const;
   },
 });

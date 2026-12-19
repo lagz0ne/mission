@@ -197,12 +197,12 @@ export function TerminalScreen({
             size="icon-sm"
             variant="ghost"
             aria-label="End this terminal"
-            disabled={(!workspace && !host) || kill.status === "pending"}
+            disabled={kill.status === "pending"}
             onClick={() =>
               void kill
                 .runAsync({
                   input: {
-                    workspace: space,
+                    workspace: workspace?.id ?? "",
                     dir: workspace?.dir ?? "",
                     terminal,
                     server: kit.host(terminal) ?? host,
@@ -211,9 +211,13 @@ export function TerminalScreen({
                 .then((done) =>
                   done.kind !== "killed"
                     ? undefined
-                    : host
-                      ? navigate({ to: "/terminals" })
-                      : navigate({ to: "/workspaces/$space/terminals", params: { space } }),
+                    : workspace && !host
+                      ? navigate({
+                          to: "/workspaces/$space/terminals",
+                          params: { space },
+                          replace: true,
+                        })
+                      : navigate({ to: "/terminals", replace: true }),
                 )
             }
           >

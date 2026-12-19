@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { Ellipsis, Hand, Plus, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
@@ -368,7 +368,8 @@ function HandOver({ id, name, owner }: { id: string; name: string; owner: TermOw
 }
 
 /** A row's end: the daemon kills it, and its owner's line says so. */
-function EndOne({ id }: { id: string }) {
+function EndOne({ term }: { term: LiveTerm }) {
+  const router = useRouter();
   const end = useRun(endTerm);
 
   return (
@@ -378,7 +379,23 @@ function EndOne({ id }: { id: string }) {
         size="sm"
         variant="danger"
         disabled={end.status === "pending"}
-        onClick={() => end.run({ input: { id } })}
+        onClick={() =>
+          void end.runAsync({ input: { id: term.id, server: term.server } }).then((done) => {
+            if (done.kind !== "ended") return;
+            const here = router.matchRoute(
+              {
+                to: "/terminals/$terminal",
+                params: { terminal: term.id },
+                search: { space: term.workspaceId ?? "", host: term.server },
+              },
+              { includeSearch: false },
+            );
+            if (here && router.state.location.search.host === term.server) {
+              return router.navigate({ to: "/terminals", replace: true });
+            }
+            return undefined;
+          })
+        }
       >
         End terminal
       </Button>
@@ -406,7 +423,7 @@ function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
       <div className={pop}>
         <OwnerForm id={term.id} name={name} owner={owner?.owner ?? ""} />
         <HandOver id={term.id} name={name} owner={owner} />
-        <EndOne id={term.id} />
+        <EndOne term={term} />
       </div>
     </details>
   );

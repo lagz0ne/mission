@@ -97,7 +97,14 @@ const farTold: { listener: (told: Told) => void } = { listener: () => undefined 
 
 async function setUp(
   first: string,
-  far: { listed: string[]; dead: string[]; out: boolean; followOut?: boolean; held?: Promise<void> },
+  far: {
+    listed: string[];
+    dead: string[];
+    out: boolean;
+    followOut?: boolean;
+    held?: Promise<void>;
+    refused?: boolean;
+  },
 ) {
   const calls: string[] = [];
   const follows: string[] = [];
@@ -119,7 +126,7 @@ async function setUp(
           listTerminals: {
             terminals: where === "home" ? [{ id: "t1", name: "Terminal 1" }] : [...farTerms],
           },
-          killTerminal: { success: true },
+          killTerminal: { terminalId: args[0], success: !far.refused },
         };
         if (method in answers) return answers[method];
 
@@ -328,6 +335,35 @@ test("every terminal: home's and each far lead's host's; one ended on its host",
   expect(calls).not.toContain('home killTerminal ["t7"]');
 
   await close();
+});
+
+test("End requires daemon confirmation from the linked host on the list and detail", async () => {
+  const { live, calls, host, router, close } = await setUp("/terminals/t7?space=wf&host=srv-far", {
+    listed: ["t7"],
+    dead: [],
+    out: false,
+    refused: true,
+  });
+  try {
+    await expect.poll(() => shown(host), { timeout: 15_000 }).toContain("hello from t7 on srv-far");
+    await userEvent.click(host.querySelector("[aria-label='End this terminal']") ?? host);
+    await expect
+      .poll(() => host.querySelector("[role=alert]")?.textContent)
+      .toBe("Paseo did not confirm the terminal ended");
+    expect(router.state.location.pathname).toBe("/terminals/t7");
+
+    expect(await live.run(loadAll, { input: {} })).toEqual({ kind: "read", count: 2 });
+    expect(await live.run(endTerm, { input: { id: "t7" } })).toEqual({
+      kind: "failed",
+      error: "Paseo did not confirm the terminal ended",
+    });
+    expect(calls.filter((call) => call.includes("killTerminal"))).toEqual([
+      'srv-far killTerminal ["t7"]',
+      'srv-far killTerminal ["t7"]',
+    ]);
+  } finally {
+    await close();
+  }
 });
 
 test("a far host out of reach: every terminal says why, and keeps that host's last ones", async () => {

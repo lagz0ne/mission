@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
 import { hostList, hostViews, loadHosts } from "@/paseo/hosts";
-import { farTerms, termHost } from "@/paseo/terminals";
+import { farTerms, killTerminal } from "@/paseo/terminals";
 
 import { ownerWord, termsApi } from "./contract";
 
@@ -108,16 +108,14 @@ export const loadAll = operation({
  */
 export const endTerm = operation({
   label: "terms.endOne",
-  input: z.object({ id: z.string() }),
-  depends: { call: bridge.api["daemon.call"], end: termsApi["terms.end"], loadAll, termHost },
-  run: async ({ call, end, loadAll, termHost }, { input }) => {
-    const server = termHost.run({ input: { terminal: input.id } });
-    const killed = await call.run({
-      input: { method: "killTerminal", args: [input.id], server },
+  input: z.object({ id: z.string(), server: z.optional(z.string()) }),
+  depends: { killTerminal, loadAll },
+  run: async ({ killTerminal, loadAll }, { input }) => {
+    const killed = await killTerminal.run({
+      input: { terminal: input.id, server: input.server, workspace: "", dir: "" },
     });
-    if (killed.kind === "failed") return { kind: "failed", error: killed.error } as const;
+    if (killed.kind === "failed") return killed;
 
-    await end.run({ input: { id: input.id } });
     await loadAll.run({ input: {} });
     return { kind: "ended" } as const;
   },

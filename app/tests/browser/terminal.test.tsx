@@ -92,7 +92,7 @@ async function setUp(
             error: null,
             requestId: "r",
           },
-          killTerminal: { success: true },
+          killTerminal: { terminalId: args[0], success: true },
         };
         return answers[method];
       },
@@ -148,8 +148,13 @@ async function setUp(
     path: "/a/$agent",
     component: () => <Permits {...asks.useParams()} />,
   });
+  const all = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals",
+    component: () => <p>every terminal</p>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([list, terminal, asks]),
+    routeTree: root.addChildren([list, terminal, asks, all]),
     history: createMemoryHistory({ initialEntries: [first] }),
   });
   const host = document.createElement("div");
@@ -234,6 +239,22 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
   await expect.poll(() => shown(host)).toContain("hello from t2");
 
   await close();
+});
+
+test("End requires daemon confirmation and works without a workspace", async () => {
+  const { host, router, calls, close } = await setUp("/terminals/t1");
+  try {
+    await expect.poll(() => shown(host), { timeout: 15_000 }).toContain("hello from t1");
+    const end = host.querySelector<HTMLButtonElement>("[aria-label='End this terminal']");
+    expect(end?.disabled).toBe(false);
+
+    await userEvent.click(end ?? host);
+    await expect.poll(() => router.state.location.pathname).toBe("/terminals");
+    expect(calls).toContain('killTerminal ["t1"]');
+    expect(calls.some((call) => call.startsWith("listTerminals"))).toBe(false);
+  } finally {
+    await close();
+  }
 });
 
 test("a terminal that is gone says why; a list Paseo cannot give says why", async () => {
