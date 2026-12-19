@@ -1,6 +1,12 @@
 import { ws } from "@tinkered/bun/client";
 import { capsule, isEventFor, tag, transport } from "@tinkered/core";
 
+import { builds } from "@/shell/build";
+
+// The served build is unknown until the first socket reply. Seed that state so the
+// scope can show the page's data immediately, still watching for updates and faults.
+export const pageBuild = builds.live({ read: ws.client, initial: { build: "" } });
+
 const link = tag<{ events: EventTarget; pause?: AbortController; ready?: boolean }>({
   label: "browser.socket.link",
 });

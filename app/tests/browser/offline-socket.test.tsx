@@ -1,9 +1,14 @@
-import { offlineSocket } from "@repo/app/cmds/offline-socket";
+import { offlineSocket, pageBuild } from "@repo/app/cmds/offline-socket";
 import { ws } from "@tinkered/bun/client";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, isEventFor } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
+import { ScopeProvider, useData } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vite-plus/test";
+
+import { builds } from "@/shell/build";
 
 // Observe the calls that reach the real transport's operations, before they can dial the network.
 async function tab(sent: string[], events = new EventTarget(), clock = makeTestClock({ now: 0 })) {
@@ -117,6 +122,54 @@ test("online resumes waiting watches immediately and cancels the handshake retry
     probe.mockRestore();
     online.mockRestore();
     await app.close();
+  }
+});
+
+function ServedBuild() {
+  return <output>{useData(builds.live.build) || "unknown"}</output>;
+}
+
+test("seeded startup does not wait for the live build and still tracks its updates", async () => {
+  const release = Promise.withResolvers<void>();
+  const delayed = capsule({
+    label: "test.socket.build",
+    govern: { watch: ws.client.watch },
+    hooks: {
+      async run(event) {
+        await release.promise;
+        event.input.push({ ok: true, value: "2026.12.19-1200" });
+      },
+    },
+  });
+
+  const scope = createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link: { events: new EventTarget() } }),
+      delayed,
+      ws.client({ url: "ws://localhost/rpc" }),
+      pageBuild,
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={scope}>
+          <ServedBuild />
+        </ScopeProvider>,
+      ),
+    );
+    await expect.poll(() => host.textContent).toBe("unknown");
+
+    await act(async () => release.resolve());
+    await expect.poll(() => host.textContent).toBe("2026.12.19-1200");
+  } finally {
+    release.resolve();
+    await act(async () => root.unmount());
+    await (await scope.ready).close();
   }
 });
 

@@ -19,7 +19,6 @@ import { routeTree } from "@/routes";
 
 import "@/style.css";
 import { shell } from "@/shell";
-import { builds } from "@/shell/build";
 import { connection, workerProbe } from "@/shell/connection";
 import { stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
@@ -27,7 +26,7 @@ import { lastChatKey } from "@/shell/state";
 import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
-import { offlineSocket } from "./offline-socket";
+import { offlineSocket, pageBuild } from "./offline-socket";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -129,7 +128,7 @@ const app = createScope({
     inspect.live({ read: ws.client }),
     inspect.api({ remote: ws.client }),
     // The build the server serves: another than this page's, and the frame offers the update (src/shell/build.ts).
-    builds.live({ read: ws.client }),
+    pageBuild,
     // A file of an older build is gone after a deploy: the worker takes the new page, then the tab reloads on it, once
     // per build (src/shell/stale.ts; Vite's advice for `vite:preloadError`).
     stale({
