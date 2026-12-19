@@ -2,7 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
-import { queue, queueKit, warmQueue } from "@/paseo/queue";
+import { queue, queueKit, queueLive, warmQueue } from "@/paseo/queue";
 import { queueEvents, queueSource } from "@/paseo/queue.server";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -25,6 +25,7 @@ async function setup() {
   const signals: AbortSignal[] = [];
   let send: (event: "ready" | "changed") => void = () => {};
 
+  const lost = Promise.withResolvers<void>();
   const live = await joined(fakeLink([]).link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
@@ -39,9 +40,10 @@ async function setup() {
           signals.push(signal);
           send = notify;
           notify("ready");
-          await new Promise<void>((done) =>
+          const end = new Promise<void>((done) =>
             signal.addEventListener("abort", () => done(), { once: true }),
           );
+          await (signals.length === 1 ? Promise.race([end, lost.promise]) : end);
         },
       ),
     ],
@@ -52,6 +54,8 @@ async function setup() {
 
   return {
     signals,
+    disconnect: () => lost.resolve(),
+    connected: () => live.resolve(queueLive),
     title: () => live.resolve(queue).rows[0]?.title,
     reads: () => reads,
     burst: () => {
@@ -105,6 +109,21 @@ test("Queue releases a hidden watch, catches up on return and stops on unmount",
     expect(view.signals).toHaveLength(2);
   } finally {
     Reflect.deleteProperty(document, "hidden");
+    await view.close();
+  }
+});
+
+test("Queue catches up after a lost watch without replaying a write", async () => {
+  const view = await setup();
+  try {
+    await expect.poll(view.title).toBe("request 2");
+    view.disconnect();
+    await expect.poll(view.connected).toBe(false);
+
+    await expect.poll(view.reads, { timeout: 5000 }).toBe(3);
+    expect(view.connected()).toBe(true);
+    expect(view.signals).toHaveLength(2);
+  } finally {
     await view.close();
   }
 });
