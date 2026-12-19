@@ -10,8 +10,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 here=$PWD
 
-aot=${AOT_BUN:-${CANARY:-$(command -v bun)}}
-if ! "$aot" build --help 2>&1 | grep -q -- '--aot'; then
+aot=${AOT_BUN:-${CANARY:-$(command -v bun || true)}}
+if [ -z "$aot" ]; then
+  echo "no bun on PATH: set AOT_BUN to a Bun 1.5.0 or later" >&2
+  exit 1
+fi
+help=$("$aot" build --help 2>&1 || true)
+if ! grep -q -- '--aot' <<<"$help"; then
   echo "$aot (Bun $("$aot" --version)) has no --aot: AOT needs Bun 1.5.0 or later" >&2
   exit 1
 fi
