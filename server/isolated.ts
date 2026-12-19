@@ -69,6 +69,11 @@ function checkCollection(home: string, path: string) {
 
 // Check this fixed set for all providers, including wrappers and aliases.
 function checkInputs(home: string) {
+  // Paseo's Pi adapter merges this file before launch. Even a private copy
+  // can introduce servers that home never granted to the lead.
+  if (lstatSync(join(home, ".pi/agent/mcp.json"), { throwIfNoEntry: false })) {
+    throw new Error("Mission isolation requires .pi/agent/mcp.json to be absent. Use Mission grants for Pi MCP servers.");
+  }
   for (const path of [".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands"]) {
     checkCollection(home, path);
   }

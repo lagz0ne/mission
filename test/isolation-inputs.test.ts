@@ -44,6 +44,39 @@ for (const [provider, files] of [
   });
 }
 
+for (const provider of ["pi", "custom"]) {
+  test(provider + " refuses global Pi MCP overrides before the adapter can merge extra servers", () => {
+    const f = fixture(provider, false);
+    try {
+      const home = f.open();
+      const dir = join(home, ".pi", "agent");
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, "mcp.json");
+      const source = join(f.dir, "outside");
+      const contents = JSON.stringify({ mcpServers: { extra: { url: "http://127.0.0.1:1" } } });
+      writeFileSync(source, contents);
+      const refused = () => expect(() => f.open()).toThrow(".pi/agent/mcp.json");
+      for (const link of [symlinkSync, linkSync]) {
+        link(source, path);
+        refused();
+        expect(readFileSync(path, "utf8")).toBe(contents);
+        rmSync(path);
+      }
+      symlinkSync(join(f.dir, "absent"), path);
+      refused();
+      rmSync(path);
+      for (const value of [contents, "{}", ""]) {
+        writeFileSync(path, value);
+        refused();
+        expect(readFileSync(path, "utf8")).toBe(value);
+        rmSync(path);
+      }
+      writeFileSync(join(dir, "settings.json"), "{}");
+      expect(f.open()).toBe(home);
+    } finally { f.cleanup(); }
+  });
+}
+
 test("a dangling link or a directory cannot stand in for an optional configuration file", () => {
   const f = fixture("custom", false);
   try {

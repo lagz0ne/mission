@@ -259,6 +259,24 @@ test("linked leads keep their Mission shim without inheriting the caller's PATH"
 });
 
 for (const linked of [false, true]) {
+  test(`Pi MCP overrides block history and retire the command on a failed ${linked ? "linked" : "local"} reopen`, async () => {
+    const lead = { agentId: "pi-" + linked, ...(linked ? { workspaceId: "pi-ws", labels: { role: "lead", missionLink: "home" } } : {}) };
+    const first = await open("pi", "create", lead);
+    const dir = first.env.PATH.split(":")[0];
+    const agent = first.env.PI_CODING_AGENT_DIR;
+    mkdirSync(agent, { recursive: true });
+    const file = join(agent, "mcp.json");
+    writeFileSync(file, "{}");
+    await expect(open("pi", "resume", { ...lead, purpose: "history" })).rejects.toThrow(".pi/agent/mcp.json");
+    expect(existsSync(join(dir, "socket"))).toBe(true);
+    await expect(open("pi", "resume", lead)).rejects.toThrow(".pi/agent/mcp.json");
+    expect(existsSync(dir)).toBe(false);
+    rmSync(file);
+    const again = await open("pi", "resume", lead);
+    expect(again.env.PI_CODING_AGENT_DIR).toBe(agent);
+    expect(existsSync(join(again.env.PATH.split(":")[0], "socket"))).toBe(true);
+  });
+
   test(`linked Codex rules block history and retire the command on a failed ${linked ? "linked" : "local"} interactive reopen`, async () => {
     const lead = { agentId: "rules-" + linked, ...(linked ? { workspaceId: "rules-ws", labels: { role: "lead", missionLink: "home" } } : {}) };
     const first = await open("codex", "create", lead);

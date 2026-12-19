@@ -312,7 +312,7 @@ and .claude/commands, must be real daemon-owned directories when present.
 The checks use metadata before the existing Claude exclusions check reads
 settings. They leave files and links untouched.
 
-The local follow-up walks all five directory trees at each isolated
+Mission walks all five directory trees at each isolated
 open, including skill assets. Entries must belong to the daemon user
 and be real directories or regular files with a single link. This
 rejects symbolic links even within the same home and hard links even
@@ -343,6 +343,31 @@ If a link blocks a reopen, the operator can remove the link and retry.
 This does not detect copies, links hidden by inaccurate filesystem metadata,
 other providers' own input files, later changes or races with another process
 under the same user. No sign-in or provider credentials were used.
+
+The local Pi follow-up requires .pi/agent/mcp.json to be absent inside
+each isolated home, including aliases and custom providers. Paseo's Pi
+adapter can merge this file with Mission grants before the child starts.
+A copied file added an extra server just as a symbolic or hard link did.
+The hook refuses even an empty file and leaves it intact. Move it out of
+the private agent directory and manage the servers through Mission grants
+before retrying. Ordinary chats keep their existing settings.
+
+The offline check calls the pinned Paseo Pi client for start and resume
+with a recording runtime that advertises pi-mcp-adapter. The control
+must get a synthetic private server alongside the grant. After each
+refusal and cleanup the prepared configuration must contain only the
+grant. Only Paseo's adapter merge of this one file on create and resume
+was measured. The hook and adapter were exercised separately. The check
+does not establish how the daemon passes the environment between them
+or whether another path can merge the file without running the hook.
+
+The real Pi executable and its extensions were not run. Their discovery
+of project files, imports and other settings is untested. If they create
+mcp.json themselves, the next isolated open will be refused. Other Pi
+inputs such as settings.json, AGENTS.md and skills in .pi/agent remain
+unchecked. The check leaves project .pi/mcp.json and other providers'
+own MCP settings alone. Built-in Pi MCP, sign-in and live calls remain
+untested.
 
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
@@ -417,7 +442,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the nested skill, rule and command checks local until approved. The direct checks are on main.
+- Keep the Pi MCP check local until approved. Nested checks are on main. No deployment.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -429,6 +454,12 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- Set `MISSION_DAEMON_SERVER` to the trusted install directory containing
+  `node_modules/@getpaseo/server`, then run `bun scripts/ops-pi.ts` in a
+  scratch environment. It checks the pinned server version and uses
+  disposable files. It needs neither a running daemon nor a Pi account.
+  Run it separately from the unit tests and repeat after each server
+  version change. It relies on the pinned adapter's internal interface.
 - Run `bun test test/isolation-inputs.test.ts test/isolated.test.ts test/claude-parents.test.ts`
   for linked instructions, nested trees, the entry limit, recovery and preservation of the Claude exclusions.
 - Run `bun test test/isolation-paths.test.ts test/plugin-shim.test.ts test/isolated.test.ts`
