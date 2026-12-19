@@ -165,6 +165,7 @@ paseo.server.host.read read writes{}
 paseo.server.observe value writes{}
 paseo.server.permit failed writes{}
 paseo.server.permit sent writes{}
+paseo.server.queue.follow value writes{}
 paseo.server.send failed writes{}
 paseo.server.send sent writes{}
 paseo.server.term.follow value writes{}
