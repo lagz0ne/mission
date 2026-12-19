@@ -339,6 +339,14 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   test changes, run `offload -- bunx tinker check --write` in each affected package (root and app here).
   Review the graph and effects diffs and commit deliberate changes. Only a full `tinker check: OK` counts.
   The precheck with `--no-tests` skips tests, effects and later stages.
+- For terminal creation and End, run the browser project on `terms.test.tsx`, `terminal.test.tsx` and
+  `far-terms.test.tsx` through offload. On disposable daemons, try New terminal → Scratch in an empty
+  project list, at home and on a linked server. Verify the shell on the selected server only, then End
+  from the pane and from the list. The other server must stay unchanged. Use a fresh test home for each
+  daemon and keep the live sweep read-only.
+- For slow first paint, include `tests/browser/offline-socket.test.tsx`. With menu order and agents
+  supplied in the page, hold the socket handshake until the frame draws. Release it and verify the live
+  build and chat arrive. Time the first frame separately from the first live message.
 - For reconnect reports, run `cd app && node node_modules/.bin/vp test run --project browser tests/browser/wake.test.tsx tests/browser/connection.test.tsx`
   through offload. Check a quiet link, a network change during a ping, incoming frames, a replaced socket,
   hidden tabs and an outage. The board test in `tests/board.test.ts` also covers unchanged refreshes and account resets.
