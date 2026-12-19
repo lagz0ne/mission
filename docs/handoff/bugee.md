@@ -10,6 +10,12 @@ Use orchestration mode for this long run. The lead stays available to the human,
 reviews the results. Give each worker a separate scope and check. Log the owner, worktree, evidence, blockers
 and next step on each stream as they change. After a restart, check the ledger and active workers before resuming.
 
+The owner confirmed on 2026-12-19 that Create is in an internal trial. During this trial, production video
+samples may be used to verify the work and learn from usage to improve the service. See the decision on
+`ask-hub-reader`. Tool Max coordinates access for this check. Use the minimum sample with existing scoped
+access. Preserve the no-repeat instruction and verify prior use first. Keep raw data out of the ledger.
+External model transfers and spend require separate authorization. Revisit this scope when the trial ends.
+
 The human clarified the 12-17 report on `ask-restarts` as the Reconnecting banner during cross-server navigation.
 Ordinary switching did not reproduce it. Delayed replies during a browser network change did, including a change
 after a ping began. The probe saw no service or page restart. Track socket closes separately from service uptime.
