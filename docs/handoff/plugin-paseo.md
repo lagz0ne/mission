@@ -178,7 +178,7 @@ the number matched in order. This checks selected text in a short conversation.
 It does not require exact formatting, original role boundaries or absence of
 duplicates. Full transcript transfer remains unverified.
 
-The local `--native-switch` check runs a Claude alias, Codex and the same
+The `--native-switch` check on main runs a Claude alias, Codex and the same
 Claude alias again on each scratch daemon. Each adapter gets its own
 ordinary control. Both use native CLIs with loopback model fixtures.
 Only the queued switch sends the first prompt to the receiving provider.
@@ -192,9 +192,16 @@ Each isolated request must keep its provider's project markers and Mission
 instructions and exclude both providers' private and ancestor markers.
 This measures a short synthetic exchange on one machine. It does not check
 tool history, long conversations, real model behavior or account changes.
-On return, project markers can come from replay. The private project
-folder already exists by then. Its presence alone cannot establish which
-home the returning process used or whether it read the rules afresh.
+On return, project markers can come from replay.
+
+The local launch check ties each native request to a PID and a digest of
+the launcher's HOME. The scratch wrapper checks that the physical home
+lies under the scratch root and that CLAUDE_CONFIG_DIR or CODEX_HOME
+points to the expected physical subdirectory. Each fixture checks the
+digest against the control home or the private home for the daemon,
+agent and provider. A folder left by an earlier launch cannot pass on
+its own. This measures the two paths at exec. It does not establish what
+the process reads later or verify other environment variables.
 
 The `--claude-turn` check uses Paseo's Claude Code adapter with a
 loopback Messages fixture. Ordinary controls must see their own synthetic
@@ -345,7 +352,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native provider switch proof local until approved. No deployment was requested.
+- Keep the native launch checks local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -357,6 +364,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- Native Claude and Codex launch checks require Linux `/usr/bin/sha256sum`.
+  The harness resolves the scratch root before launching either CLI.
 - With the CLI built, run `bun scripts/ops-matrix.ts isolation --claude-turn`
   and separately `bun scripts/ops-matrix.ts isolation --claude-alias`
   in the private loopback namespace described below. Each needs the native

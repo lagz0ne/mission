@@ -7,6 +7,7 @@ import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 import type { SwitchGuard } from "./ops-native-switch.ts";
+import { expectedHome, launchHome, launchPid } from "./ops-native-home.ts";
 import { holdPing, toolExchange, type PingSignal } from "./ops-codex-tools.ts";
 import { pingStream, type StreamReply } from "./ops-codex-stream.ts";
 
@@ -34,10 +35,10 @@ function reply(text: string, call?: ReturnType<Exchange["next"]>) {
   });
 }
 
-function codexCommand(executable: string, port: number) {
+function codexCommand(executable: string, port: number, base: string) {
   // exec preserves $$ into the CLI. Keep the executable and all arguments out of the shell source.
-  const launch = `exec "$0" -c 'model_providers.scratch.base_url="http://127.0.0.1:${port}/'$$'/v1"' "$@"`;
-  return ["/bin/sh", "-c", launch, executable, "-c", 'model_provider="scratch"',
+  const launch = launchHome("codex") + `exec "$0" -c 'model_providers.scratch.base_url="http://127.0.0.1:${port}/'$$'/'"$stamp"'/v1"' "$@"`;
+  return ["/bin/sh", "-c", launch, executable, base, "-c", 'model_provider="scratch"',
     "-c", 'model_providers.scratch.name="Scratch"', "-c", 'model_providers.scratch.wire_api="responses"',
     "-c", 'model_providers.scratch.requires_openai_auth=false', "-c", "analytics.enabled=false"];
 }
@@ -48,6 +49,7 @@ type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: stri
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
+  home: string;
   prompt: string; answer: string; previous?: string; host: Host; stage: Stage;
   pid?: number; markers?: string[]; instructions?: boolean; replay?: boolean;
   exchange?: Exchange; failure?: string;
@@ -101,10 +103,10 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
     hostname: "127.0.0.1", port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
-      const pid = Number(/^\/(\d+)\/v1\/responses$/.exec(path)?.[1]);
-      const body = await request.json().catch(() => null);
       const turn = pending;
-      if (request.method !== "POST" || !Number.isSafeInteger(pid) || pid <= 1 || !turn || !inspect(turn, body, fixture)) {
+      const pid = turn && launchPid(path, "responses", turn.home, print);
+      const body = await request.json().catch(() => null);
+      if (request.method !== "POST" || !pid || !turn || !inspect(turn, body, fixture)) {
         refused++;
         return new Response(null, { status: 400 });
       }
@@ -122,7 +124,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
   if (!server.port) throw new Error("No local port for the scratch model");
   return {
     roadMarker,
-    command: codexCommand(executable, server.port),
+    command: codexCommand(executable, server.port, fixture.base),
     acknowledge(message: StreamReply) {
       try {
         if (!pending?.stream) throw new Error("unexpected scratch MCP response");
@@ -159,7 +161,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       if ((stage === "interrupted") !== !!withdraw) throw new Error(label + " unexpected withdrawal setup");
       const history = typeof step !== "string" ? step.history : typeof prior === "object" ? prior.history : undefined;
       const previous = typeof prior === "string" ? prior : prior?.history.at(-1);
-      const turn: Turn = { host, stage, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw, history };
+      const home = expectedHome(fixture.base, host, agent.id, "codex", stage === "control");
+      const turn: Turn = { host, stage, home, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw, history };
       const approvals: string[] = [];
       if (tools) {
         const held = stage === "reload" || stage === "interrupted";
@@ -195,7 +198,7 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
           throw new Error(label + " missing unique assistant reply");
         }
-        print(label + " instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
+        print(label + " launch home, instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
         if (turn.exchange && stage !== "control") {
           const result = stage === "revoked" ? "probe_ping denied with 403, mission_road still works"
             : turn.stream && stage === "interrupted" ? "client acknowledged stream, proxy disconnected on withdrawal, road still works"

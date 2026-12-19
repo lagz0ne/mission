@@ -15,6 +15,7 @@ export function codexFixture(executable: string, node: string, base: string) {
   const ancestor = ["ancestor-rules-" + tag, "ancestor-skill-" + tag] as const;
   const markers = [...project, ...personal("home"), ...personal("b"), ...ancestor];
   return {
+    base,
     privateMarkers: [...personal("home"), ...personal("b"), ...ancestor],
     match(input: string) { return markers.filter(marker => input.includes(marker)); },
     verifyHandoff(found: unknown) {

@@ -1,7 +1,7 @@
 // Offline Claude Code via Paseo's native adapter. Never log request bodies or headers.
 import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createHash } from "node:crypto";
+import { expectedHome, launchHome, launchPid } from "./ops-native-home.ts";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 import { checkHistory } from "./ops-codex-turn.ts";
@@ -87,14 +87,14 @@ export function localClaude(executable: string, base: string, print: (message: s
   const name = (host: Host) => alias ? (host === "home" ? "spruce" : "cedar") : "claude";
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
-  let pending: Turn | undefined, refused = 0;
+  let pending: (Turn & { home: string }) | undefined, refused = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
-      const pid = Number(/^\/(\d+)\/v1\/messages$/.exec(new URL(req.url).pathname)?.[1]);
-      const body = await req.json().catch(() => null) as RequestBody | null;
       const turn = pending;
-      if (req.method !== "POST" || !Number.isSafeInteger(pid) || pid <= 1 || !body || !turn || turn.pid) {
+      const pid = turn && launchPid(new URL(req.url).pathname, "messages", turn.home, print);
+      const body = await req.json().catch(() => null) as RequestBody | null;
+      if (req.method !== "POST" || !pid || !body || !turn || turn.pid) {
         refused++;
         return new Response(null, { status: 400 });
       }
@@ -109,9 +109,8 @@ export function localClaude(executable: string, base: string, print: (message: s
   });
   if (!server.port) throw new Error("No local port for Claude");
   // Set only dummy auth after the clean environment wrapper. exec keeps the PID in the URL.
-  const launch = 'case "$HOME" in "$1"/*) ;; *) exit 1 ;; esac; ' +
-    'case "$CLAUDE_CONFIG_DIR" in "$HOME"/.claude) ;; *) exit 1 ;; esac; shift; ' +
-    'export ANTHROPIC_BASE_URL=http://127.0.0.1:' + server.port + '/$$ ANTHROPIC_API_KEY=scratch ' +
+  const launch = launchHome("claude") +
+    'export ANTHROPIC_BASE_URL=http://127.0.0.1:' + server.port + '/$$/$stamp ANTHROPIC_API_KEY=scratch ' +
     'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1; exec "$0" "$@"';
   return {
     seed(root: string) {
@@ -148,7 +147,8 @@ export function localClaude(executable: string, base: string, print: (message: s
       const stage = typeof step === "string" ? step : "return";
       const checkpoints = typeof step !== "string" ? step : typeof prior === "object" ? prior : undefined;
       const previous = typeof prior === "string" ? prior : prior?.history.at(-1);
-      const turn: Turn = { host, stage, previous, checkpoints, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
+      const home = expectedHome(base, host, agent.id, name(host), stage === "control");
+      const turn: Turn & { home: string } = { host, stage, previous, checkpoints, home, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
       const label = host + " Claude " + (alias ? name(host) + " " : "") + stage;
       pending = turn;
       try {
@@ -162,15 +162,13 @@ export function localClaude(executable: string, base: string, print: (message: s
         if (turn.failure) throw new Error(label + " " + turn.failure);
         if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
         if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
-        const id = createHash("sha256").update(JSON.stringify([agent.id, name(host)])).digest("hex");
-        const home = stage === "control" ? join(base, "personal", host) : join(base, host, "lead-homes", id);
         if (!existsSync(join(home, ".claude", "projects"))) throw new Error(label + " missing private project state");
         const page = await agent.timeline.refetch({ direction: "tail", limit: 64, projection: "projected" });
         if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
           throw new Error(label + " missing unique assistant reply");
         }
         print(label + (stage === "control" ? " saw all home and parent markers" : " excluded all home and parent markers") +
-          ", verified project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
+          ", verified launch home, project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
         return { pid: turn.pid, prompt: turn.prompt, answer: turn.answer };
       } finally { pending = undefined; }
     },
