@@ -447,13 +447,14 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       await expectExit(switched.pid, H + " switched Codex reload");
       history.push(reloaded.prompt, reloaded.answer);
       const returned = await claude.check(agent, host, {
-        history, count: 8,
+        history, count: 8, freshRule: claude.freshRule(ws),
         switchToClaude: text => client.switchAgentProvider(agent.id, { provider: claude.name(host), model: "sonnet", text, activeTurnBehavior: "queue" }),
       });
       await expectExit(reloaded.pid, H + " Codex to Claude");
       history.push(returned.prompt, returned.answer);
+      const freshRule = claude.freshRule(ws);
       await agent.reload();
-      last = await claude.check(agent, host, "reload", { history, count: 10 });
+      last = await claude.check(agent, host, "reload", { history, count: 10, freshRule });
       await expectExit(returned.pid, H + " returned Claude reload");
       guard.verify(host);
       const replies = [first.answer, resumed.answer, switched.answer, reloaded.answer, returned.answer, last.answer];

@@ -192,7 +192,13 @@ Each isolated request must keep its provider's project markers and Mission
 instructions and exclude both providers' private and ancestor markers.
 This measures a short synthetic exchange on one machine. It does not check
 tool history, long conversations, real model behavior or account changes.
-On return, project markers can come from replay.
+The local round-trip test writes a rule containing a fresh random marker
+into the scratch checkout just before the return to Claude. It writes
+another before reloading Claude. Each request must include the new marker
+in its input, so replay of old messages alone cannot pass. These extra
+files under `.claude/rules` disappear with the scratch checkout. This
+checks new rules on those two opens. It does not show whether every
+original rule or skill was reread.
 
 The local launch check ties each native request to a PID and a digest of
 the launcher's HOME. The scratch wrapper checks that the physical home
@@ -352,7 +358,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native launch checks local until approved. No deployment was requested.
+- Keep the native launch and fresh-rule checks local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps

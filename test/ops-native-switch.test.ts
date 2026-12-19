@@ -39,11 +39,12 @@ test("the native switch fails without both controls and every lead request check
 });
 
 const history = Array.from({ length: 8 }, () => crypto.randomUUID());
-const turn = { host: "b", stage: "return", prompt: crypto.randomUUID(), answer: "next", checkpoints: { history, count: 8 } } as const;
+const turn = { host: "b", stage: "return", prompt: crypto.randomUUID(), answer: "next",
+  checkpoints: { history, count: 8, freshRule: "return-rule" } } as const;
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 const body = {
   model: "test", stream: true, system: linkedLeadSkill,
-  messages: [user(markers.project[0]), user([...history, turn.prompt].join("\n"))],
+  messages: [user(markers.project[0] + " return-rule"), user([...history, turn.prompt].join("\n"))],
 };
 
 test("return to Claude requires all eight earlier messages before the queued prompt", () => {
@@ -67,14 +68,23 @@ test("neither system context nor private markers can substitute for a clean hand
   }
 });
 
+test("Claude return cannot use an old rule or a marker in metadata as a freshly read project rule", () => {
+  const stale = { ...body, messages: [user(markers.project[0]), body.messages[1]], metadata: turn.checkpoints.freshRule };
+  expect(() => inspectClaude(stale, turn, markers)).toThrow("missing fresh project rule");
+  expect(() => inspectClaude(body, { ...turn, checkpoints: { ...turn.checkpoints, freshRule: "" } }, markers)).toThrow("missing fresh project rule");
+});
+
 test("Claude reload after return needs the entire handoff and the previous reply in the assistant role", () => {
   const prior = [...history, turn.prompt, turn.answer];
-  const reload = { ...turn, stage: "reload" as const, checkpoints: { history: prior, count: 10 }, previous: turn.answer, prompt: crypto.randomUUID() };
-  const messages = [...body.messages, { role: "assistant", content: turn.answer }, user(reload.prompt)];
+  const reload = { ...turn, stage: "reload" as const, checkpoints: { history: prior, count: 10, freshRule: "reload-rule" },
+    previous: turn.answer, prompt: crypto.randomUUID() };
+  const stale = [...body.messages, { role: "assistant", content: turn.answer }, user(reload.prompt)];
+  expect(() => inspectClaude({ ...body, messages: stale }, reload, markers)).toThrow("missing fresh project rule");
+  const messages = [user("reload-rule"), ...stale];
   inspectClaude({ ...body, messages }, reload, markers);
-  expect(() => inspectClaude({ ...body, messages }, { ...reload, checkpoints: { history, count: 10 } }, markers)).toThrow("checkpoints");
+  expect(() => inspectClaude({ ...body, messages }, { ...reload, checkpoints: { ...reload.checkpoints, history } }, markers)).toThrow("checkpoints");
   const lost = [messages[0], user(turn.prompt), ...messages.slice(-2)];
   expect(() => inspectClaude({ ...body, messages: lost }, reload, markers)).toThrow("missing or reordered");
-  const wrongRole = [...body.messages, user(turn.answer), user(reload.prompt)];
+  const wrongRole = [user("reload-rule"), ...body.messages, user(turn.answer), user(reload.prompt)];
   expect(() => inspectClaude({ ...body, messages: wrongRole }, reload, markers)).toThrow("prior assistant");
 });

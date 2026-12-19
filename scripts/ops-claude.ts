@@ -9,7 +9,7 @@ import type { SwitchGuard } from "./ops-native-switch.ts";
 
 type Host = "home" | "b";
 type Stage = "control" | "start" | "reload" | "return";
-type Checkpoints = { history: string[]; count: number };
+type Checkpoints = { history: string[]; count: number; freshRule: string };
 type Handoff = Checkpoints & { switchToClaude: (text: string) => Promise<unknown> };
 type Markers = Record<Host | "project", string[]>;
 type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; checkpoints?: Checkpoints; pid?: number; failure?: string };
@@ -45,6 +45,9 @@ export function inspectClaude(body: RequestBody, turn: Turn, markers: Markers) {
   }
   const all = JSON.stringify(body);
   const input = [...texts(body.system), ...body.messages.flatMap(m => texts(m.content))].join("\n");
+  if (turn.checkpoints && (!turn.checkpoints.freshRule || !input.includes(turn.checkpoints.freshRule))) {
+    throw new Error("missing fresh project rule");
+  }
   const control = turn.stage === "control";
   for (const [source, values] of Object.entries(markers)) {
     const expected = source === "project" || (control && source === turn.host);
@@ -133,6 +136,11 @@ export function localClaude(executable: string, base: string, print: (message: s
       }
     },
     name,
+    freshRule(dir: string) {
+      const marker = crypto.randomUUID();
+      writeFileSync(join(dir, ".claude", "rules", "fresh-" + crypto.randomUUID() + ".md"), marker + "\n", { flag: "wx" });
+      return marker;
+    },
     providers(host: Host, home: string) {
       const config = join(home, ".claude");
       seed(config, markers[host], true);
@@ -169,6 +177,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         }
         print(label + (stage === "control" ? " saw all home and parent markers" : " excluded all home and parent markers") +
           ", verified launch home, project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
+        if (checkpoints) print(label + " read the newly added scratch project rule");
         return { pid: turn.pid, prompt: turn.prompt, answer: turn.answer };
       } finally { pending = undefined; }
     },
