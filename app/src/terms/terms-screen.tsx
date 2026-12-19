@@ -109,7 +109,9 @@ function Destination({ server }: { server: string }) {
         name="workspace"
         required
         value={workspace}
-        onChange={(event) => target.set({ server, workspace: event.currentTarget.value })}
+        onChange={(event) =>
+          target.set({ server, workspace: event.currentTarget.value, scratch: false })
+        }
       >
         <option disabled value="">
           Choose a workspace
@@ -131,7 +133,7 @@ function NewTerm() {
   const make = useRun(newOwned);
   const read = useRun(readProjects);
   const refresh = useRun(readHost);
-  const { server, workspace } = useData(terminalServer);
+  const { server, workspace, scratch } = useData(terminalServer);
   const target = useController(terminalServer);
   const ready = useData(
     hostViews,
@@ -145,7 +147,7 @@ function NewTerm() {
     <Dialog
       onOpenChange={(next) => {
         if (!next) return;
-        target.set({ server: "", workspace: "" });
+        target.set({ server: "", workspace: "", scratch: false });
         make.reset();
         read.run({ input: {} });
       }}
@@ -170,7 +172,7 @@ function NewTerm() {
         form="new-terminal"
         action="Open"
         busy={make.status === "pending"}
-        disabled={Boolean(server && (!ready || !workspace))}
+        disabled={Boolean(!scratch && server && (!ready || !workspace))}
       >
         <form
           id="new-terminal"
@@ -188,7 +190,7 @@ function NewTerm() {
             const name = field("name") || fallback;
 
             void make
-              .runAsync({ input: { owner, name, server: server || undefined, workspace } })
+              .runAsync({ input: { owner, name, server: server || undefined, workspace, scratch } })
               .then((done) =>
                 done.kind === "made"
                   ? navigate({
@@ -202,11 +204,28 @@ function NewTerm() {
         >
           <ServerField
             onPick={(next) => {
-              target.set({ server: next, workspace: "" });
+              target.set({ server: next, workspace: "", scratch });
               if (next) refresh.run({ input: { server: next } });
             }}
           />
-          <Destination server={server} />
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              type="checkbox"
+              name="scratch"
+              checked={scratch}
+              onChange={(event) =>
+                target.set({ server, workspace, scratch: event.currentTarget.checked })
+              }
+            />
+            Scratch · no owner
+          </label>
+          {scratch ? (
+            <p className="text-xs text-muted-foreground">
+              Uses a separate folder on this server, shared by Scratch terminals in this tab.
+            </p>
+          ) : (
+            <Destination server={server} />
+          )}
           <label className="flex flex-col gap-1.5">
             Name (optional)
             <input

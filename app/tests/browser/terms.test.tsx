@@ -14,6 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
@@ -96,6 +97,7 @@ const mission = (slug: string, retired = ""): Mission => ({
 /** `fails`: the daemon calls that fail, as when Paseo is down. */
 async function setUp(first: string, fails: string[] = []) {
   const calls: string[] = [];
+  let scratch = "";
 
   const terms = [
     { id: "t1", name: "Terminal 1", workspaceId: "w1", createdAt: "2026-12-16T07:00:00Z" },
@@ -107,6 +109,7 @@ async function setUp(first: string, fails: string[] = []) {
     {
       host: async (server) => {
         if (server !== "srv-far" || fails.includes("host")) throw new Error("Host unavailable");
+        if (fails.includes("empty")) return { spaces: [], entries: [] };
         return {
           spaces: [
             {
@@ -135,6 +138,22 @@ async function setUp(first: string, fails: string[] = []) {
         }
 
         const answers: Record<string, unknown> = {
+          get createProjectDirectory() {
+            const dir = z.object({ parentPath: z.literal("~"), name: z.string() }).parse(args[0]);
+            scratch = (server ? "/away/" : "/local/") + dir.name;
+            if (fails.includes("collision")) {
+              return {
+                directoryPath: scratch,
+                error: "Already exists",
+                errorCode: "directory_exists",
+              };
+            }
+            return { directoryPath: scratch, error: null, errorCode: null };
+          },
+          createWorkspace: {
+            workspace: { id: "scratch-w", workspaceDirectory: scratch },
+            error: null,
+          },
           listHosts: {
             self: { label: "Home" },
             hosts: [
@@ -519,6 +538,105 @@ test("New terminal targets the selected server even with no remote lead, and kee
     await expect
       .poll(() => host.querySelector("[data-terminal=t5] a")?.getAttribute("href"))
       .toContain("host=srv-far");
+  } finally {
+    await close();
+  }
+});
+
+test.each([
+  { destination: "home", server: "", prefix: "", home: "/local/" },
+  {
+    destination: "a linked host with no workspaces",
+    server: "srv-far",
+    prefix: "srv-far ",
+    home: "/away/",
+  },
+])("Scratch opens an unowned terminal on $destination", async ({ server, prefix, home }) => {
+  const { host, calls, owners, router, close } = await setUp("/terminals", ["empty"]);
+  try {
+    await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+    await userEvent.click(button(host, "New terminal"));
+    const form = pick(document.body, "#new-terminal");
+    if (server) await userEvent.selectOptions(pick(form, "select[name=host]"), server);
+    expect(form.textContent).toContain("Scratch");
+    await userEvent.click(pick(form, "input[name=scratch]"));
+
+    expect(form.querySelector("select[name=workspace], select[name=owner]")).toBeNull();
+    await userEvent.fill(pick(form, "input[name=name]"), "Shell");
+    await userEvent.click(button(document.body, "Open"));
+    await expect.poll(() => router.state.location.pathname).toBe("/terminals/t5");
+    expect(router.state.location.search).toEqual({
+      space: "scratch-w",
+      ...(server ? { host: server } : {}),
+    });
+
+    const folder = calls.find((one) => one.startsWith(prefix + "createProjectDirectory "));
+    const name = folder?.match(/\.mission-scratch-[0-9a-f-]+/)?.[0];
+    expect(name).toBeTruthy();
+    const dir = home + name;
+    expect(calls.find((one) => one.startsWith(prefix + "createWorkspace "))).toContain(
+      '"path":"' + dir + '"',
+    );
+    expect(calls).toContain(
+      prefix + 'createTerminal ["' + dir + '","Shell",null,{"workspaceId":"scratch-w"}]',
+    );
+    expect(calls.filter((one) => one.startsWith("createTerminal "))).toHaveLength(1);
+
+    expect(owners.get().some((one) => one.id === "t5")).toBe(false);
+  } finally {
+    await close();
+  }
+});
+
+test.each([
+  { problem: "createWorkspace", error: "Paseo is down", opened: true },
+  { problem: "collision", error: "Already exists", opened: false },
+])(
+  "Scratch stops on a linked host after $problem without falling back to home",
+  async ({ problem, error, opened }) => {
+    const { host, calls, close } = await setUp("/terminals", [problem]);
+    try {
+      await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+      await userEvent.click(button(host, "New terminal"));
+      const form = pick(document.body, "#new-terminal");
+      await userEvent.click(pick(form, "input[name=scratch]"));
+      await userEvent.selectOptions(pick(form, "select[name=host]"), "srv-far");
+
+      await userEvent.click(button(document.body, "Open"));
+      await expect.poll(() => form.querySelector("[role=alert]")?.textContent).toBe(error);
+      expect(calls.some((one) => one.startsWith("srv-far createWorkspace "))).toBe(opened);
+      expect(calls.some((one) => one.startsWith("createTerminal "))).toBe(false);
+    } finally {
+      await close();
+    }
+  },
+);
+
+test("Scratch reuses one workspace per host in the current tab", async () => {
+  const { host, calls, router, close } = await setUp("/terminals");
+  try {
+    for (const [server, id] of [
+      ["", "t5"],
+      ["srv-far", "t6"],
+      ["", "t7"],
+    ]) {
+      await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+      await userEvent.click(button(host, "New terminal"));
+      const form = pick(document.body, "#new-terminal");
+      if (server) await userEvent.selectOptions(pick(form, "select[name=host]"), server);
+      await userEvent.click(pick(form, "input[name=scratch]"));
+
+      await userEvent.click(button(document.body, "Open"));
+      await expect.poll(() => router.state.location.pathname).toBe("/terminals/" + id);
+      await act(async () => router.navigate({ to: "/terminals" }));
+    }
+
+    expect(calls.filter((one) => one.startsWith("createProjectDirectory "))).toHaveLength(2);
+    expect(calls.filter((one) => one.startsWith("createWorkspace "))).toHaveLength(2);
+    expect(calls.filter((one) => one.startsWith('createTerminal ["/local/'))).toHaveLength(2);
+    expect(calls.filter((one) => one.startsWith('srv-far createTerminal ["/away/'))).toHaveLength(
+      1,
+    );
   } finally {
     await close();
   }

@@ -168,7 +168,7 @@ export const placeOf = operation({
 /** Only workspaces reported by this server may supply the remote path and id. */
 export const terminalServer = data({
   label: "terms.server",
-  initial: { server: "", workspace: "" },
+  initial: { server: "", workspace: "", scratch: false },
 });
 
 export const linkedPlace = operation({
@@ -216,32 +216,148 @@ export const makeAt = operation({
   },
 });
 
-/** A new terminal for its owner, where the owner works, with its "own" line; its id and workspace, or why not. */
+// Paseo needs an active workspace even for an unowned terminal. Keep one background
+// workspace per server in this tab. The selected daemon expands ~ and creates the
+// directory exclusively. Never adopt an existing path, including a symlink.
+const scratch = data<Record<string, { dir: string; workspace: string } | undefined>>({
+  label: "terms.scratch",
+  initial: {},
+});
+
+const createdDir = z.object({
+  directoryPath: z.nullable(z.string()),
+  error: z.nullable(z.string()),
+});
+
+const createdSpace = z.object({
+  workspace: z.nullable(z.object({ id: z.string(), workspaceDirectory: z.string() })),
+  error: z.nullable(z.string()),
+});
+
+const scratchHost = z.object({ server: z.optional(z.string()) });
+
+const scratchFolder = operation({
+  label: "terms.scratch.folder",
+  input: scratchHost,
+  depends: { call: bridge.api["daemon.call"] },
+  run: async ({ call }, { input: { server } }) => {
+    const nonce = crypto.getRandomValues(new Uint32Array(4));
+    const name =
+      ".mission-scratch-" + Array.from(nonce, (n) => n.toString(16).padStart(8, "0")).join("");
+    const made = await call.run({
+      input: { server, method: "createProjectDirectory", args: [{ parentPath: "~", name }] },
+    });
+    if (made.kind === "failed") return made.error;
+
+    const folder = createdDir.safeParse(made.value).data;
+    if (folder?.error) return folder.error;
+    const dir = folder?.directoryPath;
+    if (!dir?.startsWith("/") || !dir.endsWith("/" + name)) {
+      return "Paseo did not create the scratch folder.";
+    }
+    return { dir, name };
+  },
+});
+
+const openScratch = operation({
+  label: "terms.scratch.open",
+  input: z.object({ ...scratchHost.shape, dir: z.string(), name: z.string() }),
+  depends: { call: bridge.api["daemon.call"] },
+  run: async ({ call }, { input: { dir, name, server } }) => {
+    const opened = await call.run({
+      input: {
+        server,
+        method: "createWorkspace",
+        args: [
+          {
+            source: { kind: "directory", path: dir },
+            title: "Scratch terminals",
+            background: true,
+            idempotencyKey: name,
+          },
+        ],
+      },
+    });
+    if (opened.kind === "failed") return opened.error;
+    const result = createdSpace.safeParse(opened.value).data;
+    if (result?.error) return result.error;
+    const space = result?.workspace;
+    if (!space?.id || space.workspaceDirectory !== dir) {
+      return "Paseo did not open the scratch workspace.";
+    }
+
+    return { dir, workspace: space.id };
+  },
+});
+
+const scratchPlace = operation({
+  label: "terms.scratch.place",
+  input: scratchHost,
+  depends: { openScratch, scratchFolder, cache: scratch.controller },
+  run: async ({ openScratch, scratchFolder, cache }, { input: { server } }) => {
+    const key = "server:" + (server ?? "");
+    const cached = cache.get()[key];
+    if (cached) return { ...cached, owner: "" };
+
+    const folder = await scratchFolder.run({ input: { server } });
+    if (typeof folder === "string") return folder;
+    const { dir, name } = folder;
+    const ready = await openScratch.run({ input: { dir, name, server } });
+    if (typeof ready === "string") return ready;
+    cache.set({ ...cache.get(), [key]: ready });
+    return { ...ready, owner: "" };
+  },
+});
+
+const destination = z.object({
+  owner: z.string(),
+  server: z.optional(z.string()),
+  workspace: z._default(z.string(), ""),
+  scratch: z._default(z.boolean(), false),
+});
+
+const terminalPlace = operation({
+  label: "terms.destination",
+  input: destination,
+  depends: { placeOf, linkedPlace, scratchPlace },
+  run: async ({ placeOf, linkedPlace, scratchPlace }, { input }) => {
+    const { owner, server, workspace } = input;
+    if (input.scratch) return scratchPlace.run({ input: { server } });
+    if (server) {
+      return (
+        linkedPlace.run({ input: { server, workspace } }) ??
+        "Choose an available workspace on this server."
+      );
+    }
+
+    const local = await placeOf.run({ input: { owner } });
+    return local.dir ? { ...local, owner } : "No folder for " + owner + ": it has no workspace";
+  },
+});
+
+/** Only a terminal for an owner gets an ownership record. */
 export const newOwned = operation({
   label: "terms.new",
-  input: z.object({
-    owner: z.string(),
-    name: z.string(),
-    server: z.optional(z.string()),
-    workspace: z._default(z.string(), ""),
-  }),
-  depends: { placeOf, linkedPlace, makeAt, own: termsApi["terms.own"], hosts: farTerms.controller },
-  run: async ({ placeOf, linkedPlace, makeAt, own, hosts }, { input }) => {
+  input: z.object({ ...destination.shape, name: z.string() }),
+  depends: {
+    terminalPlace,
+    makeAt,
+    own: termsApi["terms.own"],
+    hosts: farTerms.controller,
+    cache: scratch.controller,
+  },
+  run: async ({ terminalPlace, makeAt, own, hosts, cache }, { input }) => {
     const { server, name } = input;
-    const place = server
-      ? linkedPlace.run({ input: { server, workspace: input.workspace } })
-      : { ...(await placeOf.run({ input: { owner: input.owner } })), owner: input.owner };
-    if (!place?.dir) {
-      const error = server
-        ? "Choose an available workspace on this server."
-        : "No folder for " + input.owner + ": it has no workspace";
-      return { kind: "failed", error } as const;
-    }
+    const place = await terminalPlace.run({ input });
+    if (typeof place === "string") return { kind: "failed", error: place } as const;
 
     const one = await makeAt.run({
       input: { dir: place.dir, workspace: place.workspace, name, server },
     });
-    if (one.id === "") return { kind: "failed", error: one.error } as const;
+    if (one.id === "") {
+      if (input.scratch) cache.set({ ...cache.get(), ["server:" + (server ?? "")]: undefined });
+      return { kind: "failed", error: one.error } as const;
+    }
 
     if (server) hosts.set({ ...hosts.get(), [one.id]: server });
     if (place.owner) await own.run({ input: { id: one.id, owner: place.owner, name, made: true } });
