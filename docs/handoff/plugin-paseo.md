@@ -417,7 +417,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the checks for linked instructions, settings and skills local until approved. No deployment was requested.
+- Keep the nested skill, rule and command checks local until approved. The direct checks are on main.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -430,7 +430,7 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## How
 - Run `bun test test/isolation-inputs.test.ts test/isolated.test.ts test/claude-parents.test.ts`
-  for linked instructions, recovery and preservation of the Claude exclusions.
+  for linked instructions, nested trees, the entry limit, recovery and preservation of the Claude exclusions.
 - Run `bun test test/isolation-paths.test.ts test/plugin-shim.test.ts test/isolated.test.ts`
   for directory checks, linked temp folders and local and linked reopen recovery.
 - Native Claude and Codex launch checks require Linux `/usr/bin/sha256sum`.
