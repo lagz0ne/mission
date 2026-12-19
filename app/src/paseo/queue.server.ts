@@ -117,11 +117,12 @@ type Reads = {
   pending?: Promise<string>;
   last?: { rows: QueueRow[]; updated: number };
   generation: number;
+  revision: number;
 };
 
 const reads = resource({
   label: "queue.reads",
-  factory: (): Reads => ({ generation: 0 }),
+  factory: (): Reads => ({ generation: 0, revision: 0 }),
 });
 
 /** The browser can only listen for invalidation, never choose a command or read raw events. */
@@ -131,6 +132,7 @@ export const queueFollow = operation({
   depends: { channel, watch: queueEvents, held: reads },
   run: async ({ channel, watch, held }) => {
     await watch(channel.closed, (event) => {
+      held.revision++;
       delete held.last;
       delete held.pending;
       channel.send(event);
@@ -166,7 +168,7 @@ export const queueRead = operation({
   input: paseoApi["queue.read"].input,
   depends: { source: queueSource, jsonOf, held: reads },
   run: async ({ source, jsonOf, held }, { input, clock }) => {
-    const { last, generation } = held;
+    const { last, generation, revision } = held;
     if (input.preview && last && clock.currentTimeMillis() - last.updated < 300_000) {
       return { kind: "cached", ...last } as const;
     }
@@ -175,7 +177,8 @@ export const queueRead = operation({
       const rows = queueRows.parse(jsonOf.run({ input: await source() }));
       if (held.generation !== generation) return { kind: "failed" } as const;
 
-      held.last = { rows, updated: clock.currentTimeMillis() };
+      // A notification during the read schedules a catch-up. Keep the older result out of previews.
+      if (held.revision === revision) held.last = { rows, updated: clock.currentTimeMillis() };
       return { kind: "read", rows } as const;
     } catch {
       return { kind: "failed" } as const;
