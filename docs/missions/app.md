@@ -49,6 +49,15 @@ Duke has not yet agreed to this page.
     (its lead's chat, how far, the line that matters, a mark when it waits on him), then the agents on no mission.
     The app opens on the last chat. A mission's chat has one progress line; a tap opens the progress panel
     (side on a wide screen, bottom on a phone) with what waits on him and a box to answer.
+13. Engines (the human, 2026-12-19): "The accounts area should be involved into the overall agent management and
+    provider. This is where all of ops related to harness settings, defaults, models (as in same model across
+    providers), rolling, fallbacks." Name: Engines. One page, `/engines`, in the menu; Settings > Profiles moves
+    there. It shows, for this daemon and each linked host: each model once, with the accounts that serve it (the
+    same model on several accounts is one row); each account with its sign-in and usage windows; each harness
+    (Claude Code, Codex) with its defaults (mode, thinking); the defaults for a new lead; rolling (the accounts a
+    lead may move to, and the used % that makes one out); and the fallback model when every account of a model is
+    out. Each part reads from the daemon and the mission config; a change writes the mission config, and the CLI
+    and the rotation keeper read the same values.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
