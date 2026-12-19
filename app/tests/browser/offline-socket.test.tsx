@@ -142,6 +142,7 @@ test("seeded startup does not wait for the live build and still tracks its updat
     },
   });
 
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   const scope = createScope({
     capsules: [
       exits({ store: localStorage }),
@@ -167,6 +168,7 @@ test("seeded startup does not wait for the live build and still tracks its updat
     await act(async () => release.resolve());
     await expect.poll(() => host.textContent).toBe("2026.12.19-1200");
   } finally {
+    online.mockRestore();
     release.resolve();
     await act(async () => root.unmount());
     await (await scope.ready).close();
