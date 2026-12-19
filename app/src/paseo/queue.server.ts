@@ -127,7 +127,7 @@ const reads = resource({
 
 /** The browser can only listen for invalidation, never choose a command or read raw events. */
 export const queueFollow = operation({
-  label: "queue.follow",
+  label: "paseo.server.queue.follow",
   input: paseoApi["queue.follow"].input,
   depends: { channel, watch: queueEvents, held: reads },
   run: async ({ channel, watch, held }) => {

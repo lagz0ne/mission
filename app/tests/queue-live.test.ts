@@ -49,13 +49,21 @@ test("a Queue read started before a change cannot replace a newer preview", asyn
   });
   try {
     const events = await live.run(bridge.api["queue.follow"], { input: {}, signal: stop.signal });
-    const stream = events[Symbol.asyncIterator]();
-    expect((await stream.next()).value).toBe("ready");
+    const heard: string[] = [];
+    const listening = (async () => {
+      for await (const event of events) {
+        heard.push(event);
+        if (event === "changed") break;
+      }
+    })();
+
+    await expect.poll(() => heard).toEqual(["ready"]);
     const pending = live.run(bridge.api["queue.read"], { input: {} });
     await started.promise;
-
     next.resolve();
-    expect((await stream.next()).value).toBe("changed");
+    await listening;
+
+    expect(heard).toEqual(["ready", "changed"]);
     await live.run(bridge.api["queue.read"], { input: {} });
     slow.resolve("[]");
     await pending;
