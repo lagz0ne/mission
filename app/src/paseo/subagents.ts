@@ -129,10 +129,6 @@ const newest = 80;
 /** A row of a sub-agent's projected timeline, as the chat draws a line. */
 type Row = { seq: number; seqStart?: number | undefined; timestamp: string; item: TimelineItem };
 
-/** The list over the composer shows at most this many done ones, and this many in all. */
-const doneShown = 3;
-const listShown = 6;
-
 /** What the chat keeps of a sub-agent the daemon describes. */
 export const subagentEntry = operation({
   label: "paseo.subagents.entry",
@@ -317,7 +313,8 @@ const readSubagent = operation({
       } as const;
     }
 
-    const lines = read.data.rows.map((row) => toLine.run({ input: { id, row } }));
+    // Keep the same bound on the one cached panel even when a daemon ignores the requested limit.
+    const lines = read.data.rows.slice(-newest).map((row) => toLine.run({ input: { id, row } }));
     return { kind: "read", lines } as const;
   },
 });
@@ -812,11 +809,7 @@ export const subagentOf = resource({
   },
 });
 
-/**
- * The list over the composer: this lead's sub-agents that run, by when they began, then the latest done ones; at most a
- * few, and how many more; and how many run and how many are done, for its one line. Reading it follows the lead's
- * sub-agents.
- */
+/** Only active helpers appear in the working list. Keep every descriptor for cards and resumed work. */
 export const subagentList = resource({
   label: "paseo.subagents.list",
   config: { agent: leadId.required },
@@ -825,15 +818,23 @@ export const subagentList = resource({
     watch: watchSubagents({ agent: c.agent }),
   }),
   factory: ({ mine }) => {
-    const all = [...mine.get()];
-    const running = all
+    const all = mine.get();
+    const shown = all
       .filter((one) => one.status === "running")
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    // a time the daemon gave in a shape Date does not read sorts as the oldest
-    const done = all
-      .filter((one) => one.status !== "running")
-      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-    const shown = [...running, ...done.slice(0, doneShown)].slice(0, listShown);
-    return { shown, more: all.length - shown.length, running: running.length, done: done.length };
+    const failed = all.filter((one) => one.status === "failed").length;
+    return { shown, done: all.length - shown.length, failed };
   },
+});
+
+/** Sort history only while expanded. Newer updates, including failures, come first. */
+export const subagentHistory = resource({
+  label: "paseo.subagents.history",
+  config: { agent: leadId.required },
+  depends: (c) => ({ mine: subagents.where({ agent: c.agent }) }),
+  factory: ({ mine }) =>
+    mine
+      .get()
+      .filter((one) => one.status !== "running")
+      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)),
 });

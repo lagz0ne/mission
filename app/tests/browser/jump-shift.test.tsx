@@ -209,6 +209,12 @@ test("a tap on a sub-agent's row jumps to its card, never drawn: it lands at the
   const card = host.querySelector("[data-at='60'] [data-subagent=toolu_s1]");
   if (!card) throw new Error("no card in the chat");
 
+  const summary = host.querySelector<HTMLElement>("[data-subagents] > summary");
+  if (!summary) throw new Error("no sub-agents");
+  await act(async () => summary.click());
+  const history = host.querySelector<HTMLElement>("[data-subagent-history]");
+  if (!history) throw new Error("no history");
+  await act(async () => history.click());
   await expect.poll(() => host.querySelector("[data-entry=s1]")).toBeInstanceOf(HTMLButtonElement);
   const row = host.querySelector<HTMLButtonElement>("[data-entry=s1]");
   if (!row) throw new Error("no sub-agent row");

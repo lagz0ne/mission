@@ -1,5 +1,7 @@
-import { useData, useRun } from "@tinkered/react";
+import { data } from "@tinkered/core";
+import { useController, useData, useRun } from "@tinkered/react";
 import { Activity, ChevronRight, Cog, SquareTerminal } from "lucide-react";
+import { useCallback } from "react";
 
 import {
   AlertDialog,
@@ -15,13 +17,11 @@ import { Button } from "@/components/ui/button";
 
 import { Elapsed } from "./elapsed";
 import { jobList, stopJob, type Job } from "./jobs";
-import { openSubagent, subagentList, type Subagent } from "./subagents";
+import { openSubagent, subagentHistory, subagentList, type Subagent } from "./subagents";
 
-// A facet of the working line over the composer (working.tsx): this lead's sub-agents in words ("2 sub-agents running ·
-// 1 done"); a tap opens a few short rows over the chat, each a link to its card (design C, the human's pick on 12-14;
-// 12-14 again: "Subagent should not showing too much space, only show when expand"; and "The subagents areas is always
-// under the working bar"). Running ones first, with how long they have run; then the latest done ones. Below them, as
-// Paseo's app lists them, the agent's jobs in the background: a shell or a monitor, how long it has run, and Stop.
+// The working line keeps room for running helpers and jobs. Finished helpers stay attached to their chat cards.
+// Only opening History builds their rows. Closing the popover puts them away again.
+const historyOpen = data({ label: "paseo.subagents.historyOpen", initial: "" });
 
 const dots: Record<Subagent["status"], string> = {
   running: "bg-leg-now",
@@ -50,15 +50,19 @@ const words: Record<Subagent["status"], string> = {
  * sub-agent's own one): the side panel opens. A tap, Escape or a press outside shuts the rows.
  */
 export function SubagentList({ agent }: { agent: string }) {
-  const { shown, more, running, done } = useData(subagentList({ agent }));
-  const open = useRun(openSubagent);
+  const { shown, done, failed } = useData(subagentList({ agent }));
+  const history = useController(historyOpen);
   const work = useData(jobList({ agent }));
-  if (!shown.length && !work.length) return null;
+  if (!shown.length && !done && !work.length) return null;
 
   return (
     // shut until the human opens it; the browser keeps it open or shut as rows change
     <details
       data-subagents
+      key={agent}
+      onToggle={(event) => {
+        if (!event.currentTarget.open && history.get() === agent) history.set("");
+      }}
       // an open list shuts when a press lands outside it, as a popover does
       ref={(node) => {
         if (!node) return;
@@ -95,96 +99,161 @@ export function SubagentList({ agent }: { agent: string }) {
           aria-hidden
           className="size-3.5 shrink-0 transition-transform group-open/subagents:rotate-90 motion-reduce:transition-none"
         />
-        <Words running={running} done={done} jobs={work.length} />
+        <Words
+          running={shown.length}
+          done={done}
+          finished={failed ? `finished (${failed} failed)` : "done"}
+          jobs={work.length}
+        />
       </summary>
       {/* over the chat from the line, so it moves nothing; capped: a phone keeps its chat; more rows scroll */}
-      <div className="absolute bottom-full left-0 mb-1.5 w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-1 shadow-sm transition-[opacity,translate] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none">
-        {shown.length ? (
-          <ul
-            aria-label="Sub-agents"
-            className="flex max-h-[min(7.5rem,20dvh)] flex-col overflow-y-auto"
-            // a row tapped: the rows shut, after the row has done its work
-            onClick={(event) => {
-              if (!(event.target instanceof Element) || !event.target.closest("button")) {
-                return;
-              }
-
-              event.currentTarget.closest("details")?.removeAttribute("open");
-            }}
-          >
-            {shown.map((one) => (
-              <li key={one.id}>
-                <button
-                  type="button"
-                  data-entry={one.id}
-                  className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left"
-                  onClick={(event) => {
-                    // the chat this line serves: the nearest place round it that holds a scroller
-                    const card = one.callId
-                      ? event.currentTarget
-                          .closest(":has([data-scroller])")
-                          ?.querySelector(
-                            `[data-scroller] [data-subagent="${CSS.escape(one.callId)}"]`,
-                          )
-                      : null;
-                    if (!(card instanceof HTMLElement)) {
-                      open.run({ input: { agent, id: one.id } });
-                      return;
-                    }
-
-                    // a card shut to its one line opens, so its Open can take the keys
-                    card.setAttribute("open", "");
-                    // a jump, as Find's is: a smooth scroll passes rows never drawn, which grow as it goes, and lands far off
-                    // (b-jump-shift)
-                    card.scrollIntoView({ block: "center" });
-                    // the keys go on from the card; the scroll is done already
-                    card.querySelector("button")?.focus({ preventScroll: true });
-                    // one light per card: a tap again starts it again (its timer is the card's own animation)
-                    card
-                      .getAnimations()
-                      .find((each) => each.id === "flash")
-                      ?.cancel();
-                    card.setAttribute("data-flash", "");
-                    void card.animate([], { duration: 1500, id: "flash" }).finished.then(
-                      () => card.removeAttribute("data-flash"),
-                      () => undefined,
-                    );
-                  }}
-                >
-                  <span
-                    aria-hidden
-                    className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-foreground">
-                    {one.title || one.description || "Sub-agent"}
-                  </span>
-                  {one.status === "running" && !Number.isNaN(Date.parse(one.createdAt)) ? (
-                    <>
-                      <span className="sr-only">running</span>
-                      <Elapsed since={one.createdAt} />
-                    </>
-                  ) : (
-                    <span className="shrink-0">{words[one.status]}</span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {more ? <p className="px-2 py-1">+{more} more</p> : null}
+      <div className="absolute bottom-full left-0 mb-1.5 max-h-[50dvh] overflow-y-auto w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-1 shadow-sm transition-[opacity,translate] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none">
+        {shown.length ? <Rows agent={agent} shown={shown} label="Sub-agents" /> : null}
+        {done ? <History agent={agent} done={done} failed={failed} /> : null}
         <Jobs work={work} />
       </div>
     </details>
   );
 }
 
+/** A single compact disclosure even if the lead has only finished helpers. */
+function History({ agent, done, failed }: { agent: string; done: number; failed: number }) {
+  const expanded = useData(historyOpen, (id) => id === agent);
+  const history = useController(historyOpen);
+  const mount = useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (!node) return;
+      return () => {
+        if (history.get() === agent) history.set("");
+      };
+    },
+    [history, agent],
+  );
+
+  return (
+    <>
+      <button
+        ref={mount}
+        type="button"
+        data-subagent-history
+        aria-expanded={expanded}
+        className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-2"
+        onClick={() => history.set(expanded ? "" : agent)}
+      >
+        <ChevronRight aria-hidden className={expanded ? "size-3.5 rotate-90" : "size-3.5"} />
+        History ({done})
+        {failed ? <span className="ml-auto text-destructive">{failed} failed</span> : null}
+      </button>
+      {expanded ? <HistoryRows agent={agent} /> : null}
+    </>
+  );
+}
+
+function HistoryRows({ agent }: { agent: string }) {
+  const shown = useData(subagentHistory({ agent }));
+  return <Rows agent={agent} shown={shown} label="Sub-agent history" />;
+}
+
+function Rows({
+  agent,
+  shown,
+  label,
+}: {
+  agent: string;
+  shown: readonly Subagent[];
+  label: string;
+}) {
+  const open = useRun(openSubagent);
+  return (
+    <ul
+      aria-label={label}
+      className="flex max-h-[min(7.5rem,20dvh)] flex-col overflow-y-auto"
+      // a row tapped: the rows shut, after the row has done its work
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || !event.target.closest("button")) {
+          return;
+        }
+
+        event.currentTarget.closest("details")?.removeAttribute("open");
+      }}
+    >
+      {shown.map((one) => (
+        <li key={one.id}>
+          <button
+            type="button"
+            data-entry={one.id}
+            className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left"
+            onClick={(event) => {
+              // the chat this line serves: the nearest place round it that holds a scroller
+              const card = one.callId
+                ? event.currentTarget
+                    .closest(":has([data-scroller])")
+                    ?.querySelector(`[data-scroller] [data-subagent="${CSS.escape(one.callId)}"]`)
+                : null;
+              if (!(card instanceof HTMLElement)) {
+                open.run({ input: { agent, id: one.id } });
+                return;
+              }
+
+              // a card shut to its one line opens, so its Open can take the keys
+              card.setAttribute("open", "");
+              // a jump, as Find's is: a smooth scroll passes rows never drawn, which grow as it goes, and lands far off
+              // (b-jump-shift)
+              card.scrollIntoView({ block: "center" });
+              // the keys go on from the card; the scroll is done already
+              card.querySelector("button")?.focus({ preventScroll: true });
+              // one light per card: a tap again starts it again (its timer is the card's own animation)
+              card
+                .getAnimations()
+                .find((each) => each.id === "flash")
+                ?.cancel();
+              card.setAttribute("data-flash", "");
+              void card.animate([], { duration: 1500, id: "flash" }).finished.then(
+                () => card.removeAttribute("data-flash"),
+                () => undefined,
+              );
+            }}
+          >
+            <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`} />
+            <span className="min-w-0 flex-1 truncate text-foreground">
+              {one.title || one.description || "Sub-agent"}
+            </span>
+            {one.status === "running" && !Number.isNaN(Date.parse(one.createdAt)) ? (
+              <>
+                <span className="sr-only">running</span>
+                <Elapsed since={one.createdAt} />
+              </>
+            ) : (
+              <span className="shrink-0">{words[one.status]}</span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The list's one line: how many sub-agents run and are done, and how many jobs. */
-function Words({ running, done, jobs }: { running: number; done: number; jobs: number }) {
+function Words({
+  running,
+  done,
+  finished,
+  jobs,
+}: {
+  running: number;
+  done: number;
+  finished: string;
+  jobs: number;
+}) {
   return (
     <span className="truncate">
       {[
         running ? `${running} sub-agent${running === 1 ? "" : "s"} running` : "",
-        done ? (running ? `${done} done` : `${done} sub-agent${done === 1 ? "" : "s"} done`) : "",
+        done
+          ? running
+            ? `${done} ${finished}`
+            : `${done} sub-agent${done === 1 ? "" : "s"} ${finished}`
+          : "",
         jobs ? `${jobs} job${jobs === 1 ? "" : "s"}` : "",
       ]
         .filter(Boolean)

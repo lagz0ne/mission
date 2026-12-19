@@ -814,7 +814,7 @@ test("while a sub-agent's panel shows, each word of its timeline reads the tail 
   await live.close();
 });
 
-test("the list over the composer: running first, by when they began, then the latest done; the rest counted", async () => {
+test("the list over the composer: only running, by when they began, with finished and failed counts", async () => {
   const at = (minute: number) => `2026-12-14T10:${String(minute).padStart(2, "0")}:00Z`;
   const fake = fakeDaemon([
     described("d1", "completed", { updatedAt: at(10) }),
@@ -827,19 +827,65 @@ test("the list over the composer: running first, by when they began, then the la
   const live = await start(fake);
   const list = live.resolve(subagentList({ agent: "a1" }));
   const held = list.watch(() => undefined);
-  await expect
-    .poll(() => list.get().shown.map((one) => one.id))
-    .toEqual(["r1", "r2", "d2", "d3", "d4"]);
-  expect(list.get().more).toBe(1);
+  await expect.poll(() => list.get().shown.map((one) => one.id)).toEqual(["r1", "r2"]);
+  expect(list.get()).toMatchObject({ done: 4, failed: 1 });
   expect(list.get().shown[0]).toMatchObject({ createdAt: at(1), status: "running" });
   expect(live.resolve(subagentList({ agent: "a2" })).get()).toEqual({
     shown: [],
-    more: 0,
-    running: 0,
     done: 0,
+    failed: 0,
   });
 
   held();
+  await live.close();
+});
+
+test("every active helper remains reachable and a resumed helper leaves history", async () => {
+  const agents = Array.from({ length: 9 }, (_, n) => described(`s${n}`, "running"));
+  const fake = fakeDaemon(agents);
+  const live = await start(fake);
+  const list = live.resolve(subagentList({ agent: "a1" }));
+  const held = list.watch(() => undefined);
+  await expect.poll(() => list.get().shown.length).toBe(9);
+
+  fake.emit({ kind: "upsert", subagent: described("s1", "failed") });
+  await expect.poll(() => list.get().done).toBe(1);
+  expect(list.get().shown).toHaveLength(8);
+  expect(list.get().failed).toBe(1);
+  expect(live.resolve(subagentOf({ agent: "a1", call: "toolu_s1" })).get()).toBe("s1");
+  fake.emit({
+    kind: "upsert",
+    subagent: described("s1", "running", { updatedAt: "2026-12-14T10:02:00Z" }),
+  });
+  await expect.poll(() => list.get().shown.length).toBe(9);
+  expect(list.get()).toMatchObject({ done: 0, failed: 0 });
+  expect(fake.asked.some((one) => one.startsWith("fetchProviderSubagentTimeline"))).toBe(false);
+
+  held();
+  await live.close();
+});
+
+test("a closed history panel retains only the requested tail and opening another drops it", async () => {
+  const fake = fakeDaemon([described("s1", "completed"), described("s3", "completed")]);
+  fake.tails.s1 = Array.from({ length: 120 }, (_, seq) => ({
+    seq,
+    timestamp: "t1",
+    item: { type: "assistant_message", text: String(seq) },
+  }));
+  const live = await start(fake);
+  const first = { agent: "a1", id: "s1" };
+  const view = live.resolve(subagentViews.of(first));
+  expect(await live.run(openSubagent, { input: first })).toEqual({ kind: "opened", count: 80 });
+  expect(live.run(closeSubagent)).toEqual({ kind: "closed" });
+  expect(view.get()?.lines.at(0)?.at).toBe(40);
+  expect(view.get()?.lines.at(-1)?.at).toBe(119);
+  fake.release();
+  expect(await live.run(openSubagent, { input: { agent: "a1", id: "s3" } })).toEqual({
+    kind: "opened",
+    count: 0,
+  });
+  expect(view.get()).toBeUndefined();
+
   await live.close();
 });
 

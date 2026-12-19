@@ -227,6 +227,46 @@ test("an Agent call shows its sub-agent's card; Open shows its timeline in a sid
   await end();
 });
 
+function control(parent: Element, selector: string) {
+  const button = parent.querySelector<HTMLButtonElement>(selector);
+  if (!button) throw new Error("no control " + selector);
+  return button;
+}
+
+test("a finished-only list stays compact until requested and a resumed helper leaves history", async () => {
+  const done = Array.from({ length: 100 }, (_, n) => described(`s${n}`, "completed"));
+  const { fake, live, host, root, end } = await mount(done, done.length);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <SubagentList agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+  const summary = host.querySelector("summary");
+  if (!summary) throw new Error("no sub-agents");
+  await opens(summary);
+  const history = control(host, "[data-subagent-history]");
+  expect(history.getAttribute("aria-expanded")).toBe("false");
+  expect(history.textContent).toContain("History (100)");
+  expect(host.querySelector("[data-entry]")).toBeNull();
+  await act(async () => history.click());
+  const archived = () =>
+    host.querySelectorAll('[aria-label="Sub-agent history"] [data-entry]').length;
+  await expect.poll(archived).toBe(100);
+
+  fake.emit({
+    kind: "upsert",
+    subagent: described("s1", "running", { updatedAt: "2026-12-14T10:02:00Z" }),
+  });
+  await expect.poll(archived).toBe(99);
+  expect(host.querySelectorAll("[data-entry=s1]")).toHaveLength(1);
+  await act(async () => history.click());
+  await expect.poll(archived).toBe(0);
+  expect(control(host, "[data-entry=s1]").textContent).toContain("running");
+  await end();
+});
+
 test("over the composer, a list of the sub-agents links to their cards; one with no card opens the panel", async () => {
   const done = (id: string, minute: number) =>
     described(id, "completed", { title: `Done ${id}`, updatedAt: `2026-12-14T10:${minute}:00Z` });
@@ -261,23 +301,28 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   expect(lists).toHaveLength(1);
   const list = lists.item(0);
   if (!(list instanceof HTMLDetailsElement)) throw new Error("no list to open");
-  const entries = [...list.querySelectorAll("button")];
-  const [first, second] = entries;
-  if (!first || !second) throw new Error("no entries");
+  const first = list.querySelector<HTMLButtonElement>("[data-entry]");
+  if (!first) throw new Error("no entry");
   // one line at first, the rows only when it opens
   const summary = list.querySelector("summary");
   if (!summary) throw new Error("no summary line");
   expect(list.open).toBe(false);
-  expect(summary.textContent).toBe("1 sub-agent running · 4 done");
+  expect(summary.textContent).toBe("1 sub-agent running · 4 finished (1 failed)");
   expect(first.checkVisibility()).toBe(false);
   // the keys see it, as they see the card's line; a chevron turns when it opens
   expect(summary.className).toContain("focus-visible:outline-2");
   await opens(summary);
   expect(list.open).toBe(true);
   expect(first.checkVisibility()).toBe(true);
-  // running first, then the latest done ones; the rest counted
-  expect(entries.map((one) => one.dataset.entry)).toEqual(["s1", "s2", "d3", "d2"]);
-  expect(list.textContent).toContain("+1 more");
+  // No finished rows until history opens, failures stay visible in the count.
+  expect(list.querySelectorAll("[data-entry]")).toHaveLength(1);
+  const history = control(list, "[data-subagent-history]");
+  expect(history.textContent).toContain("1 failed");
+  await act(async () => history.click());
+  const entries = () =>
+    [...list.querySelectorAll<HTMLElement>("[data-entry]")].map((one) => one.dataset.entry);
+  await expect.poll(entries).toEqual(["s1", "s2", "d3", "d2", "d1"]);
+  const second = control(list, "[data-entry=s2]");
   expect(first.textContent).toContain("Config hunt");
   // a screen reader hears it runs; the eye sees the dot and the time
   expect(first.querySelector(".sr-only")?.textContent).toBe("running");
@@ -288,12 +333,14 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   if (!rows) throw new Error("no rows");
   expect(getComputedStyle(rows).maxHeight).not.toBe("none");
 
-  // no card for it in the chat as loaded: the panel opens, and the rows shut
-  await act(async () => second.click());
+  // The oldest finished helper is reachable even when its card is outside the loaded chat.
+  const oldest = control(list, "[data-entry=d1]");
+  await act(async () => oldest.click());
   expect(list.open).toBe(false);
   await expect
     .poll(() => live.resolve(subagentPanel))
-    .toEqual({ agent: "a1", id: "s2", open: true });
+    .toEqual({ agent: "a1", id: "d1", open: true });
+  await expect.poll(entries).toEqual(["s1"]);
 
   await end();
 });

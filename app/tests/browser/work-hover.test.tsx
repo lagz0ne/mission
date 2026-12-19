@@ -112,6 +112,7 @@ test("the work summary, sub-agent and job highlight individually over the compos
     const panel = await row(element, "[data-subagents] > div");
     await Promise.all(panel.getAnimations().map((animation) => animation.finished));
 
+    await userEvent.click(await row(element, "[data-subagent-history]"));
     const entry = await row(element, "[data-subagents] [data-entry]");
     const job = await row(element, "[data-job]");
     await highlight(entry);
