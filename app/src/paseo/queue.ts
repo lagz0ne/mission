@@ -56,16 +56,11 @@ const queueReader = resource({
   label: "queue.reader",
   depends: { read: bridge.api["queue.read"] },
   factory: ({ read }, { clock }) => {
-    const order = (items: QueueRow[]) =>
-      [...items].sort(
-        (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
-      );
     const request = async (preview: boolean) => {
       const answer = await read.run({ input: { preview } }).catch(() => null);
       if (!answer || answer.kind === "failed") return null;
 
-      // The Hub takes open requests by priority, oldest first at the same priority.
-      const rows = order(answer.rows);
+      const rows = answer.rows;
       const cached = answer.kind === "cached";
       const at = cached ? answer.updated : clock.currentTimeMillis();
       return { cached, rows, updated: new Date(at).toISOString() };
@@ -78,7 +73,6 @@ const queueReader = resource({
 
     let first: ReturnType<typeof request> | undefined;
     return {
-      order,
       skip: (last: Queue, busy: boolean | undefined, automatic?: boolean) =>
         last.loading || busy || (automatic && !last.failed && recent(last.updated)),
       recheck: (answer: Awaited<ReturnType<typeof request>>, automatic?: boolean) =>
@@ -231,11 +225,10 @@ const queueWatch = resource({
     follow: bridge.api["queue.follow"],
     live: queueLive.controller,
     changes,
-    reader: queueReader,
     accept: acceptQueue,
   },
   factory:
-    ({ follow, live, changes, reader, accept }) =>
+    ({ follow, live, changes, accept }) =>
     (signal: AbortSignal) => {
       const schedule = changes(signal);
       let delay = 1000;
@@ -253,7 +246,7 @@ const queueWatch = resource({
             }, 30000);
           }
           if (typeof event === "string") schedule();
-          else accept(reader.order(event.rows), new Date(event.updated).toISOString());
+          else accept(event.rows, new Date(event.updated).toISOString());
         }
       };
 

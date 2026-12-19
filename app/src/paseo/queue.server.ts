@@ -159,6 +159,7 @@ const queueMirror = resource({
         !view || view.rows.some((row) => row.id === id && row.version === version),
       invalidate: () => {
         current = false;
+        last = undefined;
         epoch++;
       },
       stop: () => {
@@ -173,6 +174,8 @@ const queueMirror = resource({
         for (const sub of listeners) sub.stop();
       },
       publish: (rows: QueueRow[]): Snapshot => {
+        // Sort once for every tab. The Hub takes the oldest request at each priority first.
+        rows.sort((a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at));
         last = { kind: "snapshot", rows, updated: clock.currentTimeMillis() };
         if (!connected) return last;
 
@@ -205,10 +208,6 @@ const queueMirror = resource({
       changed: () => {
         self.invalidate();
         if (connected) void self.sync();
-      },
-      written: () => {
-        last = undefined;
-        self.changed();
       },
       start: () => {
         if (feed) return;
@@ -316,7 +315,7 @@ export const queueAction = operation({
     } catch {
       return { kind: "failed" } as const;
     } finally {
-      mirror.written();
+      mirror.changed();
     }
   },
 });
