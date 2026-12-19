@@ -296,8 +296,10 @@ Pi, .agents and XDG directories must be real and daemon-owned when present.
 A private home permits child caches created with umask 002. Unsafe state
 blocks the open. Mission never takes ownership or changes existing modes.
 
-This checks directories at open time. The operator must control the parents
-of the root and the executables in bin. Links inside provider directories
+This checks directories at open time. It assumes trusted parents of the
+root and system temp folder, trusted system paths and trusted executables
+in bin. A failed interactive reopen removes the command folder. A failed
+history read leaves the existing command in place. Links inside provider directories
 (for example Codex config files), later changes and races with another
 process under the same user are outside the check.
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants

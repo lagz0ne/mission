@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import type { Call } from "../server/mission-link.ts";
 import { TOOLS } from "../server/tools.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 
-const root = mkdtempSync(join(tmpdir(), "clean lead "));
+const root = mkdtempSync(join(realpathSync(tmpdir()), "clean lead "));
 const hooks: Record<string, Function> = {};
 const handlers: Record<string, Function> = {};
 let stop: () => void;

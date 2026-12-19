@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startPlugin } from "../server/plugin.ts";
 
-const root = mkdtempSync(join(tmpdir(), "alias-"));
+const root = mkdtempSync(join(realpathSync(tmpdir()), "alias-"));
 const config = join(root, "config.json");
 writeFileSync(config, JSON.stringify({ projects: { alpha: root } }));
 const hooks: Record<string, Function> = {};
@@ -30,7 +30,7 @@ for (const linked of [false, true]) {
     test("Claude aliases exclude parent rules on " + (linked ? "linked " : "local ") + purpose + " opens", async () => {
       const id = purpose + linked;
       const lead = await open(id, "cedar", declaration("cedar", "claude"), linked, purpose);
-      expect(JSON.parse(readFileSync(settings(lead), "utf8")).claudeMdExcludes).toContain(join(tmpdir(), "CLAUDE.md"));
+      expect(JSON.parse(readFileSync(settings(lead), "utf8")).claudeMdExcludes).toContain(join(realpathSync(tmpdir()), "CLAUDE.md"));
       const builtin = await open(id, "claude", async () => { throw new Error("unexpected read"); }, linked, purpose);
       expect(lead.env.HOME).not.toBe(builtin.env.HOME);
     });
