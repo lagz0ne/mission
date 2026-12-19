@@ -208,6 +208,8 @@ for (const n of names) {
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
     agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: {
       probe: provider("probe"), ...(isolationOnly ? { alternate: provider("alternate") } : {}),
+      // The Accounts preload checks login with the profile's env, dropping the daemon's CODEX_HOME.
+      ...(withViews ? { codex: { env: { CODEX_HOME: codexHome(n) } } } : {}),
       ...(turns && fixture ? { codex: { command: turns.command, env: { HOME: personal, ...fixture.env } } } : {}),
       ...(claude && n !== "c" ? claude.providers(n, personal) : {}),
     } },
