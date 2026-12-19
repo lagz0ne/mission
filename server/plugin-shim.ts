@@ -1,5 +1,5 @@
 // Each lead gets a private command directory. The listener binds the lead, never the request.
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,7 +62,7 @@ export function pluginShim(call: Link["call"], connected: Link["connected"], iso
     const old = entries.get(agent);
     if (old && old.localKey === local?.key) { old.workspace = workspace; return old.ready; }
     old?.close();
-    const dir = mkdtempSync(join(tmpdir(), "mission-"));
+    const dir = mkdtempSync(join(isolated ? realpathSync(tmpdir()) : tmpdir(), "mission-"));
     const sockets = new Set<Socket>();
     const server = createServer(socket => {
       sockets.add(socket);

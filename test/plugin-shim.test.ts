@@ -1,7 +1,28 @@
 import { test, expect } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pluginShim } from "../server/plugin-shim.ts";
+
+test("isolated command directories use the physical system temp folder", async () => {
+  const base = mkdtempSync(join(realpathSync(tmpdir()), "shim-"));
+  const alias = join(base, "temp");
+  const old = process.env.TMPDIR;
+  const shim = pluginShim(async () => { throw new Error("unused"); }, () => true, true);
+  try {
+    symlinkSync(base, alias);
+    process.env.TMPDIR = alias;
+    const dir = await shim.open("lead", "ws");
+    expect(dir).toBe(realpathSync(dir));
+    expect(dir.startsWith(join(base, "mission-"))).toBe(true);
+    expect(statSync(join(dir, "socket")).isSocket()).toBe(true);
+  } finally {
+    if (old === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = old;
+    shim.close();
+    rmSync(base, { recursive: true, force: true });
+  }
+});
 
 test("lead PATH uses the socket, preserves both streams and exit code, then cleans up", async () => {
   const calls: unknown[] = [];

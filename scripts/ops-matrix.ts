@@ -100,7 +100,7 @@ mkdirSync(evidenceDir, { recursive: true });
 // labels. Browser runs need fresh daemon records as well as fresh checkouts.
 const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOnly || research || peersOnly || isolationOnly);
 const scratch = claudeMode ? mkdtempSync(join(claudeParent(), "mission-claude-"))
-  : withViews || peersOnly || isolationOnly ? mkdtempSync(join(native ? realpathSync(cache) : cache, "run-")) : undefined;
+  : withViews || peersOnly || isolationOnly ? mkdtempSync(join(isolationOnly ? realpathSync(cache) : cache, "run-")) : undefined;
 const base = scratch ?? cache;
 const prompts = codex ? codexFixture(codex, NODE, base) : undefined;
 const fakeHome = join(base, "fake-home");
