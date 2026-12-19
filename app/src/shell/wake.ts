@@ -40,15 +40,33 @@ const socket = tag<{ current?: EventTarget; generation: number }>({
 /** The first successful round trip per socket can wake a waiting chat before subscriptions recover. */
 export const pongRounds = data({ label: "shell.wake.pongRounds", initial: 0 });
 
+/**
+ * A socket still dialing when the tab looks: on a phone, one the page made while hidden, frozen half open (the tab's
+ * record, 12-19: the link came back 3.3 s after a show, the ping waiting the whole 2 s behind it). Drops it now, and
+ * the ping opens a new one. A look after a network change (input: its grace) leaves a dial alone.
+ */
+const unfreeze = operation({
+  label: "shell.wake.unfreeze",
+  input: z.boolean(),
+  depends: { drop: dropper, socket },
+  run: async ({ drop, socket }, { input }) => {
+    const wire = socket.current;
+    if (input || !(wire instanceof WebSocket) || wire.readyState !== WebSocket.CONNECTING) return false;
+    await drop.run();
+    return true;
+  },
+});
+
 /** Even a refusal proves the round trip worked. */
 export const check = operation({
   label: "shell.wake.check",
   input: z.boolean(),
-  depends: { ping: linkApi["link.ping"], drop: dropper, socket, rounds: pongRounds.controller },
-  run: async ({ ping, drop, socket, rounds }, { clock, input, signal }) => {
+  depends: { ping: linkApi["link.ping"], drop: dropper, socket, unfreeze, rounds: pongRounds.controller },
+  run: async ({ ping, drop, socket, unfreeze, rounds }, { clock, input, signal }) => {
     const over = new AbortController();
     const stop = AbortSignal.any([signal, over.signal]);
     const wire = socket.current;
+    await unfreeze.run({ input });
     let grace = input;
     const heard = () => {
       grace = true;

@@ -271,3 +271,26 @@ test("reconnect: a network change during a quiet wake gives the outstanding ping
     await close();
   }
 });
+
+test("a socket still dialing when the tab shows is dropped at once, not after 2 s (the tab's record, 12-19)", async () => {
+  const { close, dropped, pass, wire } = await open();
+  // a dial that never answers: an address no one routes
+  const frozen = new WebSocket("ws://10.255.255.1:9/");
+  try {
+    expect(frozen.readyState).toBe(WebSocket.CONNECTING);
+    wire.current = frozen;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(0);
+    await expect.poll(dropped).toBe(1);
+
+    // a live socket that answers is left alone
+    wire.current = new EventTarget();
+    wire.generation += 1;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(2_000);
+    expect(dropped()).toBe(1);
+  } finally {
+    frozen.close();
+    await close();
+  }
+});
