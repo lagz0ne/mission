@@ -161,15 +161,14 @@ export const profileOf = operation({
   run: async (
     { signedIn },
     {
-      input: { entry, set, usage },
+      input: { entry, set },
     }: {
       input: {
         entry: z.infer<typeof snapshotSaid>["entries"][number];
         set: { extends?: string; label?: string; env?: Record<string, string> } | undefined;
-        usage: AccountUsage;
       };
     },
-  ): Promise<Profile> => {
+  ): Promise<Omit<Profile, "usage">> => {
     const base = set?.extends ?? entry.provider;
     const signed = await signedIn.run({
       input: { base, custom: entry.source === "custom", env: set?.env ?? {} },
@@ -182,33 +181,55 @@ export const profileOf = operation({
       status: entry.status,
       enabled: entry.enabled !== false,
       ...signed,
-      usage,
     };
   },
 });
 
-/** Settings' profiles: each of Paseo's providers with its settings, and whether its CLI is signed in. */
+/** Start sign-in and inventory as soon as the local settings arrive. Quota can run in parallel. */
+const localProfiles = resource({
+  label: "paseo.profiles.local",
+  depends: { link, profileOf, accountInventory },
+  factory:
+    async ({ link, profileOf, accountInventory }) =>
+    async () => {
+      const [listed, settings] = await Promise.all([
+        link.call("getProvidersSnapshot", [{}]),
+        link.call("getDaemonConfig", []),
+      ]);
+      const snapshot = snapshotSaid.parse(listed);
+      const { config } = settingsSaid.parse(settings);
+
+      const [book, profiles] = await Promise.all([
+        accountInventory
+          .run({ input: { snapshot, config } })
+          .then((result) => (result.book.server ? result.book : undefined))
+          .catch(() => undefined),
+        Promise.all(
+          snapshot.entries.map((entry) =>
+            profileOf.run({ input: { entry, set: config.providers?.[entry.provider] } }),
+          ),
+        ),
+      ]);
+      return { book, profiles };
+    },
+});
+
+/** Each section can settle independently. Existing clients can still request both at once. */
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { link, profileOf, usageRead, hostsUsage, accountInventory },
-  run: async ({
-    link,
-    profileOf,
-    usageRead,
-    hostsUsage,
-    accountInventory,
-  }): Promise<ProfilesRead> => {
+  depends: { localProfiles, usageRead, hostsUsage },
+  run: async ({ localProfiles, usageRead, hostsUsage }, { input }): Promise<ProfilesRead> => {
     try {
-      const [listed, config, used, hosts] = await Promise.all([
-        link.call("getProvidersSnapshot", [{}]),
-        link.call("getDaemonConfig", []),
-        usageRead.run({ input: {} }),
-        hostsUsage.run(),
-      ]);
-      const sets = settingsSaid.parse(config).config.providers ?? {};
+      if (input.section === "hosts") {
+        return { kind: "read", profiles: [], hosts: await hostsUsage.run() };
+      }
 
-      // an account the daemon reports nothing for shows nothing; a usage read that failed says why on each
+      const [local, used, hosts] = await Promise.all([
+        localProfiles(),
+        usageRead.run({ input: {} }),
+        input.section === "home" ? [] : hostsUsage.run(),
+      ]);
       const byId: Record<string, AccountUsage> = used.kind === "read" ? used.byId : {};
       const unread: AccountUsage = {
         plan: "",
@@ -216,20 +237,8 @@ export const profilesRead = operation({
         note: used.kind === "read" ? "" : `Could not read its usage: ${used.error}`,
       };
 
-      const snapshot = snapshotSaid.parse(listed);
-      const inventory = accountInventory
-        .run({ input: { snapshot, config: settingsSaid.parse(config).config } })
-        .then((result) => (result.book.server ? result.book : undefined))
-        .catch(() => undefined);
-      const profiles = await Promise.all(
-        snapshot.entries.map((entry) =>
-          profileOf.run({
-            input: { entry, set: sets[entry.provider], usage: byId[entry.provider] ?? unread },
-          }),
-        ),
-      );
-      const book = await inventory;
-      return { kind: "read", profiles, hosts, ...(book ? { book } : {}) };
+      const profiles = local.profiles.map((one) => ({ ...one, usage: byId[one.id] ?? unread }));
+      return { kind: "read", profiles, hosts, ...(local.book ? { book: local.book } : {}) };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

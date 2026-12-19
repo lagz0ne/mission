@@ -6,12 +6,10 @@ import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
 import { providers } from "./start-agent";
 
-// Settings' profiles (profiles.server.ts): each of Paseo's providers, or one built on Claude or Codex, with whether its
-// CLI is signed in. Read when Settings shows, and again on a tap; never watched.
-
 /** The profiles as last read; `state` says if a read runs or failed. */
 export type ProfileList = {
   book?: AccountBook;
+  homePending?: boolean;
   state: "loading" | "done" | "failed";
   profiles: readonly Profile[];
   /** the accounts of each linked host, with their usage */
@@ -24,28 +22,86 @@ export const profileList = data<ProfileList>({
   initial: { state: "loading", profiles: [], hosts: [], error: "" },
 });
 
-/** Reads the profiles into `profileList`: what it read before stays while it reads. */
+type Loaded = { kind: "read"; count: number } | { kind: "failed"; error: string };
+
+/** A visible tab prepares Accounts once. Navigation can join a warmup. Explicit checks
+ * and mutations always supersede it, even if an earlier host is still replying. */
+const profileReader = resource({
+  label: "paseo.profiles.reader",
+  depends: { read: bridge.api["profiles.read"], list: profileList.controller },
+  factory: ({ read, list }, { clock }) => {
+    let pending: Promise<Loaded> | undefined;
+    let generation = 0;
+    let freshUntil = 0;
+
+    const self = {
+      forget: () => {
+        freshUntil = 0;
+        generation++;
+        pending = undefined;
+      },
+      section: async (section: "home" | "hosts", turn: number) => {
+        const answer = await read
+          .run({ input: { section } })
+          .catch(
+            () => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const,
+          );
+        if (turn !== generation) return "";
+        if (answer.kind === "failed") return answer.error;
+
+        const fields =
+          section === "home"
+            ? { profiles: answer.profiles, book: answer.book, homePending: false }
+            : { hosts: answer.hosts };
+        list.set({ ...list.get(), ...fields });
+        return "";
+      },
+      load: async (turn: number): Promise<Loaded> => {
+        list.set({
+          ...list.get(),
+          state: "loading",
+          homePending: true,
+          error: "",
+        });
+        const [home, hosts] = await Promise.all([
+          self.section("home", turn),
+          self.section("hosts", turn),
+        ]);
+        const error = home || hosts;
+
+        if (turn === generation) {
+          pending = undefined;
+          freshUntil = error ? 0 : clock.currentTimeMillis() + 15_000;
+          list.set({
+            ...list.get(),
+            state: error ? "failed" : "done",
+            homePending: false,
+            error,
+          });
+        }
+        return error
+          ? { kind: "failed", error }
+          : { kind: "read", count: list.get().profiles.length };
+      },
+      run: (automatic?: boolean): Promise<Loaded> => {
+        if (automatic && pending) return pending;
+        if (automatic && clock.currentTimeMillis() < freshUntil) {
+          return Promise.resolve({ kind: "read", count: list.get().profiles.length });
+        }
+
+        pending = self.load(++generation);
+        return pending;
+      },
+    };
+    return self;
+  },
+});
+
 export const readProfiles = operation({
   label: "paseo.profiles.load",
-  input: z.object({}),
-  depends: { read: bridge.api["profiles.read"], list: profileList.controller },
-  run: async ({ read, list }) => {
-    list.set({ ...list.get(), state: "loading", error: "" });
-    const answer = await read.run({ input: {} });
-    if (answer.kind === "failed") {
-      list.set({ ...list.get(), state: "failed", error: answer.error });
-      return answer;
-    }
-
-    list.set({
-      state: "done",
-      book: answer.book,
-      profiles: answer.profiles,
-      hosts: answer.hosts,
-      error: "",
-    });
-    return { kind: "read", count: answer.profiles.length } as const;
-  },
+  input: z.object({ automatic: z.optional(z.boolean()) }),
+  depends: { reader: profileReader },
+  run: ({ reader }, { input }) => reader.run(input.automatic),
 });
 
 /** Adds a profile on Claude or Codex, then reads the profiles again: the new one shows, signed out. */
@@ -71,8 +127,12 @@ export const signInProfile = operation({
     server: z.optional(z.string()),
     how: z.optional(z.enum(["login", "token"])),
   }),
-  depends: { signIn: bridge.api["profiles.signin"] },
-  run: async ({ signIn }, { input }) => signIn.run({ input }),
+  depends: { signIn: bridge.api["profiles.signin"], reader: profileReader },
+  run: async ({ signIn, reader }, { input }) => {
+    const result = await signIn.run({ input });
+    if (result.kind === "opened") reader.forget();
+    return result;
+  },
 });
 
 /** Keeps a profile's long-term token in its folder, then reads the profiles again: it shows signed in. */
@@ -89,14 +149,14 @@ export const saveToken = operation({
   },
 });
 
-/** The ref of the profiles' list: it reads them as it shows, each time Settings opens. */
+/** A direct mount also works without a route loader. */
 export const profilesKit = resource({
   label: "paseo.profiles.kit",
   depends: { readProfiles },
   factory: ({ readProfiles }) => {
     const self = {
       shows: (box: HTMLElement | null) => {
-        if (box) void readProfiles.run({ input: {} });
+        if (box) void readProfiles.run({ input: { automatic: true } });
         return undefined;
       },
     };
