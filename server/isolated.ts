@@ -1,7 +1,7 @@
 import type { PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 
 // Check configured paths from the top down, before mkdir can follow a link.
@@ -22,15 +22,33 @@ function launchPath(path: string, kind: "root" | "command folder") {
 }
 
 // Never repair permissions or take ownership of existing provider state.
-function checkDirectory(dir: string, kind: "root" | "command folder" | "bin" | "home" | "state") {
+function checkDirectory(dir: string, kind: "root" | "command folder" | "bin" | "home" | "state", label: string = kind) {
   const entry = lstatSync(dir, { throwIfNoEntry: false });
   if (!entry && (kind === "state" || kind === "bin")) return;
-  if (!entry?.isDirectory()) throw new Error(`Mission isolation ${kind} requires a real directory`);
-  if (entry.uid !== process.geteuid?.()) throw new Error(`Mission isolation ${kind} requires the daemon as directory owner`);
+  if (!entry?.isDirectory()) throw new Error(`Mission isolation ${label} requires a real directory`);
+  if (entry.uid !== process.geteuid?.()) throw new Error(`Mission isolation ${label} requires the daemon as directory owner`);
   // A provider with umask 002 can legitimately create 0775 children inside a closed home.
   if (kind === "state") return;
   if (entry.mode & 0o022) throw new Error(`Mission isolation ${kind} is writable by group or others`);
   if (kind === "home" && (entry.mode & 0o077)) throw new Error("Mission isolation requires a private home");
+}
+
+// A private directory can still contain a link to the operator's instructions.
+// lstat rejects symlinks without reading their targets. nlink catches hard links.
+function privateInput(entry: Stats) {
+  return entry.isFile() && entry.nlink === 1 && entry.uid === process.geteuid?.();
+}
+
+// Check this fixed set for all providers, including wrappers and aliases.
+function checkInputs(home: string) {
+  for (const path of [
+    ".codex/AGENTS.md", ".codex/AGENTS.override.md", ".codex/config.toml",
+    ".claude/CLAUDE.md", ".claude/CLAUDE.local.md", ".claude/settings.json", ".claude/settings.local.json",
+    ".claude.json", ".claude/.claude.json",
+  ]) {
+    const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
+    if (entry && !privateInput(entry)) throw new Error("Mission isolation requires a private regular file for " + path);
+  }
 }
 
 // Claude walks above the Git root even when HOME is private. Match only
@@ -56,7 +74,7 @@ function claudeParents(cwd: string, home: string) {
   }
   // Never overwrite an existing provider config or silently resume with
   // stale exclusions when a lead moves to a different checkout.
-  if (!existing.isFile() || JSON.stringify(JSON.parse(readFileSync(file, "utf8"))?.claudeMdExcludes) !== JSON.stringify(excludes)) {
+  if (!privateInput(existing) || JSON.stringify(JSON.parse(readFileSync(file, "utf8"))?.claudeMdExcludes) !== JSON.stringify(excludes)) {
     throw new Error("Claude isolation settings do not match the checkout");
   }
 }
@@ -92,9 +110,13 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   mkdirSync(home, { recursive: true, mode: 0o700 });
   checkDirectory(home, "home");
   // Inspect intermediate folders first, including those the provider creates lazily.
-  for (const path of [".agents", ".codex", ".claude", ".config", ".cache", ".local", ".local/share", ".local/state", ".pi", ".pi/agent"]) {
-    checkDirectory(join(home, path), "state");
+  for (const path of [
+    ".agents", ".codex", ".claude", ".config", ".cache", ".local", ".local/share", ".local/state", ".pi", ".pi/agent",
+    ".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands",
+  ]) {
+    checkDirectory(join(home, path), "state", path);
   }
+  checkInputs(home);
   if (claude) claudeParents(request.cwd, home);
   // Codex refuses an explicit CODEX_HOME that does not exist yet.
   const codexHome = join(home, ".codex");

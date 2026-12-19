@@ -285,7 +285,7 @@ and personal settings untouched. The live isolation decision is separate from as
 Paseo terminals and worktree setup commands still use the daemon environment.
 Cover both before any live switch.
 
-The local path checks run on each isolated lead open, including history and
+The directory checks run on each isolated lead open, including history and
 resume. Set MISSION_ISOLATED_ROOT to an absolute physical directory other
 than `/`, with no `:`, `..` components or linked ancestors. Missing roots
 are created with mode 0700. The daemon user must own the root, its optional
@@ -299,9 +299,27 @@ blocks the open. Mission never takes ownership or changes existing modes.
 This checks directories at open time. It assumes trusted parents of the
 root and system temp folder, trusted system paths and trusted executables
 in bin. A failed interactive reopen removes the command folder. A failed
-history read leaves the existing command in place. Links inside provider directories
-(for example Codex config files), later changes and races with another
-process under the same user are outside the check.
+history read leaves the existing command in place.
+
+The local follow-up checks a fixed set of Claude and Codex inputs even
+when an alias or adapter launches them. Each listed file must be absent or
+a regular file owned by the daemon user with a link count of one.
+The list covers AGENTS.md, AGENTS.override.md and config.toml in .codex,
+CLAUDE.md, CLAUDE.local.md, settings.json and settings.local.json in
+.claude, and .claude.json in the private home or its .claude directory.
+The skills directories under .agents, .codex and .claude, plus .claude/rules
+and .claude/commands, must be real daemon-owned directories when present.
+The checks use metadata before the existing Claude exclusions check reads
+settings. They leave files and links untouched.
+
+An offline Codex prompt check with synthetic inputs showed a personal marker
+through both symbolic and hard links to AGENTS.md and config.toml. The local
+check refused those opens. Both clean controls kept the project marker.
+If a link blocks a reopen, the operator can remove the link and retry.
+This does not detect copies, links hidden by inaccurate filesystem metadata,
+other providers' own input files, later changes or races with another process
+under the same user. No sign-in or provider credentials were used.
+
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
 Local lead tools also bind ledger checks to the isolated provider environment. The
@@ -375,7 +393,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the isolation directory checks local until approved. No deployment was requested.
+- Keep the checks for linked instructions and settings local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -387,6 +405,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- Run `bun test test/isolation-inputs.test.ts test/isolated.test.ts test/claude-parents.test.ts`
+  for linked instructions, recovery and preservation of the Claude exclusions.
 - Run `bun test test/isolation-paths.test.ts test/plugin-shim.test.ts test/isolated.test.ts`
   for directory checks, linked temp folders and local and linked reopen recovery.
 - Native Claude and Codex launch checks require Linux `/usr/bin/sha256sum`.

@@ -48,7 +48,7 @@ test("a reopen preserves private state and refuses mismatched or redirected sett
     writeFileSync(other, saved);
     rmSync(f.file);
     symlinkSync(other, f.file);
-    expect(() => f.open()).toThrow("do not match");
+    expect(() => f.open()).toThrow("private regular file for .claude/settings.json");
     expect(readFileSync(other, "utf8")).toBe(saved);
   } finally { f.cleanup(); }
 });

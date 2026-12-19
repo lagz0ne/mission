@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,6 +236,24 @@ test("linked leads keep their Mission shim without inheriting the caller's PATH"
 });
 
 for (const linked of [false, true]) {
+  test(`linked Codex rules block history and retire the command on a failed ${linked ? "linked" : "local"} interactive reopen`, async () => {
+    const lead = { agentId: "rules-" + linked, ...(linked ? { workspaceId: "rules-ws", labels: { role: "lead", missionLink: "home" } } : {}) };
+    const first = await open("codex", "create", lead);
+    const dir = first.env.PATH.split(":")[0];
+    const rules = join(first.env.CODEX_HOME, "AGENTS.md");
+    const other = join(root, "outside-" + linked);
+    writeFileSync(other, "scratch");
+    symlinkSync(other, rules);
+    await expect(open("codex", "resume", { ...lead, purpose: "history" })).rejects.toThrow(".codex/AGENTS.md");
+    expect(existsSync(join(dir, "socket"))).toBe(true);
+    await expect(open("codex", "resume", lead)).rejects.toThrow(".codex/AGENTS.md");
+    expect(existsSync(dir)).toBe(false);
+    rmSync(rules);
+    const again = await open("codex", "resume", lead);
+    expect(again.env.HOME).toBe(first.env.HOME);
+    expect(existsSync(join(again.env.PATH.split(":")[0], "socket"))).toBe(true);
+  });
+
   test(`an unsafe home blocks history and interactive reopens of a ${linked ? "linked" : "local"} lead`, async () => {
     const lead = { agentId: "paths-" + linked, ...(linked ? { workspaceId: "paths-ws", labels: { role: "lead", missionLink: "home" } } : {}) };
     const first = await open("codex", "create", lead);
