@@ -312,9 +312,10 @@ and .claude/commands, must be real daemon-owned directories when present.
 The checks use metadata before the existing Claude exclusions check reads
 settings. They leave files and links untouched.
 
-The local checks also reject links and foreign owners directly inside
-those five directories. Direct Markdown files and the SKILL.md file in
-each immediate skill directory must pass the same regular-file check.
+Direct entries in those five directories must belong to the daemon user
+and cannot be symbolic links. Direct Markdown files and the SKILL.md file
+in each immediate skill directory must also pass the single-link regular
+file check. Other direct files are not checked for hard links.
 In both Codex skill locations, a synthetic skill name appeared via a
 linked collection, a linked skill directory and a hard-linked SKILL.md.
 A symlink to SKILL.md alone did not show that marker. The check rejects
