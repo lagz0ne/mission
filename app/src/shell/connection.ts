@@ -15,6 +15,32 @@ import { builds } from "./build";
 // server has trouble with the socket itself. Retry now leaves the socket alone: Tinker's own tries go on, and a reset
 // would fail the calls still on their way.
 
+/**
+ * The tab's own record of its link (the human, 12-19: "Reconnecting banner showing a lot"): each drop and return of the
+ * link, each change of the bar, the page hidden or shown, off or on line; the last 200 rows of [ISO time, what], in
+ * localStorage under this key. The operator reads it with the inspect socket, what "storage".
+ */
+export const linkLogKey = "mission.linkLog";
+
+/** Adds one row to the record. Storage that is full, blocked or missing keeps no row, and the tab goes on. */
+const record = operation({
+  label: "connection.record",
+  input: z.string(),
+  run: (_, { input }) => {
+    const store = globalThis.localStorage;
+    if (!store) return false;
+    try {
+      const was: unknown = JSON.parse(store.getItem(linkLogKey) ?? "[]");
+      const rows = Array.isArray(was) ? was : [];
+      rows.push([new Date().toISOString(), input]);
+      store.setItem(linkLogKey, JSON.stringify(rows.slice(-200)));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+});
+
 /** A trouble shorter than this is a blip: the bar says nothing. */
 const blip = 2_000;
 
@@ -311,13 +337,39 @@ export const connection = capsule({
         closing.addEventListener("abort", stop, { once: true });
       }
 
+      const note = (what: string) => void run(record, { input: what }, why).catch(() => undefined);
+      // a row at each drop and return of the link, called with the link's fault at each look
+      let wasLink = false;
+      const noteLink = (link: boolean) => {
+        if (link !== wasLink) note(link ? "link down" : "link up");
+        wasLink = link;
+      };
+      // a row at each change of the bar, and when the page hides or shows
+      const bar = load(status, why);
+      let said = bar.get().kind;
+      const sayBar = () => {
+        const now = bar.get();
+        if (now.kind === said) return;
+        said = now.kind;
+        note(now.kind === "reconnecting" ? `bar reconnecting, server ${now.server}` : `bar ${now.kind}`);
+      };
+      const stopBar = bar.watch(sayBar);
+      closing.addEventListener("abort", stopBar, { once: true });
+      globalThis.document?.addEventListener(
+        "visibilitychange",
+        () => note(`page ${globalThis.document.visibilityState}`),
+        { signal: closing },
+      );
+
       for (const type of ["online", "offline"] as const) {
         globalThis.addEventListener?.(
           type,
-          () =>
+          () => {
+            note(type);
             void run(setOnline, { input: type === "online" }, why).then(() =>
               bell.dispatchEvent(new Event("ring")),
-            ),
+            );
+          },
           { signal: closing },
         );
       }
@@ -336,6 +388,7 @@ export const connection = capsule({
             const link =
               paseoFaults.get().reach?.fault === "link" ||
               buildFaults.get().build?.fault === "link";
+            noteLink(link);
             const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
             if (seen.probe) {
               lap.abort();

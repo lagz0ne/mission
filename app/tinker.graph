@@ -57,6 +57,7 @@ connection.nextCheck exits{value} faults{} reads{connection.facts.get} writes{} 
 connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
 connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?? if if if ?? connection.nextCheck} own{3} depth{1} reach{1} weight{4}
 connection.probe exits{value} faults{?} reads{connection.facts.get} writes{connection.facts.set} calls{slot:connection.asker} uses{} tree{slot:connection.asker} own{0} depth{0} reach{1} weight{0}
+connection.record exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?: catch} own{3} depth{1} reach{0} weight{3}
 connection.retry exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.nudge.update} calls{} uses{} tree{?? .update} own{0} depth{1} reach{0} weight{0}
 connection.showDetail exits{value} faults{} reads{} writes{connection.detail.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 first.page exits{value} faults{} reads{board.missions.where,board.order.get,paseo.live.agents.where,paseo.live.farLeads.where,paseo.live.reach.get,paseo.live.workspaces.where} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: fn(?:) fn(?:) && ?: .replace} own{9} depth{2} reach{2} weight{12}
@@ -600,7 +601,7 @@ capsule wake exports{check=shell.wake.check} governs{} config{drop,socket} hooks
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook browser.offlineSocket#run reads{} writes{} runs{} wraps{?} uses{}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
-hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe} wraps{} uses{}
+hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe,connection.record} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#start reads{?} writes{?} runs{} wraps{} uses{}
@@ -616,4 +617,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{186} lines{35740}
+outside tests files{186} lines{35767}

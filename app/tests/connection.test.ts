@@ -8,7 +8,7 @@ import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
 import { builds } from "@/shell/build";
-import { connection, linkRounds, type Probe } from "@/shell/connection";
+import { connection, linkLogKey, linkRounds, type Probe } from "@/shell/connection";
 
 import { wsClient, wsServer } from "./support/ws";
 
@@ -380,4 +380,34 @@ test("Paseo's reach no longer streams (its read refused): the link is read from 
   expect(status()).toMatchObject({ kind: "reconnecting", since: start });
 
   await tab.close();
+});
+
+test("the tab keeps a record of its link: the drop, the bar's change, and off line (the human, 12-19: the banner shows a lot)", async () => {
+  const kept = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  Reflect.set(globalThis, "localStorage", store);
+  try {
+    const { tab, server, status, pass } = await joined();
+    await server.close();
+    await pass(2_000);
+    expect(status().kind).toBe("reconnecting");
+    goOffline();
+    await pass(0);
+
+    const rows: unknown = JSON.parse(kept.get(linkLogKey) ?? "[]");
+    expect(Array.isArray(rows)).toBe(true);
+    const said = (rows as [string, string][]).map(([at, what]) => {
+      expect(Number.isNaN(Date.parse(at))).toBe(false);
+      return what;
+    });
+    expect(said).toEqual(["link down", "bar reconnecting, server unknown", "offline"]);
+
+    await tab.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+    goOnline();
+  }
 });
