@@ -81,7 +81,7 @@ const shell = (at: number) =>
  * A daemon whose lead a1 has these sub-agents; `emit` sends a watch what the daemon tells it, `fail` its error. The
  * timeline of s3 comes once the test `release`s it.
  */
-function fakeDaemon(listed: object[]) {
+function fakeDaemon(listed: object[], automatic = true) {
   const watchers = new Set<Parameters<Link["observe"]>[2]>();
   const asked: string[] = [];
   const gate = Promise.withResolvers<void>();
@@ -114,6 +114,8 @@ function fakeDaemon(listed: object[]) {
     fetchProviderSubagentTimeline: async (args) => timelines[String(args[1])]?.(),
   };
 
+  const snapshot = (listener: Parameters<Link["observe"]>[2]) =>
+    listener({ kind: "snapshot", value: { subscriptionId: "s" } });
   const side = fakeLink([], false, {
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
@@ -124,7 +126,7 @@ function fakeDaemon(listed: object[]) {
     observe: (method, args, listener) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
       watchers.add(listener);
-      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      if (automatic) setTimeout(() => snapshot(listener), 0);
       return () => void watchers.delete(listener);
     },
   });
@@ -145,6 +147,7 @@ function fakeDaemon(listed: object[]) {
   };
   return {
     link: side.link,
+    snapshot: () => watchers.forEach(snapshot),
     asked,
     tails,
     timelines,
@@ -454,18 +457,107 @@ test("each word of the daemon on a sub-agent: kept, removed, older than what is 
   await live.close();
 });
 
+/** Start with no automatic snapshot. Each test controls when the watch is ready. */
+async function startupSide() {
+  const listed = [described("s1", "running")];
+  const fake = fakeDaemon(listed, false);
+  const live = await start(fake);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const release = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
+  const mine = live.resolve(subagents.where({ agent: "a1" }));
+
+  const end = async () => {
+    vi.useRealTimers();
+    await live.close();
+  };
+  return { fake, listed, lists, mine, release, end };
+}
+
+test("a prompt sub-agent watch makes just one startup list request", async () => {
+  const { fake, lists, mine, end } = await startupSide();
+  try {
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lists()).toBe(0);
+
+    fake.snapshot();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lists()).toBe(1);
+    expect(mine.get()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lists()).toBe(1);
+  } finally {
+    await end();
+  }
+});
+
+test("a watch with no snapshot still lists once, even if the daemon rejects the subscription", async () => {
+  const { fake, lists, mine, end } = await startupSide();
+  try {
+    await vi.advanceTimersByTimeAsync(50);
+    fake.fail("unsupported");
+    await vi.advanceTimersByTimeAsync(140);
+    expect(lists()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(30);
+    expect(mine.get()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lists()).toBe(1);
+  } finally {
+    await end();
+  }
+});
+
+test("a late snapshot catches up after the speculative list already in flight", async () => {
+  const { fake, listed, lists, mine, end } = await startupSide();
+  try {
+    const answer = fake.hold();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(lists()).toBe(1);
+
+    listed.push(described("s2", "running"));
+    fake.snapshot();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lists()).toBe(1);
+
+    answer();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lists()).toBe(2);
+    expect(mine.get().map((one) => one.id)).toEqual(["s1", "s2"]);
+  } finally {
+    await end();
+  }
+});
+
+test("leaving before a sub-agent watch comes in cancels the fallback read", async () => {
+  const { fake, lists, release, end } = await startupSide();
+  try {
+    await vi.advanceTimersByTimeAsync(50);
+    release();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    fake.snapshot();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(lists()).toBe(0);
+  } finally {
+    await end();
+  }
+});
+
 test("a watch that fails opens again by itself, and reads the list again", async () => {
   const fake = fakeDaemon([described("s1", "running")]);
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   const count = (method: string) => fake.asked.filter((one) => one.startsWith(method)).length;
-  await expect.poll(() => count("listProviderSubagents")).toBe(2);
+  await expect.poll(() => count("listProviderSubagents")).toBe(1);
   expect(count("observeEvents")).toBe(1);
 
   // the server lost the daemon (a sleep, a restart): the watch opens again after a second, then the list is read
   fake.fail("socket closed");
   await expect.poll(() => count("observeEvents"), { timeout: 4000 }).toBe(2);
-  await expect.poll(() => count("listProviderSubagents")).toBe(3);
+  await expect.poll(() => count("listProviderSubagents")).toBe(2);
 
   held();
   await live.close();
@@ -478,7 +570,7 @@ test("reconnect wakes a pending sub-agent watch once, never a healthy or release
   const count = (method: string) => fake.asked.filter((one) => one.startsWith(method)).length;
   const pongs = live.controller(pongRounds);
   const rounds = live.controller(linkRounds);
-  await expect.poll(() => count("listProviderSubagents")).toBe(2);
+  await expect.poll(() => count("listProviderSubagents")).toBe(1);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
@@ -489,7 +581,7 @@ test("reconnect wakes a pending sub-agent watch once, never a healthy or release
     rounds.set(1);
     await vi.advanceTimersByTimeAsync(20);
     expect(count("observeEvents")).toBe(2);
-    expect(count("listProviderSubagents")).toBe(3);
+    expect(count("listProviderSubagents")).toBe(2);
 
     // A second recovery signal and the old timer leave the live watch alone.
     pongs.set(2);
@@ -502,7 +594,7 @@ test("reconnect wakes a pending sub-agent watch once, never a healthy or release
     rounds.set(2);
     await vi.advanceTimersByTimeAsync(20);
     expect(count("observeEvents")).toBe(3);
-    expect(count("listProviderSubagents")).toBe(4);
+    expect(count("listProviderSubagents")).toBe(3);
 
     fake.fail("socket closed");
     await vi.advanceTimersByTimeAsync(20);
@@ -525,13 +617,13 @@ test("a list in flight does not undo what the watch told meanwhile; the rest is 
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
   const mine = live.resolve(subagents.where({ agent: "a1" }));
-  await expect.poll(lists).toBe(2);
+  await expect.poll(lists).toBe(1);
   await expect.poll(() => mine.get().length).toBe(2);
 
   // the watch is lost and in again: its list is made now, and comes late
   const late = fake.hold();
   fake.fail("socket closed");
-  await expect.poll(lists, { timeout: 4000 }).toBe(3);
+  await expect.poll(lists, { timeout: 4000 }).toBe(2);
   // meanwhile s3 starts, s1 is removed, and s2 ends: each told newer than the list
   fake.emit({ kind: "upsert", subagent: described("s3", "running") });
   fake.emit({ kind: "remove", parentAgentId: "a1", subagentId: "s1" });
@@ -625,7 +717,7 @@ test("an old word on a sub-agent leaves the list in flight free to set it", asyn
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
   const one = live.resolve(subagents.of({ agent: "a1", id: "s1" }));
-  await expect.poll(lists).toBe(2);
+  await expect.poll(lists).toBe(1);
   await expect.poll(() => one.get()?.status).toBe("running");
 
   // the watch tells s1 ended at 10:05; then it is lost, and the list made on its return says s1 failed at 10:06
@@ -637,7 +729,7 @@ test("an old word on a sub-agent leaves the list in flight free to set it", asyn
   listed.splice(0, 1, described("s1", "failed", { updatedAt: "2026-12-14T10:06:00Z" }));
   const late = fake.hold();
   fake.fail("socket closed");
-  await expect.poll(lists, { timeout: 4000 }).toBe(3);
+  await expect.poll(lists, { timeout: 4000 }).toBe(2);
   // meanwhile an older word on s1 comes: it stays out, and does not keep the list off s1
   fake.emit({
     kind: "upsert",
@@ -672,7 +764,7 @@ test("a list the daemon does not answer by its deadline is given up, and asked o
   const live = await start(fake);
   const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
   const lists = () => fake.asked.filter((ask) => ask.startsWith("listProviderSubagents")).length;
-  await expect.poll(lists).toBe(2);
+  await expect.poll(lists).toBe(1);
   await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -680,18 +772,18 @@ test("a list the daemon does not answer by its deadline is given up, and asked o
     // the watch is lost and in again after 1 s; the list it asks then hangs
     const hang = fake.hold();
     fake.fail("socket closed");
-    for (let step = 0; step < 300 && lists() < 3; step += 1) await vi.advanceTimersByTimeAsync(10);
-    expect(lists()).toBe(3);
+    for (let step = 0; step < 300 && lists() < 2; step += 1) await vi.advanceTimersByTimeAsync(10);
+    expect(lists()).toBe(2);
 
     // 14 s on: still waiting on it; past the 15 s deadline, then 1 s (the lost watch's first wait), asked again
     await vi.advanceTimersByTimeAsync(14_000);
+    expect(lists()).toBe(2);
+    for (let step = 0; step < 300 && lists() < 3; step += 1) await vi.advanceTimersByTimeAsync(10);
     expect(lists()).toBe(3);
-    for (let step = 0; step < 300 && lists() < 4; step += 1) await vi.advanceTimersByTimeAsync(10);
-    expect(lists()).toBe(4);
 
     // that one hangs too: given up, and no more until a watch comes in again
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(lists()).toBe(4);
+    expect(lists()).toBe(3);
     hang();
   } finally {
     vi.useRealTimers();

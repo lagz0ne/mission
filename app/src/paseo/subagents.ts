@@ -718,8 +718,9 @@ export const watchSubagents = resource({
         });
         try {
           for await (const one of seen) {
-            if (one.kind === "error") return;
+            if (left.signal.aborted || one.kind === "error") return;
             if (one.kind === "snapshot") {
+              clearTimeout(startup);
               tries = 0;
               retried = false;
               self.read();
@@ -764,8 +765,10 @@ export const watchSubagents = resource({
     defer(rounds.watch(self.resume));
     defer(pongs.watch(self.resume));
 
-    // the list at once, for a daemon with no such watch too; then the watch
-    self.read();
+    // A prompt subscription needs only its snapshot read. A slow or unsupported one still gets a list.
+    // If that read has started, the snapshot queues a second read to catch changes before the watch began.
+    const startup = setTimeout(self.read, 200);
+    defer(() => clearTimeout(startup));
     self.open();
     return self;
   },
