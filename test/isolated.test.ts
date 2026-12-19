@@ -26,11 +26,12 @@ afterAll(() => { stop(); rmSync(root, { recursive: true, force: true }); });
 const personal = { HOME: "/personal", BASH_ENV: "personal", CODEX_HOME: "personal", PI_CODING_AGENT_DIR: "personal", PERSONAL: "personal" };
 async function open(provider: string, reason: string, extra = {}) {
   const labels = { role: "lead", project: "alpha", mission: "probe" };
+  const get = async () => ({ config: { providers: { [provider]: { extends: "acp" } } } });
   return hooks["agent.open.before"]({ request: {
     agentId: "probe", provider, reason, labels, cwd: root, purpose: "interactive",
     // Paseo supplies empty tool and server lists to each plugin, then merges their outputs.
     env: personal, tools: [], mcpServers: {}, appendSystemPrompt: ["personal"], ...extra,
-  } }, {});
+  } }, { paseo: { config: { get } } });
 }
 
 test("Codex starts with an existing private CODEX_HOME and keeps its state on reopen", async () => {

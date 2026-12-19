@@ -1,4 +1,5 @@
-import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -34,14 +35,28 @@ function claudeParents(cwd: string, home: string) {
   }
 }
 
+// The hook carries the provider id, not the adapter behind it. Read the
+// launching daemon's current declaration on each custom open, including history.
+export async function needsClaudeExclusions(provider: string, paseo: PluginHookContext["paseo"]) {
+  if (BUILTIN_PROVIDER_IDS.includes(provider)) return provider === "claude";
+  const { config } = await paseo.config.get().catch(() => {
+    throw new Error("Mission isolation could not read the provider declaration");
+  });
+  const base = config.providers[provider]?.extends;
+  // With no known base, keep the exclusions in this private home as a precaution.
+  if (base === "acp") return false;
+  if (typeof base === "string" && BUILTIN_PROVIDER_IDS.includes(base)) return base === "claude";
+  return true;
+}
+
 // Only the scratch daemon sets this root. Provider ids include user-defined names,
 // so neither they nor the agent id can be used directly as a path component.
-export function isolatedOpen(request: PluginSessionOpenRequest, root: string, shim?: string): PluginSessionOpenRequest {
+export function isolatedOpen(request: PluginSessionOpenRequest, root: string, shim?: string, claude = request.provider === "claude"): PluginSessionOpenRequest {
   if (!isAbsolute(root)) throw new Error("Mission isolation requires an absolute root");
   if (request.wrap) throw new Error("Mission isolation cannot replace another launch wrapper");
   const id = createHash("sha256").update(JSON.stringify([request.agentId, request.provider])).digest("hex");
   const home = join(root, id);
-  if (request.provider === "claude") claudeParents(request.cwd, home);
+  if (claude) claudeParents(request.cwd, home);
   // Codex refuses an explicit CODEX_HOME that does not exist yet.
   const codexHome = join(home, ".codex");
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });

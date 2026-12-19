@@ -193,8 +193,15 @@ new reply must appear on the timeline. Check process exit on reload and
 archive on both scratch daemons. This covers synthetic instructions and
 skill descriptions. Skill execution, real models, accounts, two physical
 machines, Claude tool calls and provider switches remain open.
-The local fix applies only to the provider named `claude`. Other providers
-based on Claude Code have no exclusions. The plugin sets `claudeMdExcludes`
+The parent-rule fix on main covers the built-in `claude` provider.
+The local `--claude-alias` check repeats the same controls and reload with
+`spruce` at home and `cedar` on B. Each directly extends `claude`.
+The plugin reads the launching daemon's provider declaration on each
+isolated custom open, including history. An alias keeps its own private
+home. A failed lookup blocks the open. A missing or unknown base gets
+exclusions as a precaution. Explicit ACP and other known non-Claude
+bases skip them. Arbitrary wrappers can ignore Claude settings.
+The plugin sets `claudeMdExcludes`
 in the isolated Claude home's settings.json. It covers CLAUDE.md,
 CLAUDE.local.md, .claude/CLAUDE.md
 and .claude/rules/** in each directory above the resolved checkout.
@@ -320,7 +327,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the Claude parent-rule fix local until approved. No deployment was requested.
+- Keep the Claude alias change local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -333,7 +340,8 @@ The older terminal path still handles checks outside a linked call, including ma
 
 ## How
 - With the CLI built, run `bun scripts/ops-matrix.ts isolation --claude-turn`
-  in the private loopback namespace described below. It needs the native
+  and separately `bun scripts/ops-matrix.ts isolation --claude-alias`
+  in the private loopback namespace described below. Each needs the native
   Linux Claude Code executable on PATH, readable `/proc` and a clean
   `/var/tmp` ancestry. Claude can load settings above a checkout. The test
   creates private workspaces there and refuses ancestor Claude settings.

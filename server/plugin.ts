@@ -10,7 +10,7 @@ import type { PaseoPort } from "./core/port.ts";
 import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lead-hooks.ts";
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
-import { isolatedOpen } from "./isolated.ts";
+import { isolatedOpen, needsClaudeExclusions } from "./isolated.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { runTool, TOOLS } from "./tools.ts";
@@ -174,16 +174,17 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   // Keep isolation errors outside the normal best-effort fallback. A failed
   // isolated open must never retry with the original personal context.
-  const off = addHook("agent.open.before", async ({ request }) => {
+  const off = addHook("agent.open.before", async ({ request }, context) => {
     const root = env.MISSION_ISOLATED_ROOT;
     if (root && (request.labels.role !== "lead" || request.purpose !== "history")) mcp.archive(request.agentId);
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);
     if (root && request.labels.role === "lead") {
+      const prepare = async (dir?: string) => isolatedOpen(request, root, dir, await needsClaudeExclusions(request.provider, context.paseo));
       if (request.labels.missionLink === "home") {
-        if (request.purpose === "history") return isolatedOpen(request, root);
+        if (request.purpose === "history") return prepare();
         try {
           const dir = await shim.open(request.agentId, request.workspaceId);
-          const clean = isolatedOpen(request, root, dir);
+          const clean = await prepare(dir);
           // Use the same clean environment for the lead and its checks. Only home
           // supplies grants, and only Mission supplies the linked lead skill.
           const mcpServers = await grantsFor(request.agentId);
@@ -204,7 +205,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         throw new Error("Mission isolation could not verify the lead's project for this checkout");
       }
       // Reading history can resume a provider process, even without a turn.
-      if (request.purpose === "history") return isolatedOpen(request, root);
+      if (request.purpose === "history") return prepare();
       // Bind the shell to the verified lead. Keep config in the plugin and
       // give checks only the environment that the provider receives.
       const mission = lead.project + "/" + lead.mission;
@@ -233,7 +234,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       const key = JSON.stringify([mission, request.cwd, request.provider]);
       const dir = await shim.open(request.agentId, null, { key, call: dispatch });
       try {
-        clean = isolatedOpen(request, root, dir);
+        clean = await prepare(dir);
         const grants = homeGrants(configPath(env), mission, () => {
           const now = leadHere(config(), request.labels, request.cwd);
           return !!now && now.project + "/" + now.mission === mission;

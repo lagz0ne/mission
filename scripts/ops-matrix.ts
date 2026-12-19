@@ -18,6 +18,7 @@
 //   isolation --codex-stream: withdraw after Codex acknowledges a challenge in the open SSE response.
 //   isolation --codex-switch: change an isolated ACP lead to native Codex, reload it and switch back.
 //   isolation --claude-turn: native Claude Code start and reload against an offline Messages endpoint.
+//   isolation --claude-alias: repeat through differently named providers that extend Claude.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -71,8 +72,11 @@ const nativeSwitch = args.includes("--codex-switch");
 if (nativeSwitch && (nativeTools || args.includes("--codex-turn"))) throw new Error("Run each Codex check separately");
 const native = nativeSwitch || nativeTools || args.includes("--codex-turn");
 if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
-const claudeMode = args.includes("--claude-turn");
-if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt"))) throw new Error("Run isolation --claude-turn separately");
+const claudeAlias = args.includes("--claude-alias");
+const claudeMode = claudeAlias || args.includes("--claude-turn");
+if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt") || (claudeAlias && args.includes("--claude-turn")))) {
+  throw new Error("Run each Claude isolation check separately");
+}
 if (native || claudeMode) requireLoopback();
 const claudeBin = claudeMode ? which("claude") : undefined;
 if (claudeMode && !claudeBin) throw new Error("Claude check requires the native Claude Code CLI");
@@ -120,7 +124,7 @@ const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
 const turns = native && codex && prompts
   ? localCodex(codex, prompts, print, nativeStream ? "stream" : nativeTools ? "tools" : "turn") : undefined;
-const claude = claudeBin ? localClaude(realpathSync(claudeBin), base, print) : undefined;
+const claude = claudeBin ? localClaude(realpathSync(claudeBin), base, print, claudeAlias) : undefined;
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
@@ -200,7 +204,7 @@ for (const n of names) {
     agents: { skills: { selection: { mode: "custom", skills: [] } }, providers: {
       probe: provider("probe"), ...(isolationOnly ? { alternate: provider("alternate") } : {}),
       ...(turns && fixture ? { codex: { command: turns.command, env: { HOME: personal, ...fixture.env } } } : {}),
-      ...(claude && n !== "c" ? { claude: claude.provider(n, personal) } : {}),
+      ...(claude && n !== "c" ? claude.providers(n, personal) : {}),
     } },
     pluginsEnabled: true,
   }, null, 2), { mode: 0o600 });
@@ -375,7 +379,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       await expectExit(pid, H + " Codex control archive");
     }
     if (claude) {
-      const control = await w.agents.create({ config: { provider: "claude/sonnet" }, title: "Ordinary Claude control" });
+      const control = await w.agents.create({ config: { provider: claude.name(host) + "/sonnet" }, title: "Ordinary Claude control" });
       let pid: number;
       try { pid = (await claude.check(control, host, "control")).pid; }
       finally { await control.archive(); }
@@ -396,7 +400,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       } finally { await control.archive(); }
       await expectExit(controlPid, label + " archive");
     }
-    const provider = claude ? "claude/sonnet" : turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe";
+    const provider = claude ? claude.name(host) + "/sonnet" : turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe";
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;

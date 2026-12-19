@@ -71,7 +71,8 @@ function reply(model: string, text: string) {
   });
 }
 
-export function localClaude(executable: string, base: string, print: (message: string) => void) {
+export function localClaude(executable: string, base: string, print: (message: string) => void, alias = false) {
+  const name = (host: Host) => alias ? (host === "home" ? "spruce" : "cedar") : "claude";
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
   let pending: Turn | undefined, refused = 0;
@@ -117,10 +118,12 @@ export function localClaude(executable: string, base: string, print: (message: s
         writeFileSync(file, marker + "\n");
       }
     },
-    provider(host: Host, home: string) {
+    name,
+    providers(host: Host, home: string) {
       const config = join(home, ".claude");
       seed(config, markers[host], true);
-      return { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
+      const claude = { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
+      return alias ? { claude, [name(host)]: { extends: "claude", label: "Scratch alternate" } } : { claude };
     },
     async stop() {
       await server.stop(true);
@@ -128,14 +131,14 @@ export function localClaude(executable: string, base: string, print: (message: s
     },
     async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
       const turn: Turn = { host, stage, previous, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
-      const label = host + " Claude " + stage;
+      const label = host + " Claude " + (alias ? name(host) + " " : "") + stage;
       pending = turn;
       try {
         const result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
         if (turn.failure) throw new Error(label + " " + turn.failure);
         if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
         if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
-        const id = createHash("sha256").update(JSON.stringify([agent.id, "claude"])).digest("hex");
+        const id = createHash("sha256").update(JSON.stringify([agent.id, name(host)])).digest("hex");
         const home = stage === "control" ? join(base, "personal", host) : join(base, host, "lead-homes", id);
         if (!existsSync(join(home, ".claude", "projects"))) throw new Error(label + " missing private project state");
         const page = await agent.timeline.refetch({ direction: "tail", limit: 64, projection: "projected" });
