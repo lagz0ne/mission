@@ -56,14 +56,16 @@ const queueReader = resource({
   label: "queue.reader",
   depends: { read: bridge.api["queue.read"] },
   factory: ({ read }, { clock }) => {
+    const order = (items: QueueRow[]) =>
+      [...items].sort(
+        (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
+      );
     const request = async (preview: boolean) => {
       const answer = await read.run({ input: { preview } }).catch(() => null);
       if (!answer || answer.kind === "failed") return null;
 
       // The Hub takes open requests by priority, oldest first at the same priority.
-      const rows = [...answer.rows].sort(
-        (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
-      );
+      const rows = order(answer.rows);
       const cached = answer.kind === "cached";
       const at = cached ? answer.updated : clock.currentTimeMillis();
       return { cached, rows, updated: new Date(at).toISOString() };
@@ -76,6 +78,7 @@ const queueReader = resource({
 
     let first: ReturnType<typeof request> | undefined;
     return {
+      order,
       skip: (last: Queue, busy: boolean | undefined, automatic?: boolean) =>
         last.loading || busy || (automatic && !last.failed && recent(last.updated)),
       recheck: (answer: Awaited<ReturnType<typeof request>>, automatic?: boolean) =>
@@ -107,19 +110,44 @@ export const warmQueue = operation({
   },
 });
 
+/** A live delivery and an explicit refresh must apply the same editor and ordering rules. */
+const acceptQueue = resource({
+  label: "queue.accept",
+  depends: { list: queue.controller, edit: queueEdit.controller },
+  factory:
+    ({ list, edit }) =>
+    (rows: QueueRow[], updated: string) => {
+      const { editor, busy } = edit.get();
+      if (busy) return;
+      if (editor && !rows.some((row) => row.id === editor.id && row.version === editor.version)) {
+        edit.set({ error: "This request changed. Review it again before sending." });
+      }
+      list.set({ rows, updated, loading: false, failed: false });
+    },
+});
+
 export const refreshQueue = operation({
   label: "queue.refresh",
   input: z.object({ automatic: z.optional(z.boolean()) }),
-  depends: { reader: queueReader, list: queue.controller, edit: queueEdit.controller },
-  run: async ({ reader, list, edit }, { input }) => {
+  depends: {
+    reader: queueReader,
+    list: queue.controller,
+    edit: queueEdit.controller,
+    accept: acceptQueue,
+  },
+  run: async ({ reader, list, edit, accept }, { input }) => {
     const last = list.get();
     if (reader.skip(last, edit.get().busy, input.automatic)) return;
 
     list.set({ ...last, loading: true });
+    let waiting = list.get();
     let answer = await reader.open(Boolean(last.updated));
+    if (waiting !== list.get()) return;
     if (answer && reader.recheck(answer, input.automatic)) {
       list.set({ rows: answer.rows, updated: answer.updated, loading: true, failed: false });
+      waiting = list.get();
       answer = await reader.fresh();
+      if (waiting !== list.get()) return;
     }
 
     if (!answer) {
@@ -127,13 +155,7 @@ export const refreshQueue = operation({
       return;
     }
 
-    const { rows, updated } = answer;
-    const editor = edit.get().editor;
-    if (editor && !rows.some((row) => row.id === editor.id && row.version === editor.version)) {
-      edit.set({ error: "This request changed. Review it again before sending." });
-    }
-
-    list.set({ rows, updated, loading: false, failed: false });
+    accept(answer.rows, answer.updated);
   },
 });
 
@@ -205,9 +227,15 @@ const changes = resource({
 
 const queueWatch = resource({
   label: "queue.watch",
-  depends: { follow: bridge.api["queue.follow"], live: queueLive.controller, changes },
+  depends: {
+    follow: bridge.api["queue.follow"],
+    live: queueLive.controller,
+    changes,
+    reader: queueReader,
+    accept: acceptQueue,
+  },
   factory:
-    ({ follow, live, changes }) =>
+    ({ follow, live, changes, reader, accept }) =>
     (signal: AbortSignal) => {
       const schedule = changes(signal);
       let delay = 1000;
@@ -215,23 +243,26 @@ const queueWatch = resource({
       let stable: ReturnType<typeof setTimeout> | undefined;
 
       const listen = async () => {
-        const stream = await follow.run({ input: {}, signal });
+        const stream = await follow.run({ input: { snapshots: true }, signal });
         for await (const event of stream) {
           if (signal.aborted) return;
-          if (event === "ready") {
+          if (event !== "changed" && !live.get()) {
             live.set(true);
             stable = setTimeout(() => {
               delay = 1000;
             }, 30000);
           }
-          schedule();
+          if (typeof event === "string") schedule();
+          else accept(reader.order(event.rows), new Date(event.updated).toISOString());
         }
       };
 
       const reconnect = () => {
         if (signal.aborted) return;
         clearTimeout(stable);
+        if (live.get()) schedule();
         live.set(false);
+
         retry = setTimeout(connect, delay);
         delay = Math.min(30000, delay * 2);
       };

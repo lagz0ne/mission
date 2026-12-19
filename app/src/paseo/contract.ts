@@ -343,8 +343,11 @@ export const paseoApi = rpc({
     output: z.custom<FileRead>(),
   },
   "queue.follow": {
-    input: z.object({}),
-    output: z.enum(["ready", "changed"]),
+    input: z.object({ snapshots: z.optional(z.boolean()) }),
+    output: z.union([
+      z.enum(["ready", "changed"]),
+      z.object({ kind: z.literal("snapshot"), rows: queueRows, updated: z.number() }),
+    ]),
     mode: "stream" as const,
   },
   "queue.read": {

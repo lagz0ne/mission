@@ -121,8 +121,12 @@ test("Queue catches up after a lost watch without replaying a write", async () =
     await expect.poll(view.connected).toBe(false);
 
     await expect.poll(view.reads, { timeout: 5000 }).toBe(3);
-    expect(view.connected()).toBe(true);
-    expect(view.signals).toHaveLength(2);
+    expect(view.connected()).toBe(false);
+    await expect.poll(() => view.signals.length).toBe(2);
+    expect(view.connected()).toBe(false);
+    view.finish();
+    await expect.poll(view.connected).toBe(true);
+    await expect.poll(view.title).toBe("request 4");
   } finally {
     await view.close();
   }

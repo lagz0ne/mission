@@ -11,17 +11,24 @@ const location = z.object({ server: z.string(), dir: z.string(), workspaceId: z.
 // Include the state and comment count because the Hub timestamps have second precision.
 const version = '[(.updated_at // .created_at), (.comments | length), .status] | join(":")';
 
-const snapshot = `bash -eo pipefail -c '
-  . ./lib/queue.sh
-  all | jq -ac "$1"
-' queue 'map(select(.status != "closed") |
-    {id, title, status, priority, created_at, version: (${version}),
+const summary = `{id, title, status, priority, created_at, version: (${version}),
      from: ([.labels[]? | select(startswith("from:")) | ltrimstr("from:")][0] // .created_by // "Unknown")}
     + (if .updated_at != null then {updated_at} else {} end)
     + (if .status == "blocked" then
          {reason: ([.comments[]? | select(.author == "hub") | .text |
             select(startswith("BLOCKED on the human: ")) | ltrimstr("BLOCKED on the human: ")] | last // "")}
-       else {} end))'`;
+       else {} end)`;
+
+const list = `bash -eo pipefail -c '
+  . ./lib/queue.sh
+  all | jq -ac "$1"
+' queue`;
+
+const snapshot = `${list} 'map(select(.status != "closed") | ${summary})'`;
+
+// Captured only inside the remote reader. No descriptions in list or follow replies.
+const index = `${list} 'map(select(.status != "closed") |
+    {row: (${summary}), description: (.description // "")})'`;
 
 // Serialize Mission callers on the Hub. Never pass a note to unblock: the CLI
 // interprets a note resembling an hq-id as another request to resume.
@@ -88,10 +95,10 @@ export const queueTerminal = resource({
   label: "queue.terminal",
   depends: { link, env: daemonEnv, textOf, jsonOf, termModule, readerModule },
   factory: async ({ link, env, textOf, jsonOf, termModule, readerModule }, { defer }) => {
-    const reader = readerModule.queueReader(snapshot, detail);
+    const reader = readerModule.queueReader(snapshot, detail, index);
     defer(reader.close);
     const file = `${env.XDG_CONFIG_HOME || `${env.HOME}/.config`}/mission/queue.json`;
-    return async (script: string, args: string[], input: string) => {
+    return async (script: string, args: string[], input: string, selected = false) => {
       const cfg = location.parse(jsonOf.run({ input: await textOf.run({ input: file }) }));
       if (!link.via) throw new Error("No work host");
 
@@ -106,91 +113,197 @@ export const queueTerminal = resource({
       if (script === change) return once();
 
       // A lost reader can safely repeat a read. Never replay an action.
-      return reader.read(client, place, args).catch(once);
+      return reader.read(client, place, args, selected).catch(once);
     };
   },
 });
 
-// Only the validated display rows, in memory for this server scope. A preview is never
-// a substitute for refreshing the visible page or checking a write at the Hub.
-type Reads = {
-  pending?: Promise<string>;
-  last?: { rows: QueueRow[]; updated: number };
-  generation: number;
-  revision: number;
-};
-
-const reads = resource({
-  label: "queue.reads",
-  factory: (): Reads => ({ generation: 0, revision: 0 }),
+/** Only this adapter asks the Hub for a list. */
+export const queueSource = resource({
+  label: "queue.source",
+  depends: { terminal: queueTerminal },
+  factory:
+    async ({ terminal }) =>
+    async () => {
+      const answer = await terminal(snapshot, [], "");
+      if (answer.code !== 0) throw new Error("Hub queue unavailable");
+      return answer.out;
+    },
 });
 
-/** The browser can only listen for invalidation, never choose a command or read raw events. */
+type Snapshot = { kind: "snapshot"; rows: QueueRow[]; updated: number };
+type Subscriber = { send: (value: Snapshot) => void; stop: () => void };
+
+/** One Mission view per server. Subscribe before reconciling, recover missed deletes on a
+ * deadline, and never publish a result overtaken by a notification or an attempted write. */
+const queueMirror = resource({
+  label: "queue.mirror",
+  depends: { source: queueSource, watch: queueEvents, jsonOf },
+  factory: async ({ source, watch, jsonOf }, { clock, defer }) => {
+    const listeners = new Set<Subscriber>();
+
+    let feed: AbortController | undefined;
+    let connected = false;
+    let current = false;
+    let last: Snapshot | undefined;
+    let epoch = 0;
+    let pending: Promise<Snapshot | undefined> | undefined;
+
+    let repair: ReturnType<typeof setTimeout> | undefined;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+
+    const self = {
+      fresh: () =>
+        current && last && clock.currentTimeMillis() - last.updated < 60_000 ? last : undefined,
+      selected: (view: Snapshot | undefined, id: string, version: string) =>
+        !view || view.rows.some((row) => row.id === id && row.version === version),
+      invalidate: () => {
+        current = false;
+        epoch++;
+      },
+      stop: () => {
+        const previous = feed;
+        feed = undefined;
+        connected = false;
+        current = false;
+
+        clearTimeout(repair);
+        clearTimeout(idle);
+        previous?.abort();
+        for (const sub of listeners) sub.stop();
+      },
+      publish: (rows: QueueRow[]): Snapshot => {
+        last = { kind: "snapshot", rows, updated: clock.currentTimeMillis() };
+        if (!connected) return last;
+
+        current = true;
+        clearTimeout(repair);
+        repair = setTimeout(self.changed, 60_000);
+        for (const sub of listeners) sub.send(last);
+        return last;
+      },
+      reconcile: async (): Promise<Snapshot | undefined> => {
+        try {
+          for (;;) {
+            const before = epoch;
+            const rows = queueRows.parse(jsonOf.run({ input: await source() }));
+            if (before === epoch) return self.publish(rows);
+            if (!connected) return undefined;
+          }
+        } catch {
+          if (connected) self.stop();
+          return undefined;
+        } finally {
+          pending = undefined;
+        }
+      },
+      sync: () => {
+        // Schedule once for a burst. While reading, at most one replacement is needed.
+        pending ??= Promise.resolve().then(self.reconcile);
+        return pending;
+      },
+      changed: () => {
+        self.invalidate();
+        if (connected) void self.sync();
+      },
+      written: () => {
+        last = undefined;
+        self.changed();
+      },
+      start: () => {
+        if (feed) return;
+        const active = new AbortController();
+        feed = active;
+        const finish = () => {
+          if (active === feed) self.stop();
+        };
+        void watch(active.signal, (event) => {
+          if (feed !== active) return;
+          if (event === "ready") connected = true;
+          self.changed();
+        }).then(finish, finish);
+      },
+      prime: () => {
+        if (feed) return;
+        self.start();
+        idle = setTimeout(self.stop, 75_000);
+      },
+      preview: () =>
+        !connected && last && clock.currentTimeMillis() - last.updated < 300_000 ? last : undefined,
+      read: async (preview?: boolean) => {
+        const hit = self.fresh();
+        if (hit) return { kind: "read", rows: hit.rows } as const;
+        const cached = preview && self.preview();
+        if (cached) {
+          self.prime();
+          return { kind: "cached", rows: cached.rows, updated: cached.updated } as const;
+        }
+
+        const value = await self.sync();
+        // Prime the feed on warmup, with a bounded lifetime when nobody opens Queue.
+        if (preview && value) self.prime();
+        return value
+          ? ({ kind: "read", rows: value.rows } as const)
+          : ({ kind: "failed" } as const);
+      },
+      follow: (signal: AbortSignal, send: (value: Snapshot) => void) =>
+        new Promise<void>((done) => {
+          if (signal.aborted) return done();
+          clearTimeout(idle);
+          const sub: Subscriber = {
+            send: (value) => {
+              try {
+                send(value);
+              } catch {
+                sub.stop();
+              }
+            },
+            stop: () => {
+              signal.removeEventListener("abort", sub.stop);
+              listeners.delete(sub);
+              if (!listeners.size && feed) self.stop();
+              done();
+            },
+          };
+
+          listeners.add(sub);
+          signal.addEventListener("abort", sub.stop, { once: true });
+          self.start();
+          const existing = self.fresh();
+          if (existing) sub.send(existing);
+        }),
+    };
+    defer(self.stop);
+    return self;
+  },
+});
+
+/** Older tabs can still ask for just the invalidation signals. */
 export const queueFollow = operation({
   label: "paseo.server.queue.follow",
   input: paseoApi["queue.follow"].input,
-  depends: { channel, watch: queueEvents, held: reads },
-  run: async ({ channel, watch, held }) => {
-    await watch(channel.closed, (event) => {
-      held.revision++;
-      delete held.last;
-      delete held.pending;
-      channel.send(event);
+  depends: { channel, mirror: queueMirror },
+  run: async ({ channel, mirror }, { input }) => {
+    let first = true;
+    await mirror.follow(channel.closed, (value) => {
+      channel.send(input.snapshots ? value : first ? "ready" : "changed");
+      first = false;
     });
   },
 });
 
-/** Share concurrent reads, but never reuse a snapshot from before a write. */
-export const queueSource = resource({
-  label: "queue.source",
-  depends: { terminal: queueTerminal, held: reads },
-  factory: async ({ terminal, held }) => {
-    const read = async () => {
-      const answer = await terminal(snapshot, [], "");
-      if (answer.code !== 0) throw new Error("Hub queue unavailable");
-
-      return answer.out;
-    };
-    return () => {
-      if (held.pending) return held.pending;
-      const pending = read().finally(() => {
-        if (held.pending === pending) delete held.pending;
-      });
-      held.pending = pending;
-      return pending;
-    };
-  },
-});
-
-/** A failed read never means the queue is empty. */
 export const queueRead = operation({
   label: "queue.read",
   input: paseoApi["queue.read"].input,
-  depends: { source: queueSource, jsonOf, held: reads },
-  run: async ({ source, jsonOf, held }, { input, clock }) => {
-    const { last, generation, revision } = held;
-    if (input.preview && last && clock.currentTimeMillis() - last.updated < 300_000) {
-      return { kind: "cached", ...last } as const;
-    }
-
-    try {
-      const rows = queueRows.parse(jsonOf.run({ input: await source() }));
-      if (held.generation !== generation) return { kind: "failed" } as const;
-
-      // A notification during the read schedules a catch-up. Keep the older result out of previews.
-      if (held.revision === revision) held.last = { rows, updated: clock.currentTimeMillis() };
-      return { kind: "read", rows } as const;
-    } catch {
-      return { kind: "failed" } as const;
-    }
-  },
+  depends: { mirror: queueMirror },
+  run: ({ mirror }, { input }) => mirror.read(input.preview),
 });
 
 export const queueAction = operation({
   label: "queue.action",
   input: paseoApi["queue.action"].input,
-  depends: { terminal: queueTerminal, held: reads },
-  run: async ({ terminal, held }, { input }) => {
+  depends: { terminal: queueTerminal, mirror: queueMirror },
+  run: async ({ terminal, mirror }, { input }) => {
     const note = input.note.trim();
     if (input.note.includes("\0") || (input.action === "note" ? !note : input.note !== "")) {
       return { kind: "invalid" } as const;
@@ -203,9 +316,7 @@ export const queueAction = operation({
     } catch {
       return { kind: "failed" } as const;
     } finally {
-      held.generation++;
-      delete held.last;
-      delete held.pending;
+      mirror.written();
     }
   },
 });
@@ -226,10 +337,16 @@ const requestContent = z.strictObject({
 export const queueDetail = operation({
   label: "queue.detail",
   input: paseoApi["queue.detail"].input,
-  depends: { terminal: queueTerminal, jsonOf },
-  run: async ({ terminal, jsonOf }, { input }) => {
+  depends: { terminal: queueTerminal, jsonOf, mirror: queueMirror },
+  run: async ({ terminal, jsonOf, mirror }, { input }) => {
     try {
-      const answer = await terminal(detail, [input.id, input.version], "");
+      const view = mirror.fresh();
+      if (!mirror.selected(view, input.id, input.version)) {
+        return { kind: "failed" } as const;
+      }
+
+      const answer = await terminal(detail, [input.id, input.version], "", !!view);
+      if (view && view !== mirror.fresh()) return { kind: "failed" } as const;
       if (answer.code !== 0) return { kind: "failed" } as const;
 
       const row = requestContent.parse(jsonOf.run({ input: answer.out }));

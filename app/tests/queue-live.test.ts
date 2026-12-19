@@ -52,24 +52,22 @@ test("a Queue read started before a change cannot replace a newer preview", asyn
     const heard: string[] = [];
     const listening = (async () => {
       for await (const event of events) {
-        heard.push(event);
+        if (typeof event === "string") heard.push(event);
         if (event === "changed") break;
       }
     })();
 
-    await expect.poll(() => heard).toEqual(["ready"]);
-    const pending = live.run(bridge.api["queue.read"], { input: {} });
     await started.promise;
+    const pending = live.run(bridge.api["queue.read"], { input: {} });
     next.resolve();
-    await listening;
-
-    expect(heard).toEqual(["ready", "changed"]);
-    await live.run(bridge.api["queue.read"], { input: {} });
+    await next.promise;
     slow.resolve("[]");
-    await pending;
-
+    await expect.poll(() => heard).toEqual(["ready"]);
+    expect(await pending).toMatchObject({ kind: "read", rows: [{ title: "new" }] });
     const preview = await live.run(bridge.api["queue.read"], { input: { preview: true } });
-    expect(preview).toMatchObject({ kind: "cached", rows: [{ title: "new" }] });
+    expect(preview).toMatchObject({ kind: "read", rows: [{ title: "new" }] });
+    stop.abort();
+    await listening;
   } finally {
     stop.abort();
     next.resolve();
