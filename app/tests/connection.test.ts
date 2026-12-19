@@ -411,3 +411,62 @@ test("the tab keeps a record of its link: the drop, the bar's change, and off li
     goOnline();
   }
 });
+
+/** A page the test hides and shows: its visibilitychange, as a phone's browser sends it. */
+function fakePage() {
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  Reflect.set(globalThis, "document", page);
+  const set = (state: "visible" | "hidden") => {
+    page.visibilityState = state;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  return { hide: () => set("hidden"), show: () => set("visible") };
+}
+
+test("a hidden page says nothing of a lost link; shown again, the link gets its own 2 s before Reconnecting (the human, 12-19: the banner shows a lot)", async () => {
+  const page = fakePage();
+  try {
+    const { tab, server, status, pass } = await joined();
+    page.hide();
+    await pass(0);
+    await server.close();
+    await pass(10_000);
+    expect(status()).toEqual({ kind: "well" });
+
+    page.show();
+    await pass(1_500);
+    expect(status()).toEqual({ kind: "well" });
+    await pass(500);
+    expect(status().kind).toBe("reconnecting");
+
+    await tab.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("Reconnecting, then the page hides: the bar goes quiet, with no Back; shown with the link still down: Reconnecting after 2 s", async () => {
+  const page = fakePage();
+  try {
+    const { tab, server, status, pass } = await joined();
+    await server.close();
+    await pass(2_000);
+    expect(status().kind).toBe("reconnecting");
+
+    page.hide();
+    await pass(0);
+    expect(status()).toEqual({ kind: "well" });
+    await pass(30_000);
+    expect(status()).toEqual({ kind: "well" });
+
+    page.show();
+    await pass(0);
+    expect(status()).toEqual({ kind: "well" });
+    await pass(2_000);
+    expect(status().kind).toBe("reconnecting");
+
+    await tab.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});

@@ -69,6 +69,8 @@ type Facts = {
   askAt: number | null;
   shown: boolean;
   backAt: number | null;
+  /** Since when the page shows (ms; 0: from the start), or none while it is hidden. */
+  shownFrom: number | null;
 };
 
 /** A trouble the bar says, in order: offline, signed out, reconnecting, Paseo out of reach. */
@@ -93,6 +95,7 @@ const facts = data<Facts>({
     askAt: null,
     shown: false,
     backAt: null,
+    shownFrom: 0,
   },
 });
 
@@ -139,6 +142,37 @@ const setOnline = operation({
     const offSince = input ? null : (was.offSince ?? clock.currentTimeMillis());
     facts.set({ ...was, online: input, offSince });
     return input;
+  },
+});
+
+/**
+ * The page hidden or shown (its visibilitychange). A phone drops the socket of a hidden page, and the tab opens it
+ * again when it shows (the human, 12-19: "Reconnecting banner showing a lot"; the tab's record: the bar was up at each
+ * return, and the link was back 1 to 5 s on). So a hidden page says nothing, and Back is not owed for it; a shown page
+ * counts each trouble from when it showed, and says it only past its blip.
+ */
+const setShown = operation({
+  label: "connection.shown",
+  input: z.boolean(),
+  depends: { facts: facts.controller },
+  run: ({ facts }, { input, clock }) => {
+    const was = facts.get();
+    if (!input) facts.set({ ...was, shownFrom: null, shown: false, backAt: null });
+    else facts.set({ ...was, shownFrom: was.shownFrom ?? clock.currentTimeMillis() });
+    return input;
+  },
+});
+
+/** Since when each trouble counts, for the blip: from its start, or from when the page showed; none while hidden. */
+const starts = operation({
+  label: "connection.starts",
+  depends: { facts },
+  run: ({ facts: seen }) => {
+    const from = seen.shownFrom;
+    if (from === null) return [];
+    return [seen.offSince, seen.linkSince, seen.paseoSince]
+      .filter((at) => at !== null)
+      .map((at) => Math.max(at, from));
   },
 });
 
@@ -255,11 +289,11 @@ const due = operation({
 const look = operation({
   label: "connection.look",
   input: seenNow,
-  depends: { mark, pick, back, due, facts: facts.controller, status: status.controller },
-  run: ({ mark, pick, back, due, facts, status }, { input, clock }) => {
-    const seen = mark.run({ input });
+  depends: { mark, starts, pick, back, due, facts: facts.controller, status: status.controller },
+  run: ({ mark, starts: since, pick, back, due, facts, status }, { input, clock }) => {
+    mark.run({ input });
     const now = clock.currentTimeMillis();
-    const starts = [seen.offSince, seen.linkSince, seen.paseoSince].filter((at) => at !== null);
+    const starts = since.run();
     if (!starts.length) return back.run();
 
     const young = starts.filter((at) => at > now - blip).map((at) => at + blip - now);
@@ -355,11 +389,16 @@ export const connection = capsule({
       };
       const stopBar = bar.watch(sayBar);
       closing.addEventListener("abort", stopBar, { once: true });
-      globalThis.document?.addEventListener(
-        "visibilitychange",
-        () => note(`page ${globalThis.document.visibilityState}`),
-        { signal: closing },
-      );
+      // the page hidden or shown: a row, and the bar counts from when it shows (setShown)
+      const page = globalThis.document;
+      const showing = () => {
+        note(`page ${page.visibilityState}`);
+        void run(setShown, { input: page.visibilityState !== "hidden" }, why).then(() =>
+          bell.dispatchEvent(new Event("ring")),
+        );
+      };
+      page?.addEventListener("visibilitychange", showing, { signal: closing });
+      await run(setShown, { input: page?.visibilityState !== "hidden" }, why);
 
       for (const type of ["online", "offline"] as const) {
         globalThis.addEventListener?.(
