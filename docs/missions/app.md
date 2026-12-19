@@ -55,8 +55,9 @@ Duke has not yet agreed to this page.
     there. It shows, for this daemon and each linked host: each model once, with the accounts that serve it (the
     same model on several accounts is one row); each account with its sign-in and usage windows; each harness
     (Claude Code, Codex) with its defaults (mode, thinking); the defaults for a new lead; rolling (the accounts a
-    lead may move to, and the used % that makes one out); and the fallback model when every account of a model is
-    out. Each part reads from the daemon and the mission config; a change writes the mission config, and the CLI
+    lead may move to, and the used % that makes one out); the fallback model when every account of a model is
+    out; and auto compacting (when a session compacts: window size and threshold, for each harness and model; the
+    human, later that day). Each part reads from the daemon and the mission config; a change writes the mission config, and the CLI
     and the rotation keeper read the same values.
 
 ## Out
