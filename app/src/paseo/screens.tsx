@@ -160,7 +160,7 @@ function PluginRow({ id }: { id: string }) {
               key={item.id}
               to="/settings/plugins/$plugin/$screen"
               params={{ plugin: id, screen: item.id }}
-              className="flex min-h-11 items-center justify-between gap-3 py-2 pr-3 pl-6 text-sm hover:bg-accent"
+              className="flex min-h-10 items-center justify-between gap-3 py-1 pr-3 pl-6 text-sm hover:bg-accent"
             >
               {/* A screen named as its plugin is the plugin's settings: say so, not the name again. */}
               {one.installation.i18n.resolve(item.title) === plugin.name
@@ -179,8 +179,7 @@ const pushHints = {
   unknown: "When a mission asks you, or a lead's turn ends.",
   off: "When a mission asks you, or a lead's turn ends.",
   on: "When a mission asks you, or a lead's turn ends.",
-  unsupported:
-    "This browser can't. On an iPhone, add Mission to the Home Screen and open it from there.",
+  unsupported: "Unsupported here. On iPhone, add Mission to the Home Screen.",
   blocked: "Notifications are blocked for this site in the browser's settings.",
   away: "This server sends no notifications.",
   failed: "The browser's push service said no. Try again.",
@@ -252,7 +251,7 @@ function FaceSelect<Face extends keyof typeof faceNames>(props: {
         const face = props.faces.find((one) => one === event.currentTarget.value);
         if (face) props.onPick(face);
       }}
-      className="h-8 rounded-md border bg-transparent px-2 text-sm"
+      className="truncate"
     >
       {props.faces.map((one) => (
         <option key={one} value={one}>
@@ -292,24 +291,28 @@ export function SettingsScreen() {
       >
         <Heading>Settings</Heading>
       </TopBar>
-      <div className="min-h-0 flex-1 overflow-auto px-6 py-6 max-sm:px-4">
-        <div className="mx-auto flex max-w-2xl flex-col gap-8">
+      <div className="min-h-0 flex-1 overflow-auto px-6 py-3 max-sm:px-4">
+        <div className="mx-auto flex max-w-2xl flex-col gap-4">
           <SettingsSection title="Look">
             <SettingsCard>
-              <SettingsRow label="Dark">
-                <Switch aria-label="Dark" checked={isDark} onCheckedChange={() => theme.run()} />
+              <SettingsRow label="Dark mode">
+                <Switch
+                  aria-label="Dark mode"
+                  checked={isDark}
+                  onCheckedChange={() => theme.run()}
+                />
               </SettingsRow>
-              <SettingsRow label="Text" hint="The face of the words.">
+              <SettingsRow inline label="Text font">
                 <FaceSelect
-                  label="Text"
+                  label="Text font"
                   value={text}
                   faces={textFaces}
                   onPick={(face) => pickText.run({ input: face })}
                 />
               </SettingsRow>
-              <SettingsRow label="Code" hint="The face of code, keys and times.">
+              <SettingsRow inline label="Code font">
                 <FaceSelect
-                  label="Code"
+                  label="Code font"
                   value={code}
                   faces={codeFaces}
                   onPick={(face) => pickCode.run({ input: face })}
@@ -317,17 +320,14 @@ export function SettingsScreen() {
               </SettingsRow>
             </SettingsCard>
           </SettingsSection>
-          <SettingsSection title="Missions">
+          <SettingsSection title="App">
             <SettingsCard>
-              <SettingsRow
-                label="Active for"
-                hint="A mission shows in the menu while its last step is this recent; older ones are a tap away."
-              >
+              <SettingsRow inline label="Recent missions">
                 <select
-                  aria-label="Active for"
+                  aria-label="Recent missions"
                   value={days}
                   onChange={(event) => setDays.run({ input: Number(event.currentTarget.value) })}
-                  className="h-8 rounded-md border bg-transparent px-2 text-sm"
+                  className="truncate"
                 >
                   {[3, 7, 14, 30, 90].map((one) => (
                     <option key={one} value={one}>
@@ -336,29 +336,15 @@ export function SettingsScreen() {
                   ))}
                 </select>
               </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
-          <SettingsSection title="App">
-            <SettingsCard>
               <NotifyRow />
-              <SettingsRow
-                label="Version"
-                hint="The build this device runs; a newer one shows a line at the top."
-              >
-                <span
-                  data-version
-                  className="font-mono text-xs whitespace-nowrap text-muted-foreground"
-                >
+              <SettingsRow inline label="Version">
+                <span data-version className="font-mono text-xs tabular-nums text-muted-foreground">
                   {mine || "dev"}
                 </span>
-              </SettingsRow>
-              <SettingsRow
-                label="Update now"
-                hint="Clears what this device keeps of the app and opens the newest build."
-              >
                 <Button
                   size="sm"
                   variant="plain"
+                  title="Clear the cached app and load the latest build"
                   disabled={update.status === "pending"}
                   onClick={() => void update.runAsync().then(() => location.reload())}
                 >
@@ -370,7 +356,7 @@ export function SettingsScreen() {
           <HostsSection />
           <SettingsSection
             title="Plugins"
-            info="A plugin's code runs in this tab with full access, as in Paseo. Let only plugins you trust run."
+            info="Plugins have full access to this tab. Enable only those you trust."
           >
             {state === "out" ? (
               <Alert>

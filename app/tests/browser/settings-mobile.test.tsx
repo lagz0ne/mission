@@ -107,6 +107,25 @@ test("Accounts in the Settings header links to its own page", async () => {
   const { host, router, close } = await mount(SettingsScreen);
   try {
     expect(host.querySelector("[data-profiles]")).toBeNull();
+    const version = host.querySelector("[data-version]");
+    expect(version?.closest("[data-settings-row]")?.querySelector("button")?.textContent).toBe(
+      "Update",
+    );
+    expect(host.querySelector("[data-add=host]")?.hasAttribute("open")).toBe(false);
+    for (const select of host.querySelectorAll("select")) {
+      const row = select.closest("[data-settings-row]");
+      if (!row) throw new Error("Missing settings row");
+
+      expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(52);
+      expect(select.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+      expect(getComputedStyle(select).borderTopWidth).toBe("0px");
+      expect(getComputedStyle(select).textAlignLast).toBe("right");
+    }
+
+    const update = host.querySelector<HTMLElement>("[data-settings-row] button[title]")!;
+    expect(update.getBoundingClientRect().height).toBe(28);
+    expect(getComputedStyle(update, "::after").height).toBe("40px");
+
     const action = host.querySelector<HTMLAnchorElement>("header a[href='/accounts']");
     if (!action) throw new Error("Missing Accounts shortcut");
     expect(action.textContent).toContain("Accounts");
@@ -127,8 +146,11 @@ const box = (host: HTMLElement, selector: string) => {
 };
 
 const checkFields = (host: HTMLElement, width: number) => {
-  expect(box(host, "input[name=connection]").height).toBeGreaterThanOrEqual(32);
-  expect(box(host, "input[name=label]").height).toBeGreaterThanOrEqual(32);
+  const height = width < 640 ? 32 : 28;
+  expect(box(host, "input[name=connection]").height).toBe(height);
+  expect(box(host, "input[name=label]").height).toBe(height);
+  expect(box(host, "input[placeholder=Folders]").height).toBe(height);
+  expect(box(host, "[data-add=host] button[type=submit]").height).toBe(height);
 
   const field = box(host, "input[placeholder=Folders]");
   const label = box(host, "div:has(> input[placeholder=Folders]) > div:first-child");
@@ -149,6 +171,7 @@ for (const width of [320, 390, 1024]) {
       const status = box(host, "[data-host-status]");
       expect(name.width).toBeGreaterThan(170);
       expect(width < 640 ? status.top >= name.bottom : status.left >= name.right).toBe(true);
+      host.querySelector<HTMLElement>("[data-add=host] summary")?.click();
       checkFields(host, width);
     } finally {
       await close();

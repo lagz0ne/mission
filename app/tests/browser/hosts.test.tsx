@@ -176,17 +176,24 @@ const rows = (element: HTMLElement) =>
       `${one.getAttribute("data-host")} ${one.querySelector("[data-host-status]")?.textContent}`,
   );
 
+async function openForm(element: HTMLElement) {
+  const summary = element.querySelector("[data-add=host] summary");
+  if (!summary) throw new Error("missing Add host");
+  await userEvent.click(summary);
+}
+
 test("the hosts: this Paseo first, then each host with how it is; one added by its connection, turned off, removed", async () => {
   const { calls, live, element, close } = await setUp();
 
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
-  expect(element.textContent).toContain("homeThis Paseo");
+  expect(element.textContent).toContain("homeThis server");
   expect(element.querySelector("[data-host='h1']")?.textContent).toContain(
     "ssh://studio · Paseo 0.21.0",
   );
 
   // a host by its connection, no name: it shows as it connects, by where it is; the form empties
+  await openForm(element);
   const connection = element.querySelector("input[name='connection']");
   if (!(connection instanceof HTMLInputElement)) throw new Error("no connection box");
   await userEvent.fill(connection, " ssh://box.example ");
@@ -226,6 +233,7 @@ test("a hosts call that fails says why where it was asked", async () => {
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
 
   // a plain address proves nothing: the server refuses it, and the daemon never sees it
+  await openForm(element);
   const connection = element.querySelector("input[name='connection']");
   if (!(connection instanceof HTMLInputElement)) throw new Error("no connection box");
   for (const plain of ["box.example:6767", "tcp://box.example:6767", "ws://box.example:6767/ws"]) {

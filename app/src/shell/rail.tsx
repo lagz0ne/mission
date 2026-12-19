@@ -41,11 +41,19 @@ const settings = {
 
 function RailLink({ place }: { place: (typeof places)[number] | typeof settings }) {
   const { to, label, Icon } = place;
+  const fold = useRun(setMenu);
   return (
     <Tip label={label} keys={to === "/settings" ? "settings" : undefined} side="right">
       <Link
         to={to}
         aria-label={label}
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const list = document.querySelector('[data-place-menu="' + label + '"]');
+          if (!list) return;
+          event.preventDefault();
+          fold.run({ input: getComputedStyle(list).display === "none" ? "open" : "shut" });
+        }}
         className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
       >
         <Icon className="size-4" />
@@ -61,11 +69,12 @@ const destinations = [
 ] as const;
 
 /** The phone dock belongs to the frame and stays still when a screen slides.
- *  A second tap on Missions opens or closes the drawer without adding another history entry. */
+ *  A second tap on a selected place opens or closes the drawer without adding another history entry. */
 export function PhonePlaces() {
   const path = useLocation({ select: (location) => location.pathname });
   const swiper = useResource(swipe);
   const mission = path.startsWith("/m/");
+  const selected = mission ? "/" : places.find(({ to }) => path.startsWith(to + "/"))?.to;
   const toggle = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const strip = event.currentTarget
@@ -93,7 +102,7 @@ export function PhonePlaces() {
             hash={to === "/" ? "missions" : undefined}
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === "/" && mission ? "page" : undefined}
-            onClick={to === "/" && mission ? toggle : undefined}
+            onClick={to === selected ? toggle : undefined}
             className={cn(
               "relative grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent active:text-primary aria-[current=page]:text-primary motion-reduce:transition-none",
               "after:absolute after:bottom-2.5 after:h-[1.5px] after:w-3 after:rounded-full aria-[current=page]:after:bg-primary",

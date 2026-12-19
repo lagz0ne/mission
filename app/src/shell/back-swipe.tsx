@@ -42,7 +42,9 @@ export function BackSwipe({ children }: { children: ReactNode }) {
   const { server } = useParams({ strict: false });
   const { name: _name, ...target } = swiper.target(path, server);
 
-  if (path === "/" || path.startsWith("/m/") || /^\/chats\/[^/]/.test(path)) return children;
+  if (path === "/" || path.startsWith("/m/") || /^\/(chats|terminals)\/[^/]/.test(path)) {
+    return children;
+  }
   return (
     <div
       key={path}

@@ -258,9 +258,13 @@ const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "Qu
 function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" }) {
   return (
     <>
-      <TopBar>
-        <h1 className="flex items-center gap-1.5 text-sm font-medium">{name}</h1>
-      </TopBar>
+      {name === "Terminals" ? (
+        <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
+      ) : (
+        <TopBar>
+          <h1 className="flex items-center gap-1.5 text-sm font-medium">{name}</h1>
+        </TopBar>
+      )}
       <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
         Loading {name.toLowerCase()}…
       </p>
@@ -320,7 +324,11 @@ const terminal = createRoute({
         ? { host: search.host }
         : {}),
   }),
-  component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
+  component: () => (
+    <TermsScreen>
+      <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />
+    </TermsScreen>
+  ),
 });
 
 // The archived agents: each visit reads them again; the page shows at once and the list fills in.

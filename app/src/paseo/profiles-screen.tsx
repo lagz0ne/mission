@@ -1,18 +1,27 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { KeyRound, LogIn, RotateCw } from "lucide-react";
+import { ChevronRight, KeyRound, LogIn, RotateCw } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { SettingsCard, SettingsSection } from "@/components/settings";
+import { AddSetting, SettingsCard, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
+import type { AccountBook, AccountEntry } from "./account-contract";
 import { AccountControls } from "./account-controls";
 import { AccountUse } from "./account-use";
 import { bridge } from "./bridge";
-import type { Agent, HostUsage, Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
+import type {
+  AccountUsage,
+  Agent,
+  HostUsage,
+  Profile,
+  ProfileAdded,
+  ProfileTokenSaved,
+} from "./contract";
 import { hostViews, watchHost } from "./hosts";
 import { GuidedLogin } from "./pairing";
 import {
@@ -31,7 +40,7 @@ export function AccountsScreen() {
       <TopBar>
         <h1 className="flex items-center text-sm font-medium">Accounts</h1>
       </TopBar>
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6">
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
         <div className="mx-auto max-w-2xl">
           <ProfilesSection />
         </div>
@@ -56,7 +65,6 @@ export function ProfilesSection() {
   return (
     <SettingsSection
       title="This server"
-      info="Provider availability, CLI sign-in and quota are checked separately. Add a profile for a separate Claude or Codex login."
       trailing={
         <Tip label="Read the profiles again">
           <Button
@@ -92,10 +100,12 @@ export function ProfilesSection() {
             .map((one) => (
               <ProfileRow key={one.id} profile={one} rows={rows} />
             ))}
-          <AddProfile />
+          <AddSetting kind="profile">
+            <AddProfile />
+          </AddSetting>
           {inactive.length ? (
-            <details>
-              <summary className="cursor-pointer px-3 py-3 text-sm font-medium text-muted-foreground">
+            <details data-inactive>
+              <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
                 Inactive providers ({inactive.length})
               </summary>
               <div className="divide-y border-t">
@@ -117,36 +127,178 @@ export function ProfilesSection() {
 /** One profile: its name; what it is built on, whether it runs here; its sign-in. */
 function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[] }) {
   const { book } = useData(profileList);
-  const canSign = ["claude", "codex"].includes(profile.base);
-  const hint = () =>
-    [
-      profile.custom ? `on ${profile.base}` : "",
-      profile.enabled ? "" : "off",
-      profile.status === "ready" || !profile.enabled ? "" : profile.status,
-    ]
-      .filter(Boolean)
-      .join(" · ");
   return (
-    <div className="min-w-0 py-3">
-      <div
-        data-profile={profile.id}
-        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3"
-      >
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-medium">{profile.label}</h3>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {hint() ? <span>{hint()}</span> : null}
-            <SignedIn profile={profile} />
-          </div>
-        </div>
-        {canSign ? <SignIn profile={profile} /> : null}
+    <AccountRow id={profile.id} profile={profile} usage={profile.usage} book={book} rows={rows} />
+  );
+}
+
+type Account = {
+  id: string;
+  profile?: Profile;
+  usage: AccountUsage;
+  book?: AccountBook;
+  server?: string;
+  rows: readonly Agent[];
+};
+
+function Assignments({ rows }: { rows: readonly Agent[] }) {
+  const missions = rows.filter((row) => row.labels.role === "lead").length;
+  const chats = rows.length - missions;
+  if (!rows.length) return null;
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums">
+      {[
+        missions && missions + " mission" + (missions === 1 ? "" : "s"),
+        chats && chats + " chat" + (chats === 1 ? "" : "s"),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
+  );
+}
+
+function ProviderState({ account }: { account: Profile | AccountEntry }) {
+  const { id, label, base, enabled, status } = account;
+  const showBase = base !== id && !label.toLowerCase().includes(base.toLowerCase());
+  return (
+    <>
+      {showBase ? <span>on {base}</span> : null}
+      {!enabled ? <span>off</span> : status !== "ready" ? <span>{status}</span> : null}
+      {"signedIn" in account ? <SignedIn profile={account} /> : null}
+    </>
+  );
+}
+
+function Identity({ name, account }: { name: string; account?: Profile | AccountEntry }) {
+  return (
+    <span
+      data-identity
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground"
+    >
+      <span className="text-sm font-medium text-foreground">{name}</span>
+      {account ? <ProviderState account={account} /> : null}
+    </span>
+  );
+}
+
+function LoginOptions({ profile, guided }: { profile: Profile; guided: boolean }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 px-3">
+        <SignIn profile={profile} />
       </div>
-      <Usage id={profile.id} usage={profile.usage} meters />
-      <AccountUse provider={profile.id} rows={rows} />
-      <AccountControls book={book} id={profile.id} />
-      {book && canSign ? <GuidedLogin profile={profile} /> : null}
+      {guided ? <GuidedLogin profile={profile} /> : null}
       <TokenForm profile={profile} />
+    </>
+  );
+}
+
+function AccountDetails({
+  id,
+  name,
+  server,
+  rows,
+  login,
+  book,
+  entry,
+}: Pick<Account, "id" | "rows" | "server" | "book"> & {
+  name: string;
+  login?: Profile;
+  entry?: AccountEntry;
+}) {
+  return (
+    <div className="grid min-w-0 gap-2 border-t bg-muted/25 py-2">
+      {name.toLowerCase() !== id.toLowerCase() ? (
+        <p className="px-3 font-mono text-xs text-muted-foreground">{id}</p>
+      ) : null}
+      <AccountUse rows={rows} id={id} server={server} />
+      {login ? <LoginOptions profile={login} guided={Boolean(book)} /> : null}
+      {book && entry ? (
+        <AccountControls book={book} entry={entry} remote={Boolean(server)} />
+      ) : null}
     </div>
+  );
+}
+
+/** The ID is scoped to a server, even when two servers have the same display name. */
+function AccountRow({ id, profile, usage, book, server, rows }: Account) {
+  const entry = book?.entries.find((one) => one.id === id);
+  const account = profile ?? entry;
+  const name = account?.label || id;
+  const login = ["claude", "codex"].includes(profile?.base ?? "") ? profile : undefined;
+  const matches = rows.filter(
+    (row) => row.provider === id && row.labels["paseo.parent-agent-id"] === undefined,
+  );
+  const key = [server, id].filter(Boolean).join("/");
+  const expandable = [login, entry, matches.length].some(Boolean);
+
+  return (
+    <AccountFold
+      id={id}
+      remote={Boolean(server)}
+      expandable={expandable}
+      summary={
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+            <Identity name={name} account={account} />
+            <Assignments rows={matches} />
+          </span>
+          <Usage id={key} usage={usage} meters />
+        </span>
+      }
+    >
+      <AccountDetails
+        id={id}
+        name={name}
+        server={server}
+        rows={matches}
+        login={login}
+        book={book}
+        entry={entry}
+      />
+    </AccountFold>
+  );
+}
+
+/** Never offer a disclosure when the provider has no actions or destinations. */
+function AccountFold({
+  id,
+  remote,
+  expandable,
+  summary,
+  children,
+}: {
+  id: string;
+  remote: boolean;
+  expandable: boolean;
+  summary: ReactNode;
+  children: ReactNode;
+}) {
+  const row = "flex min-h-11 items-center gap-2 px-3 py-2";
+  const attributes = remote ? { "data-host-account": id } : { "data-profile": id };
+  if (!expandable) {
+    return (
+      <div {...attributes} className={row}>
+        {summary}
+      </div>
+    );
+  }
+  return (
+    <details {...attributes} className="group/account">
+      <summary
+        className={
+          row +
+          " cursor-pointer list-none hover:bg-accent/60 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+        }
+      >
+        {summary}
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground group-open/account:rotate-90"
+        />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -179,7 +331,7 @@ function HostAccounts({ host }: { host: HostUsage }) {
 
   return (
     <div data-host-accounts={host.serverId} className="contents">
-      <p className="px-1 pt-2 text-xs font-medium text-muted-foreground">Accounts on {host.name}</p>
+      <h2 className="px-1 pt-2 text-xs font-medium text-muted-foreground">{host.name}</h2>
       <SettingsCard>
         <p className="hidden px-3 py-3 text-xs text-muted-foreground only:block">
           No accounts reported.
@@ -188,14 +340,21 @@ function HostAccounts({ host }: { host: HostUsage }) {
         {view?.out ? <p className="px-3 py-2 text-xs text-destructive">Host offline</p> : null}
         {[
           ...host.accounts,
-          ...extra.map((id) => ({ id, plan: "", windows: [], note: "Usage unavailable" })),
+          ...extra.map((id) => ({
+            id,
+            plan: "",
+            windows: [],
+            note: host.note ? "" : "Usage unavailable",
+          })),
         ].map((one) => (
-          <div key={one.id} data-host-account={one.id} className="min-w-0 py-3">
-            <h3 className="px-3 text-sm font-medium">{one.id}</h3>
-            <Usage id={`${host.serverId}/${one.id}`} usage={one} meters />
-            <AccountControls book={host.book} id={one.id} remote />
-            <AccountUse provider={one.id} server={host.serverId} rows={rows} />
-          </div>
+          <AccountRow
+            key={one.id}
+            id={one.id}
+            book={host.book}
+            usage={one}
+            server={host.serverId}
+            rows={rows}
+          />
         ))}
       </SettingsCard>
     </div>
@@ -215,7 +374,7 @@ function SignedIn({ profile }: { profile: Profile }) {
         className={`size-2 shrink-0 rounded-full ${profile.signedIn === "yes" ? "bg-leg-done" : "bg-destructive"}`}
       />
       {profile.signedIn === "yes"
-        ? `signed in${profile.how ? ` · ${profile.how}` : ""}`
+        ? `signed in${profile.how ? ` · ${profile.how.replaceAll("_", " ")}` : ""}`
         : "signed out"}
     </span>
   );
@@ -251,20 +410,20 @@ function AddProfile() {
           aria-label="Profile name"
           placeholder="Name, such as Work"
           autoComplete="off"
-          className="max-sm:col-span-2 max-sm:h-10"
+          className="max-sm:col-span-2"
         />
         <select
           name="base"
           aria-label="Built on"
           defaultValue="claude"
-          className="h-8 min-w-0 rounded-md border bg-transparent px-2 text-sm max-sm:h-10 max-sm:text-base"
+          className="min-w-0 border bg-transparent"
         >
           <option value="claude">Claude</option>
           <option value="codex">Codex</option>
         </select>
         <Button type="submit" variant="primary" disabled={add.status === "pending"}>
           {add.status === "pending" ? <Spinner /> : null}
-          Add profile
+          Create
         </Button>
       </div>
       <AddSaid said={said} />
@@ -385,7 +544,7 @@ function TokenFields({ profile, base }: { profile: Profile; base: "claude" | "co
           placeholder={tokenWords[base].holder}
           autoComplete="off"
           spellCheck={false}
-          className="max-sm:h-10 sm:flex-1"
+          className="sm:flex-1"
         />
         <span className="flex flex-wrap justify-end gap-2">
           {base === "claude" ? <MakeToken profile={profile} /> : null}

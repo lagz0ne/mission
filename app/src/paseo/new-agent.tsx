@@ -50,7 +50,8 @@ function ModelField({ form }: { form: string }) {
       <button
         type="button"
         aria-label="Model"
-        className="flex min-h-10 items-center gap-2 rounded-md border bg-background px-3 text-left hover:bg-muted"
+        data-field=""
+        className="flex items-center gap-2 border bg-transparent text-left hover:bg-muted"
         onClick={(event) => {
           const fields = new FormData(event.currentTarget.form ?? undefined);
           const [provider = "", cwd = ""] = ["provider", "cwd"].map((name) => {
@@ -118,9 +119,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
         load.run();
       }}
     >
-      <DialogTrigger render={<Button variant="ghost" size="icon" aria-label={title} />}>
-        <Plus />
-      </DialogTrigger>
+      <NewTrigger chat={place === "chats"} title={title} />
       <CreateDialog
         title={title}
         form={sheet}
@@ -222,5 +221,24 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
         </form>
       </CreateDialog>
     </Dialog>
+  );
+}
+
+function NewTrigger({ chat, title }: { chat: boolean; title: string }) {
+  return (
+    <DialogTrigger
+      render={
+        <Button
+          variant="ghost"
+          size={chat ? "icon-sm" : "icon"}
+          className={chat ? "max-sm:h-11 max-sm:w-full" : undefined}
+          title={title}
+          aria-label={title}
+        />
+      }
+    >
+      <Plus />
+      {chat ? <span className="sm:hidden">New chat</span> : null}
+    </DialogTrigger>
   );
 }

@@ -1,8 +1,10 @@
-import "@xterm/xterm/css/xterm.css";
 import { Link, useNavigate } from "@tanstack/react-router";
+
+import "@xterm/xterm/css/xterm.css";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus, SquareTerminal, Trash2 } from "lucide-react";
 
+import { PlaceTitle } from "@/chats/place-panes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/shell/top-bar";
@@ -136,7 +138,9 @@ function TerminalRows({
  * (src/terms); its name as either list read it.
  */
 function TermTitle({ terminal, space, host }: { terminal: string; space: string; host?: string }) {
-  const name = useData(terminalList, (list) => list.terms[space]?.find((one) => one.id === terminal));
+  const name = useData(terminalList, (list) =>
+    list.terms[space]?.find((one) => one.id === terminal),
+  );
   const listed = useData(liveTerms, (list) => list.terms.find((one) => one.id === terminal));
   const shown = name ?? listed;
 
@@ -146,17 +150,17 @@ function TermTitle({ terminal, space, host }: { terminal: string; space: string;
         <Link
           to="/workspaces/$space/terminals"
           params={{ space }}
-          className="text-muted-foreground hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground max-sm:hidden"
         >
           Terminals
         </Link>
       ) : (
-        <Link to="/terminals" className="text-muted-foreground hover:text-foreground">
+        <Link to="/terminals" className="text-muted-foreground hover:text-foreground max-sm:hidden">
           Terminals
         </Link>
       )}
-      <span className="text-muted-foreground">/</span>
-      {shown ? shown.title || shown.name : terminal}
+      <span className="text-muted-foreground max-sm:hidden">/</span>
+      <span className="truncate">{shown ? shown.title || shown.name : terminal}</span>
     </>
   );
 }
@@ -188,7 +192,7 @@ export function TerminalScreen({
         : state;
   return (
     <>
-      <TopBar
+      <PlaceTitle
         actions={
           <Button
             size="icon-sm"
@@ -220,11 +224,14 @@ export function TerminalScreen({
       >
         <Heading>
           <TermTitle terminal={terminal} space={space} host={host} />
-          <span data-terminal-state={state} className="font-mono text-xs text-muted-foreground">
+          <span
+            data-terminal-state={state}
+            className="shrink-0 font-mono text-xs text-muted-foreground"
+          >
             {state}
           </span>
         </Heading>
-      </TopBar>
+      </PlaceTitle>
       {problem ? (
         <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
           <AlertDescription>{problem}</AlertDescription>

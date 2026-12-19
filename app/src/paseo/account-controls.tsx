@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { AccountBook, AccountEntry } from "./account-contract";
 import { changeAccount, signInProfile } from "./profiles";
 
-const field = "h-10 min-w-0 w-full rounded-md border bg-background px-2 text-base sm:text-sm";
+const field = "mt-1 block w-full border bg-background";
 type Target = { book: AccountBook; entry: AccountEntry };
 
 function DefaultsForm({ book, entry }: Target) {
@@ -189,52 +189,29 @@ function Availability({ book, entry }: Target) {
   );
 }
 
-function AccountInfo({ entry, unchecked }: { entry: AccountEntry; unchecked: boolean }) {
+export function AccountControls({
+  book,
+  entry,
+  remote = false,
+}: {
+  book: AccountBook;
+  entry: AccountEntry;
+  remote?: boolean;
+}) {
   return (
-    <>
-      {" "}
-      <p className="text-muted-foreground">
-        {entry.id} · {entry.enabled ? entry.status : "disabled"} · {entry.leads.length} leads
-        {unchecked ? " · check login below" : ""}
-        {entry.model ? " · " + entry.model : ""}
-      </p>
+    <div className="grid min-w-0 gap-3 px-3 text-xs">
       {entry.shared.length ? (
         <p>Shares a login with {entry.shared.join(", ")}. Disabling affects only this profile.</p>
       ) : null}
-    </>
-  );
-}
-
-export function AccountControls({
-  book,
-  id,
-  remote = false,
-}: {
-  book?: AccountBook;
-  id: string;
-  remote?: boolean;
-}) {
-  const entry = book?.entries.find((one) => one.id === id);
-  if (!book || !entry) return null;
-  return (
-    <div className="mt-1 space-y-1 px-3 text-xs">
-      <AccountInfo entry={entry} unchecked={remote} />
-      <details>
-        <summary className="cursor-pointer py-3 font-medium hover:underline">
-          Manage profile
-        </summary>
-        <div className="grid min-w-0 gap-4 rounded-lg bg-muted/40 p-3">
-          {["claude", "codex"].includes(entry.base) ? (
-            <CheckLogin entry={entry} book={book} remote={remote} />
-          ) : null}
-          <DefaultsForm
-            book={book}
-            entry={entry}
-            key={JSON.stringify([entry.model, entry.thinkingOptionId])}
-          />
-          <Availability entry={entry} book={book} />
-        </div>
-      </details>
+      {["claude", "codex"].includes(entry.base) ? (
+        <CheckLogin entry={entry} book={book} remote={remote} />
+      ) : null}
+      <DefaultsForm
+        book={book}
+        entry={entry}
+        key={JSON.stringify([entry.model, entry.thinkingOptionId])}
+      />
+      <Availability entry={entry} book={book} />
     </div>
   );
 }

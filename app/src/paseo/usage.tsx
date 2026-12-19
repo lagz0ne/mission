@@ -14,13 +14,13 @@ export function Usage({
   meters?: boolean;
 }) {
   const { plan, windows, note } = usage;
-  if (windows.length === 0 && !note && !plan) return null;
+  if (![windows.length, note, plan].some(Boolean)) return null;
 
   const style = meters
     ? {
-        body: "mt-2 grid gap-x-4 gap-y-2 px-3 text-xs text-muted-foreground sm:grid-cols-2",
-        plan: "col-span-full w-fit max-w-full rounded bg-muted px-1.5 py-0.5 font-medium text-foreground",
-        note: "col-span-full text-destructive",
+        body: "mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [&>[data-window]]:min-w-0 [&>[data-window]]:flex-[1_1_13rem]",
+        plan: "w-fit max-w-full rounded bg-muted px-1.5 py-0.5 font-medium text-foreground",
+        note: note === "Usage unavailable" ? "text-muted-foreground" : "text-destructive",
       }
     : {
         body: "flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs text-muted-foreground",
@@ -28,13 +28,13 @@ export function Usage({
         note: "text-destructive",
       };
   return (
-    <p data-usage={id} className={style.body}>
+    <span data-usage={id} className={style.body}>
       {plan ? <span className={style.plan}>{plan}</span> : null}
       {windows.map((window) => (
         <WindowUsage key={window.id} item={window} meter={meters} />
       ))}
       {note ? <span className={style.note}>{note}</span> : null}
-    </p>
+    </span>
   );
 }
 
@@ -81,7 +81,7 @@ function UsageMeter({
         {reset ? <span> resets {reset}</span> : null}
       </span>
       {usedPct !== null ? (
-        <span aria-hidden="true" className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+        <span aria-hidden="true" className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
           <span
             className={
               full ? "block h-full bg-destructive" : "block h-full rounded-full bg-primary"

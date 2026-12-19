@@ -9,7 +9,10 @@ export function ServerField({ onPick }: { onPick?: (server: string) => void }) {
     <label className="flex flex-col gap-1.5 text-sm">
       Paseo server
       <select name="host" defaultValue="" onChange={(event) => onPick?.(event.currentTarget.value)}>
-        <option value="">Home{servers.self ? " · " + servers.self : ""}</option>
+        <option value="">
+          Home
+          {servers.self && servers.self.trim().toLowerCase() !== "home" ? " · " + servers.self : ""}
+        </option>
         {servers.hosts.map((one) => (
           <option
             key={one.registrationId ?? one.serverId}

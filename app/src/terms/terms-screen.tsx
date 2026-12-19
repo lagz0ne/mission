@@ -1,19 +1,19 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { Ellipsis, Hand, Plus, SquareTerminal } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { Age } from "@/board/mission-row";
 import { projectList, readProjects } from "@/board/project-list";
+import { PlacePanes, placeRow } from "@/chats/place-panes";
 import { CreateDialog } from "@/components/create-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { agents } from "@/paseo/chat";
 import { hostList, hostViews, readHost } from "@/paseo/hosts";
-import { Heading } from "@/paseo/screens";
 import { ServerField } from "@/paseo/server-field";
-import { TopBar } from "@/shell/top-bar";
 
 import { type TermOwner, terms } from "./contract";
 import { endTerm, liveTerms, newOwned, terminalServer, termsKit, type LiveTerm } from "./terms";
@@ -73,7 +73,7 @@ function OwnerOptions() {
 
 /** A menu that opens over the list: a summary, and what it holds. */
 const pop =
-  "absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-md border bg-popover p-2 text-sm shadow-md";
+  "absolute top-full right-0 z-20 mt-1 flex w-72 max-w-[calc(min(var(--menu-w),100vw_-_3.5rem)_-_2rem)] flex-col gap-2 rounded-md border bg-popover p-2 text-sm shadow-md";
 
 /** A workspace is local to the selected server, including its folder. */
 function Destination({ server }: { server: string }) {
@@ -151,9 +151,18 @@ function NewTerm() {
       }}
     >
       <DialogTrigger
-        render={<Button aria-label="New terminal" size="sm" className="max-sm:h-10 max-sm:px-3" />}
+        render={
+          <Button
+            aria-label="New terminal"
+            size="icon-sm"
+            variant="ghost"
+            title="New terminal"
+            className="max-sm:h-11 max-sm:w-full"
+          />
+        }
       >
-        <Plus /> New terminal
+        <Plus />
+        <span className="sm:hidden">New terminal</span>
       </DialogTrigger>
       <CreateDialog
         title="New terminal"
@@ -366,7 +375,7 @@ function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
 
   return (
     <details
-      className="relative"
+      className="relative mr-3"
       onToggle={(event) => event.currentTarget.open && read.run({ input: {} })}
     >
       <summary
@@ -385,7 +394,7 @@ function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
 }
 
 /** A tag on a row: its owner, unmanaged, or handed to a mission. */
-const tag = "shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-[10px]";
+const tag = "max-w-full break-all rounded-sm px-1.5 py-0.5 font-mono text-[10px]";
 
 /** A row's icon and name: the icon in the ask's colour while a lead waits on the human there. */
 function RowName({
@@ -448,24 +457,26 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
   const waits = useData(agents, (list) => list.some((one) => one.terminal?.id === term.id));
 
   return (
-    <li
-      data-terminal={term.id}
-      className="flex items-center gap-3 px-6 py-1.5 hover:bg-muted max-sm:px-4"
-    >
+    <li data-terminal={term.id} className={placeRow}>
       <Link
         to="/terminals/$terminal"
         params={{ terminal: term.id }}
         search={{ space: term.workspaceId ?? "", ...(term.server ? { host: term.server } : {}) }}
-        className="flex min-w-0 flex-1 items-center gap-3 py-1"
+        activeOptions={{ exact: true, includeSearch: true }}
+        className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 pr-2 pl-4"
       >
-        <RowName term={term} owner={owner} waits={waits} />
-        {term.server ? (
-          <span className="max-w-24 truncate text-xs text-muted-foreground" title={term.server}>
-            {label || term.server}
-          </span>
-        ) : null}
-        <RowTags owner={owner} waits={waits} />
-        <Age at={term.createdAt || owner?.t || ""} />
+        <span className="flex min-w-0 items-center gap-2">
+          <RowName term={term} owner={owner} waits={waits} />
+          {term.server ? (
+            <span className="max-w-24 truncate text-xs text-muted-foreground" title={term.server}>
+              {label || term.server}
+            </span>
+          ) : null}
+          <Age at={term.createdAt || owner?.t || ""} />
+        </span>
+        <span className="flex min-h-5 flex-wrap items-center gap-1">
+          <RowTags owner={owner} waits={waits} />
+        </span>
       </Link>
       <RowMenu term={term} owner={owner} />
     </li>
@@ -473,7 +484,7 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
 }
 
 /** The terminals' place: every live terminal of the daemon, live as they come and go. */
-export function TermsScreen() {
+function TermList() {
   const list = useData(liveTerms);
   const owners = useData(terms.live.termOwners.where({}));
   const kit = useResource(termsKit);
@@ -481,30 +492,33 @@ export function TermsScreen() {
   const byId = new Map(owners.map((one) => [one.id, one]));
 
   return (
-    <>
-      <TopBar actions={<NewTerm />}>
-        <Heading>Terminals</Heading>
-      </TopBar>
-      <div className="min-h-0 flex-1 overflow-auto pb-6" ref={kit.live}>
-        {!list.read && !list.error ? (
-          <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
-            Loading terminals…
-          </p>
-        ) : null}
-        {list.error ? (
-          <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
-            <AlertDescription>{list.error}</AlertDescription>
-          </Alert>
-        ) : null}
-        {list.read && !list.error && list.terms.length === 0 ? (
-          <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No terminals.</p>
-        ) : null}
-        <ul aria-label="Terminals" className="divide-y border-b bg-card">
-          {list.terms.map((one) => (
-            <TermRow key={one.id} term={one} owner={byId.get(one.id)} />
-          ))}
-        </ul>
-      </div>
-    </>
+    <div className="min-h-0 flex-1 overflow-y-auto pb-6" ref={kit.live}>
+      {!list.read && !list.error ? (
+        <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
+          Loading terminals…
+        </p>
+      ) : null}
+      {list.error ? (
+        <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+          <AlertDescription>{list.error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {list.read && !list.error && list.terms.length === 0 ? (
+        <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No terminals.</p>
+      ) : null}
+      <ul aria-label="Terminals">
+        {list.terms.map((one) => (
+          <TermRow key={(one.server ?? "") + "/" + one.id} term={one} owner={byId.get(one.id)} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function TermsScreen({ children }: { children?: ReactNode }) {
+  return (
+    <PlacePanes title="Terminals" list={<TermList />} action={<NewTerm />}>
+      {children}
+    </PlacePanes>
   );
 }

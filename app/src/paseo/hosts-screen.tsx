@@ -3,7 +3,7 @@ import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { ChevronRight, RotateCw, Trash2 } from "lucide-react";
 
-import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { AddSetting, SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
 import {
   AlertDialog,
@@ -151,16 +151,16 @@ function AddHost() {
           name="connection"
           required
           aria-label="Connection"
-          placeholder="ssh://host or pairing link"
+          placeholder="Connection"
           autoComplete="off"
-          className="max-sm:h-10 sm:flex-[2]"
+          className="sm:flex-[2]"
         />
         <Input
           name="label"
           aria-label="Name"
           placeholder="Name (optional)"
           autoComplete="off"
-          className="max-sm:h-10 sm:flex-1"
+          className="sm:flex-1"
         />
         <Button
           type="submit"
@@ -169,7 +169,7 @@ function AddHost() {
           disabled={add.status === "pending"}
         >
           {add.status === "pending" ? <Spinner /> : null}
-          Add host
+          Connect
         </Button>
       </div>
       {failed ? (
@@ -188,7 +188,6 @@ export function HostsSection() {
   return (
     <SettingsSection
       title="Hosts"
-      info="Connect to another Paseo using ssh://host or a pairing link from `paseo pair`. A plain host and port won’t work."
       trailing={
         <Tip label="Read the hosts again">
           <Button
@@ -210,10 +209,10 @@ export function HostsSection() {
       ) : null}
       <SettingsCard>
         {list.self ? (
-          <SettingsRow label={list.self} hint="This Paseo">
+          <SettingsRow inline label={list.self}>
             <span className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
               <span aria-hidden="true" className="size-2 rounded-full bg-leg-done" />
-              here
+              This server
             </span>
           </SettingsRow>
         ) : null}
@@ -227,7 +226,12 @@ export function HostsSection() {
               .join(" · ")}
           />
         ))}
-        <AddHost />
+        <AddSetting kind="host">
+          <p className="px-3 text-xs text-muted-foreground">
+            Use ssh://host or a pairing link from <code>paseo pair</code>.
+          </p>
+          <AddHost />
+        </AddSetting>
       </SettingsCard>
     </SettingsSection>
   );

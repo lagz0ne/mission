@@ -127,11 +127,8 @@ test("back by touch and back by tap unwind the same stack without looping betwee
   }
 });
 
-test("a terminal or a plugin opened from a direct URL falls back one level", async () => {
-  for (const [path, fallback] of [
-    ["/terminals/example", "/terminals"],
-    ["/settings/plugins/a/b", "/settings"],
-  ] as const) {
+test("a plugin opened from a direct URL falls back one level", async () => {
+  for (const [path, fallback] of [["/settings/plugins/a/b", "/settings"]] as const) {
     const { host, router, close } = await open([path]);
     try {
       expect(host.querySelector("header a")?.getAttribute("href")).toBe(fallback);
@@ -164,7 +161,7 @@ test("cancelled gestures restore the page, and controls, dialogs and scrollable 
 });
 
 test("mission and conversation strips keep their own menu gestures, with no outer swipe competing", async () => {
-  for (const path of ["/m/project/name", "/chats/one"]) {
+  for (const path of ["/m/project/name", "/chats/one", "/terminals/example"]) {
     const { host, close } = await open([path]);
     try {
       expect(host.querySelector("[data-back-swipe]")).toBeNull();

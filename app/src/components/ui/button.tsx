@@ -52,6 +52,7 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-button-action={size?.startsWith("icon") || variant === "link" ? undefined : ""}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

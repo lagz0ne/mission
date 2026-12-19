@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
+import { PlaceTitle } from "@/chats/place-panes";
 import { AgentName } from "@/components/agent-name";
 import { Markdown } from "@/components/markdown";
 import { Tip } from "@/components/tip";
@@ -152,9 +153,10 @@ export function ChatScreen({
   home?: "missions" | "chats";
 }) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  const Bar = home === "chats" ? PlaceTitle : TopBar;
   return (
     <>
-      <TopBar home={home} actions={<ChatActions agent={agent} />}>
+      <Bar actions={<ChatActions agent={agent} />}>
         <Heading>
           <Link
             to={home === "chats" ? "/chats" : "/"}
@@ -165,7 +167,7 @@ export function ChatScreen({
           <ChevronRight className="size-3.5 text-muted-foreground max-sm:hidden" />
           <span className="truncate">{title || "Agent"}</span>
         </Heading>
-      </TopBar>
+      </Bar>
       <ChatBody agent={agent} />
     </>
   );
@@ -780,7 +782,9 @@ function Thinking({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "reasoning" ? (
     <details className="text-xs text-muted-foreground">
-      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring cursor-pointer select-none">Thinking</summary>
+      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring cursor-pointer select-none">
+        Thinking
+      </summary>
       <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
     </details>
   ) : null;

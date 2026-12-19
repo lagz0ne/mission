@@ -112,6 +112,20 @@ const answers: Record<string, unknown> = {
   listHosts: { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] },
 };
 
+function required(host: HTMLElement, selector: string) {
+  const element = host.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error("Missing " + selector);
+  return element;
+}
+
+const checkHeight = (control: Element, rect: DOMRect) => {
+  if (control.matches("input,select")) expect(rect.height).toBe(32);
+  else if (control.matches("button") && rect.height < 40) {
+    expect(rect.height).toBeGreaterThanOrEqual(28);
+    expect(getComputedStyle(control, "::after").height).toBe("40px");
+  } else expect(rect.height, control.outerHTML).toBeGreaterThanOrEqual(40);
+};
+
 test("phone account controls fit long names, linked limits and expanded token forms", async () => {
   const label = "EngineeringDesignAndIllustrationInternational";
   const long = "claude-engineeringdesignandillustrationinternational";
@@ -157,8 +171,13 @@ test("phone account controls fit long names, linked limits and expanded token fo
       .toContain("100%");
 
     // A custom account must stay editable even while its provider is unavailable.
-    expect(host.querySelector("[data-profile='work']")?.closest("details")).toBeNull();
-    host.querySelector<HTMLElement>("[data-token] summary")?.click();
+    const account = required(host, "[data-profile='work']");
+    expect(account.hasAttribute("open")).toBe(false);
+    expect(required(account, "summary").checkVisibility()).toBe(true);
+    required(account, "summary").click();
+    expect(account.hasAttribute("open")).toBe(true);
+    required(host, "[data-add=profile] summary").click();
+    required(host, "[data-token] summary").click();
     expect(host.querySelector("[data-token][open]")).not.toBeNull();
 
     for (const width of [320, 390]) {
@@ -173,13 +192,14 @@ test("phone account controls fit long names, linked limits and expanded token fo
       if (!title) throw new Error("missing account name");
 
       expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
-        sign.getBoundingClientRect().left,
+      expect(title.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        sign.getBoundingClientRect().top,
       );
 
       for (const control of host.querySelectorAll("input, button, select, summary")) {
+        if (!control.checkVisibility()) continue;
         const rect = control.getBoundingClientRect();
-        expect(rect.height, control.outerHTML).toBeGreaterThanOrEqual(40);
+        checkHeight(control, rect);
         expect(rect.left).toBeGreaterThanOrEqual(16);
         expect(rect.right).toBeLessThanOrEqual(width - 16);
       }
@@ -264,8 +284,20 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
     ),
   );
 
-  const row = (id: string) => host.querySelector(`[data-profile='${id}']`)?.textContent;
-  await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth_tokenSign in again");
+  const row = (id: string) =>
+    host.querySelector(`[data-profile='${id}'] [data-identity]`)?.textContent;
+  await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth token");
+  const summary = required(host, "[data-profile='claude'] > summary");
+  expect(summary.textContent).toContain("1 mission · 1 chat");
+  expect(summary.textContent).toContain("100%");
+  expect(summary.getBoundingClientRect().height).toBeLessThanOrEqual(125);
+  const sign = required(host, "[aria-label='Sign in to Claude']");
+  expect(sign.checkVisibility()).toBe(false);
+  summary.click();
+  expect(sign.checkVisibility()).toBe(true);
+  expect(required(host, "[data-host-account='claude'] > summary").textContent).toContain(
+    "1 mission · 1 chat",
+  );
   const links = (key: string) =>
     [...host.querySelectorAll(`[data-account-use="${key}"] a`)]
       .map((a) => a.getAttribute("href"))
@@ -274,8 +306,10 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => links("srv_box/claude"))
     .toEqual(["/hosts/srv_box/a/there", "/m/mission/far"]);
-  expect(row("work")).toBe("Claude (work)on claudesigned outSign in");
-  const inactive = host.querySelector("[data-profile='gemini']")?.closest("details");
+  expect(row("work")).toBe("Claude (work)signed out");
+  const inactive = host
+    .querySelector("[data-profile='gemini']")
+    ?.closest<HTMLDetailsElement>("details[data-inactive]");
   expect(inactive?.open).toBe(false);
   inactive?.querySelector("summary")?.click();
   expect(inactive?.open).toBe(true);
@@ -297,9 +331,9 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(used("gemini")).toBe("Free");
   expect(used("opencode")).toBe("Day —");
 
-  // the accounts of the linked host, under "Accounts on box"
-  const box = host.querySelector("[data-host-accounts='srv_box']")?.textContent;
-  expect(box).toContain("Accounts on box");
+  // The linked host has its own heading.
+  const box = host.querySelector("[data-host-accounts='srv_box'] h2")?.textContent;
+  expect(box).toBe("box");
   expect(used("srv_box/claude")).toBe(
     `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54% resets ${at("2026-12-20T07:00:00Z")}`,
   );
@@ -312,7 +346,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toBe("Could not read the profiles: Paseo is down");
-  expect(row("claude")).toBe("Claudesigned in · oauth_tokenSign in again");
+  expect(row("claude")).toBe("Claudesigned in · oauth token");
   expect(asked.filter((one) => one === "getProvidersSnapshot")).toHaveLength(2);
 
   await act(async () => root.unmount());
@@ -382,6 +416,7 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
   );
 
   await expect.poll(() => host.querySelector("[data-profile='claude']")).not.toBeNull();
+  required(host, "[data-add=profile] summary").click();
   const form = host.querySelector("form[aria-label='Add a profile']");
   const name = host.querySelector("[aria-label='Profile name']");
   const base = host.querySelector("[aria-label='Built on']");
@@ -402,8 +437,8 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
   base.value = "codex";
   await act(async () => form.requestSubmit());
   await expect
-    .poll(() => host.querySelector("[data-profile='codex-gpt']")?.textContent)
-    .toBe("GPTon codexsigned outSign in");
+    .poll(() => host.querySelector("[data-profile='codex-gpt'] [data-identity]")?.textContent)
+    .toBe("GPTon codexsigned out");
   const folder = "/.local/share/mission/profiles/codex-gpt";
   expect(made).toEqual([folder]);
   expect(patched).toEqual([
@@ -466,6 +501,7 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
 
   await expect.poll(() => host.querySelector("[data-profile='claude-work']")).not.toBeNull();
   expect(host.querySelector("[data-profile='gemini'] [aria-label^='Sign in']")).toBeNull();
+  host.querySelector<HTMLElement>("[data-profile='claude-work'] > summary")?.click();
   const button = () => host.querySelector("[aria-label='Sign in to Work']");
   const tap = async () => {
     const one = button();
@@ -691,8 +727,9 @@ test("manage an exact profile on a phone, save defaults and verify guided login 
     );
     const summary = (name: string) =>
       [...host.querySelectorAll("summary")].find((one) => one.textContent === name);
-    await expect.poll(() => summary("Manage profile")).toBeTruthy();
-    summary("Manage profile")?.click();
+    const manage = () => host.querySelector<HTMLElement>("[data-profile] > summary");
+    await expect.poll(manage).toBeTruthy();
+    manage()?.click();
 
     const select = host.querySelector<HTMLSelectElement>("select[name=model]");
     if (!select) throw new Error("no model");

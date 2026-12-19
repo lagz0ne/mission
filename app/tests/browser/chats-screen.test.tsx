@@ -24,7 +24,7 @@ import { queueSource, queueTerminal } from "@/paseo/queue.server";
 import { shell } from "@/shell";
 import { BackSwipe } from "@/shell/back-swipe";
 import { Desk } from "@/shell/keys";
-import { Rail } from "@/shell/rail";
+import { PhonePlaces, Rail } from "@/shell/rail";
 
 import "@/style.css";
 
@@ -135,13 +135,16 @@ const open = async (
   const root = createRootRoute({
     component: () => (
       <Desk>
-        <div className="group/frame flex h-dvh">
-          <Rail />
-          <main className="flex min-w-0 flex-1 flex-col">
-            <BackSwipe>
-              <Outlet />
-            </BackSwipe>
-          </main>
+        <div data-frame className="group/frame flex h-dvh flex-col">
+          <div className="flex min-h-0 flex-1">
+            <Rail />
+            <main className="flex min-w-0 flex-1 flex-col">
+              <BackSwipe>
+                <Outlet />
+              </BackSwipe>
+            </main>
+          </div>
+          <PhonePlaces />
         </div>
       </Desk>
     ),
@@ -245,7 +248,9 @@ test("the Rail's Chats opens the chats on no mission by project: no lead, no sub
     ["mission", ["a2", "a1"]],
   ]);
   expect(rowIn(element, "a2").textContent).toContain("research");
-  expect(rowIn(element, "a1").textContent).toBe("Fix the docs");
+  expect(rowIn(element, "a1").querySelector("[data-agent-state]")?.textContent).toBe(
+    "Fix the docs",
+  );
 
   await close();
 });
@@ -268,6 +273,20 @@ test("wide (from where the Rail shows), a tap on a chat draws it beside the menu
     "none",
   );
 
+  await browser.viewport(1280, 800);
+  const handle = element.querySelector<HTMLElement>("[data-panes] [role=separator]")!;
+  const width = () => element.querySelector(menuSel)?.getBoundingClientRect().width;
+  const initial = width()!;
+  handle.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(width).toBe(initial + 16);
+  const toggle = element.querySelector("nav[aria-label=Places] a[aria-label=Chats]")!;
+  await userEvent.click(toggle);
+  await expect.poll(width).toBe(0);
+  await userEvent.click(toggle);
+  await expect.poll(width).toBe(initial + 16);
+  expect(router.state.location.pathname).toBe("/chats/a1");
+
   await close();
 });
 
@@ -282,12 +301,15 @@ test("on a phone the chats' menu is the page, and a chat a page over it with its
   await userEvent.click(rowIn(element, "a2"));
   await expect.poll(() => router.state.location.pathname).toBe("/chats/a2");
   await expect.poll(() => barOf(element), { timeout: 10_000 }).toContain("Why is it slow");
-  // the menu lies under the chat, out of sight; the bar's way back goes to the chats
   expect(getComputedStyle(menu() ?? document.body).visibility).toBe("hidden");
-  const back = element.querySelector<HTMLAnchorElement>("main header a[aria-label='Back']");
-  if (!back) throw new Error("no way back to the chats");
-  await userEvent.click(back);
-  await expect.poll(() => router.state.location.pathname).toBe("/chats");
+  expect(element.querySelector("main [aria-label=Back]")).toBeNull();
+  const dock = element.querySelector("[data-phone-dock] [aria-label=Chats]")!;
+  await userEvent.click(dock);
+  await expect.poll(() => element.querySelector("[data-panes] > [data-menu]")).toBeTruthy();
+  const create = menu()!.querySelector('[aria-label="New chat"]')!;
+  expect(create.getBoundingClientRect().bottom).toBeCloseTo(dock.getBoundingClientRect().top, -1);
+  await userEvent.click(dock);
+  expect(router.state.location.pathname).toBe("/chats/a2");
 
   await close();
 });
@@ -322,7 +344,7 @@ test("on a phone a chat swipes as a mission's: right shows the menu under it, th
   await expect.poll(shift).toBe(414 - 56);
   await expect.poll(() => getComputedStyle(menu()).visibility).toBe("visible");
 
-  const back = menu().querySelector("button[aria-label='Back to the chat']");
+  const back = element.querySelector("[data-phone-dock] [aria-label=Chats]");
   if (!back) throw new Error("no way back to the chat");
   await userEvent.click(back);
   await expect.poll(shift).toBe(0);
@@ -392,7 +414,7 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
       getComputedStyle(section.querySelector("h3")?.parentElement ?? section).borderBottomStyle,
   );
   expect(heads[0]).toBe("dashed");
-  expect(rowIn(element, "s1").textContent).toBe("Try a regex");
+  expect(rowIn(element, "s1").querySelector("[data-agent-state]")!.textContent).toBe("Try a regex");
 
   // the +: a provider and what to do, no folder; the server makes the folder, the chat starts there as scratch
   const plus = element.querySelector<HTMLElement>(

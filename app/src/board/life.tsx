@@ -797,7 +797,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
         {options.map(([value, words], at) => (
           <label
             key={value}
-            className="flex min-h-10 cursor-pointer items-center justify-center rounded-md px-1 text-center text-xs has-checked:bg-background has-checked:font-medium has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className="flex min-h-7 max-sm:min-h-8 cursor-pointer items-center justify-center rounded-sm px-1 text-center text-xs has-checked:bg-background has-checked:font-medium has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring"
           >
             <input
               type="radio"

@@ -140,7 +140,7 @@ function Keys() {
   const actions: Partial<Record<KeyName, () => void>> = {
     palette: () => flip.run(),
     menu: () => {
-      const list = document.querySelector("[aria-label='Missions menu']");
+      const list = document.querySelector("[aria-label='Missions menu'], [data-place-menu]");
       const folded = !list || getComputedStyle(list).display === "none";
       // over the chat only below lg (state.ts, menu); from lg a column
       const shown = window.matchMedia("(min-width: 64rem)").matches ? "open" : "over";

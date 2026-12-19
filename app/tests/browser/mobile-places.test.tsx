@@ -16,6 +16,7 @@ import { page } from "vite-plus/test/browser/context";
 import { board } from "@/board";
 import { queueSource } from "@/paseo/queue.server";
 import { routeTree } from "@/routes";
+import { shell } from "@/shell";
 
 import "@/style.css";
 
@@ -41,7 +42,11 @@ const open = async (path: "/queue" | "/terminals" | "/accounts") => {
   });
   const live = await joined(link.link, {
     first: () => exits({ store: localStorage }),
-    capsules: [board.live({ serve: true }), board.api({ remote: memory.client })],
+    capsules: [
+      shell({ store: localStorage }),
+      board.live({ serve: true }),
+      board.api({ remote: memory.client }),
+    ],
     server: [
       preset(queueSource, async () => async () => {
         await read.promise;
@@ -94,7 +99,7 @@ const open = async (path: "/queue" | "/terminals" | "/accounts") => {
 
 for (const path of ["/queue", "/terminals", "/accounts"] as const) {
   test(
-    path + " on a phone keeps the title and back link visible while loading the screen and list",
+    path + " on a phone keeps navigation consistent while loading the screen and list",
     async () => {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
@@ -102,9 +107,13 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
       const back = () =>
         host.querySelector("a[aria-label='Back to the missions']")?.getBoundingClientRect().width;
 
+      const checkBack = () => {
+        if (path === "/terminals") expect(back()).toBeUndefined();
+        else expect(back()).toBeGreaterThan(0);
+      };
       try {
         await expect.poll(() => host.querySelector("h1")?.textContent).toBe(name);
-        expect(back()).toBeGreaterThan(0);
+        checkBack();
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         chunk.resolve();
@@ -118,7 +127,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
         await expect
           .poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 })
           .toBe(true);
-        expect(back()).toBeGreaterThan(0);
+        checkBack();
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         read.resolve();

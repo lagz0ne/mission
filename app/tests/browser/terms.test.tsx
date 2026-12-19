@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -12,13 +13,14 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { MissionRow } from "@/board/mission-row";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
+import { PhonePlaces } from "@/shell/rail";
 import { termOwners } from "@/terms/contract";
 import { OwnedTerms } from "@/terms/owned";
 import { TermsScreen } from "@/terms/terms-screen";
@@ -134,7 +136,7 @@ async function setUp(first: string, fails: string[] = []) {
 
         const answers: Record<string, unknown> = {
           listHosts: {
-            self: { label: "here" },
+            self: { label: "Home" },
             hosts: [
               { serverId: "srv-far", label: "Away", enabled: true, status: "online" },
               { serverId: "srv-off", label: "Off", enabled: false, status: "offline" },
@@ -231,7 +233,14 @@ async function setUp(first: string, fails: string[] = []) {
     presets: [preset(backend.daemon, async () => daemon)],
   }).ready;
 
-  const root = createRootRoute();
+  const root = createRootRoute({
+    component: () => (
+      <div data-frame className="flex min-h-0 flex-1 flex-col">
+        <Outlet />
+        <PhonePlaces />
+      </div>
+    ),
+  });
   const list = createRoute({
     getParentRoute: () => root,
     path: "/terminals",
@@ -244,7 +253,11 @@ async function setUp(first: string, fails: string[] = []) {
       ...(typeof search.host === "string" ? { host: search.host } : {}),
       space: typeof search.space === "string" ? search.space : "",
     }),
-    component: () => <p data-open={one.useParams().terminal} />,
+    component: () => (
+      <TermsScreen>
+        <p data-open={one.useParams().terminal} />
+      </TermsScreen>
+    ),
   });
   // a mission's chat strip and its row on the board
   const chat = createRoute({
@@ -265,7 +278,8 @@ async function setUp(first: string, fails: string[] = []) {
   });
 
   const host = document.createElement("div");
-  host.style.cssText = "display:flex;flex-direction:column;width:720px;height:480px";
+  host.style.cssText =
+    "display:flex;flex-direction:column;width:min(720px,100%);height:min(480px,100dvh)";
   document.body.append(host);
   const page = createRoot(host);
 
@@ -317,6 +331,11 @@ test("every live terminal in one list: its name, its owner or unmanaged, a lead 
   await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
   expect(host.querySelector("[data-open]")?.getAttribute("data-open")).toBe("t1");
 
+  expect(host.querySelector("[data-panes] [data-swipe] [data-open]")).toBeTruthy();
+  expect(
+    host.querySelector("nav[aria-label='Terminals menu'] [data-terminal=t1] a[aria-current=page]"),
+  ).toBeTruthy();
+  expect(host.querySelector("[data-panes] [role=separator]")).toBeTruthy();
   await close();
 });
 
@@ -478,6 +497,7 @@ test("New terminal targets the selected server even with no remote lead, and kee
       .poll(() => server.querySelector("option[value=srv-off]")?.hasAttribute("disabled"))
       .toBe(true);
 
+    expect(server.querySelector("option")?.textContent).toBe("Home");
     await userEvent.selectOptions(server, "srv-far");
     await expect
       .poll(() => page.querySelector("option[value=far-w]")?.textContent)
@@ -516,6 +536,34 @@ test("an unavailable linked workspace cannot create a terminal at home", async (
 
     expect(button(document.body, "Open").hasAttribute("disabled")).toBe(true);
     expect(calls.some((one) => one.includes("createTerminal"))).toBe(false);
+  } finally {
+    await close();
+  }
+});
+
+test("the phone dock reveals the terminal list without replacing the current session", async () => {
+  await browser.viewport(320, 700);
+  const { host, router, close } = await setUp("/terminals/t1?space=w1");
+  try {
+    host.style.height = "100dvh";
+    await expect.poll(() => part(host, "t1", "name")).toBe("Build");
+    const detail = pick(host, "[data-open]");
+    const dock = pick(host, "[data-phone-dock] [aria-label=Terminals]");
+    const list = pick(host, "nav[aria-label='Terminals menu']");
+    expect(getComputedStyle(list).visibility).toBe("hidden");
+
+    await userEvent.click(dock);
+    await expect.poll(() => getComputedStyle(list).visibility).toBe("visible");
+    expect(list.scrollWidth).toBe(list.clientWidth);
+    expect(pick(host, "[aria-label='New terminal']").getBoundingClientRect().bottom).toBeCloseTo(
+      dock.getBoundingClientRect().top,
+      -1,
+    );
+
+    await userEvent.click(dock);
+    await expect.poll(() => getComputedStyle(list).visibility).toBe("hidden");
+    expect(host.querySelector("[data-open]")).toBe(detail);
+    expect(router.state.location.href).toBe("/terminals/t1?space=w1");
   } finally {
     await close();
   }

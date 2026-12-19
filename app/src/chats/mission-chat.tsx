@@ -34,10 +34,8 @@ import {
   chat,
   menu,
   older,
-  panes,
   setBrief,
   setChat,
-  setMenu,
   setOlder,
 } from "@/shell/state";
 import { TopBar } from "@/shell/top-bar";
@@ -47,6 +45,7 @@ import { Admin } from "./admin";
 import { Bar } from "./bar";
 import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
+import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
@@ -673,21 +672,6 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
 }
 
 /**
- * How the menu sits wide, so no pane is squeezed (the human, 12-14: "some min width so even on destkop, the app cannot
- * be over squeezed"). Shut: folded. Split, a lead's: folded, so its chat and brief fit side by side. Narrow, no lead:
- * folded below lg, where it would leave the brief less than 30rem. Open by hand: a column from lg, folded below (so a
- * kept open never covers the chat). Over, opened just now: a column from lg; below, it lies over the screen beside the
- * Rail. The Rail reads `data-fold` to show the mission folded (src/shell/rail.tsx).
- */
-const folds = {
-  shut: "md:hidden",
-  split: "md:hidden",
-  narrow: "md:max-lg:hidden",
-  open: "md:max-lg:hidden",
-  over: "md:max-lg:fixed md:max-lg:inset-y-0 md:max-lg:left-12 md:max-lg:z-30 md:max-lg:shadow-lg",
-} as const;
-
-/**
  * The missions as a menu under the chat, on a phone (the human, 12-13: "If there was an already opened mission, then
  * go back to that ... the mission list to be more like a menu, an overlay"). A swipe back from the chat (or the
  * Missions dock icon) shows it with the open chat at the right edge, as Discord's and Slack's phone apps do; a tap on that
@@ -699,7 +683,6 @@ const folds = {
 function Menu({ lead }: { lead: string }) {
   const swiper = useResource(swipe);
   const fold = useData(menu);
-  const pick = useRun(setMenu);
   const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
   const groups = useData(groupsOf({}));
   const row = (project: string, slug: string) => (
@@ -707,41 +690,11 @@ function Menu({ lead }: { lead: string }) {
   );
 
   return (
-    <nav
-      data-under
-      aria-label="Missions menu"
-      // wide, folded when shut, or by itself while a lead's chat and its brief share the width (xl); the Rail reads it
-      data-fold={shape}
-      className={cn(
-        "invisible fixed inset-y-0 left-0 right-14 flex flex-col border-r bg-background pt-[env(safe-area-inset-top)] md:visible md:pt-0 md:relative md:w-(--menu-w,20rem) md:shrink-0 md:bg-card",
-        folds[shape],
-      )}
-      // a finger to the left on the open menu takes the chat back with it (the human, 12-13: "the mission list menu,
-      // should have a swipe to return to the current chat"); the chat is the menu's next sibling (Paged). It begins
-      // as the touch comes down, before a mission's line: the line's held menu (Base UI) keeps its touch from the menu
-      onTouchStartCapture={swiper.begin}
-      onTouchCancel={swiper.cancel}
-      onTouchMove={(event) => {
-        const strip = event.currentTarget.nextElementSibling;
-        if (strip instanceof HTMLElement) swiper.pull(event, strip);
-      }}
-      onTouchEnd={(event) => {
-        const strip = event.currentTarget.nextElementSibling;
-        if (strip instanceof HTMLElement) swiper.drop(event, strip);
-      }}
-      onClickCapture={(event) => {
-        // a link goes somewhere: the chat slides back over the menu as it goes; a button (new mission) keeps it
-        if (event.target instanceof Element && event.target.closest("a")) {
-          // the chat is the menu's next sibling (Paged)
-          swiper.shut(event.currentTarget.nextElementSibling);
-          // opened by hand, the menu stays open as a mission is picked (the human, 12-15: "when the sidebar is
-          // opened, selecting the entry on the mission list should not collapse it"): from lg it is a column. Between
-          // md and lg it lies over the chat (folds.over), so it shuts as a drawer does: over goes to open, kept open
-          if (fold === "over") pick.run({ input: "open" });
-        }
-      }}
-    >
-      <div className="flex shrink-0 items-center text-sm max-sm:order-last max-sm:border-t sm:h-12 sm:border-b sm:pr-2 sm:pl-4 md:h-11">
+    <PlaceMenu
+      title="Missions"
+      shape={shape}
+      action={<NewMission />}
+      back={
         <button
           type="button"
           aria-label="Back to the mission"
@@ -752,11 +705,8 @@ function Menu({ lead }: { lead: string }) {
         >
           <ChevronRight className="size-5" />
         </button>
-        <h2 className="hidden font-medium sm:block">Missions</h2>
-        <span className="max-sm:w-full sm:ml-auto">
-          <NewMission />
-        </span>
-      </div>
+      }
+    >
       {/* in groups by project, each mission at its place (menu-groups.tsx); the older ones, when shown, under their row */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <MenuGroups groups={groups.active} all={groups.all} row={row} />
@@ -767,8 +717,7 @@ function Menu({ lead }: { lead: string }) {
       </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
-      <Splitter pane="menu" label="Resize the missions" className="-right-1 hidden lg:block" />
-    </nav>
+    </PlaceMenu>
   );
 }
 
@@ -804,21 +753,11 @@ function OlderRow({ hidden }: { hidden: number }) {
 
 /** A mission's screen, the missions menu beside it (under it on a phone). */
 function Paged({ lead, children }: { lead: string; children: ReactNode }) {
-  const widths = useData(panes);
-
   return (
-    <div
-      data-panes
-      // the panes' widths as the tab kept them (Splitter): the menu's here, the brief's in its pane
-      ref={(node) => {
-        node?.style.setProperty("--menu-w", `${widths.menu}px`);
-        node?.style.setProperty("--brief-w", `${widths.brief}px`);
-      }}
-      className="flex min-h-0 flex-1"
-    >
+    <PlaceFrame>
       <Menu lead={lead} />
       <Strip lead={lead}>{children}</Strip>
-    </div>
+    </PlaceFrame>
   );
 }
 

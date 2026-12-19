@@ -117,8 +117,9 @@ const form = `<!doctype html>
 <meta name="theme-color" content="#1a1a1a" /><link rel="icon" href="/icon.svg" type="image/svg+xml" /><title>mission</title>
 <style>
 body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#15171B;color:#FBF8EE;font:15px system-ui,sans-serif}
-form{display:grid;gap:12px;width:min(320px,86vw)}
-input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #3a3d44;background:transparent;color:inherit}
+form{display:grid;gap:10px;width:min(320px,86vw)}
+input,button{box-sizing:border-box;min-height:32px;font:inherit;font-size:14px;padding:4px 8px;border-radius:5px;border:1px solid #3a3d44;background:transparent;color:inherit}
+@supports (-webkit-touch-callout:none){input{font-size:16px}}
 button{background:#FBF8EE;color:#15171B;border:0;font-weight:600}
 p{margin:0;color:#D63A2C;font-size:13px}
 </style></head><body><form method="post" action="/api/login">
