@@ -23,11 +23,31 @@ export const queueEdit = data<{
   initial: {},
 });
 
+// In this tab only. A new version requires review but keeps the note for the next Add note.
+export const queueNotes = resource({
+  label: "queue.notes",
+  factory: () => {
+    const drafts = new Map<string, string>();
+    return {
+      drafts,
+      finish: (editor: Editor | undefined, result: string) => {
+        if (editor?.action === "note" && (result === "cancel" || result === "saved")) {
+          drafts.delete(editor.id);
+        }
+      },
+    };
+  },
+});
+
 export const editQueue = operation({
   label: "queue.choose",
-  depends: { edit: queueEdit.controller },
-  run: ({ edit }, { input }: { input: Editor | null }) => {
-    if (!edit.get().busy) edit.set({ editor: input ?? undefined });
+  depends: { edit: queueEdit.controller, notes: queueNotes },
+  run: ({ edit, notes }, { input }: { input: Editor | null }) => {
+    const { editor, busy } = edit.get();
+    if (busy) return;
+
+    if (!input) notes.finish(editor, "cancel");
+    edit.set({ editor: input ?? undefined });
   },
 });
 
@@ -122,11 +142,12 @@ export const submitQueue = operation({
   input: z.object({ note: z.string() }),
   depends: {
     write: bridge.api["queue.action"],
+    notes: queueNotes,
     edit: queueEdit.controller,
     list: queue.controller,
     refreshQueue,
   },
-  run: async ({ write, edit, list, refreshQueue }, { input }) => {
+  run: async ({ write, notes, edit, list, refreshQueue }, { input }) => {
     const { editor, busy } = edit.get();
     const { loading, failed } = list.get();
     if (!editor || busy || loading || failed) return;
@@ -153,6 +174,7 @@ export const submitQueue = operation({
       },
     };
 
+    notes.finish(editor, answer.kind);
     edit.set(messages[answer.kind]);
     await refreshQueue.run({ input: {} });
   },

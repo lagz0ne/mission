@@ -1041,3 +1041,71 @@ test("Queue detail retry leaves stale details alone when refreshing fails", asyn
     await close();
   }
 });
+
+test("Queue keeps a changed request's note draft until Cancel or a successful save", async () => {
+  let version = "v1";
+  const writes: string[][] = [];
+  const read = async () =>
+    JSON.stringify([
+      { ...blockedRequest, version },
+      { ...blockedRequest, id: "hq-spare" },
+    ]);
+  const { element, close } = await open(
+    "/queue?request=hq-lock",
+    link.link,
+    read,
+    QueueScreen,
+    async (_, args, text) => {
+      writes.push([...args, text]);
+      return { code: 0, out: "" };
+    },
+  );
+  const click = async (label: string, id = "hq-lock") => {
+    const action = () =>
+      [...element.querySelectorAll<HTMLButtonElement>("[data-request=" + id + "] button")].find(
+        (b) => b.textContent === label,
+      );
+    await expect.poll(() => action()?.disabled).toBe(false);
+    await act(async () => action()?.click());
+  };
+  const draft = () => {
+    const field = element.querySelector("textarea");
+    if (!field) throw new Error("Missing note editor");
+    return field;
+  };
+
+  try {
+    await click("Add note");
+    await userEvent.fill(draft(), "Review this first");
+    version = "v2";
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>('[aria-label="Refresh queue"]')?.click(),
+    );
+    await expect.poll(() => element.innerText).toContain("This request changed");
+    expect(element.querySelector("textarea")).toBeNull();
+
+    await userEvent.click(requestSummary(element, "hq-spare"));
+    await click("Add note", "hq-spare");
+    expect(draft().value).toBe("");
+    await click("Cancel", "hq-spare");
+
+    await click("Unblock");
+    await click("Cancel");
+    await click("Add note");
+    expect(draft().value).toBe("Review this first");
+    expect(writes).toEqual([]);
+
+    await click("Cancel");
+    await click("Add note");
+    expect(draft().value).toBe("");
+    await userEvent.fill(draft(), "Reviewed");
+    await click("Save note");
+
+    await expect.poll(() => element.innerText).toContain("Note added to hq-lock");
+    await click("Add note");
+    expect(draft().value).toBe("");
+    expect(writes).toEqual([["hq-lock", "v2", "note", "Reviewed"]]);
+  } finally {
+    await close();
+  }
+});

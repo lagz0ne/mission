@@ -17,6 +17,7 @@ import {
   queueEdit,
   queueKit,
   queueLive,
+  queueNotes,
   refreshQueue,
   submitQueue,
 } from "./queue";
@@ -83,6 +84,7 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
   const { busy, error } = useData(queueEdit);
   const choose = useRun(editQueue);
   const send = useRun(submitQueue);
+  const { drafts } = useResource(queueNotes);
   const note = editor.action === "note";
   const checking = useData(queue, (list) => list.loading);
   const reveal = useCallback((node: HTMLFormElement | null) => {
@@ -102,12 +104,14 @@ function QueueForm({ editor, disabled }: { editor: Editor; disabled: boolean }) 
       {note ? (
         <Textarea
           name="note"
+          defaultValue={drafts.get(editor.id)}
           aria-label={"Note for " + editor.id}
           required
           maxLength={2000}
           placeholder="Add a note for the Hub worker"
           disabled={busy}
-          onInput={() => {
+          onInput={(event) => {
+            drafts.set(editor.id, event.currentTarget.value);
             if (error) choose.run({ input: editor });
           }}
         />
