@@ -1,4 +1,4 @@
-import { operation, resource } from "@tinkered/core";
+import { channel, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { link } from "./bridge.server";
@@ -60,6 +60,30 @@ const readerModule = resource({
   },
 });
 
+const watchModule = resource({
+  label: "module:@repo/server/term-watch.ts",
+  factory: async () => {
+    const { queueWatch } = await import("@repo/server/term-watch.ts");
+    return { queueWatch };
+  },
+});
+
+export const queueEvents = resource({
+  label: "queue.events",
+  depends: { link, env: daemonEnv, textOf, jsonOf, watchModule },
+  factory: async ({ link, env, textOf, jsonOf, watchModule }, { defer }) => {
+    const feed = watchModule.queueWatch();
+    defer(() => feed.close());
+    const file = `${env.XDG_CONFIG_HOME || `${env.HOME}/.config`}/mission/queue.json`;
+    return async (signal: AbortSignal, notify: (event: "ready" | "changed") => void) => {
+      if (!link.via || signal.aborted) return;
+      const cfg = location.parse(jsonOf.run({ input: await textOf.run({ input: file }) }));
+      const client = await link.via(cfg.server);
+      await feed.subscribe(client, { cwd: cfg.dir, workspaceId: cfg.workspaceId }, signal, notify);
+    };
+  },
+});
+
 export const queueTerminal = resource({
   label: "queue.terminal",
   depends: { link, env: daemonEnv, textOf, jsonOf, termModule, readerModule },
@@ -98,6 +122,20 @@ type Reads = {
 const reads = resource({
   label: "queue.reads",
   factory: (): Reads => ({ generation: 0 }),
+});
+
+/** The browser can only listen for invalidation, never choose a command or read raw events. */
+export const queueFollow = operation({
+  label: "queue.follow",
+  input: paseoApi["queue.follow"].input,
+  depends: { channel, watch: queueEvents, held: reads },
+  run: async ({ channel, watch, held }) => {
+    await watch(channel.closed, (event) => {
+      delete held.last;
+      delete held.pending;
+      channel.send(event);
+    });
+  },
 });
 
 /** Share concurrent reads, but never reuse a snapshot from before a write. */

@@ -342,6 +342,11 @@ export const paseoApi = rpc({
     input: z.object({ dir: z.string(), path: z.string(), server: z.optional(z.string()) }),
     output: z.custom<FileRead>(),
   },
+  "queue.follow": {
+    input: z.object({}),
+    output: z.enum(["ready", "changed"]),
+    mode: "stream" as const,
+  },
   "queue.read": {
     input: z.object({ preview: z.optional(z.boolean()) }),
     output: z.union([

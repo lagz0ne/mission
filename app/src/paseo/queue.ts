@@ -158,23 +158,105 @@ export const submitQueue = operation({
   },
 });
 
-/** Only a visible Queue page polls the Hub. */
+export const queueLive = data({ label: "queue.live", initial: false });
+
+/** One trailing read for a burst, even if an earlier read or a write is still pending. */
+const changes = resource({
+  label: "queue.changes",
+  depends: { refreshQueue, list: queue.controller, edit: queueEdit.controller },
+  factory:
+    ({ refreshQueue, list, edit }) =>
+    (signal: AbortSignal) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const schedule = () => {
+        if (!timer && !signal.aborted) timer = setTimeout(flush, 150);
+      };
+      const flush = () => {
+        timer = undefined;
+        if (list.get().loading || edit.get().busy) return schedule();
+        void refreshQueue.run({ input: {} });
+      };
+      signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      return schedule;
+    },
+});
+
+const queueWatch = resource({
+  label: "queue.watch",
+  depends: { follow: bridge.api["queue.follow"], live: queueLive.controller, changes },
+  factory:
+    ({ follow, live, changes }) =>
+    (signal: AbortSignal) => {
+      const schedule = changes(signal);
+      let delay = 1000;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      let stable: ReturnType<typeof setTimeout> | undefined;
+
+      const listen = async () => {
+        const stream = await follow.run({ input: {}, signal });
+        for await (const event of stream) {
+          if (signal.aborted) return;
+          if (event === "ready") {
+            live.set(true);
+            stable = setTimeout(() => {
+              delay = 1000;
+            }, 30000);
+          }
+          schedule();
+        }
+      };
+
+      const reconnect = () => {
+        if (signal.aborted) return;
+        clearTimeout(stable);
+        live.set(false);
+        retry = setTimeout(connect, delay);
+        delay = Math.min(30000, delay * 2);
+      };
+
+      const connect = () => void listen().then(reconnect, reconnect);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(stable);
+          clearTimeout(retry);
+          live.set(false);
+        },
+        { once: true },
+      );
+      connect();
+    },
+});
+
+/** Only a visible Queue follows the Hub. Keep a slow repair read for deletes and missed events. */
 export const queueKit = resource({
   label: "queue.kit",
-  depends: { refreshQueue },
-  factory: ({ refreshQueue }) => ({
+  depends: { refreshQueue, queueWatch },
+  factory: ({ refreshQueue, queueWatch }) => ({
     watch: (node: HTMLElement | null) => {
       if (!node) return;
 
+      let active: AbortController | undefined;
       const read = () => {
         if (!document.hidden) void refreshQueue.run({ input: { automatic: true } });
       };
-      read();
+      const visible = () => {
+        if (document.hidden) {
+          active?.abort();
+          active = undefined;
+        } else if (!active) {
+          active = new AbortController();
+          queueWatch(active.signal);
+          read();
+        }
+      };
+      visible();
       const timer = setInterval(read, 60_000);
-      document.addEventListener("visibilitychange", read);
+      document.addEventListener("visibilitychange", visible);
       return () => {
+        active?.abort();
         clearInterval(timer);
-        document.removeEventListener("visibilitychange", read);
+        document.removeEventListener("visibilitychange", visible);
       };
     },
   }),

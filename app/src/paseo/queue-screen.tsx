@@ -16,6 +16,7 @@ import {
   queue,
   queueEdit,
   queueKit,
+  queueLive,
   refreshQueue,
   submitQueue,
 } from "./queue";
@@ -319,13 +320,15 @@ function QueueGroups() {
 }
 
 function QueueStatus() {
+  const live = useData(queueLive);
   const list = useData(queue);
   const edit = useData(queueEdit);
 
   return (
     <>
       <p role="status" className="text-xs text-muted-foreground">
-        Hub requests {list.updated ? "· Updated " + new Date(list.updated).toLocaleString() : ""}
+        Hub requests {live ? <span data-queue-live="">· Live </span> : null}
+        {list.updated ? "· Updated " + new Date(list.updated).toLocaleString() : ""}
         {list.loading ? (list.updated ? " · Refreshing…" : " · Loading queue…") : ""}
         {edit.message ? " · " + edit.message : ""}
       </p>

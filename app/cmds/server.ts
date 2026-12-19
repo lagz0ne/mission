@@ -33,7 +33,7 @@ import {
   profileToken,
   usageRead,
 } from "@/paseo/profiles.server";
-import { queueAction, queueDetail, queueRead } from "@/paseo/queue.server";
+import { queueAction, queueDetail, queueFollow, queueRead } from "@/paseo/queue.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -219,6 +219,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "daemon.observe": daemonSide.observe,
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,
+          "queue.follow": queueFollow,
           "queue.read": queueRead,
           "queue.action": queueAction,
           "queue.detail": queueDetail,

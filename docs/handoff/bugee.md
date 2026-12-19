@@ -271,6 +271,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
   Tinker repos' runs still leave them (about 99% of the 7036 on 12-16).
 
 ## How
+- Check Queue updates with `offload -- bun test test/term-watch.test.ts` from the root and
+  `offload -- node node_modules/.bin/vp test run --project browser tests/browser/queue-live.test.tsx tests/browser/chats-screen.test.tsx`
+  from app. A visible Queue shows Live once the shared Hub watch is ready. A manual retry refreshes
+  the row version before it reads the description. Keep the live sweep read-only.
 - From app, run `offload -- bun scripts/sweep.ts --queue-bench` with the usual sweep environment
   and a nonempty Queue. The read-only relay times three visits from Chats in fresh tabs after 8.5 seconds.
   Compare the median of `queue[].ms` in report.json on the two builds. Shared runner timings are approximate.

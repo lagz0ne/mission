@@ -14,7 +14,7 @@ import {
   profileToken,
   usageRead,
 } from "@/paseo/profiles.server";
-import { queueAction, queueDetail, queueRead } from "@/paseo/queue.server";
+import { queueAction, queueDetail, queueFollow, queueRead } from "@/paseo/queue.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
@@ -200,6 +200,7 @@ export function serverSide(fake: Link) {
           "daemon.observe": side.observe,
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,
+          "queue.follow": queueFollow,
           "queue.read": queueRead,
           "queue.action": queueAction,
           "queue.detail": queueDetail,

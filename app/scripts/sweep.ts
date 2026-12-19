@@ -104,6 +104,7 @@ const cells = new Set([
 const reads = new Set([
   "board.read",
   // Startup prepares the Hub list. An expanded row reads one description. No Queue writes.
+  "queue.follow",
   "queue.read",
   "queue.detail",
   "mission.read",
