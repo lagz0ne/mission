@@ -55,6 +55,22 @@ export const swipe = resource({
     // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
     const still = matchMedia("(prefers-reduced-motion: reduce)");
 
+    const afterBackSlide = (back: () => void) => setTimeout(back, still.matches ? 0 : 160);
+
+    // A chat can stay mounted offscreen. Release its message or find field on a committed
+    // move, letting the dock follow the keyboard through the viewport resize.
+    const chatField = "[data-composer] textarea:focus, [data-find] input:focus";
+
+    const settleMenu = (screen: HTMLElement, open: boolean) => {
+      clearTimeout(settling);
+      screen.removeAttribute("data-sliding");
+      if (open) screen.querySelector<HTMLElement>(chatField)?.blur();
+
+      screen.style.transition = settle;
+      screen.style.transform = `translate3d(${Number(open) * (screen.clientWidth - peek)}px, 0, 0)`;
+      screen.toggleAttribute("data-menu", open);
+    };
+
     // The OS can take a gesture (including the native edge swipe). Leave the
     // page at its origin, or at the existing menu position, without navigating.
     const cancel = (event: TouchEvent<HTMLElement>) => {
@@ -179,7 +195,10 @@ export const swipe = resource({
 
         touch = null;
         const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
-        if (Math.abs(done.dx) > pane.clientWidth * far || Math.abs(speed) > quick) flip();
+        if (Math.abs(done.dx) > pane.clientWidth * far || Math.abs(speed) > quick) {
+          if (done.dx < 0) pane.querySelector<HTMLElement>(chatField)?.blur();
+          flip();
+        }
         pane.style.transition = "";
         pane.style.transform = "";
         clearTimeout(settling);
@@ -232,10 +251,7 @@ export const swipe = resource({
         const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
         const counts = Math.abs(done.dx) > screen.clientWidth * far || Math.abs(speed) > quick;
         const stays = counts ? done.dx > 0 : open;
-        screen.style.transition = settle;
-        screen.style.transform = `translate3d(${Number(stays) * (screen.clientWidth - peek)}px, 0, 0)`;
-        screen.toggleAttribute("data-menu", stays);
-        clearTimeout(settling);
+        settleMenu(screen, stays);
         settling = setTimeout(() => screen.toggleAttribute("data-moved", stays), 180);
         return true;
       },
@@ -244,9 +260,7 @@ export const swipe = resource({
       open: (screen: Element | null) => {
         if (!(screen instanceof HTMLElement) || screen.hasAttribute("data-menu")) return;
 
-        screen.style.transition = settle;
-        screen.style.transform = `translate3d(${screen.clientWidth - peek}px, 0, 0)`;
-        screen.toggleAttribute("data-menu", true);
+        settleMenu(screen, true);
         screen.toggleAttribute("data-moved", true);
       },
 
@@ -319,17 +333,15 @@ export const swipe = resource({
         const counts = Math.abs(done.dx) > width * far || Math.abs(speed) > quick;
         chat.style.transition = settle;
         if (counts && done.dx > 0) {
+          chat.querySelector<HTMLElement>(chatField)?.blur();
           chat.style.transform = `translate3d(${width}px, 0, 0)`;
-          setTimeout(
-            () => {
-              if (!chat.isConnected) return;
-              back();
-              // A search-only navigation can leave this very page mounted.
-              chat.style.transform = "";
-              chat.removeAttribute("data-moved");
-            },
-            still.matches ? 0 : 160,
-          );
+          afterBackSlide(() => {
+            if (!chat.isConnected) return;
+            back();
+            // A search-only navigation can leave this very page mounted.
+            chat.style.transform = "";
+            chat.removeAttribute("data-moved");
+          });
           return;
         }
 

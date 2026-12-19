@@ -4,6 +4,7 @@ import { ScopeProvider, useResource } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { swipe } from "@/chats/swipe";
 import { Markdown } from "@/components/markdown";
@@ -11,6 +12,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { forceUpdate } from "@/shell/update";
 
 import "@/style.css";
+import { leg, mission, openMission } from "./mission-screen";
 
 // A mission's chat on a phone: a swipe from the left goes back to all missions, one from the right opens its detail;
 // a mission's screen goes to no other mission. The chat follows the finger by its transform. A move up or down, a short one, or one that starts in code is not a
@@ -35,6 +37,12 @@ function Surface() {
       }
     >
       <p data-text>Hello</p>
+      <div data-composer>
+        <textarea data-message />
+      </div>
+      <div data-find>
+        <input data-search />
+      </div>
       <pre data-code>wide code</pre>
       {/* a carousel of pictures, as the Generative UI plugin draws one: it scrolls sideways itself */}
       <div data-slides style={{ width: "200px", overflowX: "auto" }}>
@@ -96,7 +104,12 @@ const finger = (target: Element, x: number, y: number) =>
   new Touch({ identifier: 1, target, clientX: x, clientY: y });
 
 /** A finger from (x0, y0) to (x1, y1) in four steps 40 ms apart (a calm move, not a flick), then up. */
-const drag = async (target: Element, [x0, y0]: [number, number], [x1, y1]: [number, number]) => {
+const drag = async (
+  target: Element,
+  [x0, y0]: [number, number],
+  [x1, y1]: [number, number],
+  end = "touchend",
+) => {
   target.dispatchEvent(
     new TouchEvent("touchstart", { bubbles: true, touches: [finger(target, x0, y0)] }),
   );
@@ -105,7 +118,7 @@ const drag = async (target: Element, [x0, y0]: [number, number], [x1, y1]: [numb
     await new Promise((done) => setTimeout(done, 40));
     target.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [at] }));
   }
-  target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [] }));
+  target.dispatchEvent(new TouchEvent(end, { bubbles: true, touches: [] }));
 };
 
 const open = async () => {
@@ -199,7 +212,9 @@ test("a mission's screen pages nowhere: back it follows the finger, on it gives 
 
   /** A finger from x0 to x1, held there; then up. */
   const hold = async (x0: number, x1: number) => {
-    text.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [finger(text, x0, 100)] }));
+    text.dispatchEvent(
+      new TouchEvent("touchstart", { bubbles: true, touches: [finger(text, x0, 100)] }),
+    );
     for (const step of [0.25, 0.5, 0.75, 1]) {
       await new Promise((done) => setTimeout(done, 40));
       const at = finger(text, x0 + (x1 - x0) * step, 100);
@@ -225,6 +240,65 @@ test("a mission's screen pages nowhere: back it follows the finger, on it gives 
 
   await close();
 });
+
+test.each([
+  { destination: "menu", start: 20, finish: 310, opened: "[data-swipe][data-menu]" },
+  { destination: "brief", start: 310, finish: 20, opened: "[data-chat-pane][data-aside]" },
+])(
+  "only a completed swipe to the $destination releases the keyboard and keeps the draft",
+  async ({ start, finish, opened }) => {
+    await page.viewport(390, 820);
+    const { element, close } = await openMission("/m/mission/app", {
+      missions: [mission("app", [leg("build", "now")])],
+      leads: { app: "idle" },
+      timelines: { "lead-app": [] },
+      fill: true,
+    });
+    try {
+      const input = () => element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+      await expect.poll(input).not.toBeNull();
+      const box = input();
+      const chat = element.querySelector("[data-chat-pane] [data-scroller]");
+      if (!box || !chat) throw new Error("no chat");
+
+      await userEvent.fill(box, "draft");
+      box.focus();
+      await drag(chat, [20, 300], [21, 100]);
+      await drag(chat, [20, 100], [48, 100]);
+      await drag(chat, [start, 100], [finish, 100], "touchcancel");
+      expect(document.activeElement).toBe(box);
+
+      await drag(chat, [start, 100], [finish, 100]);
+      await expect.poll(() => element.querySelector(opened)).not.toBeNull();
+      expect(document.activeElement).not.toBe(box);
+      expect(box.value).toBe("draft");
+    } finally {
+      await close();
+      await page.viewport(1024, 768);
+    }
+  },
+);
+
+test.each(["message", "search"])(
+  "a linked chat only releases its %s field on a swipe back",
+  async (field) => {
+    const { part, close } = await open();
+    try {
+      const box = part(field);
+      if (!(box instanceof HTMLElement)) throw new Error("no chat field");
+      box.focus();
+
+      await drag(part("text"), [310, 100], [20, 100]);
+      expect(document.activeElement).toBe(box);
+
+      await drag(part("text"), [20, 100], [310, 100]);
+      expect(document.activeElement).not.toBe(box);
+    } finally {
+      await close();
+      said.length = 0;
+    }
+  },
+);
 
 test("Update now drops the app's caches and workers on this device", async () => {
   const { scope, close } = await open();
