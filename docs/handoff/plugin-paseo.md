@@ -200,7 +200,8 @@ The plugin reads the launching daemon's provider declaration on each
 isolated custom open, including history. An alias keeps its own private
 home. A failed lookup blocks the open. A missing or unknown base gets
 exclusions as a precaution. Explicit ACP and other known non-Claude
-bases skip them. Arbitrary wrappers can ignore Claude settings.
+bases skip them. Claude Code run through an ACP adapter is outside this
+check. Arbitrary wrappers can ignore Claude settings.
 The plugin sets `claudeMdExcludes`
 in the isolated Claude home's settings.json. It covers CLAUDE.md,
 CLAUDE.local.md, .claude/CLAUDE.md
