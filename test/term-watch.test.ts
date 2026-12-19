@@ -13,7 +13,14 @@ function fakeHost(open?: Promise<void>) {
   const killed: string[] = [], released: string[] = [], typed: string[] = [];
   let emit: (e: unknown) => void;
   let exit: () => void;
+  const routes = new Set<(state: { status: string }) => void>();
+  let status = "connected";
   const client = {
+    subscribeConnectionStatus: (notify: (state: { status: string }) => void) => {
+      routes.add(notify);
+      notify({ status });
+      return () => routes.delete(notify);
+    },
     createTerminal: async (_cwd: string, _name: string, _x: unknown, opts: typeof commands[number]) => {
       const id = "t" + commands.push(opts);
       await open;
@@ -33,7 +40,11 @@ function fakeHost(open?: Promise<void>) {
     killTerminal: async (id: string) => { killed.push(id); },
   } as unknown as Host;
   return {
-    client, commands, killed, released, typed,
+    client, commands, killed, released, typed, routes,
+    disconnect() {
+      status = "disconnected";
+      for (const notify of routes) notify({ status });
+    },
     output: (data: string | Uint8Array) => emit({ type: "output", data }),
     exit: () => exit(),
   };
@@ -68,6 +79,34 @@ test("one shared terminal catches up late subscribers and releases on last abort
   expect(late).toEqual(["ready", "changed"]);
   expect(host.killed).toEqual(["t1"]);
   expect(host.released).toEqual(["t1"]);
+  expect(host.routes.size).toBe(0);
+});
+
+test("silent route loss after ready settles every tab without a terminal exit", async () => {
+  const host = fakeHost(), watch = queueWatch(), signal = new AbortController().signal;
+  const events: string[] = [];
+  const one = watch.subscribe(host.client, place, signal, event => events.push(event));
+  const two = watch.subscribe(host.client, place, signal, () => {});
+  await turn();
+  host.output("ready\n");
+  host.disconnect();
+  await turn();
+  host.output("changed\n");
+  expect(events).toEqual(["ready"]);
+  expect(host.routes.size).toBe(0);
+  expect(host.released).toEqual(["t1"]);
+  expect(host.killed).toEqual(["t1"]);
+  await Promise.all([one, two]);
+});
+
+test("an initially disconnected route settles the first join without creating a terminal", async () => {
+  const host = fakeHost(), watch = queueWatch();
+  host.disconnect();
+  const done = watch.subscribe(host.client, place, new AbortController().signal, () => {});
+  await turn();
+  expect(host.commands).toHaveLength(0);
+  expect(host.routes.size).toBe(0);
+  await done;
 });
 
 test("a disconnected stream settles subscribers and a retry starts clean", async () => {

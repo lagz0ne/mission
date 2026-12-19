@@ -1,6 +1,6 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 
-type Client = Pick<DaemonClient, "createTerminal" | "observeTerminal" | "sendTerminalInput" | "killTerminal">;
+type Client = Pick<DaemonClient, "createTerminal" | "observeTerminal" | "sendTerminalInput" | "killTerminal" | "subscribeConnectionStatus">;
 type Place = { cwd: string; workspaceId: string };
 type Notify = (event: "ready" | "changed") => void;
 
@@ -17,6 +17,7 @@ function session(client: Client, place: Place, remove: () => void) {
   const listeners = new Set<{ notify: Notify; stop: () => void }>();
   let closed = false, ready = false, buffer = "";
   let id: string | undefined;
+  let stopRoute: (() => void) | undefined;
   let stream: ReturnType<Client["observeTerminal"]> | undefined;
   const decoder = new TextDecoder();
   const kill = (terminal: string) => void Promise.resolve().then(() => client.killTerminal(terminal)).catch(() => {});
@@ -25,6 +26,7 @@ function session(client: Client, place: Place, remove: () => void) {
     closed = true;
     remove();
     clearTimeout(timer);
+    stopRoute?.();
     void Promise.resolve().then(() => stream?.release()).catch(() => {});
     if (id) kill(id);
     for (const listener of listeners) listener.stop();
@@ -47,6 +49,13 @@ function session(client: Client, place: Place, remove: () => void) {
     }
   }
   async function start() {
+    // A dropped route can discard the terminal observer without reporting an exit.
+    // The initial status arrives synchronously, before we get its unsubscribe handle.
+    const unsubscribe = client.subscribeConnectionStatus(state => {
+      if (state.status === "disconnected") close();
+    });
+    if (closed) return unsubscribe();
+    stopRoute = unsubscribe;
     // Limit the lifetime on the host too, even if the app dies without releasing.
     const made = await client.createTerminal(place.cwd, "Mission Hub queue watch", undefined, {
       workspaceId: place.workspaceId, command: "timeout", args: ["-k", "3", "300", "bash", "-c", WATCH],
@@ -66,7 +75,6 @@ function session(client: Client, place: Place, remove: () => void) {
     if (closed || connected?.error) return close();
     await client.sendTerminalInput(id, { type: "input", data: "go\r" });
   }
-  void start().catch(close);
   return {
     client, ...place, close,
     join(signal: AbortSignal, notify: Notify): Promise<void> {
@@ -86,7 +94,8 @@ function session(client: Client, place: Place, remove: () => void) {
         };
         listeners.add(listener);
         signal.addEventListener("abort", stop, { once: true });
-        if (ready) listener.notify("ready");
+        if (listeners.size === 1) void start().catch(close);
+        else if (ready) listener.notify("ready");
       });
     },
   };
