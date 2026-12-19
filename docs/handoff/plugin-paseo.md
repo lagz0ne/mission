@@ -179,11 +179,13 @@ It does not require exact formatting, original role boundaries or absence of
 duplicates. Full transcript transfer and switching between two native
 providers remain unverified.
 
-The local `--claude-turn` check uses Paseo's Claude Code adapter with a
+The `--claude-turn` check uses Paseo's Claude Code adapter with a
 loopback Messages fixture. Ordinary controls must see their own synthetic
-home rule and skill and both project markers. Isolated leads must keep the
-project markers and only the expected local or linked Mission introduction.
-Neither home's personal markers may appear anywhere in a lead request.
+home rule and skill, six rules above the checkout, and the project's
+CLAUDE.md, skill and rule. Both the clone and linked worktree have a
+parent with brackets in its name. Isolated leads must keep the project
+markers and only the expected local or linked Mission introduction.
+Neither host's home or parent markers may appear anywhere in a lead request.
 The final user message must contain the fresh prompt as a text block.
 Claude Code can put a system block after that message. On reload a different
 Claude process must send the first answer as an assistant message. Each
@@ -191,9 +193,16 @@ new reply must appear on the timeline. Check process exit on reload and
 archive on both scratch daemons. This covers synthetic instructions and
 skill descriptions. Skill execution, real models, accounts, two physical
 machines, Claude tool calls and provider switches remain open.
-Changing the lead's home leaves Claude rules and settings above the
-checkout readable. The fixture checks for a clean parent path once at
-startup. It does not test inherited rules or machine-wide settings.
+The local fix sets `claudeMdExcludes` in the isolated Claude home's
+settings.json. It covers CLAUDE.md, CLAUDE.local.md, .claude/CLAUDE.md
+and .claude/rules/** in each directory above the resolved checkout.
+An existing settings file must already have the same exclusions or the
+open fails. A move to a different parent may therefore need a fresh
+private home. The plugin leaves existing settings and saved sessions
+intact. This limits automatic instruction loading. Files remain readable.
+The test checks for a clean outer parent path once at startup and seeds
+rules inside the scratch tree. Parent skills and commands had no positive
+control. Other settings, imports, hooks and machine-wide rules are untested.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts
@@ -307,7 +316,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native Claude checks local until approved. No deployment was requested.
+- Keep the Claude parent-rule fix local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps

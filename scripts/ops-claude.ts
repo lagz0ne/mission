@@ -73,7 +73,7 @@ function reply(model: string, text: string) {
 
 export function localClaude(executable: string, base: string, print: (message: string) => void) {
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
-  const markers = { home: pair(), b: pair(), project: pair() };
+  const markers: Markers = { home: pair(), b: pair(), project: pair() };
   let pending: Turn | undefined, refused = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -98,7 +98,25 @@ export function localClaude(executable: string, base: string, print: (message: s
     'export ANTHROPIC_BASE_URL=http://127.0.0.1:' + server.port + '/$$ ANTHROPIC_API_KEY=scratch ' +
     'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1; exec "$0" "$@"';
   return {
-    seed: (root: string) => seed(root, markers.project),
+    seed(root: string) {
+      seed(root, markers.project);
+      const rule = crypto.randomUUID();
+      markers.project.push(rule);
+      mkdirSync(join(root, ".claude", "rules"), { recursive: true });
+      writeFileSync(join(root, ".claude", "rules", "project.md"), rule + "\n");
+    },
+    parents(host: Host, parent: string) {
+      // The control must see each marker before accepting a clean lead.
+      // Place one rule another level up to exercise the full ancestry.
+      for (const path of ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md",
+        ".claude/rules/direct.md", ".claude/rules/deep/nested.md", "../.claude/rules/outer.md"]) {
+        const marker = crypto.randomUUID();
+        markers[host].push(marker);
+        const file = join(parent, path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, marker + "\n");
+      }
+    },
     provider(host: Host, home: string) {
       const config = join(home, ".claude");
       seed(config, markers[host], true);
@@ -124,7 +142,8 @@ export function localClaude(executable: string, base: string, print: (message: s
         if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
           throw new Error(label + " missing unique assistant reply");
         }
-        print(label + " verified instructions, skills and reply" + (previous ? " with prior assistant reply" : ""));
+        print(label + (stage === "control" ? " saw all home and parent markers" : " excluded all home and parent markers") +
+          ", verified project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
         return { pid: turn.pid, answer: turn.answer };
       } finally { pending = undefined; }
     },

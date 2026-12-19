@@ -1,7 +1,38 @@
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+
+// Claude walks above the Git root even when HOME is private. Match only
+// instruction files in each ancestor, leaving the checkout's own rules intact.
+function claudeParents(cwd: string, home: string) {
+  if (!isAbsolute(cwd)) throw new Error("Claude isolation requires an absolute checkout");
+  const excludes: string[] = [];
+  for (let p = dirname(realpathSync(cwd)); ; p = dirname(p)) {
+    // Claude takes globs. A literal bracket can silently disable a rules glob.
+    const parent = p.replace(/[\\*?[\]{}()!+@|]/g, "?");
+    for (const file of ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**"]) {
+      excludes.push(join(parent, file));
+    }
+    if (p === dirname(p)) break;
+  }
+  const config = join(home, ".claude");
+  for (const dir of [home, config]) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (!lstatSync(dir).isDirectory()) throw new Error("Claude isolation requires a private directory");
+  }
+  const file = join(config, "settings.json");
+  const existing = lstatSync(file, { throwIfNoEntry: false });
+  if (!existing) {
+    writeFileSync(file, JSON.stringify({ claudeMdExcludes: excludes }) + "\n", { flag: "wx", mode: 0o600 });
+    return;
+  }
+  // Never overwrite an existing provider config or silently resume with
+  // stale exclusions when a lead moves to a different checkout.
+  if (!existing.isFile() || JSON.stringify(JSON.parse(readFileSync(file, "utf8"))?.claudeMdExcludes) !== JSON.stringify(excludes)) {
+    throw new Error("Claude isolation settings do not match the checkout");
+  }
+}
 
 // Only the scratch daemon sets this root. Provider ids include user-defined names,
 // so neither they nor the agent id can be used directly as a path component.
@@ -10,6 +41,7 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   if (request.wrap) throw new Error("Mission isolation cannot replace another launch wrapper");
   const id = createHash("sha256").update(JSON.stringify([request.agentId, request.provider])).digest("hex");
   const home = join(root, id);
+  if (request.provider === "claude") claudeParents(request.cwd, home);
   // Codex refuses an explicit CODEX_HOME that does not exist yet.
   const codexHome = join(home, ".codex");
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });

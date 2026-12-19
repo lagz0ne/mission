@@ -107,7 +107,8 @@ const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 // mission daemon starts its controller beside each daemon, in that config's ledger folder: B and C have their own
 const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: join(base, "ledgers-c") };
 const PLUGIN = join(base, "plugin");
-const origin = join(base, "origin.git"), wsOf = (n: "home" | "b") => join(base, "ws", n);
+const origin = join(base, "origin.git");
+const wsOf = (n: "home" | "b") => claudeMode ? join(base, "ws", "[team] " + n, "group", "checkout") : join(base, "ws", n);
 const MISSION = "ops/probe", BRANCH = "m-probe", GRANTED = "probe-mcp";
 // a host has only Paseo and the Mission plugin: no folder that holds a mission command of this machine is on its PATH
 const hostPath = (env.PATH ?? "").split(delimiter).filter((d) => d !== "" && !existsSync(join(d, "mission"))).join(delimiter);
@@ -213,6 +214,7 @@ prompts?.seed(join(base, "seed"));
 if (prompts) git(join(base, "seed"), "add", "AGENTS.md", ".agents");
 if (claude) {
   claude.seed(join(base, "seed"));
+  for (const n of ["home", "b"] as const) claude.parents(n, dirname(wsOf(n)));
   git(join(base, "seed"), "add", "CLAUDE.md", ".claude");
 }
 git(join(base, "seed"), "add", "README"); git(join(base, "seed"), "commit", "-q", "-m", "seed"); git(join(base, "seed"), "push", "-q", origin, "HEAD:main");
