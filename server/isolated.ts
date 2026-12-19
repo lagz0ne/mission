@@ -1,7 +1,7 @@
 import type { PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 
 // Check configured paths from the top down, before mkdir can follow a link.
@@ -28,7 +28,7 @@ function checkDirectory(dir: string, kind: "root" | "command folder" | "bin" | "
   if (!entry?.isDirectory()) throw new Error(`Mission isolation ${label} requires a real directory`);
   if (entry.uid !== process.geteuid?.()) throw new Error(`Mission isolation ${label} requires the daemon as directory owner`);
   // A provider with umask 002 can legitimately create 0775 children inside a closed home.
-  if (kind === "state") return;
+  if (kind === "state") return entry;
   if (entry.mode & 0o022) throw new Error(`Mission isolation ${kind} is writable by group or others`);
   if (kind === "home" && (entry.mode & 0o077)) throw new Error("Mission isolation requires a private home");
 }
@@ -39,8 +39,31 @@ function privateInput(entry: Stats) {
   return entry.isFile() && entry.nlink === 1 && entry.uid === process.geteuid?.();
 }
 
+// Stay one level deep. Do not traverse arbitrary skill assets or nested trees.
+function checkCollection(home: string, path: string) {
+  const dir = join(home, path);
+  if (!checkDirectory(dir, "state", path)) return;
+  for (const name of readdirSync(dir)) {
+    const child = join(dir, name);
+    const entry = lstatSync(child, { throwIfNoEntry: false });
+    if (!entry) continue;
+    if (entry.isSymbolicLink() || entry.uid !== process.geteuid?.()) {
+      throw new Error("Mission isolation requires private entries in " + path);
+    }
+    if (path.endsWith("/skills") && entry.isDirectory()) {
+      const skill = lstatSync(join(child, "SKILL.md"), { throwIfNoEntry: false });
+      if (skill && !privateInput(skill)) throw new Error("Mission isolation requires a private SKILL.md in " + path);
+    } else if (name.toLowerCase().endsWith(".md") && !privateInput(entry)) {
+      throw new Error("Mission isolation requires private Markdown files in " + path);
+    }
+  }
+}
+
 // Check this fixed set for all providers, including wrappers and aliases.
 function checkInputs(home: string) {
+  for (const path of [".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands"]) {
+    checkCollection(home, path);
+  }
   for (const path of [
     ".codex/AGENTS.md", ".codex/AGENTS.override.md", ".codex/config.toml",
     ".claude/CLAUDE.md", ".claude/CLAUDE.local.md", ".claude/settings.json", ".claude/settings.local.json",
@@ -110,10 +133,7 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   mkdirSync(home, { recursive: true, mode: 0o700 });
   checkDirectory(home, "home");
   // Inspect intermediate folders first, including those the provider creates lazily.
-  for (const path of [
-    ".agents", ".codex", ".claude", ".config", ".cache", ".local", ".local/share", ".local/state", ".pi", ".pi/agent",
-    ".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands",
-  ]) {
+  for (const path of [".agents", ".codex", ".claude", ".config", ".cache", ".local", ".local/share", ".local/state", ".pi", ".pi/agent"]) {
     checkDirectory(join(home, path), "state", path);
   }
   checkInputs(home);

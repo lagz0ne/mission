@@ -312,6 +312,18 @@ and .claude/commands, must be real daemon-owned directories when present.
 The checks use metadata before the existing Claude exclusions check reads
 settings. They leave files and links untouched.
 
+The local checks also reject links and foreign owners directly inside
+those five directories. Direct Markdown files and the SKILL.md file in
+each immediate skill directory must pass the same regular-file check.
+In both Codex skill locations, a synthetic skill name appeared via a
+linked collection, a linked skill directory and a hard-linked SKILL.md.
+A symlink to SKILL.md alone did not show that marker. The check rejects
+both link types, including links within the private home. Ordinary skills
+still loaded. Only uppercase SKILL.md in a direct child is checked.
+Nested Codex skills, nested rule trees, skill assets, .claude/agents,
+output styles, prompts and imports from otherwise valid files are
+outside its scope.
+
 An offline Codex prompt check with synthetic inputs showed a personal marker
 through both symbolic and hard links to AGENTS.md and config.toml. The local
 check refused those opens. Both clean controls kept the project marker.
@@ -393,7 +405,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the checks for linked instructions and settings local until approved. No deployment was requested.
+- Keep the checks for linked instructions, settings and skills local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps

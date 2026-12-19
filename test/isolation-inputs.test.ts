@@ -71,3 +71,51 @@ test("an isolated lead refuses links at the root of each skill, rule and command
     }
   } finally { f.cleanup(); }
 });
+
+test("direct skill folders and their SKILL.md must be private, without scanning skill assets", () => {
+  const f = fixture("codex", false);
+  try {
+    const home = f.open();
+    const other = join(f.dir, "source");
+    mkdirSync(other);
+    const source = join(other, "SKILL.md");
+    writeFileSync(source, "scratch");
+    for (const prefix of [".agents", ".codex", ".claude"]) {
+      const folder = join(home, prefix, "skills", "example");
+      mkdirSync(dirname(folder), { recursive: true });
+      symlinkSync(other, folder);
+      expect(() => f.open()).toThrow(prefix + "/skills");
+      rmSync(folder);
+      mkdirSync(folder);
+      const entry = join(folder, "SKILL.md");
+      for (const link of [symlinkSync, linkSync]) {
+        link(source, entry);
+        expect(() => f.open()).toThrow("SKILL.md");
+        rmSync(entry);
+      }
+      writeFileSync(entry, "local");
+      symlinkSync(other, join(folder, "assets"));
+      expect(f.open()).toBe(home);
+    }
+  } finally { f.cleanup(); }
+});
+
+test("direct Claude rule and command files refuse links and allow ordinary Markdown", () => {
+  const f = fixture("claude", true);
+  try {
+    const home = f.open();
+    const source = join(f.dir, "source.md");
+    writeFileSync(source, "scratch");
+    for (const group of ["rules", "commands"]) {
+      const path = join(home, ".claude", group, "intro.md");
+      mkdirSync(dirname(path));
+      for (const link of [symlinkSync, linkSync]) {
+        link(source, path);
+        expect(() => f.open()).toThrow(".claude/" + group);
+        rmSync(path);
+      }
+      writeFileSync(path, "local");
+      expect(f.open()).toBe(home);
+    }
+  } finally { f.cleanup(); }
+});
