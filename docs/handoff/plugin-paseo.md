@@ -192,7 +192,7 @@ Each isolated request must keep its provider's project markers and Mission
 instructions and exclude both providers' private and ancestor markers.
 This measures a short synthetic exchange on one machine. It does not check
 tool history, long conversations, real model behavior or account changes.
-The local round-trip test writes a rule containing a fresh random marker
+The round-trip test writes a rule containing a fresh random marker
 into the scratch checkout just before the return to Claude. It writes
 another before reloading Claude. Each request must include the new marker
 in its input, so replay of old messages alone cannot pass. These extra
@@ -200,7 +200,7 @@ files under `.claude/rules` disappear with the scratch checkout. This
 checks new rules on those two opens. It does not show whether every
 original rule or skill was reread.
 
-The local launch check ties each native request to a PID and a digest of
+The launch check ties each native request to a PID and a digest of
 the launcher's HOME. The scratch wrapper checks that the physical home
 lies under the scratch root and that CLAUDE_CONFIG_DIR or CODEX_HOME
 points to the expected physical subdirectory. Each fixture checks the
@@ -283,8 +283,23 @@ project and Mission context as well as each other. Verify every rotation account
 Only a dedicated scratch daemon should set `MISSION_ISOLATED_ROOT`. Keep credentials
 and personal settings untouched. The live isolation decision is separate from ask-switch.
 Paseo terminals and worktree setup commands still use the daemon environment.
-Cover both before any live switch. Check the isolation root's ownership, permissions
-and suitability for PATH too.
+Cover both before any live switch.
+
+The local path checks run on each isolated lead open, including history and
+resume. Set MISSION_ISOLATED_ROOT to an absolute physical directory other
+than `/`, with no `:`, `..` components or linked ancestors. Missing roots
+are created with mode 0700. The daemon user must own the root, its optional
+bin folder and the command folder. Group and other users must have no write
+access there. The isolated command uses the physical system temp folder.
+The lead home must also deny all group and other access. Its Claude, Codex,
+Pi, .agents and XDG directories must be real and daemon-owned when present.
+A private home permits child caches created with umask 002. Unsafe state
+blocks the open. Mission never takes ownership or changes existing modes.
+
+This checks directories at open time. The operator must control the parents
+of the root and the executables in bin. Links inside provider directories
+(for example Codex config files), later changes and races with another
+process under the same user are outside the check.
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
 Local lead tools also bind ledger checks to the isolated provider environment. The
@@ -358,7 +373,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the native launch and fresh-rule checks local until approved. No deployment was requested.
+- Keep the isolation directory checks local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -370,6 +385,8 @@ The older terminal path still handles checks outside a linked call, including ma
   `MISSION_CHECK_TIMEOUT_RUN=600 mission close ...`. Keep the shared config unchanged.
 
 ## How
+- Run `bun test test/isolation-paths.test.ts test/plugin-shim.test.ts test/isolated.test.ts`
+  for directory checks, linked temp folders and local and linked reopen recovery.
 - Native Claude and Codex launch checks require Linux `/usr/bin/sha256sum`.
   The harness resolves the scratch root before launching either CLI.
 - With the CLI built, run `bun scripts/ops-matrix.ts isolation --claude-turn`

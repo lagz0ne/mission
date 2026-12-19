@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -234,6 +234,24 @@ test("linked leads keep their Mission shim without inheriting the caller's PATH"
   expect(linked.appendSystemPrompt).toEqual([linkedLeadSkill]);
   expect(linked.tools.length).toBeGreaterThan(0);
 });
+
+for (const linked of [false, true]) {
+  test(`an unsafe home blocks history and interactive reopens of a ${linked ? "linked" : "local"} lead`, async () => {
+    const lead = { agentId: "paths-" + linked, ...(linked ? { workspaceId: "paths-ws", labels: { role: "lead", missionLink: "home" } } : {}) };
+    const first = await open("codex", "create", lead);
+    const dir = first.env.PATH.split(":")[0];
+    expect(existsSync(join(dir, "socket"))).toBe(true);
+    chmodSync(first.env.HOME, 0o750);
+    try {
+      await expect(open("codex", "resume", { ...lead, purpose: "history" })).rejects.toThrow("private home");
+      await expect(open("codex", "resume", lead)).rejects.toThrow("private home");
+      expect(existsSync(dir)).toBe(false);
+    } finally { chmodSync(first.env.HOME, 0o700); }
+    const again = await open("codex", "resume", lead);
+    expect(again.env.HOME).toBe(first.env.HOME);
+    expect(existsSync(join(again.env.PATH.split(":")[0], "socket"))).toBe(true);
+  });
+}
 
 test("a failed Claude reopen revokes the linked command until recovery", async () => {
   const linked = { agentId: "claude-reopen", workspaceId: "claude-ws", labels: { role: "lead", missionLink: "home" } };
