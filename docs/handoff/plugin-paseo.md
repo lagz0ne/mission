@@ -301,7 +301,7 @@ root and system temp folder, trusted system paths and trusted executables
 in bin. A failed interactive reopen removes the command folder. A failed
 history read leaves the existing command in place.
 
-The local follow-up checks a fixed set of Claude and Codex inputs even
+Mission checks a fixed set of Claude and Codex inputs even
 when an alias or adapter launches them. Each listed file must be absent or
 a regular file owned by the daemon user with a link count of one.
 The list covers AGENTS.md, AGENTS.override.md and config.toml in .codex,
@@ -312,18 +312,29 @@ and .claude/commands, must be real daemon-owned directories when present.
 The checks use metadata before the existing Claude exclusions check reads
 settings. They leave files and links untouched.
 
-Direct entries in those five directories must belong to the daemon user
-and cannot be symbolic links. Direct Markdown files and the SKILL.md file
-in each immediate skill directory must also pass the single-link regular
-file check. Other direct files are not checked for hard links.
-In both Codex skill locations, a synthetic skill name appeared via a
-linked collection, a linked skill directory and a hard-linked SKILL.md.
-A symlink to SKILL.md alone did not show that marker. The check rejects
-both link types, including links within the private home. Ordinary skills
-still loaded. Only uppercase SKILL.md in a direct child is checked.
-Nested Codex skills, nested rule trees, skill assets, .claude/agents,
-output styles, prompts and imports from otherwise valid files are
-outside its scope.
+The local follow-up walks all five directory trees at each isolated
+open, including skill assets. Entries must belong to the daemon user
+and be real directories or regular files with a single link. This
+rejects symbolic links even within the same home and hard links even
+in non-Markdown assets. Each tree has its own limit of 8192 entries
+across all depths, counting files and directories together. A larger
+tree fails the open. The limit applies to entry count only.
+
+A skill with a bundled node_modules or Python virtual environment can
+block a reopen because of its size or links. Keep dependencies outside
+the five trees. Remove links or reduce the affected collection before
+retrying. If a file disappeared during the scan, retry once it settles.
+Mission leaves the original tree intact.
+
+In an offline Codex prompt check, a synthetic skill appeared via a linked
+category, a linked skill folder and a hard-linked SKILL.md in both Codex
+skill locations. This happened even below a skill with its own SKILL.md.
+A symbolic link to the manifest alone did not show that marker.
+The local check refused all four layouts in both locations. Ordinary
+nested skills still loaded. Tests also exercise nested Claude rules and
+commands at the file check. They do not measure Claude discovery of links.
+The check does not cover .claude/agents, output styles, prompts or
+imports from otherwise valid files.
 
 An offline Codex prompt check with synthetic inputs showed a personal marker
 through both symbolic and hard links to AGENTS.md and config.toml. The local

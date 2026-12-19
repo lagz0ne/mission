@@ -72,7 +72,7 @@ test("an isolated lead refuses links at the root of each skill, rule and command
   } finally { f.cleanup(); }
 });
 
-test("direct skill folders and their SKILL.md must be private, without scanning skill assets", () => {
+test("direct skill folders and their SKILL.md must be private and ordinary assets still work", () => {
   const f = fixture("codex", false);
   try {
     const home = f.open();
@@ -94,9 +94,103 @@ test("direct skill folders and their SKILL.md must be private, without scanning 
         rmSync(entry);
       }
       writeFileSync(entry, "local");
-      symlinkSync(other, join(folder, "assets"));
+      mkdirSync(join(folder, "assets"));
+      writeFileSync(join(folder, "assets", "example.txt"), "local");
       expect(f.open()).toBe(home);
     }
+  } finally { f.cleanup(); }
+});
+
+test("nested skill redirects fail even below a skill that already has a manifest", () => {
+  const f = fixture("codex", false);
+  try {
+    const home = f.open();
+    const other = join(f.dir, "outside");
+    mkdirSync(other);
+    const source = join(other, "SKILL.md");
+    writeFileSync(source, "scratch");
+    for (const prefix of [".agents", ".codex", ".claude"]) {
+      const parent = join(home, prefix, "skills", "category");
+      mkdirSync(parent, { recursive: true });
+      writeFileSync(join(parent, "SKILL.md"), "local");
+      const assets = join(parent, "assets");
+      symlinkSync(other, assets);
+      expect(() => f.open()).toThrow(prefix + "/skills");
+      rmSync(assets);
+      const nested = join(assets, "examples", "nested");
+      mkdirSync(nested, { recursive: true });
+      const entry = join(nested, "SKILL.md");
+      for (const link of [symlinkSync, linkSync]) {
+        link(source, entry);
+        expect(() => f.open()).toThrow("SKILL.md");
+        expect(readFileSync(source, "utf8")).toBe("scratch");
+        rmSync(entry);
+      }
+      writeFileSync(entry, "local");
+      expect(f.open()).toBe(home);
+    }
+  } finally { f.cleanup(); }
+});
+
+test("nested skill metadata cannot be hard-linked even when the manifest is private", () => {
+  const f = fixture("codex", false);
+  try {
+    const home = f.open();
+    const folder = join(home, ".agents", "skills", "sample");
+    const metadata = join(folder, "agents", "openai.yaml");
+    mkdirSync(dirname(metadata), { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), "local");
+    const other = join(f.dir, "outside");
+    writeFileSync(other, "scratch");
+    linkSync(other, metadata);
+    expect(() => f.open()).toThrow(".agents/skills");
+    rmSync(metadata);
+    writeFileSync(metadata, "local");
+    expect(f.open()).toBe(home);
+  } finally { f.cleanup(); }
+});
+
+test("nested Claude rules and commands refuse linked subtrees and linked Markdown", () => {
+  const f = fixture("claude", true);
+  try {
+    const home = f.open();
+    const source = join(f.dir, "source.md");
+    writeFileSync(source, "scratch");
+    for (const group of ["rules", "commands"]) {
+      const dir = join(home, ".claude", group, "team", "project");
+      mkdirSync(dirname(dir), { recursive: true });
+      symlinkSync(home, dir);
+      expect(() => f.open()).toThrow(".claude/" + group);
+      rmSync(dir);
+      mkdirSync(dir);
+      const entry = join(dir, "intro.MD");
+      for (const link of [symlinkSync, linkSync]) {
+        link(source, entry);
+        expect(() => f.open()).toThrow(".claude/" + group);
+        rmSync(entry);
+      }
+      writeFileSync(entry, "local");
+      expect(f.open()).toBe(home);
+    }
+  } finally { f.cleanup(); }
+});
+
+test("nested entries share one limit across the collection and overflow refuses the open", () => {
+  const f = fixture("codex", false);
+  try {
+    const home = f.open();
+    const skills = join(home, ".agents", "skills");
+    for (const group of ["a", "b"]) {
+      const dir = join(skills, group);
+      mkdirSync(dir, { recursive: true });
+      for (let i = 0; i < 4095; i++) writeFileSync(join(dir, String(i)), "");
+    }
+    expect(f.open()).toBe(home);
+    const extra = join(skills, "a", "extra");
+    writeFileSync(extra, "");
+    expect(() => f.open()).toThrow("8192 entries in .agents/skills");
+    rmSync(extra);
+    expect(f.open()).toBe(home);
   } finally { f.cleanup(); }
 });
 

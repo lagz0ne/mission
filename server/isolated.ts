@@ -1,7 +1,7 @@
 import type { PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, mkdirSync, opendirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 
 // Check configured paths from the top down, before mkdir can follow a link.
@@ -39,23 +39,31 @@ function privateInput(entry: Stats) {
   return entry.isFile() && entry.nlink === 1 && entry.uid === process.geteuid?.();
 }
 
-// Stay one level deep. Do not traverse arbitrary skill assets or nested trees.
+// Codex can discover another skill even below a folder with its own SKILL.md.
+// Bound the synchronous open hook and refuse a tree we cannot check in full.
 function checkCollection(home: string, path: string) {
-  const dir = join(home, path);
-  if (!checkDirectory(dir, "state", path)) return;
-  for (const name of readdirSync(dir)) {
-    const child = join(dir, name);
-    const entry = lstatSync(child, { throwIfNoEntry: false });
-    if (!entry) continue;
-    if (entry.isSymbolicLink() || entry.uid !== process.geteuid?.()) {
-      throw new Error("Mission isolation requires private entries in " + path);
-    }
-    if (path.endsWith("/skills") && entry.isDirectory()) {
-      const skill = lstatSync(join(child, "SKILL.md"), { throwIfNoEntry: false });
-      if (skill && !privateInput(skill)) throw new Error("Mission isolation requires a private SKILL.md in " + path);
-    } else if (name.toLowerCase().endsWith(".md") && !privateInput(entry)) {
-      throw new Error("Mission isolation requires private Markdown files in " + path);
-    }
+  const root = join(home, path);
+  if (!checkDirectory(root, "state", path)) return;
+  const skills = path.endsWith("/skills");
+  const pending = [root];
+  let count = 0;
+  while (pending.length) {
+    const dir = pending.pop()!;
+    const entries = opendirSync(dir);
+    try {
+      for (let item; (item = entries.readSync());) {
+        if (++count > 8192) throw new Error("Mission isolation exceeds 8192 entries in " + path);
+        const child = join(dir, item.name);
+        const entry = lstatSync(child);
+        const manifest = skills && dir !== root && item.name === "SKILL.md";
+        if (!manifest && entry.isDirectory() && entry.uid === process.geteuid?.()) {
+          pending.push(child);
+        } else if (!privateInput(entry)) {
+          const kind = manifest ? "SKILL.md" : "entry";
+          throw new Error("Mission isolation requires a private " + kind + " in " + path);
+        }
+      }
+    } finally { entries.closeSync(); }
   }
 }
 
