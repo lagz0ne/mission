@@ -29,14 +29,8 @@ const places = [
   { to: "/chats", label: "Chats", Icon: MessagesSquare, PhoneIcon: MessageCircleMore },
   { to: "/queue", label: "Queue", Icon: ListOrdered, PhoneIcon: ListClock },
   { to: "/terminals", label: "Terminals", Icon: SquareTerminal, PhoneIcon: Terminal },
+  { to: "/accounts", label: "Accounts", Icon: CircleUserRound, PhoneIcon: UsersRound },
 ] as const;
-
-const accounts = {
-  to: "/accounts",
-  label: "Accounts",
-  Icon: CircleUserRound,
-  PhoneIcon: UsersRound,
-} as const;
 
 const settings = {
   to: "/settings",
@@ -45,11 +39,7 @@ const settings = {
   PhoneIcon: Settings,
 } as const;
 
-function RailLink({
-  place,
-}: {
-  place: (typeof places)[number] | typeof accounts | typeof settings;
-}) {
+function RailLink({ place }: { place: (typeof places)[number] | typeof settings }) {
   const { to, label, Icon } = place;
   return (
     <Tip label={label} keys={to === "/settings" ? "settings" : undefined} side="right">
@@ -67,7 +57,6 @@ function RailLink({
 const destinations = [
   { to: "/", label: "Missions", PhoneIcon: Rocket },
   ...places,
-  accounts,
   settings,
 ] as const;
 
@@ -252,7 +241,6 @@ export function Rail() {
       ))}
       <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
-        <RailLink place={accounts} />
         <RailLink place={settings} />
       </div>
     </nav>

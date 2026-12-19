@@ -25,14 +25,11 @@ import {
 } from "./profiles";
 import { Usage } from "./usage";
 
-// Settings > Accounts: who each agent provider signs in as (the human, 12-15: "let user managing profiles (as in claude
-// and codex etc)"). Each row: its name; built on which provider; whether it runs here; whether its CLI is signed in.
-
 export function AccountsScreen() {
   return (
     <>
       <TopBar>
-        <h1 className="text-sm font-medium">Accounts</h1>
+        <h1 className="flex items-center text-sm font-medium">Accounts</h1>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6">
         <div className="mx-auto max-w-2xl">
@@ -69,12 +66,21 @@ export function ProfilesSection() {
             disabled={list.state === "loading"}
             onClick={() => read.run({ input: {} })}
           >
-            {list.state === "loading" ? <Spinner /> : <RotateCw />}
+            {list.state === "loading" ? (
+              <Spinner role="presentation" aria-hidden="true" />
+            ) : (
+              <RotateCw />
+            )}
           </Button>
         </Tip>
       }
     >
       <div ref={kit.shows} data-profiles className="contents [overflow-wrap:anywhere]">
+        {list.state === "loading" ? (
+          <p role="status" className="px-1 text-xs text-muted-foreground">
+            {list.homePending === false ? "Loading linked accounts…" : "Loading accounts…"}
+          </p>
+        ) : null}
         {list.state === "failed" ? (
           <p role="alert" className="text-xs text-destructive">
             Could not read the profiles: {list.error}

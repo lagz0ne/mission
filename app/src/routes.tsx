@@ -17,8 +17,9 @@ import { Frame } from "@/shell/frame";
 import { TopBar } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const AccountsScreen = lazy(() =>
-  import("@/paseo/profiles-screen").then((m) => ({ default: m.AccountsScreen })),
+const AccountsScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "AccountsScreen",
 );
 
 const SettingsScreen = lazy(() =>
@@ -254,7 +255,7 @@ const spaceFile = createRoute({
 const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
 
 /** The phone has no rail. Keep its way back available while a list's code loads. */
-function LoadingPlace({ name }: { name: "Queue" | "Terminals" }) {
+function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" }) {
   return (
     <>
       <TopBar>
@@ -415,7 +416,15 @@ const hostChat = createRoute({
 const accounts = createRoute({
   getParentRoute: () => root,
   path: "/accounts",
-  component: () => <AccountsScreen />,
+  loader: ({ context }) => {
+    void import("@/paseo/profiles")
+      .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
+      .catch(() => undefined);
+  },
+  component: AccountsScreen,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Accounts" />,
 });
 
 const settings = createRoute({

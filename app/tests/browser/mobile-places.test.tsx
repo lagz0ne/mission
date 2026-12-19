@@ -22,12 +22,18 @@ import "@/style.css";
 import { fakeLink, joined } from "./paseo-side";
 
 // Hold the screen and its first read separately. Neither the Hub nor a terminal is contacted.
-const open = async (path: "/queue" | "/terminals") => {
+const open = async (path: "/queue" | "/terminals" | "/accounts") => {
   const chunk = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
   const link = fakeLink([], false, {
     call: async (method) => {
       if (method === "listHosts") return { self: { label: "home" }, hosts: [] };
+      if (method === "getDaemonConfig") return { config: {} };
+      if (method === "getProvidersSnapshot") {
+        await read.promise;
+        return { entries: [{ provider: "example", status: "ready" }] };
+      }
+
       if (method !== "listTerminals") return null;
       await read.promise;
       return { terminals: [] };
@@ -86,13 +92,13 @@ const open = async (path: "/queue" | "/terminals") => {
   };
 };
 
-for (const path of ["/queue", "/terminals"] as const) {
+for (const path of ["/queue", "/terminals", "/accounts"] as const) {
   test(
     path + " on a phone keeps the title and back link visible while loading the screen and list",
     async () => {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
-      const name = path === "/queue" ? "Queue" : "Terminals";
+      const name = { "/queue": "Queue", "/terminals": "Terminals", "/accounts": "Accounts" }[path];
       const back = () =>
         host.querySelector("a[aria-label='Back to the missions']")?.getBoundingClientRect().width;
 
@@ -102,14 +108,26 @@ for (const path of ["/queue", "/terminals"] as const) {
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         chunk.resolve();
-        const action = path === "/queue" ? "[aria-label='Refresh queue']" : "[aria-label='New terminal']";
+        const action =
+          path === "/accounts"
+            ? '[aria-label="Read the profiles again"]'
+            : path === "/queue"
+              ? "[aria-label='Refresh queue']"
+              : "[aria-label='New terminal']";
         // Loading the lazy screen includes its first Vite transform. The data request stays held.
-        await expect.poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 }).toBe(true);
+        await expect
+          .poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 })
+          .toBe(true);
         expect(back()).toBeGreaterThan(0);
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         read.resolve();
-        const empty = path === "/queue" ? "Nothing waiting." : "No terminals.";
+        const empty =
+          path === "/accounts"
+            ? "example"
+            : path === "/queue"
+              ? "Nothing waiting."
+              : "No terminals.";
         await expect.poll(() => host.innerText).toContain(empty);
         expect(host.innerText).not.toContain("Loading");
       } finally {

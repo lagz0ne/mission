@@ -927,7 +927,7 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   expect(wide("[data-chat-column]")).toBe(768);
   expect(wide("[data-composer-column]")).toBe(768);
 
-  // the Rail: the mark, the missions' toggle, the chats, the terminals, the mission's key, the settings; no plugin
+  // the Rail: the mark, the missions' toggle, the primary places, the mission's key, the settings; no plugin
   // places, no theme
   expect(
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
@@ -939,8 +939,8 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
     "Chats",
     "Queue",
     "Terminals",
-    "mission/app: show the missions",
     "Accounts",
+    "mission/app: show the missions",
     "Settings",
   ]);
 

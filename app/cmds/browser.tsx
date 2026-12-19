@@ -215,6 +215,18 @@ window.addEventListener("load", () => {
       .catch(() => undefined);
   }, 1000);
 
+  // Keep Accounts off the first screen's critical path. Its route and mount join this read.
+  setTimeout(() => {
+    if (document.hidden || !navigator.onLine || location.pathname === "/accounts") return;
+
+    void Promise.all([app.ready, import("@/paseo/profiles"), import("@/paseo/profiles-screen")])
+      .then(([scope, { readProfiles }]) => {
+        if (document.hidden || !navigator.onLine) return;
+        return scope.run(readProfiles, { input: { automatic: true } });
+      })
+      .catch(() => undefined);
+  }, 1500);
+
   setTimeout(
     () =>
       void import("@/inspect/tab").then((tab) => app.resolve(tab.answerer)).catch(() => undefined),
