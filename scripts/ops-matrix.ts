@@ -19,6 +19,7 @@
 //   isolation --codex-switch: change an isolated ACP lead to native Codex, reload it and switch back.
 //   isolation --claude-turn: native Claude Code start and reload against an offline Messages endpoint.
 //   isolation --claude-alias: repeat through differently named providers that extend Claude.
+//   isolation --native-switch: Claude alias to Codex and back with both offline model endpoints.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
@@ -37,6 +38,7 @@ import { routedClient } from "../server/tunnel-client.ts";
 import { codexFixture } from "./ops-codex.ts";
 import { localCodex, requireLoopback } from "./ops-codex-turn.ts";
 import { claudeParent, localClaude } from "./ops-claude.ts";
+import { nativeSwitchGuard } from "./ops-native-switch.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
@@ -72,7 +74,9 @@ const nativeSwitch = args.includes("--codex-switch");
 if (nativeSwitch && (nativeTools || args.includes("--codex-turn"))) throw new Error("Run each Codex check separately");
 const native = nativeSwitch || nativeTools || args.includes("--codex-turn");
 if (native && args.includes("--codex-prompt")) throw new Error("Run each Codex check separately");
-const claudeAlias = args.includes("--claude-alias");
+const cross = args.includes("--native-switch");
+if (cross && args.some(arg => arg !== "isolation" && arg !== "--native-switch")) throw new Error("Run isolation --native-switch separately");
+const claudeAlias = cross || args.includes("--claude-alias");
 const claudeMode = claudeAlias || args.includes("--claude-turn");
 if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt") || (claudeAlias && args.includes("--claude-turn")))) {
   throw new Error("Run each Claude isolation check separately");
@@ -80,7 +84,7 @@ if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt") |
 if (native || claudeMode) requireLoopback();
 const claudeBin = claudeMode ? which("claude") : undefined;
 if (claudeMode && !claudeBin) throw new Error("Claude check requires the native Claude Code CLI");
-const codex = native || args.includes("--codex-prompt") ? which("codex") : undefined;
+const codex = native || cross || args.includes("--codex-prompt") ? which("codex") : undefined;
 if (codex !== undefined && (!isolationOnly || !codex)) {
   console.error("Codex checks need isolation and an installed Codex CLI");
   process.exit(1);
@@ -122,9 +126,10 @@ const evidence = join(evidenceDir, `run-${new Date().toISOString().replace(/[:.]
 const say = (s: string): string => s.split(base).join("<smoke>").split(cache).join("<smoke>").split(realHome).join("<home>");
 const keep = (s: string): void => appendFileSync(evidence, say(s) + "\n");
 const print = (s: string): void => { console.log(say(s)); keep(s); };
-const turns = native && codex && prompts
-  ? localCodex(codex, prompts, print, nativeStream ? "stream" : nativeTools ? "tools" : "turn") : undefined;
-const claude = claudeBin ? localClaude(realpathSync(claudeBin), base, print, claudeAlias) : undefined;
+const guard = cross ? nativeSwitchGuard() : undefined;
+const claude = claudeBin ? localClaude(realpathSync(claudeBin), base, print, claudeAlias, guard) : undefined;
+const turns = (native || cross) && codex && prompts
+  ? localCodex(codex, prompts, print, nativeStream ? "stream" : nativeTools ? "tools" : "turn", guard) : undefined;
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
@@ -425,9 +430,40 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const resumed = await claude.check(agent, host, "reload", first.answer);
     if (first.pid === resumed.pid) throw new Error(H + " Claude reload kept the same process");
     await expectExit(first.pid, H + " Claude reload");
+    let last = resumed;
+    if (cross) {
+      if (!turns || !guard) throw new Error("Missing native switch fixture");
+      const history = [first.prompt, first.answer, resumed.prompt, resumed.answer];
+      const switched = await turns.check(agent, host, {
+        history,
+        switchToCodex: text => client.switchAgentProvider(agent.id, { provider: "codex", model: "gpt-5.4", text, activeTurnBehavior: "queue" }),
+      });
+      await expectExit(resumed.pid, H + " Claude to Codex");
+      history.push(switched.prompt, switched.answer);
+      await agent.reload();
+      const reloaded = await turns.check(agent, host, "reload", { history });
+      await expectExit(switched.pid, H + " switched Codex reload");
+      history.push(reloaded.prompt, reloaded.answer);
+      const returned = await claude.check(agent, host, {
+        history, count: 8,
+        switchToClaude: text => client.switchAgentProvider(agent.id, { provider: claude.name(host), model: "sonnet", text, activeTurnBehavior: "queue" }),
+      });
+      await expectExit(reloaded.pid, H + " Codex to Claude");
+      history.push(returned.prompt, returned.answer);
+      await agent.reload();
+      last = await claude.check(agent, host, "reload", { history, count: 10 });
+      await expectExit(returned.pid, H + " returned Claude reload");
+      guard.verify(host);
+      const replies = [first.answer, resumed.answer, switched.answer, reloaded.answer, returned.answer, last.answer];
+      const page = await agent.timeline.refetch({ direction: "tail", limit: 128, projection: "projected" });
+      const seen = page.entries.flatMap(({ item }: { item: { type: string; text?: string } }) =>
+        item.type === "assistant_message" && item.text && replies.includes(item.text) ? [item.text] : []);
+      if (JSON.stringify(seen) !== JSON.stringify(replies)) throw new Error(H + " native switch timeline lost or reordered replies");
+      print(H + " Claude return and reload verified eight then ten prior messages and six ordered timeline replies");
+    }
     if (!(await agent.archive())?.archivedAt) throw new Error(H + " Claude archive failed");
     archived = true;
-    await expectExit(resumed.pid, H + " Claude archive");
+    await expectExit(last.pid, H + " Claude archive");
     return;
   }
   if (turns && !nativeSwitch) {

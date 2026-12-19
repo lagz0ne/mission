@@ -6,6 +6,7 @@ import { basename } from "node:path";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
+import type { SwitchGuard } from "./ops-native-switch.ts";
 import { holdPing, toolExchange, type PingSignal } from "./ops-codex-tools.ts";
 import { pingStream, type StreamReply } from "./ops-codex-stream.ts";
 
@@ -90,7 +91,8 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
   return true;
 }
 
-export function localCodex(executable: string, fixture: Probe, print: (message: string) => void, mode: "turn" | "tools" | "stream") {
+export function localCodex(executable: string, fixture: Probe, print: (message: string) => void, mode: "turn" | "tools" | "stream",
+  guard?: SwitchGuard) {
   const tools = mode !== "turn", streaming = mode === "stream";
   const roadMarker = "home-road-" + crypto.randomUUID().slice(0, 12);
   let pending: Turn | undefined;
@@ -106,6 +108,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         refused++;
         return new Response(null, { status: 400 });
       }
+      try { guard?.inspect(turn.host, "codex", turn.stage === "control", JSON.stringify(body), fixture.privateMarkers); }
+      catch (error) { turn.failure = (error as Error).message; }
       if (turn.pid && turn.pid !== pid) turn.failure = "Codex process changed during a turn";
       turn.pid = pid;
       try { return reply(turn.answer, turn.exchange?.next(body)); }

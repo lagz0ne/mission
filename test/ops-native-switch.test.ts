@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test";
+import { inspectClaude } from "../scripts/ops-claude.ts";
+import { nativeSwitchGuard } from "../scripts/ops-native-switch.ts";
+import { linkedLeadSkill } from "../shared/mission-skill.ts";
+
+const markers = { home: ["private-home"], b: ["private-b"], project: ["project-context"] };
+const claude = ["claude-home", "claude-parent"];
+const codex = ["codex-home", "codex-parent"];
+function controls() {
+  const guard = nativeSwitchGuard();
+  guard.inspect("b", "codex", true, "codex-home", codex);
+  guard.inspect("b", "claude", true, "claude-home", claude);
+  return guard;
+}
+
+test("reject Codex markers anywhere in a Claude request", () => {
+  for (const marker of codex) {
+    const leaked = JSON.stringify({ metadata: marker });
+    expect(() => controls().inspect("b", "claude", false, leaked, claude)).toThrow("private codex");
+  }
+});
+
+test("reject Claude markers anywhere in a Codex request", () => {
+  for (const marker of claude) {
+    const leaked = JSON.stringify({ metadata: marker });
+    expect(() => controls().inspect("b", "codex", false, leaked, codex)).toThrow("private claude");
+  }
+});
+
+test("the native switch fails without both controls and every lead request check on that host", () => {
+  const guard = controls();
+  expect(() => guard.inspect("home", "claude", false, "clean", claude)).toThrow("control");
+  expect(() => guard.inspect("home", "codex", true, "clean", codex)).toThrow("control");
+  for (let i = 0; i < 4; i++) guard.inspect("b", "claude", false, "clean", claude);
+  expect(() => guard.verify("b")).toThrow("incomplete");
+  for (let i = 0; i < 2; i++) guard.inspect("b", "codex", false, "clean", codex);
+  guard.verify("b");
+  expect(() => guard.verify("home")).toThrow("incomplete");
+});
+
+const history = Array.from({ length: 8 }, () => crypto.randomUUID());
+const turn = { host: "b", stage: "return", prompt: crypto.randomUUID(), answer: "next", checkpoints: { history, count: 8 } } as const;
+const user = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
+const body = {
+  model: "test", stream: true, system: linkedLeadSkill,
+  messages: [user(markers.project[0]), user([...history, turn.prompt].join("\n"))],
+};
+
+test("return to Claude requires all eight earlier messages before the queued prompt", () => {
+  inspectClaude(body, turn, markers);
+  for (const prior of [history.slice(1), history.slice().reverse(), [...history.slice(0, 7), history[0]]]) {
+    const messages = [user(markers.project[0]), user([...prior, turn.prompt].join("\n"))];
+    expect(() => inspectClaude({ ...body, messages }, turn, markers)).toThrow("missing or reordered");
+  }
+  expect(() => inspectClaude(body, { ...turn, checkpoints: undefined }, markers)).toThrow("checkpoints");
+  const misplaced = [user(markers.project[0]), user([turn.prompt, ...history].join("\n"))];
+  expect(() => inspectClaude({ ...body, messages: misplaced }, turn, markers)).toThrow("missing or reordered");
+});
+
+test("neither system context nor private markers can substitute for a clean handoff", () => {
+  const system = [linkedLeadSkill, ...history].join("\n");
+  const messages = [user(markers.project[0]), user(turn.prompt)];
+  expect(() => inspectClaude({ ...body, system, messages }, turn, markers)).toThrow("missing or reordered");
+  for (const marker of [...markers.home, ...markers.b]) {
+    const leaked = { ...body, metadata: marker };
+    expect(() => inspectClaude(leaked, turn, markers)).toThrow("unexpected");
+  }
+});
+
+test("Claude reload after return needs the entire handoff and the previous reply in the assistant role", () => {
+  const prior = [...history, turn.prompt, turn.answer];
+  const reload = { ...turn, stage: "reload" as const, checkpoints: { history: prior, count: 10 }, previous: turn.answer, prompt: crypto.randomUUID() };
+  const messages = [...body.messages, { role: "assistant", content: turn.answer }, user(reload.prompt)];
+  inspectClaude({ ...body, messages }, reload, markers);
+  expect(() => inspectClaude({ ...body, messages }, { ...reload, checkpoints: { history, count: 10 } }, markers)).toThrow("checkpoints");
+  const lost = [messages[0], user(turn.prompt), ...messages.slice(-2)];
+  expect(() => inspectClaude({ ...body, messages: lost }, reload, markers)).toThrow("missing or reordered");
+  const wrongRole = [...body.messages, user(turn.answer), user(reload.prompt)];
+  expect(() => inspectClaude({ ...body, messages: wrongRole }, reload, markers)).toThrow("prior assistant");
+});

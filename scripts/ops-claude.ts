@@ -4,11 +4,15 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
+import { checkHistory } from "./ops-codex-turn.ts";
+import type { SwitchGuard } from "./ops-native-switch.ts";
 
 type Host = "home" | "b";
-type Stage = "control" | "start" | "reload";
+type Stage = "control" | "start" | "reload" | "return";
+type Checkpoints = { history: string[]; count: number };
+type Handoff = Checkpoints & { switchToClaude: (text: string) => Promise<unknown> };
 type Markers = Record<Host | "project", string[]>;
-type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; pid?: number; failure?: string };
+type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; checkpoints?: Checkpoints; pid?: number; failure?: string };
 type Message = { role: string; content: string | { type: string; text?: string }[] };
 type RequestBody = { system: Message["content"]; messages: Message[]; model: string; stream: boolean };
 
@@ -31,7 +35,14 @@ function texts(content: Message["content"]) {
 export function inspectClaude(body: RequestBody, turn: Turn, markers: Markers) {
   // Claude Code can append a system block after the user's first message.
   const last = body.messages.filter(m => m.role !== "system").at(-1);
-  if (!body.stream || last?.role !== "user" || !texts(last.content).includes(turn.prompt)) throw new Error("missing current prompt");
+  if (!body.stream || last?.role !== "user" || !texts(last.content).some(text =>
+    turn.stage === "return" ? text.includes(turn.prompt) : text === turn.prompt)) throw new Error("missing current prompt");
+  if (turn.stage === "return" || turn.checkpoints) {
+    const { history, count } = turn.checkpoints ?? {};
+    if (!history?.length || history.length !== count) throw new Error("missing native handoff checkpoints");
+    const conversation = body.messages.filter(m => m.role === "user" || m.role === "assistant");
+    checkHistory(conversation.flatMap(m => texts(m.content)).join("\n"), [...history, turn.prompt]);
+  }
   const all = JSON.stringify(body);
   const input = [...texts(body.system), ...body.messages.flatMap(m => texts(m.content))].join("\n");
   const control = turn.stage === "control";
@@ -71,7 +82,8 @@ function reply(model: string, text: string) {
   });
 }
 
-export function localClaude(executable: string, base: string, print: (message: string) => void, alias = false) {
+export function localClaude(executable: string, base: string, print: (message: string) => void, alias = false,
+  guard?: SwitchGuard) {
   const name = (host: Host) => alias ? (host === "home" ? "spruce" : "cedar") : "claude";
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
@@ -87,7 +99,10 @@ export function localClaude(executable: string, base: string, print: (message: s
         return new Response(null, { status: 400 });
       }
       turn.pid = pid;
-      try { inspectClaude(body, turn, markers); }
+      try {
+        inspectClaude(body, turn, markers);
+        guard?.inspect(turn.host, "claude", turn.stage === "control", JSON.stringify(body), [...markers.home, ...markers.b]);
+      }
       catch (e) { turn.failure = e instanceof TypeError ? "malformed request" : (e as Error).message; }
       return reply(body.model, turn.answer);
     },
@@ -129,12 +144,21 @@ export function localClaude(executable: string, base: string, print: (message: s
       await server.stop(true);
       if (refused) throw new Error("Unexpected Claude requests: " + refused);
     },
-    async check(agent: PaseoAgentHandle, host: Host, stage: Stage, previous?: string) {
-      const turn: Turn = { host, stage, previous, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
+    async check(agent: PaseoAgentHandle, host: Host, step: Exclude<Stage, "return"> | Handoff, prior?: string | Checkpoints) {
+      const stage = typeof step === "string" ? step : "return";
+      const checkpoints = typeof step !== "string" ? step : typeof prior === "object" ? prior : undefined;
+      const previous = typeof prior === "string" ? prior : prior?.history.at(-1);
+      const turn: Turn = { host, stage, previous, checkpoints, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
       const label = host + " Claude " + (alias ? name(host) + " " : "") + stage;
       pending = turn;
       try {
-        const result = await agent.run(turn.prompt, { timeoutMs: 90_000 });
+        // Only the queued switch may deliver the return prompt.
+        if (typeof step !== "string") {
+          await step.switchToClaude(turn.prompt);
+          for (let i = 0; !turn.pid && i < 600; i++) await Bun.sleep(100);
+          if (!turn.pid) throw new Error(label + " missing handoff at the model");
+        }
+        const result = typeof step === "string" ? await agent.run(turn.prompt, { timeoutMs: 90_000 }) : await agent.waitForFinish(90_000);
         if (turn.failure) throw new Error(label + " " + turn.failure);
         if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
         if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
@@ -147,7 +171,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         }
         print(label + (stage === "control" ? " saw all home and parent markers" : " excluded all home and parent markers") +
           ", verified project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
-        return { pid: turn.pid, answer: turn.answer };
+        return { pid: turn.pid, prompt: turn.prompt, answer: turn.answer };
       } finally { pending = undefined; }
     },
   };

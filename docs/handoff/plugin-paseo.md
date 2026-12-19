@@ -176,8 +176,25 @@ it must include those four and the first Codex pair. The return prompt
 must include all eight messages before the queued handoff. The probe reports
 the number matched in order. This checks selected text in a short conversation.
 It does not require exact formatting, original role boundaries or absence of
-duplicates. Full transcript transfer and switching between two native
-providers remain unverified.
+duplicates. Full transcript transfer remains unverified.
+
+The local `--native-switch` check runs a Claude alias, Codex and the same
+Claude alias again on each scratch daemon. Each adapter gets its own
+ordinary control. Both use native CLIs with loopback model fixtures.
+Only the queued switch sends the first prompt to the receiving provider.
+Codex must see four prior checkpoint messages on switch and six on reload.
+Claude must see eight on return and ten on reload. Reload also requires
+the previous answer in an assistant message. The projected timeline must
+contain the six checkpoint replies once each, in order. The prior process
+must exit after each transition and the last one must exit after archive.
+
+Each isolated request must keep its provider's project markers and Mission
+instructions and exclude both providers' private and ancestor markers.
+This measures a short synthetic exchange on one machine. It does not check
+tool history, long conversations, real model behavior or account changes.
+On return, project markers can come from replay. The private project
+folder already exists by then. Its presence alone cannot establish which
+home the returning process used or whether it read the rules afresh.
 
 The `--claude-turn` check uses Paseo's Claude Code adapter with a
 loopback Messages fixture. Ordinary controls must see their own synthetic
@@ -192,9 +209,9 @@ Claude process must send the first answer as an assistant message. Each
 new reply must appear on the timeline. Check process exit on reload and
 archive on both scratch daemons. This covers synthetic instructions and
 skill descriptions. Skill execution, real models, accounts, two physical
-machines, Claude tool calls and provider switches remain open.
-The parent-rule fix on main covers the built-in `claude` provider.
-The local `--claude-alias` check repeats the same controls and reload with
+machines, Claude tool calls and other provider combinations remain open.
+The parent-rule fix on main covers the built-in `claude` provider and aliases.
+The `--claude-alias` check repeats the same controls and reload with
 `spruce` at home and `cedar` on B. Each directly extends `claude`.
 The plugin reads the launching daemon's provider declaration on each
 isolated custom open, including history. An alias keeps its own private
@@ -328,7 +345,7 @@ The older terminal path still handles checks outside a linked call, including ma
    A lost reply gives an unknown result. Check the ledger before retrying.
 
 ## Waiting on the human
-- Keep the Claude alias change local until approved. No deployment was requested.
+- Keep the native provider switch proof local until approved. No deployment was requested.
 - Keep live changes for ask-switch.
 
 ## Traps
@@ -357,6 +374,8 @@ The older terminal path still handles checks outside a linked call, including ma
   Run separately with `--codex-stream` for withdrawal during an acknowledged
   server-sent event stream. Both tool modes need the private loopback network.
   Use `--codex-switch` in that namespace for the ACP to Codex round trip.
+  For the native round trip, run `bun scripts/ops-matrix.ts isolation --native-switch`
+  separately in the same namespace with both CLIs and the Claude prerequisites above.
   Keep the per-run XDG cache, temporary files and shared npm cache on disk.
   The ledger note on lead-kit gives the local launcher command.
   Use a fresh scratch cache and the same npm cache for both runs. Each mode

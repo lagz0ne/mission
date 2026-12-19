@@ -15,6 +15,7 @@ export function codexFixture(executable: string, node: string, base: string) {
   const ancestor = ["ancestor-rules-" + tag, "ancestor-skill-" + tag] as const;
   const markers = [...project, ...personal("home"), ...personal("b"), ...ancestor];
   return {
+    privateMarkers: [...personal("home"), ...personal("b"), ...ancestor],
     match(input: string) { return markers.filter(marker => input.includes(marker)); },
     verifyHandoff(found: unknown) {
       if (!Array.isArray(found) || found.some(value => !project.includes(value))) throw new Error("unexpected markers in the return handoff");
