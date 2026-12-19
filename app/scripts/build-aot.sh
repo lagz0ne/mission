@@ -1,30 +1,24 @@
 #!/usr/bin/env bash
-# The server as a Bun AOT binary (leg aot-stable). The human, 12-16: "yes please" to AOT on a canary Bun, then 10:37: a
-# reversible step goes ahead. Run from app/ after `bun run build`: it compiles dist/host.js and its telemetry worker,
-# with dist/client as an asset, into dist/server.aot; probes it alone (no telemetry env: health, and the page's first
-# script); then puts it in place of the launcher, which stays as dist/server.bundle.
-# No stable Bun has --aot yet: CANARY names a canary Bun (default: the user's data folder, bun-canary/bun), fetched
-# there when it is missing. Way back: run the release before, or `mv dist/server.bundle dist/server` and restart.
-# Usage: [CANARY=<bun>] [PROBE_PORT=38997] bash scripts/build-aot.sh
+# The server as a Bun AOT binary (leg aot-stable). The human, 12-16: "yes please" to AOT on a canary Bun; 12-19:
+# "let's update to 1.5, the aot is the main story of 1.5". Run from app/ after `bun run build`: it compiles dist/host.js
+# and its telemetry worker, with dist/client as an asset, into dist/server.aot; probes it alone (no telemetry env:
+# health, and the page's first script); then puts it in place of the launcher, which stays as dist/server.bundle.
+# AOT_BUN names the Bun that compiles (default: the bun on PATH; CANARY, the old name, still works). It must have
+# --aot: Bun 1.5.0 or later. Way back: run the release before, or `mv dist/server.bundle dist/server` and restart.
+# Usage: [AOT_BUN=<bun>] [PROBE_PORT=38997] bash scripts/build-aot.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 here=$PWD
 
-canary=${CANARY:-${XDG_DATA_HOME:-$HOME/.local/share}/bun-canary/bun}
-if [ ! -x "$canary" ]; then
-  fetched=$(mktemp -d)
-  curl -fsSL -o "$fetched/bun.zip" https://github.com/oven-sh/bun/releases/download/canary/bun-linux-x64.zip
-  if command -v unzip >/dev/null; then unzip -qo "$fetched/bun.zip" -d "$fetched"
-  else python3 -m zipfile -e "$fetched/bun.zip" "$fetched"; fi
-  mkdir -p "$(dirname "$canary")"
-  mv "$fetched/bun-linux-x64/bun" "$canary"
-  chmod 755 "$canary"
-  rm -rf "$fetched"
+aot=${AOT_BUN:-${CANARY:-$(command -v bun)}}
+if ! "$aot" build --help 2>&1 | grep -q -- '--aot'; then
+  echo "$aot (Bun $("$aot" --version)) has no --aot: AOT needs Bun 1.5.0 or later" >&2
+  exit 1
 fi
-echo "canary $("$canary" --revision)"
+echo "aot bun $("$aot" --revision)"
 
 test -f dist/host.js && test -f dist/telemetry-worker.js && test -d dist/client
-(cd dist && "$canary" build --compile --aot host.js telemetry-worker.js --asset=client --outfile server.aot 2>&1 |
+(cd dist && "$aot" build --compile --aot host.js telemetry-worker.js --asset=client --outfile server.aot 2>&1 |
   grep -v TS1000 | tail -5)
 file -b dist/server.aot | grep -q ELF
 
