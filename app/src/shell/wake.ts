@@ -33,7 +33,7 @@ export const link = capsule({ label: "link", exports: { api: linkApi } });
 const dropper = tag<Operation.Handle<unknown, void>>({ label: "shell.wake.drop" });
 
 /** A check belongs to one socket. Never reset a replacement because of the old one's timeout. */
-const socket = tag<{ current?: EventTarget; generation: number }>({
+const socket = tag<{ current?: EventTarget; generation: number; dialedHidden?: boolean }>({
   label: "shell.wake.socket",
 });
 
@@ -43,7 +43,9 @@ export const pongRounds = data({ label: "shell.wake.pongRounds", initial: 0 });
 /**
  * A socket still dialing when the tab looks: on a phone, one the page made while hidden, frozen half open (the tab's
  * record, 12-19: the link came back 3.3 s after a show, the ping waiting the whole 2 s behind it). Drops it now, and
- * the ping opens a new one. A look after a network change (input: its grace) leaves a dial alone.
+ * the ping opens a new one. Only a dial made while the page was hidden (dialedHidden): a fresh one made while it
+ * shows (a load, a beat) is left to finish, its queued calls kept. A look after a network change (input: its grace)
+ * leaves a dial alone too.
  */
 const unfreeze = operation({
   label: "shell.wake.unfreeze",
@@ -51,7 +53,8 @@ const unfreeze = operation({
   depends: { drop: dropper, socket },
   run: async ({ drop, socket }, { input }) => {
     const wire = socket.current;
-    if (input || !(wire instanceof WebSocket) || wire.readyState !== WebSocket.CONNECTING) return false;
+    const dialing = wire instanceof WebSocket && wire.readyState === WebSocket.CONNECTING;
+    if (input || !dialing || !socket.dialedHidden) return false;
     await drop.run();
     return true;
   },

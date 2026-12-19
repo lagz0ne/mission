@@ -49,7 +49,7 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
 }
 
 // The heartbeat observes the same socket that carries the app’s calls and watches.
-const wire: { current?: WebSocket; generation: number } = { generation: 0 };
+const wire: { current?: WebSocket; generation: number; dialedHidden?: boolean } = { generation: 0 };
 
 const handshakes = new EventTarget();
 
@@ -76,6 +76,8 @@ const app = createScope({
 
         wire.current = socket;
         wire.generation += 1;
+        // a dial made while the page is hidden: a phone can freeze it half open (src/shell/wake.ts, unfreeze)
+        wire.dialedHidden = document.visibilityState === "hidden";
         return wire.current;
       },
     }),

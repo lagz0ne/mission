@@ -272,13 +272,26 @@ test("reconnect: a network change during a quiet wake gives the outstanding ping
   }
 });
 
-test("a socket still dialing when the tab shows is dropped at once, not after 2 s (the tab's record, 12-19)", async () => {
+test("a socket dialed while hidden is dropped at once when the tab shows, not after 2 s; one dialed while shown is left alone (the tab's record, 12-19)", async () => {
   const { close, dropped, pass, wire } = await open();
-  // a dial that never answers: an address no one routes
-  const frozen = new WebSocket("ws://10.255.255.1:9/");
+  // a dial that never answers: a socket that stays CONNECTING (a real dial fails fast where there is no network)
+  const frozen: WebSocket = Object.create(WebSocket.prototype, {
+    readyState: { value: WebSocket.CONNECTING },
+    addEventListener: { value: () => undefined },
+    removeEventListener: { value: () => undefined },
+  });
   try {
     expect(frozen.readyState).toBe(WebSocket.CONNECTING);
     wire.current = frozen;
+
+    // a dial made while the page shows (a load, a beat): left to finish, its calls kept
+    window.dispatchEvent(new Event("pageshow"));
+    await pass(0);
+    expect(dropped()).toBe(0);
+    await pass(2_000);
+
+    // a dial made while the page was hidden: dropped as soon as the tab shows
+    Object.assign(wire, { dialedHidden: true });
     document.dispatchEvent(new Event("visibilitychange"));
     await pass(0);
     await expect.poll(dropped).toBe(1);
@@ -290,7 +303,6 @@ test("a socket still dialing when the tab shows is dropped at once, not after 2 
     await pass(2_000);
     expect(dropped()).toBe(1);
   } finally {
-    frozen.close();
     await close();
   }
 });
