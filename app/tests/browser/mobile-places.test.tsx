@@ -104,16 +104,19 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
       const name = { "/queue": "Queue", "/terminals": "Terminals", "/accounts": "Accounts" }[path];
-      const back = () =>
-        host.querySelector("a[aria-label='Back to the missions']")?.getBoundingClientRect().width;
+      const checkHeader = () => {
+        expect(host.querySelector("[aria-label^=Back]")).toBeNull();
+        if (path === "/terminals") return;
+        const title = host.querySelector("header h1");
+        if (!title) throw new Error("Missing place title");
 
-      const checkBack = () => {
-        if (path === "/terminals") expect(back()).toBeUndefined();
-        else expect(back()).toBeGreaterThan(0);
+        const box = title.getBoundingClientRect();
+        expect(box.left + box.width / 2).toBeCloseTo(195, 0);
+        expect(getComputedStyle(title).fontSize).toBe("12px");
       };
       try {
         await expect.poll(() => host.querySelector("h1")?.textContent).toBe(name);
-        checkBack();
+        checkHeader();
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         chunk.resolve();
@@ -127,7 +130,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
         await expect
           .poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 })
           .toBe(true);
-        checkBack();
+        checkHeader();
         expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
 
         read.resolve();

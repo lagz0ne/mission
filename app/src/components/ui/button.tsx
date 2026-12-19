@@ -31,6 +31,8 @@ const buttonVariants = cva(
         sm: "h-6 gap-1 px-2 [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-10 px-4",
         icon: "size-8 max-sm:size-10",
+        "icon-compact":
+          "relative size-7 [&_svg:not([class*='size-'])]:size-3.5 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:top-1/2 max-sm:after:h-10 max-sm:after:-translate-y-1/2",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
         "icon-sm": "size-6",
         "icon-lg": "size-10",

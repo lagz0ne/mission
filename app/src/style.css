@@ -231,16 +231,13 @@ html:has([data-panes], [data-chat-scroll]),
   form:not([data-composer]),
   [data-settings-section],
   [data-settings-card],
+  [data-settings-row],
+  [data-slot="popover-content"],
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"]
 ) {
   --control-height: 1.75rem;
   --control-text: 0.8125rem;
-
-  @media (width < 40rem), (pointer: coarse) {
-    --control-height: 2rem;
-    --control-text: 0.875rem;
-  }
 
   &
     :where(
@@ -289,8 +286,8 @@ html:has([data-panes], [data-chat-scroll]),
     min-height: var(--control-height);
     height: auto;
     border-radius: var(--radius);
-    padding: 0.125rem 0.625rem;
-    font-size: 0.8125rem;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
     line-height: 1.125rem;
   }
 
@@ -323,7 +320,7 @@ html:has([data-panes], [data-chat-scroll]),
   width: fit-content;
   field-sizing: content;
   max-width: 100%;
-  height: 2rem;
+  height: var(--control-height);
   border: 0;
   padding-inline: 0.25rem;
   background-color: transparent;
@@ -336,14 +333,6 @@ html:has([data-panes], [data-chat-scroll]),
 }
 [data-settings-row] > select:enabled:hover {
   background-color: var(--accent);
-}
-[data-settings-row] > button[data-button-action] {
-  min-height: 1.75rem;
-}
-@media (width < 40rem), (pointer: coarse) {
-  [data-settings-row] > select {
-    height: 2.5rem;
-  }
 }
 
 /* A press: a button gives a little under the finger, so the app shows it heard (scale 0.97, 160 ms). */

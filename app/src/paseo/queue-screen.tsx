@@ -7,7 +7,7 @@ import { useCallback } from "react";
 import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { TopBar } from "@/shell/top-bar";
+import { PlaceTitle } from "@/shell/top-bar";
 
 import type { QueueRow } from "./contract";
 import {
@@ -353,7 +353,7 @@ export function QueueScreen() {
   const refresh = useRun(refreshQueue);
   return (
     <>
-      <TopBar
+      <PlaceTitle
         actions={
           <Button
             variant="ghost"
@@ -367,9 +367,9 @@ export function QueueScreen() {
         }
       >
         <Heading>Queue</Heading>
-      </TopBar>
+      </PlaceTitle>
       <div ref={kit.watch} className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-5 sm:px-6">
+        <div className="mx-auto max-w-3xl space-y-6 px-4 py-2 sm:px-6 sm:py-5">
           <QueueStatus />
           {list.failed ? (
             <p role="alert" className="text-sm text-destructive">

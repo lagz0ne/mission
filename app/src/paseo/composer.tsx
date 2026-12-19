@@ -614,11 +614,11 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
       <div
         role="dialog"
         aria-label="Agent settings"
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-popover pb-[max(1rem,env(safe-area-inset-bottom))] transition-[translate,scale,opacity] duration-300 ease-drawer starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:max-h-[70vh] sm:w-96 sm:origin-bottom-left sm:rounded-2xl sm:border sm:pb-3 sm:shadow-lg sm:duration-150 sm:ease-out sm:starting:translate-y-0 sm:starting:scale-[0.96] sm:starting:opacity-0"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-xl border-t bg-popover pb-[max(1rem,env(safe-area-inset-bottom))] transition-[translate,scale,opacity] duration-300 ease-drawer starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:max-h-[70vh] sm:w-96 sm:origin-bottom-left sm:rounded-lg sm:border sm:pb-3 sm:shadow-lg sm:duration-150 sm:ease-out sm:starting:translate-y-0 sm:starting:scale-[0.96] sm:starting:opacity-0"
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40 sm:hidden" />
-        <div className="flex items-center justify-between px-5 pt-3 pb-3">
-          <h2 className="text-base font-medium">Agent settings</h2>
+        <div className="flex items-center justify-between px-4 py-1.5">
+          <h2 className="text-sm font-medium">Agent settings</h2>
           <button
             type="button"
             aria-label="Close"
@@ -628,7 +628,7 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
             <X className="size-4" />
           </button>
         </div>
-        <div className="flex flex-col gap-3 px-4">
+        <div className="flex flex-col gap-2 px-3">
           <ProfileRow current={current} row={row} server={server} planned={!!next} />
           <ModelRow row={row} catalog={catalog} server={server} planned={!!next} />
           {!next ? (
@@ -667,7 +667,7 @@ function ProfileRow({
         type="button"
         aria-label="Profile"
         aria-expanded={profiles.data?.kind === "read"}
-        className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
+        className="flex h-9 w-full items-center gap-2 rounded-md border bg-card px-3 text-left text-sm"
         onClick={() =>
           profiles.data?.kind === "read" ? profiles.reset() : profiles.run({ input: agent })
         }
@@ -677,14 +677,14 @@ function ProfileRow({
         <ChevronRight className="size-4" />
       </button>
       {profiles.data?.kind === "read" ? (
-        <div className="rounded-2xl border bg-card p-1">
+        <div className="rounded-md border bg-card p-1">
           {[...new Set([current.provider, ...profiles.data.profiles])].map((provider) => (
             <button
               type="button"
               key={provider}
               aria-label={provider}
               aria-pressed={provider === row.provider}
-              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm hover:bg-muted"
+              className="flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-muted"
               onClick={() => {
                 if (provider !== row.provider) {
                   plan.run({
@@ -778,7 +778,7 @@ function ModelRow({
       <button
         type="button"
         aria-label="Model"
-        className="flex h-12 w-full items-center gap-3 rounded-2xl border bg-card px-4 text-left text-sm"
+        className="flex h-9 w-full items-center gap-2 rounded-md border bg-card px-3 text-left text-sm"
         onClick={() =>
           open.run({ input: { for: row.id, provider: row.provider, cwd: row.cwd, server } })
         }
@@ -822,7 +822,7 @@ function Choice({
     <button
       type="button"
       aria-pressed={chosen}
-      className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-muted"
+      className="flex min-h-8 w-full items-center gap-3 rounded-md px-3 text-left text-sm hover:bg-muted"
       onClick={onChoose}
     >
       {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
@@ -842,13 +842,13 @@ function Thinking({ row, catalog }: { row: Agent; catalog: string }) {
   const set = useRun(tune);
   const at = options.findIndex((one) => one.id === row.thinking);
   return options.length ? (
-    <div data-thinking className="rounded-2xl border bg-card px-4 py-3">
+    <div data-thinking className="rounded-md border bg-card px-3 py-2">
       <div className="flex items-center gap-3 text-sm">
         <Brain className="size-4 text-muted-foreground" />
         <span className="flex-1">Thinking</span>
         <span className="text-muted-foreground">{options[at]?.label}</span>
       </div>
-      <div role="radiogroup" aria-label="Thinking" className="mt-3 flex h-8 rounded-full bg-muted">
+      <div role="radiogroup" aria-label="Thinking" className="mt-2 flex h-7 rounded-full bg-muted">
         {options.map((one, index) => (
           <Stop
             key={one.id}
@@ -910,7 +910,7 @@ function Stop({
 function Toggles({ row }: { row: Agent }) {
   const shown = row.features ?? noFeatures;
   return shown.length ? (
-    <div className="divide-y rounded-2xl border bg-card">
+    <div className="divide-y rounded-md border bg-card">
       {shown.map((one) => (
         <Toggle key={one.id} row={row} one={one} />
       ))}
@@ -924,11 +924,11 @@ function Toggle({ row, one }: { row: Agent; one: Feature }) {
   const Sign = signs[one.label.toLowerCase()] ?? Sparkles;
   return (
     <>
-      <label className="flex min-h-12 items-center gap-3 px-4 text-sm">
+      <label data-settings-row className="flex min-h-9 items-center gap-2 px-3 text-sm">
         <Sign className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1 truncate">{one.label}</span>
         {one.type === "toggle" ? (
-          <span className="relative inline-flex h-6 w-10 shrink-0">
+          <span className="relative inline-flex h-3.5 w-6 shrink-0">
             <input
               type="checkbox"
               role="switch"
@@ -938,13 +938,13 @@ function Toggle({ row, one }: { row: Agent; one: Feature }) {
               }
               className="peer absolute inset-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors checked:bg-primary"
             />
-            <span className="pointer-events-none absolute top-0.5 left-0.5 size-5 rounded-full bg-foreground shadow transition-transform peer-checked:translate-x-4 peer-checked:bg-background" />
+            <span className="pointer-events-none absolute top-px left-px size-3 rounded-full bg-foreground shadow transition-transform peer-checked:translate-x-2.5 peer-checked:bg-background" />
           </span>
         ) : (
           <select
             value={one.value ?? ""}
             onChange={(event) => set.run({ input: { ...input, value: event.currentTarget.value } })}
-            className="min-w-0 rounded-md border bg-transparent px-1.5 py-1"
+            className="min-w-0 max-w-[55%] truncate"
           >
             {one.options.map((option) => (
               <option key={option.id} value={option.id}>
@@ -966,7 +966,7 @@ function Modes({ row }: { row: Agent }) {
   return list.length ? (
     <section className="flex flex-col gap-2">
       <h3 className="px-1 text-sm text-muted-foreground">Mode</h3>
-      <div className="flex flex-col rounded-2xl border bg-card p-1">
+      <div className="flex flex-col rounded-md border bg-card p-1">
         {list.map((one) => (
           <Choice
             key={one.id}

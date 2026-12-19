@@ -219,6 +219,7 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
     (one) => one.textContent === "Remove",
   );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
+  expect(yes.offsetHeight).toBe(28);
   await userEvent.click(yes);
   await expect.poll(() => rows(element)).toEqual(["h1 disabled"]);
   expect(calls.filter((one) => one.startsWith("removeHost"))).toEqual(['removeHost ["h2"]']);
@@ -267,6 +268,7 @@ test("a hosts call that fails says why where it was asked", async () => {
     (one) => one.textContent === "Remove",
   );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
+  expect(yes.offsetHeight).toBe(28);
   await userEvent.click(yes);
   await expect
     .poll(() => element.querySelector("[data-host='h1']")?.textContent)

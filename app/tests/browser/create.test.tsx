@@ -607,10 +607,10 @@ test("what a throw in a create says, by how far it got: before mission new ran, 
 });
 
 const checkCompact = (body: HTMLElement, start: HTMLElement) => {
-  expect(start.offsetHeight).toBe(32);
+  expect(start.offsetHeight).toBe(28);
   expect(getComputedStyle(start, "::after").height).toBe("40px");
   for (const field of body.querySelectorAll<HTMLElement>("input[name=slug],select")) {
-    if (field.checkVisibility()) expect(field.offsetHeight).toBe(32);
+    if (field.checkVisibility()) expect(field.offsetHeight).toBe(28);
   }
 };
 
@@ -634,7 +634,7 @@ test("the expanded project form scrolls between the title and Start with a phone
     expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
     expect(start.getBoundingClientRect().bottom).toBeLessThanOrEqual(360);
     expect(start.form).toBe(form());
-    checkCompact(body,start);
+    checkCompact(body, start);
 
     body.scrollTop = body.scrollHeight;
     expect(body.scrollTop).toBeGreaterThan(0);

@@ -361,7 +361,12 @@ type SwitchProps = SettingsRowProps & {
 function SettingsSwitch({ value, onValueChange, disabled, ...row }: SwitchProps) {
   return (
     <SettingsRow {...row}>
-      <Switch checked={value} disabled={disabled} onCheckedChange={(next) => onValueChange(next)} />
+      <Switch
+        size="sm"
+        checked={value}
+        disabled={disabled}
+        onCheckedChange={(next) => onValueChange(next)}
+      />
     </SettingsRow>
   );
 }

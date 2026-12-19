@@ -374,7 +374,7 @@ view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WhereItWorks reads{?} runs{}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
-view src/chats/chats-screen.tsx#ChatsMenu reads{?} runs{}
+view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
 view src/chats/menu-groups.tsx#FoldToggle reads{} runs{shell.foldGroup}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
@@ -385,14 +385,15 @@ view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.g
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOpen.get} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
-view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{shell.setMenu}
+view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
-view src/chats/mission-chat.tsx#Paged reads{shell.panes.get} runs{}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{paseo.new.providers.load,paseo.new.scratch}
+view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
+view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
 view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
@@ -530,6 +531,7 @@ view src/shell/keys.tsx#TipLayer reads{shell.tip.get} runs{}
 view src/shell/keys.tsx#TipWatch reads{} runs{shell.setTip}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeySheet,shell.setPalette,shell.toggleTheme}
 view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
+view src/shell/rail.tsx#RailLink reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#RailMission reads{board.missions.where,shell.recents.get} runs{shell.setMenu}
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
@@ -543,8 +545,8 @@ view src/terms/terms-screen.tsx#OwnerForm reads{} runs{terms.api/terms.own}
 view src/terms/terms-screen.tsx#OwnerOptions reads{board.missions.where,board.projects.get} runs{}
 view src/terms/terms-screen.tsx#RowMenu reads{} runs{board.projects.read}
 view src/terms/terms-screen.tsx#TakeBack reads{} runs{terms.api/terms.hand}
+view src/terms/terms-screen.tsx#TermList reads{terms.list.get,terms.owners.where} runs{}
 view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get,paseo.hosts.get} runs{}
-view src/terms/terms-screen.tsx#TermsScreen reads{terms.list.get,terms.owners.where} runs{}
 capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -610,4 +612,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{186} lines{35334}
+outside tests files{186} lines{35495}

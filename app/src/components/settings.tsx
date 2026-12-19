@@ -8,7 +8,7 @@ type SectionProps = { title: string; info?: string; trailing?: ReactNode; childr
 /** A titled group of settings. */
 export function SettingsSection({ title, info, trailing, children }: SectionProps) {
   return (
-    <section data-settings-section className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+    <section data-settings-section className="flex min-w-0 flex-col gap-1 wrap-anywhere">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
         {trailing}
@@ -42,7 +42,7 @@ export function SettingsRow({ label, hint, error, children, inline }: SettingsRo
     <div
       data-settings-row
       data-inline={inline ? "" : undefined}
-      className="flex min-h-10 max-sm:min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1 wrap-anywhere max-sm:[&>input]:max-w-full max-sm:[&_[data-slot=switch]]:after:-inset-y-3"
+      className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1 wrap-anywhere max-sm:[&>input]:max-w-full max-sm:[&_[data-slot=switch]]:after:-inset-y-3.5"
     >
       <div className={inline ? "min-w-0 flex-1" : "min-w-0 flex-[1_1_10rem]"}>
         <div className="text-sm">{label}</div>

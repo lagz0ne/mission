@@ -58,7 +58,7 @@ export function ModelPicker({
         className="flex max-h-[80dvh] flex-col gap-0 p-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] sm:max-w-md"
       >
         <DialogTitle className="px-4 pt-4 pb-3">Model</DialogTitle>
-        <label className="mx-3 mb-2 flex h-10 items-center gap-2 rounded-xl border bg-card px-3 focus-within:border-ring/50">
+        <label className="mx-3 mb-2 flex h-7 shrink-0 items-center gap-1 rounded-md border bg-card px-2 focus-within:border-ring/50">
           <Search className="size-4 shrink-0 text-muted-foreground" />
           <input
             type="search"
@@ -66,7 +66,7 @@ export function ModelPicker({
             placeholder="Search models"
             value={query}
             onChange={(event) => search.run({ input: event.currentTarget.value })}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
+            className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground"
           />
         </label>
         <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-2 pb-2">
@@ -115,12 +115,12 @@ function Row({
   ].find((id) => typeof id === "string" && ids.includes(id));
 
   return (
-    <div data-model className="flex flex-col rounded-xl hover:bg-muted/60">
+    <div data-model className="flex flex-col rounded-md hover:bg-muted/60">
       <button
         type="button"
         aria-label={one.label}
         aria-current={now}
-        className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm"
+        className="flex min-h-8 w-full items-center gap-3 rounded-md px-3 text-left text-sm"
         onClick={() => onChoose(one.id, alone ?? undefined)}
       >
         <span className="flex-1 truncate">{one.label}</span>

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
-import { PlaceTitle } from "@/chats/place-panes";
 import { AgentName } from "@/components/agent-name";
 import { Markdown } from "@/components/markdown";
 import { Tip } from "@/components/tip";
@@ -21,7 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { TopBar } from "@/shell/top-bar";
+import { PlaceTitle, TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork, Rewind } from "./agent-menu";
 import { agentsGlide, agentsHeld } from "./agents-order";

@@ -30,13 +30,13 @@ export function CreateDialog({
       data-create={form}
       className="top-[calc(var(--app-h,100dvh)/2)] flex max-h-[calc(var(--app-h,100dvh)-2rem)] min-w-0 flex-col gap-0 overflow-hidden p-0 max-sm:h-[var(--app-h,100dvh)] max-sm:max-h-[var(--app-h,100dvh)] max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
     >
-      <header className="shrink-0 border-b px-4 py-3 max-sm:pt-[max(.75rem,env(safe-area-inset-top))] sm:px-5">
-        <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
+      <header className="shrink-0 border-b px-4 py-2.5 max-sm:pt-[max(.625rem,env(safe-area-inset-top))] sm:px-5">
+        <DialogTitle className="text-sm font-medium">{title}</DialogTitle>
         <DialogDescription className="mt-0.5 text-xs">{description}</DialogDescription>
       </header>
       <div
         data-create-body=""
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4 text-sm break-words sm:px-5 [&>form]:gap-3 [&>*]:shrink-0 [&_form]:min-w-0 [&_[data-new-project]>summary]:min-h-8 [&_[data-new-project]>summary]:py-1 [&_label]:min-w-0 [&_select]:w-full [&_select]:min-w-0 [&_select]:truncate [&_select]:border [&_select]:bg-transparent [&_select]:text-foreground [&_textarea]:min-h-16 [&_textarea]:resize-y"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3 text-sm break-words sm:px-5 [&>form]:gap-3 [&_label.flex-col]:gap-1 [&>*]:shrink-0 [&_form]:min-w-0 [&_[data-new-project]>summary]:min-h-8 [&_[data-new-project]>summary]:py-1 [&_label]:min-w-0 [&_select]:w-full [&_select]:min-w-0 [&_select]:truncate [&_select]:border [&_select]:bg-transparent [&_select]:text-foreground [&_textarea]:min-h-16 [&_textarea]:resize-y"
       >
         {children}
       </div>
@@ -46,7 +46,7 @@ export function CreateDialog({
           type="submit"
           form={form}
           variant="primary"
-          className="min-w-20 max-sm:min-w-24"
+          className="min-w-20"
           disabled={busy || disabled}
         >
           {busy ? <Spinner /> : null}

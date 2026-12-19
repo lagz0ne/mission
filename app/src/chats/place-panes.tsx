@@ -175,14 +175,3 @@ export function PlacePanes({
     </PlaceFrame>
   );
 }
-
-export function PlaceTitle({ children, actions }: { children: ReactNode; actions: ReactNode }) {
-  return (
-    <header className="flex shrink-0 items-center gap-2 px-2 sm:h-11 sm:border-b sm:bg-card sm:px-6">
-      <div className="min-w-0 flex-1 [&>h1]:min-w-0 max-sm:[&>h1]:justify-center max-sm:[&>h1]:text-xs max-sm:[&>h1]:py-1">
-        {children}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">{actions}</div>
-    </header>
-  );
-}

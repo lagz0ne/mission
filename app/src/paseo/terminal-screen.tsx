@@ -4,10 +4,9 @@ import "@xterm/xterm/css/xterm.css";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus, SquareTerminal, Trash2 } from "lucide-react";
 
-import { PlaceTitle } from "@/chats/place-panes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { TopBar } from "@/shell/top-bar";
+import { PlaceTitle, TopBar } from "@/shell/top-bar";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";

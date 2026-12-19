@@ -20,7 +20,7 @@ import {
   textFaces,
 } from "@/shell/fonts";
 import { activeDays, dark, setActiveDays, toggleTheme } from "@/shell/state";
-import { TopBar } from "@/shell/top-bar";
+import { PlaceTitle, TopBar } from "@/shell/top-bar";
 import { forceUpdate } from "@/shell/update";
 
 import { HostsSection } from "./hosts-screen";
@@ -81,18 +81,18 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
   const item = one?.items.find(
     (kept): kept is Of<"settings"> => kept.slot === "settings" && kept.id === screen,
   );
-  if (!one || !item) return <NotRunning title="Settings" />;
+  if (!one || !item) return <NotRunning title="Settings" settings />;
   return (
     <>
-      <TopBar>
+      <PlaceTitle>
         <Heading>
           <Link to="/settings" className="font-normal text-muted-foreground hover:text-foreground">
             Settings
           </Link>
           <ChevronRight className="size-3.5 text-muted-foreground" />
-          {one.installation.i18n.resolve(item.title)}
+          <span className="truncate">{one.installation.i18n.resolve(item.title)}</span>
         </Heading>
-      </TopBar>
+      </PlaceTitle>
       <div className="min-h-0 flex-1 overflow-auto px-6 py-6 max-sm:px-4">
         <div className="mx-auto max-w-2xl">
           <Suspense fallback={null}>
@@ -106,12 +106,13 @@ export function PluginSettingsScreen({ plugin, screen }: { plugin: string; scree
   );
 }
 
-function NotRunning({ title }: { title: string }) {
+function NotRunning({ title, settings }: { title: string; settings?: boolean }) {
+  const Bar = settings ? PlaceTitle : TopBar;
   return (
     <>
-      <TopBar>
+      <Bar>
         <Heading>{title}</Heading>
-      </TopBar>
+      </Bar>
       <Empty>
         <EmptyHeader>
           <EmptyTitle>Not running</EmptyTitle>
@@ -147,6 +148,7 @@ function PluginRow({ id }: { id: string }) {
       >
         {plugin.client ? (
           <Switch
+            size="sm"
             aria-label={`Run ${plugin.name} in Mission`}
             checked={allowed}
             disabled={allow.isPending || stop.isPending}
@@ -223,6 +225,7 @@ export function NotifyRow() {
     <>
       <SettingsRow label="Notify this device" hint={pushHints[state]}>
         <Switch
+          size="sm"
           aria-label="Notify this device"
           checked={state === "on"}
           disabled={busy || stuck}
@@ -279,24 +282,25 @@ export function SettingsScreen() {
 
   return (
     <>
-      <TopBar
+      <PlaceTitle
         actions={
           <Link
             to="/accounts"
-            className="flex min-h-10 items-center gap-1 rounded-md px-2 text-sm font-medium hover:bg-accent"
+            className="flex h-10 items-center gap-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground sm:h-7 sm:px-2 sm:hover:bg-accent"
           >
-            Accounts <ChevronRight className="size-4" aria-hidden="true" />
+            Accounts <ChevronRight className="size-3.5" aria-hidden="true" />
           </Link>
         }
       >
         <Heading>Settings</Heading>
-      </TopBar>
-      <div className="min-h-0 flex-1 overflow-auto px-6 py-3 max-sm:px-4">
+      </PlaceTitle>
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
         <div className="mx-auto flex max-w-2xl flex-col gap-4">
           <SettingsSection title="Look">
             <SettingsCard>
               <SettingsRow label="Dark mode">
                 <Switch
+                  size="sm"
                   aria-label="Dark mode"
                   checked={isDark}
                   onCheckedChange={() => theme.run()}

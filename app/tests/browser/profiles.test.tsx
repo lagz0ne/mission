@@ -119,9 +119,9 @@ function required(host: HTMLElement, selector: string) {
 }
 
 const checkHeight = (control: Element, rect: DOMRect) => {
-  if (control.matches("input,select")) expect(rect.height).toBe(32);
+  if (control.matches("input,select")) expect(rect.height).toBe(28);
   else if (control.matches("button") && rect.height < 40) {
-    expect(rect.height).toBeGreaterThanOrEqual(28);
+    expect(rect.height).toBe(28);
     expect(getComputedStyle(control, "::after").height).toBe("40px");
   } else expect(rect.height, control.outerHTML).toBeGreaterThanOrEqual(40);
 };
@@ -185,6 +185,7 @@ test("phone account controls fit long names, linked limits and expanded token fo
       expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
       const sign = host.querySelector(`[aria-label='Sign in to ${label}']`);
       if (!sign) throw new Error("missing sign-in button");
+      expect(sign.scrollWidth).toBeLessThanOrEqual(sign.clientWidth);
 
       const title = [...host.querySelectorAll("[data-profile] *")].find(
         (node) => node.textContent === label,

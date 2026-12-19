@@ -102,34 +102,44 @@ const mount = async (component = Settings) => {
   };
 };
 
+const checkSelectors = (host: HTMLElement) => {
+  for (const select of host.querySelectorAll("select")) {
+    const row = select.closest("[data-settings-row]");
+    if (!row) throw new Error("Missing settings row");
+
+    expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(52);
+    expect(select.getBoundingClientRect().height).toBe(28);
+    expect(getComputedStyle(select).borderTopWidth).toBe("0px");
+    expect(getComputedStyle(select).textAlignLast).toBe("right");
+  }
+};
+
 test("Accounts in the Settings header links to its own page", async () => {
   await page.viewport(320, 640);
   const { host, router, close } = await mount(SettingsScreen);
   try {
     expect(host.querySelector("[data-profiles]")).toBeNull();
+    expect(host.querySelector("[aria-label^=Back]")).toBeNull();
+    const heading = box(host, "header h1");
+    expect(heading.left + heading.width / 2).toBeCloseTo(160, 0);
+    expect(box(host, "[data-slot=switch]").width).toBe(24);
+
     const version = host.querySelector("[data-version]");
     expect(version?.closest("[data-settings-row]")?.querySelector("button")?.textContent).toBe(
       "Update",
     );
     expect(host.querySelector("[data-add=host]")?.hasAttribute("open")).toBe(false);
-    for (const select of host.querySelectorAll("select")) {
-      const row = select.closest("[data-settings-row]");
-      if (!row) throw new Error("Missing settings row");
+    checkSelectors(host);
 
-      expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(52);
-      expect(select.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
-      expect(getComputedStyle(select).borderTopWidth).toBe("0px");
-      expect(getComputedStyle(select).textAlignLast).toBe("right");
-    }
-
-    const update = host.querySelector<HTMLElement>("[data-settings-row] button[title]")!;
+    const update = host.querySelector<HTMLElement>("[data-settings-row] button[title]");
+    if (!update) throw new Error("Missing Update");
     expect(update.getBoundingClientRect().height).toBe(28);
     expect(getComputedStyle(update, "::after").height).toBe("40px");
 
     const action = host.querySelector<HTMLAnchorElement>("header a[href='/accounts']");
     if (!action) throw new Error("Missing Accounts shortcut");
     expect(action.textContent).toContain("Accounts");
-    expect(action.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+    expect(getComputedStyle(action).fontSize).toBe("12px");
 
     action.focus();
     await userEvent.keyboard("{Enter}");
@@ -146,7 +156,7 @@ const box = (host: HTMLElement, selector: string) => {
 };
 
 const checkFields = (host: HTMLElement, width: number) => {
-  const height = width < 640 ? 32 : 28;
+  const height = 28;
   expect(box(host, "input[name=connection]").height).toBe(height);
   expect(box(host, "input[name=label]").height).toBe(height);
   expect(box(host, "input[placeholder=Folders]").height).toBe(height);

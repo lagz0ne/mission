@@ -60,6 +60,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
           </span>
           <OpenHost host={host} name={name} />
           <Switch
+            size="sm"
             aria-label={`Connect to ${name}`}
             checked={host.enabled}
             disabled={busy}
@@ -70,7 +71,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
               <AlertDialogTrigger
                 render={
                   <Button
-                    size="icon"
+                    size="icon-compact"
                     variant="ghost"
                     aria-label={`Remove ${name}`}
                     disabled={busy}
@@ -113,7 +114,7 @@ function OpenHost({ host, name }: { host: Host; name: string }) {
         to="/hosts/$server"
         params={{ server: host.serverId }}
         aria-label={`Open ${name}`}
-        className={buttonVariants({ size: "icon", variant: "ghost" })}
+        className={buttonVariants({ size: "icon-compact", variant: "ghost" })}
       >
         <ChevronRight />
       </Link>
@@ -191,7 +192,7 @@ export function HostsSection() {
       trailing={
         <Tip label="Read the hosts again">
           <Button
-            size="icon"
+            size="icon-compact"
             variant="ghost"
             aria-label="Read the hosts again"
             disabled={list.state === "loading"}

@@ -4,7 +4,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
@@ -105,6 +105,7 @@ function button(host: Element, label: string) {
 }
 
 test("mode, model and thinking are set from the chat's settings; the models are read once; a failure says why", async () => {
+  await page.viewport(390, 720);
   const calls: string[] = [];
   let down = false;
   const fake = fakeLink([entry("a1", "claude"), entry("a2", "codex")], false, {
@@ -152,6 +153,9 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   await expect.poll(chip).toBe("Model One High");
   expect(calls).toEqual(['listProviderModels ["claude",{"cwd":"/repo"}]']);
   const sheet = the(chat, '[data-controls] [role="dialog"]', HTMLDivElement);
+  expect(the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).offsetHeight).toBe(36);
+  expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
+
   expect(
     sheet.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("aria-label"),
   ).toBe("High");
@@ -176,6 +180,7 @@ test("mode, model and thinking are set from the chat's settings; the models are 
 
   // a search keeps the models whose names hold it; none: it says so
   const search = the(picker(), 'input[aria-label="Search models"]', HTMLInputElement);
+  expect(search.offsetHeight).toBe(28);
   await userEvent.fill(search, "two");
   await expect.poll(names).toEqual(["Model Two"]);
   await userEvent.fill(search, "nine");

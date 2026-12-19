@@ -8,7 +8,7 @@ import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { TopBar } from "@/shell/top-bar";
+import { PlaceTitle } from "@/shell/top-bar";
 
 import type { AccountBook, AccountEntry } from "./account-contract";
 import { AccountControls } from "./account-controls";
@@ -37,9 +37,9 @@ import { Usage } from "./usage";
 export function AccountsScreen() {
   return (
     <>
-      <TopBar>
+      <PlaceTitle>
         <h1 className="flex items-center text-sm font-medium">Accounts</h1>
-      </TopBar>
+      </PlaceTitle>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
         <div className="mx-auto max-w-2xl">
           <ProfilesSection />
@@ -68,7 +68,7 @@ export function ProfilesSection() {
       trailing={
         <Tip label="Read the profiles again">
           <Button
-            size="icon"
+            size="icon-compact"
             variant="ghost"
             aria-label="Read the profiles again"
             disabled={list.state === "loading"}
