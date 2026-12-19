@@ -234,6 +234,20 @@ test("linked leads keep their Mission shim without inheriting the caller's PATH"
   expect(linked.tools.length).toBeGreaterThan(0);
 });
 
+test("a failed Claude reopen revokes the linked command until recovery", async () => {
+  const linked = { agentId: "claude-reopen", workspaceId: "claude-ws", labels: { role: "lead", missionLink: "home" } };
+  const first = await open("claude", "create", linked);
+  const dir = first.env.PATH.split(":")[0];
+  expect(existsSync(join(dir, "socket"))).toBe(true);
+  const moved = join(root, "new-parent", "checkout");
+  mkdirSync(moved, { recursive: true });
+  await expect(open("claude", "resume", { ...linked, cwd: moved })).rejects.toThrow("do not match");
+  expect(existsSync(dir)).toBe(false);
+  const again = await open("claude", "resume", linked);
+  expect(again.env.HOME).toBe(first.env.HOME);
+  expect(existsSync(join(again.env.PATH.split(":")[0], "socket"))).toBe(true);
+});
+
 test("isolated linked leads get only Mission grants and run checks in their clean home", async () => {
   const agent = "linked-probe";
   const abort = new AbortController();

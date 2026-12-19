@@ -193,16 +193,20 @@ new reply must appear on the timeline. Check process exit on reload and
 archive on both scratch daemons. This covers synthetic instructions and
 skill descriptions. Skill execution, real models, accounts, two physical
 machines, Claude tool calls and provider switches remain open.
-The local fix sets `claudeMdExcludes` in the isolated Claude home's
-settings.json. It covers CLAUDE.md, CLAUDE.local.md, .claude/CLAUDE.md
+The local fix applies only to the provider named `claude`. Other providers
+based on Claude Code have no exclusions. The plugin sets `claudeMdExcludes`
+in the isolated Claude home's settings.json. It covers CLAUDE.md,
+CLAUDE.local.md, .claude/CLAUDE.md
 and .claude/rules/** in each directory above the resolved checkout.
 An existing settings file must already have the same exclusions or the
-open fails. A move to a different parent may therefore need a fresh
-private home. The plugin leaves existing settings and saved sessions
+open fails. A failed interactive reopen also closes the linked command.
+A move to a different parent may therefore need a fresh private home.
+The plugin leaves existing settings and saved sessions
 intact. This limits automatic instruction loading. Files remain readable.
 The test checks for a clean outer parent path once at startup and seeds
 rules inside the scratch tree. Parent skills and commands had no positive
-control. Other settings, imports, hooks and machine-wide rules are untested.
+control. Parent .mcp.json, other settings, imports, hooks, hidden rule
+files and machine-wide rules are untested.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts

@@ -181,13 +181,20 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (root && request.labels.role === "lead") {
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return isolatedOpen(request, root);
-        const dir = await shim.open(request.agentId, request.workspaceId);
-        const clean = isolatedOpen(request, root, dir);
-        // Use the same clean environment for the lead and its checks. Only home
-        // supplies grants, and only Mission supplies the linked lead skill.
-        const mcpServers = await grantsFor(request.agentId);
-        local.bind(request.agentId, request.cwd, clean.env ?? {});
-        return { ...clean, tools: linkedTools, mcpServers, appendSystemPrompt: [linkedLeadSkill] };
+        try {
+          const dir = await shim.open(request.agentId, request.workspaceId);
+          const clean = isolatedOpen(request, root, dir);
+          // Use the same clean environment for the lead and its checks. Only home
+          // supplies grants, and only Mission supplies the linked lead skill.
+          const mcpServers = await grantsFor(request.agentId);
+          local.bind(request.agentId, request.cwd, clean.env ?? {});
+          return { ...clean, tools: linkedTools, mcpServers, appendSystemPrompt: [linkedLeadSkill] };
+        } catch (err) {
+          local.archive(request.agentId);
+          shim.archive(request.agentId);
+          mcp.archive(request.agentId);
+          throw err;
+        }
       }
       const cfg = config();
       const lead = leadHere(cfg, request.labels, request.cwd);
