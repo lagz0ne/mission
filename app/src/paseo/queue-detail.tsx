@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { useResource, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import type { ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 
 import { bridge } from "./bridge";
 import type { QueueRow } from "./contract";
 import { queueHref, typedLinks } from "./links";
+import { queue, queueEdit, refreshQueue } from "./queue";
 import { withQueue } from "./queue-links";
 
 // A request is a document, even when it contains a UI fence or a local file link.
@@ -44,6 +45,40 @@ function RequestTable({ children }: ComponentProps<"table">) {
 
 const components = { a: RequestLink, table: RequestTable };
 
+/** A changed version mounts a new detail reader. Retry this one only if it is still current. */
+function RetryDetail({ row, retry }: { row: QueueRow; retry: () => void }) {
+  const list = useController(queue);
+  const loading = useData(queue, (value) => value.loading);
+  const busy = useData(queueEdit, (value) => value.busy);
+  const refresh = useRun(refreshQueue);
+  const check = (button: HTMLButtonElement) => {
+    void refresh
+      .runAsync({ input: {} })
+      .then(() => {
+        if (!button.isConnected || !button.closest("details")?.open) return;
+        const latest = list.get();
+        if (latest.failed || latest.loading) return;
+
+        if (latest.rows.some((one) => one.id === row.id && one.version === row.version)) retry();
+      })
+      .catch(() => undefined);
+  };
+
+  return (
+    <p className="my-2 text-sm text-muted-foreground">
+      Request unavailable. The queue may have changed.{" "}
+      <button
+        type="button"
+        className="underline disabled:opacity-50"
+        disabled={loading || busy || refresh.isPending}
+        onClick={(event) => check(event.currentTarget)}
+      >
+        Retry
+      </button>
+    </p>
+  );
+}
+
 /** Mounted only while expanded, keyed by request and version so a late reply stays with its row. */
 export function QueueDetail({ row }: { row: QueueRow }) {
   const plugins = useResource(withQueue);
@@ -65,18 +100,7 @@ export function QueueDetail({ row }: { row: QueueRow }) {
   }
 
   if (read.data?.kind !== "read") {
-    return (
-      <p className="my-2 text-sm text-muted-foreground">
-        Request unavailable.{" "}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => read.run({ input: { id, version } })}
-        >
-          Retry
-        </button>
-      </p>
-    );
+    return <RetryDetail row={row} retry={() => read.run({ input: { id, version } })} />;
   }
   if (!read.data.description.trim()) return null;
 

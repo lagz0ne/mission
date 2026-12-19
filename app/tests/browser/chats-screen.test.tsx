@@ -946,3 +946,98 @@ for (const version of ["v1", "v2"]) {
     }
   });
 }
+
+for (const version of ["v1", "v2"]) {
+  test("Queue detail retry checks current version " + version + " without writing", async () => {
+    const reads: string[] = [];
+    const writes: string[][] = [];
+    const fresh = Promise.withResolvers<string>();
+    const rows = (v: string) =>
+      JSON.stringify([
+        { ...blockedRequest, version: v },
+        { ...blockedRequest, id: "hq-other" },
+      ]);
+    const { element, close } = await open(
+      "/queue?request=hq-lock",
+      link.link,
+      async () => (reads.push("list") === 1 ? rows("v1") : fresh.promise),
+      QueueScreen,
+      async (_, args) => {
+        writes.push(args);
+        return { code: 0, out: "" };
+      },
+      async (_, [id, seen]) => {
+        reads.push(id + ":" + seen);
+        if (reads.length === 2) return { code: 1, out: "" };
+
+        return { code: 0, out: JSON.stringify({ id, version: seen, description: "Body " + seen }) };
+      },
+    );
+
+    const action = (label: string) =>
+      [...element.querySelectorAll("[data-request=hq-lock] button")].find(
+        (b): b is HTMLButtonElement => b instanceof HTMLButtonElement && b.textContent === label,
+      );
+
+    try {
+      await expect.poll(() => action("Retry")?.disabled).toBe(false);
+      expect(reads).toEqual(["list", "hq-lock:v1"]);
+      await act(async () => action(version === "v1" ? "Add note" : "Unblock")?.click());
+      const draft = element.querySelector("textarea");
+      if (draft) await userEvent.fill(draft, "Keep this draft");
+
+      await act(async () => action("Retry")?.click());
+      await expect.poll(() => reads).toEqual(["list", "hq-lock:v1", "list"]);
+      expect(action("Retry")?.disabled).toBe(true);
+      expect(action(version === "v1" ? "Save note" : "Confirm unblock")?.disabled).toBe(true);
+
+      fresh.resolve(rows(version));
+      await expect.poll(() => element.innerText).toContain("Body " + version);
+      expect(reads).toEqual(["list", "hq-lock:v1", "list", "hq-lock:" + version]);
+      expect(element.querySelectorAll("details[open]")).toHaveLength(1);
+      expect(writes).toEqual([]);
+
+      if (version === "v1") {
+        expect(element.querySelector("textarea")?.value).toBe("Keep this draft");
+      } else {
+        expect(action("Confirm unblock")).toBeUndefined();
+        expect(element.innerText).toContain("This request changed");
+      }
+    } finally {
+      fresh.resolve(rows("v1"));
+      await close();
+    }
+  });
+}
+
+test("Queue detail retry leaves stale details alone when refreshing fails", async () => {
+  let lists = 0;
+  const calls: string[] = [];
+  const { element, close } = await open(
+    "/queue?request=hq-lock",
+    link.link,
+    async () => (++lists === 1 ? JSON.stringify([blockedRequest]) : "bad"),
+    QueueScreen,
+    async () => {
+      calls.push("write");
+      return { code: 0, out: "" };
+    },
+    async () => {
+      calls.push("detail");
+      return { code: 1, out: "" };
+    },
+  );
+
+  const retry = () => element.querySelector<HTMLButtonElement>("[data-request=hq-lock] p button");
+  try {
+    await expect.poll(() => retry()?.disabled).toBe(false);
+    await act(async () => retry()?.click());
+    await expect.poll(() => element.innerText).toContain("last known");
+
+    expect(retry()?.disabled).toBe(false);
+    expect(calls).toEqual(["detail"]);
+    expect(lists).toBe(2);
+  } finally {
+    await close();
+  }
+});
