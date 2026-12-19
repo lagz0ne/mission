@@ -36,14 +36,14 @@ check and a cross-review, one commit per bug. The human picks the order and says
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
 
 ## In flight
-12-19 (round 8), live 1b7151d build 2026.12.19-1726 on the 78ffd87 line (worktree ~/.cache/bg-connect-1219-live; main
-gets the same commits). Rollback chain: src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
+12-19 (round 8), live 1b7151d build 2026.12.19-1726 on the 78ffd87 line (a release worktree on that
+line; main gets the same commits). Rollback chain: src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
 - b-bun15: 2329fec, the AOT server is compiled by stable Bun 1.5.0 (human 12-19). mission-ops aot-build.sh (mission/app)
   still fetches the canary.
 - b-reconnect: 99ff596 each tab keeps mission.linkLog (last 200 link events) in localStorage; 8bb0462 a hidden page
   shows no Reconnecting; 56a06be a wake check drops a socket still dialing. Next: read the human's tab record to
   confirm (how: the inspect socket, what "storage", filter mission.linkLog; empty answer = no tab open).
-- Release: stage a worktree src-<sha> from ~/dev/mission, run the package script there, then switch with the
+- Release: stage a worktree src-<sha> from the mission checkout, run the package script there, then switch with the
   stamp-checking switch script (it rolls back by itself). Run nothing else in the release folder after the package
   step: check:plain there rewrote dist/client/index.html and the switch's stamp check failed (12-19 15:35).
 In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shipped and live:
