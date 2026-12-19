@@ -1,4 +1,6 @@
-// A short-lived Paseo terminal for two fixed, read-only JSON projections.
+// A short-lived Paseo terminal for fixed, read-only JSON projections.
+// The optional index stays in the Hub process. Only summaries cross the terminal
+// until a visible request asks for its exact version while the feed is current.
 // Only the request identity travels on stdin. Neither scripts nor write payloads do.
 import { randomUUID } from "node:crypto";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -10,12 +12,28 @@ export const READ_LOOP = `
 stty -echo || exit 1
 while read -r -t 90 mark mode key rev; do
   case "$mode" in
-    list) output=$(sh -c "$1" queue </dev/null 2>/dev/null); rc=$? ;;
-    detail)
+    list)
+      unset items
+      if [[ -n "$3" ]]; then
+        items=$(sh -c "$3" queue </dev/null 2>/dev/null) &&
+          output=$(printf %s "$items" | jq -ace 'map(.row)' 2>/dev/null)
+        rc=$?
+        if (( rc != 0 )); then unset items output; fi
+      else
+        output=$(sh -c "$1" queue </dev/null 2>/dev/null); rc=$?
+      fi ;;
+    detail|selected)
       id=$(printf %s "$key" | base64 -d) || exit 1
       [[ "$id" =~ ^hq-[a-z0-9]{1,61}$ ]] || exit 1
       version=$(printf %s "$rev" | base64 -d) || exit 1
-      output=$(sh -c "$2" queue "$id" "$version" </dev/null 2>/dev/null); rc=$? ;;
+      if [[ "$mode" == selected && -n "$items" ]]; then
+        output=$(printf %s "$items" | jq -ace --arg id "$id" --arg version "$version" '
+          .[] | select(.row.id == $id and .row.version == $version) |
+          {id: $id, version: $version, description}' 2>/dev/null)
+        rc=$?
+      else
+        output=$(sh -c "$2" queue "$id" "$version" </dev/null 2>/dev/null); rc=$?
+      fi ;;
     *) exit 1 ;;
   esac
   printf '%s %s %s\\n' "$mark" "$rc" "$output"
@@ -80,10 +98,10 @@ async function connect(client: Client, place: Place, scripts: string[]) {
   return {
     close,
     get closed() { return closed; },
-    read: (args: string[], ms: number) => new Promise<TermOut>((resolve, reject) => {
+    read: (args: string[], ms: number, selected: boolean) => new Promise<TermOut>((resolve, reject) => {
       if (closed) return reject(new Error("Hub reader closed"));
       const mark = randomUUID();
-      const command = args.length ? "detail " + args.map(arg => Buffer.from(arg).toString("base64")).join(" ") : "list";
+      const command = args.length ? (selected ? "selected " : "detail ") + args.map(arg => Buffer.from(arg).toString("base64")).join(" ") : "list";
       pending = { mark, resolve, reject };
       clearTimeout(timer);
       timer = setTimeout(close, ms);
@@ -96,23 +114,23 @@ async function connect(client: Client, place: Place, scripts: string[]) {
 }
 
 // Serialize commands so each reply has exactly one owner, including during reconnect.
-export function queueReader(list: string, detail: string) {
+export function queueReader(list: string, detail: string, index?: string) {
   let active: Awaited<ReturnType<typeof connect>> | undefined;
   let owner: Client | undefined;
   let location = "";
   let tail = Promise.resolve();
   return {
     close: () => tail.then(() => active?.close()),
-    read(client: Client, place: Place, args: string[]) {
+    read(client: Client, place: Place, args: string[], selected = false) {
       const job = tail.then(async () => {
         const key = JSON.stringify([place.cwd, place.workspaceId]);
         if (!active || active.closed || client !== owner || key !== location) {
           active?.close();
-          active = await connect(client, place, [list, detail]);
+          active = await connect(client, place, index ? [list, detail, index] : [list, detail]);
           owner = client;
           location = key;
         }
-        return active.read(args, place.ms);
+        return active.read(args, place.ms, selected);
       });
       tail = job.then(() => {}, () => {});
       return job;

@@ -62,3 +62,36 @@ test("Queue reader keeps list and versioned detail separate on one PTY", () => {
   expect(result.stdout).not.toContain("../other");
   expect(result.status).toBe(1);
 });
+
+test("the Hub keeps the index private and selects only the requested version until the next list", () => {
+  const encode = (value: string) => Buffer.from(value).toString("base64");
+  const index = JSON.stringify([
+    { row: { id: "hq-one", version: "v1" }, description: "first\nline" },
+    { row: { id: "hq-two", version: "v2" }, description: "private" },
+  ]);
+  const select = (version: string) => "selected " + encode("hq-one") + " " + encode(version);
+  const input = [
+    "a list",
+    "b " + select("v1"),
+    "c " + select("old"),
+    "d detail " + encode("hq-one") + " " + encode("v1"),
+    "",
+  ].join("\n");
+
+  const result = spawnSync(
+    "script",
+    ["-E", "never", "-qec", 'bash -c "$LOOP" queue false "echo checked" "$INDEX"', "/dev/null"],
+    {
+      env: { ...process.env, LOOP: READ_LOOP, INDEX: "printf %s '" + index + "'" },
+      input,
+      encoding: "utf8",
+      timeout: 3000,
+    },
+  );
+  const lines = result.stdout.replaceAll("\r", "").trim().split("\n");
+  expect(lines[0]).toBe('a 0 [{"id":"hq-one","version":"v1"},{"id":"hq-two","version":"v2"}]');
+  expect(lines[1]).toBe('b 0 {"id":"hq-one","version":"v1","description":"first\\nline"}');
+  expect(lines[2]).toBe("c 4 ");
+  expect(lines[3]).toBe("d 0 checked");
+  expect(result.stdout).not.toContain("private");
+});
