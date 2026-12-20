@@ -4,6 +4,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
@@ -11,6 +12,8 @@ import type { Daemon } from "@/paseo/daemon";
 import { pictures, say } from "@/paseo/feed";
 
 import { fakeLink, joined } from "./paseo-side";
+
+import "@/style.css";
 
 const daemon: Daemon = {
   catalog: async () => [],
@@ -215,6 +218,10 @@ test("a failed send keeps its own images out of the next draft until explicitly 
     images.set({ a1: [...(images.get().a1 ?? []), second] });
     ui.reply.reject(new Error("Unavailable"));
     await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+    if (import.meta.env.VITE_SHOT) {
+      await page.viewport(390, 700);
+      await page.screenshot({ path: "../../.shots/send-unconfirmed.png" });
+    }
 
     await act(async () => ui.send());
     expect(ui.calls).toEqual(["first"]);
@@ -275,6 +282,8 @@ test("a pending image read blocks both immediate send and restoring an unconfirm
     expect(ui.calls).toEqual([]);
     expect(ui.pending()).toBe(true);
 
+    // the picture is read after the browser tries to draw it smaller
+    await expect.poll(() => held.length).toBe(1);
     held[0]?.dispatchEvent(new Event("error"));
     await expect.poll(() => ui.pending()).toBe(false);
     await act(async () => ui.send());
@@ -289,6 +298,7 @@ test("a pending image read blocks both immediate send and restoring an unconfirm
     });
     expect(ui.field().value).toBe("");
     expect(restore()?.disabled).toBe(true);
+    await expect.poll(() => held.length).toBe(2);
     held[1]?.dispatchEvent(new Event("error"));
     await expect.poll(() => restore()?.disabled).toBe(false);
   } finally {

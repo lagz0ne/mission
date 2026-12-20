@@ -1060,35 +1060,136 @@ export const shown = resource({
   },
 });
 
-/** Puts the images among `files` on the agent's next message; other files stay out. */
+// a photo's longest edge and largest file kept as they are, as Paseo's picker keeps them (picked-image-normalizer.ts)
+const pictureEdge = 2000;
+const pictureBytes = 1024 * 1024;
+
+/**
+ * A picture drawn at this size as this type (a JPEG on white, as it has no see-through), on an OffscreenCanvas or a page
+ * canvas where there is none (iOS Safari before 16.4); none if it cannot be.
+ */
+const encodePicture = operation({
+  label: "paseo.chat.encodePicture",
+  input: z.object({
+    bitmap: z.custom<ImageBitmap>(),
+    width: z.number(),
+    height: z.number(),
+    type: z.string(),
+  }),
+  run: async (_, { input: { bitmap, width, height, type } }): Promise<Blob | null> => {
+    const draw = (pen: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null) => {
+      if (!pen) return false;
+
+      pen.fillStyle = "#fff";
+      if (type === "image/jpeg") pen.fillRect(0, 0, width, height);
+      pen.drawImage(bitmap, 0, 0, width, height);
+      return true;
+    };
+    if (typeof OffscreenCanvas === "function") {
+      const board = new OffscreenCanvas(width, height);
+      return draw(board.getContext("2d")) ? board.convertToBlob({ type, quality: 0.85 }) : null;
+    }
+
+    const board = Object.assign(document.createElement("canvas"), { width, height });
+    return draw(board.getContext("2d"))
+      ? new Promise<Blob | null>((done) => board.toBlob(done, type, 0.85))
+      : null;
+  },
+});
+
+/** The first of `types` that comes out at most 1 MB, or the last one however big; none if none can be drawn. */
+const encodeFirst = operation({
+  label: "paseo.chat.encodeFirst",
+  input: z.object({
+    bitmap: z.custom<ImageBitmap>(),
+    width: z.number(),
+    height: z.number(),
+    types: z.array(z.string()),
+  }),
+  depends: { encodePicture },
+  run: async ({ encodePicture }, { input: { types, ...drawn } }): Promise<Blob | null> => {
+    for (const [at, type] of types.entries()) {
+      const blob = await encodePicture.run({ input: { ...drawn, type } });
+      if (blob && (blob.size <= pictureBytes || at === types.length - 1)) return blob;
+    }
+
+    return null;
+  },
+});
+
+/** A picture's size at most 2000 px on its longest edge (at least 1 px each way), and whether it stays as it is. */
+const fitPicture = operation({
+  label: "paseo.chat.fitPicture",
+  input: z.object({ width: z.number(), height: z.number(), bytes: z.number() }),
+  run: (_, { input: { width, height, bytes } }) => {
+    const scale = Math.min(1, pictureEdge / Math.max(width, height));
+    const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+    return { ...size, keep: scale === 1 && bytes <= pictureBytes };
+  },
+});
+
+/**
+ * A picture as it goes on a message: one at most 2000 px and 1 MB, a GIF, or one the browser cannot read or draw,
+ * as it is; a bigger one drawn at most 2000 px on its longest edge, a PNG (a screenshot) as a PNG if that is 1 MB at
+ * most, else a JPEG at 0.85 (the human, 12-20: "Can we resize on web?"). A phone photo is several MB.
+ */
+export const shrinkPicture = operation({
+  label: "paseo.chat.shrink",
+  input: z.custom<File>((one) => one instanceof File),
+  depends: { fitPicture, encodeFirst },
+  run: async ({ fitPicture, encodeFirst }, { input: file }): Promise<Blob> => {
+    const bitmap = file.type === "image/gif" ? null : await createImageBitmap(file).catch(() => null);
+    if (!bitmap) return file;
+
+    try {
+      const size = fitPicture.run({ input: { width: bitmap.width, height: bitmap.height, bytes: file.size } });
+      if (size.keep) return file;
+
+      const types = file.type === "image/png" ? ["image/png", "image/jpeg"] : ["image/jpeg"];
+      return (await encodeFirst.run({ input: { bitmap, ...size, types } })) ?? file;
+    } catch {
+      return file;
+    } finally {
+      bitmap.close();
+    }
+  },
+});
+
+/** A file's bytes as base64. */
+const readBase64 = operation({
+  label: "paseo.chat.readBase64",
+  input: z.custom<Blob>((one) => one instanceof Blob),
+  run: async (_, { input: file }) => {
+    const url = await new Promise<string>((done, fail) => {
+      const reader = new FileReader();
+      reader.addEventListener("load", () =>
+        typeof reader.result === "string" ? done(reader.result) : fail(new Error("No image data")),
+      );
+      reader.addEventListener("error", () => fail(reader.error ?? new Error("Image read failed")));
+      reader.addEventListener("abort", () => fail(new Error("Image read aborted")));
+      reader.readAsDataURL(file);
+    });
+    return url.slice(url.indexOf(",") + 1);
+  },
+});
+
+/**
+ * Puts the images among `files` on the agent's next message, a big photo made smaller, one at a time (a 48 MP photo
+ * drawn is about 190 MB); other files stay out.
+ */
 export const attach = operation({
   label: "paseo.chat.attach",
   input: z.object({
     agent: z.string(),
     files: z.array(z.custom<File>((one) => one instanceof File)),
   }),
-  depends: { pictures: pictures.controller },
-  run: async ({ pictures }, { input: { agent, files } }) => {
-    const read = await Promise.all(
-      files
-        .filter((file) => file.type.startsWith("image/"))
-        .map(async (file) => {
-          const url = await new Promise<string>((done, fail) => {
-            const reader = new FileReader();
-            reader.addEventListener("load", () =>
-              typeof reader.result === "string"
-                ? done(reader.result)
-                : fail(new Error("No image data")),
-            );
-            reader.addEventListener("error", () =>
-              fail(reader.error ?? new Error("Image read failed")),
-            );
-            reader.addEventListener("abort", () => fail(new Error("Image read aborted")));
-            reader.readAsDataURL(file);
-          });
-          return { mimeType: file.type, data: url.slice(url.indexOf(",") + 1) };
-        }),
-    );
+  depends: { pictures: pictures.controller, shrinkPicture, readBase64 },
+  run: async ({ pictures, shrinkPicture, readBase64 }, { input: { agent, files } }) => {
+    const read: Picture[] = [];
+    for (const given of files.filter((file) => file.type.startsWith("image/"))) {
+      const file = await shrinkPicture.run({ input: given });
+      read.push({ mimeType: file.type || given.type, data: await readBase64.run({ input: file }) });
+    }
 
     const all = pictures.get();
     pictures.set({ ...all, [agent]: [...(all[agent] ?? []), ...read] });
