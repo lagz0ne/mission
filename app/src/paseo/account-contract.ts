@@ -60,6 +60,31 @@ export const enginesChange = z.object({
 });
 
 export type EnginesChange = z.infer<typeof enginesChange>;
+
+/** Engines > Auto compacting: when a Claude account's sessions compact (Claude Code's env, in Paseo's provider settings). */
+export type CompactRow = {
+  id: string;
+  label: string;
+  /** CLAUDE_CODE_AUTO_COMPACT_WINDOW: the tokens a session counts as its window; null: Claude Code's own */
+  window: number | null;
+  /** CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: the % of that window at which it compacts; null: Claude Code's own */
+  pct: number | null;
+  /** DISABLE_AUTO_COMPACT is set: it never compacts by itself */
+  off: boolean;
+  /** each model's whole window, as the daemon says it (null: not said) */
+  models: { id: string; label: string; max: number | null }[];
+};
+
+export type CompactRead = { kind: "read"; rows: CompactRow[] } | { kind: "failed"; error: string };
+
+/** Engines > Auto compacting, changed for one account. Paseo merges env by key: a value can change, not go. */
+export const compactChange = z.object({
+  id: account,
+  window: z.int().check(z.gte(10_000), z.lte(10_000_000)),
+  pct: z.int().check(z.gte(1), z.lte(100)),
+});
+
+export type CompactChange = z.infer<typeof compactChange>;
 export type EnginesSaved = { kind: "saved" } | { kind: "refused"; why: string };
 
 export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };

@@ -11,6 +11,8 @@ import {
   type EnginesRead,
   enginesChange,
   type EnginesSaved,
+  compactChange,
+  type CompactRead,
 } from "./account-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farLeads } from "./far";
@@ -387,6 +389,8 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
+  "compact.read": { input: z.object({}), output: z.custom<CompactRead>() },
+  "compact.set": { input: compactChange, output: z.custom<EnginesSaved>() },
   "profiles.add": {
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
     output: z.custom<ProfileAdded>(),

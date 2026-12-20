@@ -22,7 +22,8 @@ import type {
   ProfileAdded,
   ProfileTokenSaved,
 } from "./contract";
-import { readEngines } from "./engines";
+import { readCompact, readEngines } from "./engines";
+import { CompactSection } from "./engines-compact";
 import { DefaultsSection } from "./engines-defaults";
 import { ModelsSection } from "./engines-models";
 import { hostViews, watchHost } from "./hosts";
@@ -47,6 +48,7 @@ export function EnginesScreen() {
         <div className="mx-auto flex max-w-2xl flex-col gap-4">
           <ModelsSection />
           <DefaultsSection />
+          <CompactSection />
           <ProfilesSection />
         </div>
       </div>
@@ -61,6 +63,7 @@ export function ProfilesSection() {
   const read = useRun(readProfiles);
   // the rolling is judged from the same usage: it is read again with the accounts
   const engines = useRun(readEngines);
+  const compact = useRun(readCompact);
 
   const inactive = list.profiles.filter(
     (profile) =>
@@ -82,6 +85,7 @@ export function ProfilesSection() {
             onClick={() => {
               read.run({ input: {} });
               engines.run({ input: {} });
+              compact.run({ input: {} });
             }}
           >
             {list.state === "loading" ? (

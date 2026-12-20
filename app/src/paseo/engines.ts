@@ -3,6 +3,8 @@ import { z } from "zod/mini";
 
 import {
   type AccountEntry,
+  compactChange,
+  type CompactRead,
   enginesChange,
   type EnginesRead,
   type ModelRow,
@@ -73,6 +75,40 @@ export const saveEngines = operation({
       .run({ input })
       .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
     if (answer.kind === "saved") await readEngines.run({ input: {} });
+    return answer;
+  },
+});
+
+/** Engines > Auto compacting as last read; `loading` until the first read answers. */
+export const compactRows = data<CompactRead | { kind: "loading" }>({
+  label: "engines.compact",
+  initial: { kind: "loading" },
+});
+
+/** Reads when each Claude account's sessions compact, through the server. */
+export const readCompact = operation({
+  label: "engines.compact.read",
+  input: z.object({}),
+  depends: { read: bridge.api["compact.read"], set: compactRows.controller },
+  run: async ({ read, set }) => {
+    const answer = await read
+      .run({ input: {} })
+      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
+    set.set(answer);
+    return answer;
+  },
+});
+
+/** Sets one account's compaction, then reads them all again. */
+export const saveCompact = operation({
+  label: "engines.compact.save",
+  input: compactChange,
+  depends: { save: bridge.api["compact.set"], readCompact },
+  run: async ({ save, readCompact }, { input }) => {
+    const answer = await save
+      .run({ input })
+      .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
+    if (answer.kind === "saved") await readCompact.run({ input: {} });
     return answer;
   },
 });

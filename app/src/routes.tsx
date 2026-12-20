@@ -427,7 +427,12 @@ const engines = createRoute({
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
     void import("@/paseo/engines")
-      .then(({ readEngines }) => context.scope.run(readEngines, { input: {} }))
+      .then(({ readEngines, readCompact }) =>
+        Promise.all([
+          context.scope.run(readEngines, { input: {} }),
+          context.scope.run(readCompact, { input: {} }),
+        ]),
+      )
       .catch(() => undefined);
   },
   component: EnginesScreen,

@@ -7,6 +7,7 @@ import type { EnginesChange, EnginesRead, EnginesSaved } from "@/paseo/account-c
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import { compactRead, compactSet } from "@/paseo/compact.server";
 import { paseoApi } from "@/paseo/contract";
 import { pairAccount } from "@/paseo/pairing.server";
 import {
@@ -255,6 +256,8 @@ export function serverSide(fake: Link) {
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
           "engines.set": enginesWrote,
+          "compact.read": compactRead,
+          "compact.set": compactSet,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,
