@@ -16,7 +16,7 @@ import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { queueSource } from "@/paseo/queue.server";
-import { routeTree } from "@/routes";
+import { routeTree, toEngines } from "@/routes";
 import { shell } from "@/shell";
 
 import "@/style.css";
@@ -154,12 +154,12 @@ test("the old /accounts address opens Engines", () => {
   const route = (path: string) =>
     routeTree.children?.find((one) => "path" in one.options && one.options.path === path);
   expect(route("/engines")).toBeDefined();
+  expect(route("/accounts")?.options.beforeLoad).toBe(toEngines);
 
-  const beforeLoad = route("/accounts")?.options.beforeLoad as (() => void) | undefined;
   let thrown: unknown;
 
   try {
-    beforeLoad?.();
+    toEngines();
   } catch (error) {
     thrown = error;
   }

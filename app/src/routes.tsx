@@ -433,13 +433,15 @@ const engines = createRoute({
   pendingComponent: () => <LoadingPlace name="Engines" />,
 });
 
-// The old address, kept for bookmarks and the home-screen app.
+/** The old address, kept for bookmarks and the home-screen app: it opens Engines. */
+export function toEngines(): never {
+  throw redirect({ to: "/engines", replace: true });
+}
+
 const accounts = createRoute({
   getParentRoute: () => root,
   path: "/accounts",
-  beforeLoad: () => {
-    throw redirect({ to: "/engines", replace: true });
-  },
+  beforeLoad: toEngines,
 });
 
 const settings = createRoute({
