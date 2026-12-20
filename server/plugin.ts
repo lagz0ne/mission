@@ -8,6 +8,7 @@ import { runCli } from "./core/cli.ts";
 import { type Config, configPath, loadConfig } from "./core/config.ts";
 import type { PaseoPort } from "./core/port.ts";
 import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lead-hooks.ts";
+import { type Lead, leadOf } from "./core/hooks.ts";
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
 import { isolatedOpen, needsClaudeExclusions } from "./isolated.ts";
@@ -124,6 +125,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const local = pluginChecks();
   const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
   const shim = pluginShim(call, linked.connected, !!env.MISSION_ISOLATED_ROOT);
+  // The mission a lead holds, in its shell, so a call needs no key: hubq reads HUBQ_FROM, and each Hub request
+  // records the mission that filed it (the human's yes 12-20, docs/handoff/work-hub.md).
+  const withMission = (base: Record<string, string> = {}, lead: Lead | null): Record<string, string> =>
+    lead ? { ...base, MISSION_KEY: lead.project + "/" + lead.mission, HUBQ_FROM: lead.project + "/" + lead.mission } : base;
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });
@@ -179,7 +184,8 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (root && (request.labels.role !== "lead" || request.purpose !== "history")) mcp.archive(request.agentId);
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);
     if (root && request.labels.role === "lead") {
-      const prepare = async (dir?: string) => isolatedOpen(request, root, dir, await needsClaudeExclusions(request.provider, context.paseo));
+      const prepare = async (dir?: string, lead: Lead | null = leadOf(request.labels)) =>
+        isolatedOpen(request, root, dir, await needsClaudeExclusions(request.provider, context.paseo), withMission({}, lead));
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return prepare();
         try {
@@ -234,7 +240,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       const key = JSON.stringify([mission, request.cwd, request.provider]);
       const dir = await shim.open(request.agentId, null, { key, call: dispatch });
       try {
-        clean = await prepare(dir);
+        clean = await prepare(dir, lead);
         const grants = homeGrants(configPath(env), mission, () => {
           const now = leadHere(config(), request.labels, request.cwd);
           return !!now && now.project + "/" + now.mission === mission;
@@ -260,19 +266,22 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           const shell = loginEnv();
           const path = [dir, request.env?.PATH, env.PATH, shell.PATH].filter(Boolean).join(":");
           local.bind(request.agentId, request.cwd, { ...shell, PATH: path, PASEO_HOME: env.PASEO_HOME });
-          return { ...request, tools, mcpServers, appendSystemPrompt, env: withCommand(request.env, dir) };
+          return { ...request, tools, mcpServers, appendSystemPrompt, env: withMission(withCommand(request.env, dir), leadOf(request.labels)) };
         } catch (err) {
           console.warn("mission: shell command unavailable", err);
-          return { ...request, tools, mcpServers, appendSystemPrompt };
+          const lead = leadOf(request.labels);
+          return { ...request, tools, mcpServers, appendSystemPrompt, ...(lead ? { env: withMission(request.env, lead) } : {}) };
         }
       }
       const cfg = config();
       if (request.purpose !== "interactive" || projectOf(cfg, request.cwd) === null) return;
       // a fault in the rules of a lead must not cost it its tools
       let rules: string[] = [];
-      try { const lead = leadHere(cfg, request.labels, request.cwd); if (lead) rules = [leadPrompt(cfg, lead)]; }
+      let lead: Lead | null = null;
+      try { lead = leadHere(cfg, request.labels, request.cwd); if (lead) rules = [leadPrompt(cfg, lead)]; }
       catch (err) { console.error(`mission: agent.open.before gave the lead no rules: ${(err as Error).message}`); }
-      return { ...request, tools: [...request.tools, ...tools], ...(rules.length > 0 ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...rules] } : {}) };
+      return { ...request, tools: [...request.tools, ...tools], ...(rules.length > 0 ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...rules] } : {}),
+        ...(lead ? { env: withMission(request.env, lead) } : {}) };
     } catch (err) {
       console.error(`mission: agent.open.before left the agent unchanged: ${(err as Error).message}`);
       return;

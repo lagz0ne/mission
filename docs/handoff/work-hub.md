@@ -38,6 +38,14 @@ expires after 75 idle seconds with a 90 second host backstop. A disconnect
 falls back to the original single-use terminal for that read. Writes use
 the original separate terminal and are never retried automatically.
 
+## Lead env (MISSION_KEY, HUBQ_FROM)
+
+- Duke's yes, 2026-12-20 03:47 UTC: "add MISSION_KEY and HUBQ_FROM to the lead env in the agent.open.before hook".
+- Each lead's shell gets `MISSION_KEY` and `HUBQ_FROM` = `<project>/<slug>` when Paseo opens it (create, resume, refresh). `hubq send` reads `HUBQ_FROM`, so each Hub request records the mission that filed it as `created_by` and `from:<project>-<slug>`.
+- Code: `server/plugin.ts` (withMission, all four lead paths). Isolated leads get it through `isolatedOpen(..., extra)` in `server/isolated.ts`, so it is in the `env -i` wrapper too.
+- A lead running now gets it at its next open. Old requests still say `create`.
+- Not done yet (the human said later): on Resume in Work Hub, send the request to the missions that filed it.
+
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single
   synchronous handler per host. It exercises the tunnel codec and mediator
