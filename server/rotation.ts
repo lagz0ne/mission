@@ -39,7 +39,8 @@ const ASKED_MS = 6 * 3600_000;
 const TOLD_MS = 10 * 60_000;
 
 export interface KeepAccounts {
-  cfg: Config;
+  /** the config, or how to read it: read at each look, so a change to the file (Engines in the app) needs no restart */
+  cfg: Config | (() => Config);
   /** the ports for one look: Mission's daemon and each online host linked to it, by name; close closes them all */
   /** a host whose route did not open has error in place of port: the keeper says it, and the others go on */
   /** id: what the host is, kept across looks (its serverId; none: its name): the limits the keeper saw are kept by it */
@@ -57,9 +58,16 @@ export interface KeepAccounts {
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
   const now = o.now ?? Date.now;
   const ours = o.ours ?? (() => true);
+  // the config of this look; a file that does not read keeps the last one that did, and says why
+  let cfg: Config | null = typeof o.cfg === "function" ? null : o.cfg;
+  const read = (): Config | null => {
+    if (typeof o.cfg !== "function") return o.cfg;
+    try { cfg = o.cfg(); } catch (e) { o.say?.(`accounts: ${e instanceof Error ? e.message : String(e)}; the last config stays`); }
+    return cfg;
+  };
   // a host plans with only the accounts it has: a profile of another host is not there to move to
-  const here = (have: string[] | null): Config => (!o.cfg.rotation || !have ? o.cfg
-    : { ...o.cfg, rotation: { ...o.cfg.rotation, accounts: o.cfg.rotation.accounts.filter((a) => have.includes(a)) } });
+  const here = (c: Config, have: string[] | null): Config => (!c.rotation || !have ? c
+    : { ...c, rotation: { ...c.rotation, accounts: c.rotation.accounts.filter((a) => have.includes(a)) } });
   const asked = new Map<string, { from: string; at: number }>();
   // per host: the accounts a turn found out, until their reset (ms); told: when a lead was last told to go on
   const outs = new Map<string, Map<string, number>>();
@@ -76,11 +84,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     return [...have].map(([id, until]) => ({ id, until }));
   };
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
-  const lookAt = async (name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
+  const lookAt = async (now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
     const [usage, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
-    const c = here(have);
+    const c = here(now0, have);
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];
@@ -127,14 +135,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   };
   // each daemon in turn; one that fails says why, and the others go on
   const lookOnce = async (): Promise<Move[]> => {
-    if (!o.cfg.rotation) return [];
+    const c = read();
+    if (!c?.rotation) return [];
     const { ports, close } = await o.ports();
     try {
       const done: Move[] = [];
       const waits: Record<string, number | "unknown"> = {};
       for (const one of ports) {
         if ("error" in one) { o.say?.(`accounts: ${one.name}: ${one.error}`); continue; }
-        try { done.push(...await lookAt(one.name, one.id ?? one.name, one.port, waits)); }
+        try { done.push(...await lookAt(c, one.name, one.id ?? one.name, one.port, waits)); }
         catch (e) { o.say?.(`accounts: ${one.name}: ${e instanceof Error ? e.message : String(e)}`); }
       }
       o.waits?.(waits);
@@ -145,7 +154,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const look = (): Promise<Move[]> => (busy ??= lookOnce()
     .catch((e) => { o.say?.(`accounts: ${e instanceof Error ? e.message : String(e)}`); return []; })
     .finally(() => { busy = null; }));
-  if (o.cfg.rotation && (o.everyMs ?? ROTATION_MS) > 0) {
+  // a config read at each look may get rotation later: it looks each time, and a look with none does nothing
+  if ((typeof o.cfg === "function" || o.cfg.rotation) && (o.everyMs ?? ROTATION_MS) > 0) {
     const t: any = setInterval(() => { void look(); }, o.everyMs ?? ROTATION_MS);
     t.unref?.();
     timer = t;

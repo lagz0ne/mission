@@ -355,7 +355,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       writeFileSync(tmp, data, { mode: 0o600 });
       renameSync(tmp, waitFile);
     },
-    cfg: { ...loadConfig(process.env, configFile), cacheDir: "" },
+    cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     // a lead of a mission with no ledger here is another controller's
     ours: (a) => statSync(`${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`, { throwIfNoEntry: false })?.isFile() === true,

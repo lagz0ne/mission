@@ -344,3 +344,24 @@ test("usage limit: the keeper keeps what it saw by host id, so two hosts with on
   k.close();
   expect(switched).toEqual(["aaaaaaa-1 claude"]);
 });
+
+test("a keeper that reads its config at each look moves a lead once rotation is on; a file that breaks keeps the last", async () => {
+  const said: string[] = [], switched: string[] = [];
+  const port = {
+    usage: async () => [used("claude", [97, at(10)]), used("claude-b", [10, at(12)])],
+    agents: async () => [lead("ddddddd-1", "claude", "running")],
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort;
+  let file: Config | Error = base;
+  const k = keepAccounts({
+    cfg: () => { if (file instanceof Error) throw file; return file; },
+    ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0,
+  });
+  expect(await k.look()).toEqual([]);
+  file = { ...base, rotation: rot };
+  expect((await k.look()).map((m) => m.to)).toEqual(["claude-b"]);
+  file = new Error("config file x is not JSON");
+  await k.look();
+  expect(switched).toEqual(["ddddddd-1 claude-b"]);
+  expect(said).toContain("accounts: config file x is not JSON; the last config stays");
+});
