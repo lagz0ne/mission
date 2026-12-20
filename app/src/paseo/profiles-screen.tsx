@@ -34,11 +34,11 @@ import {
 } from "./profiles";
 import { Usage } from "./usage";
 
-export function AccountsScreen() {
+export function EnginesScreen() {
   return (
     <>
       <PlaceTitle>
-        <h1 className="flex items-center text-sm font-medium">Accounts</h1>
+        <h1 className="flex items-center text-sm font-medium">Engines</h1>
       </PlaceTitle>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
         <div className="mx-auto max-w-2xl">

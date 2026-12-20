@@ -43,7 +43,7 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
-const paths = ["/", "/chats", "/queue", "/terminals", "/accounts", "/settings"] as const;
+const paths = ["/", "/chats", "/queue", "/terminals", "/engines", "/settings"] as const;
 
 async function open() {
   await page.viewport(320, 680);
@@ -166,7 +166,7 @@ test("one phone dock survives screen changes, shows the current place and fits s
       "Chats",
       "Queue",
       "Terminals",
-      "Accounts",
+      "Engines",
       "Settings",
     ]);
     expect(dock.innerText.trim()).toBe("");

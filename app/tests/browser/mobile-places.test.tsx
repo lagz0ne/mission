@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  isRedirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -23,7 +24,7 @@ import "@/style.css";
 import { fakeLink, joined } from "./paseo-side";
 
 // Hold the screen and its first read separately. Neither the Hub nor a terminal is contacted.
-const open = async (path: "/queue" | "/terminals" | "/accounts") => {
+const open = async (path: "/queue" | "/terminals" | "/engines") => {
   const chunk = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
   const link = fakeLink([], false, {
@@ -97,13 +98,13 @@ const open = async (path: "/queue" | "/terminals" | "/accounts") => {
   };
 };
 
-for (const path of ["/queue", "/terminals", "/accounts"] as const) {
+for (const path of ["/queue", "/terminals", "/engines"] as const) {
   test(
     path + " on a phone keeps navigation consistent while loading the screen and list",
     async () => {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
-      const name = { "/queue": "Queue", "/terminals": "Terminals", "/accounts": "Accounts" }[path];
+      const name = { "/queue": "Queue", "/terminals": "Terminals", "/engines": "Engines" }[path];
       const checkHeader = () => {
         expect(host.querySelector("[aria-label^=Back]")).toBeNull();
         if (path === "/terminals") return;
@@ -121,7 +122,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
 
         chunk.resolve();
         const action =
-          path === "/accounts"
+          path === "/engines"
             ? '[aria-label="Read the profiles again"]'
             : path === "/queue"
               ? "[aria-label='Refresh queue']"
@@ -135,7 +136,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
 
         read.resolve();
         const empty =
-          path === "/accounts"
+          path === "/engines"
             ? "example"
             : path === "/queue"
               ? "Nothing waiting."
@@ -148,3 +149,20 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
     },
   );
 }
+
+test("the old /accounts address opens Engines", () => {
+  const route = (path: string) =>
+    routeTree.children?.find((one) => "path" in one.options && one.options.path === path);
+  expect(route("/engines")).toBeDefined();
+
+  const beforeLoad = route("/accounts")?.options.beforeLoad as (() => void) | undefined;
+  let thrown: unknown;
+
+  try {
+    beforeLoad?.();
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(isRedirect(thrown) && thrown.options.to).toBe("/engines");
+});

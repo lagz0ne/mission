@@ -17,10 +17,7 @@ import { Frame } from "@/shell/frame";
 import { PlaceTitle } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const AccountsScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
-  "AccountsScreen",
-);
+const EnginesScreen = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "EnginesScreen");
 
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
@@ -255,7 +252,7 @@ const spaceFile = createRoute({
 const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
 
 /** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" }) {
+function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Engines" }) {
   return (
     <>
       {name === "Terminals" ? (
@@ -421,18 +418,28 @@ const hostChat = createRoute({
   component: () => <HostChat {...hostChat.useParams()} />,
 });
 
-const accounts = createRoute({
+// Engines (the human, 12-19): accounts, models, defaults, rolling and fallbacks in one place. It was Accounts.
+const engines = createRoute({
   getParentRoute: () => root,
-  path: "/accounts",
+  path: "/engines",
   loader: ({ context }) => {
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
   },
-  component: AccountsScreen,
+  component: EnginesScreen,
   pendingMs: 0,
   pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Accounts" />,
+  pendingComponent: () => <LoadingPlace name="Engines" />,
+});
+
+// The old address, kept for bookmarks and the home-screen app.
+const accounts = createRoute({
+  getParentRoute: () => root,
+  path: "/accounts",
+  beforeLoad: () => {
+    throw redirect({ to: "/engines", replace: true });
+  },
 });
 
 const settings = createRoute({
@@ -493,6 +500,7 @@ export const routeTree = root.addChildren([
   chat,
   chats,
   chatsChat,
+  engines,
   accounts,
   settings,
   pluginSettings,

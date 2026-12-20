@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-route
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
-  CircleUserRound,
+  Cpu,
   ListClock,
   ListOrdered,
   MessageCircleMore,
@@ -13,7 +13,6 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Terminal,
-  UsersRound,
 } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -29,7 +28,7 @@ const places = [
   { to: "/chats", label: "Chats", Icon: MessagesSquare, PhoneIcon: MessageCircleMore },
   { to: "/queue", label: "Queue", Icon: ListOrdered, PhoneIcon: ListClock },
   { to: "/terminals", label: "Terminals", Icon: SquareTerminal, PhoneIcon: Terminal },
-  { to: "/accounts", label: "Accounts", Icon: CircleUserRound, PhoneIcon: UsersRound },
+  { to: "/engines", label: "Engines", Icon: Cpu, PhoneIcon: Cpu },
 ] as const;
 
 const settings = {

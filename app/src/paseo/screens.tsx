@@ -285,10 +285,10 @@ export function SettingsScreen() {
       <PlaceTitle
         actions={
           <Link
-            to="/accounts"
+            to="/engines"
             className="flex h-10 items-center gap-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground sm:h-7 sm:px-2 sm:hover:bg-accent"
           >
-            Accounts <ChevronRight className="size-3.5" aria-hidden="true" />
+            Engines <ChevronRight className="size-3.5" aria-hidden="true" />
           </Link>
         }
       >

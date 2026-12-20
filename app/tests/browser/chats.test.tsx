@@ -646,7 +646,7 @@ test("the missions menu: a new mission at its foot, the dock outside; the Missio
   const foot = [
     ...element.querySelectorAll<HTMLAnchorElement>("footer[aria-label='Places'] a"),
   ].map((one) => one.pathname);
-  expect(foot).toEqual(["/", "/chats", "/queue", "/terminals", "/accounts", "/settings"]);
+  expect(foot).toEqual(["/", "/chats", "/queue", "/terminals", "/engines", "/settings"]);
 
   // no Home: the Missions dock icon opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
@@ -939,7 +939,7 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
     "Chats",
     "Queue",
     "Terminals",
-    "Accounts",
+    "Engines",
     "mission/app: show the missions",
     "Settings",
   ]);
