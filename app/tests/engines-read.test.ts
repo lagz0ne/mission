@@ -285,12 +285,13 @@ test("a fallback: read, kept when a change says none, set, taken out, and refuse
     const got = await scope.run(enginesRead, { input: {} });
     expect(got).toMatchObject({ rotation: { fallback: ["codex"] } });
 
-    await scope.run(enginesSet, { input: change });
+    expect(await scope.run(enginesSet, { input: change })).toEqual({ kind: "saved" });
     expect(saved()).toEqual({ accounts: ["home", "work"], switchAt: 80, fallback: ["codex"] });
 
-    await scope.run(enginesSet, {
+    const out = await scope.run(enginesSet, {
       input: { ...change, rotation: { accounts: ["work"], switchAt: 80, fallback: [] } },
     });
+    expect(out).toEqual({ kind: "saved" });
     expect(saved()).toEqual({ accounts: ["work"], switchAt: 80 });
 
     const both = await scope.run(enginesSet, {

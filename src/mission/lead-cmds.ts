@@ -209,7 +209,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -224,8 +224,14 @@ export const spawnLead = operation({
     // The pointer is server/both-port.ts LEAD_POINTER: a run on a daemon that takes no session puts the rules back there
     const rulesText = session ? d.rules.run({ input: m }) : "";
     // the account with the most room, when the config has a rotation (src/mission/accounts.ts); else the config's lead
-    const usage = c.rotation && P.usage ? await P.usage().catch(() => null) : null;
-    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now: clock.currentTimeMillis() } });
+    // with the daemon's accounts and the usage limits its agents' turns stopped on, as the keeper and Engines judge them
+    const now = clock.currentTimeMillis();
+    const [usage, agents, have] = c.rotation ? await Promise.all([
+      P.usage ? P.usage().catch(() => null) : null,
+      P.agents("all").catch((): PortAgent[] => []),
+      P.providers ? P.providers().catch(() => null) : null,
+    ]) : [null, [], null];
+    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have: have?.length ? have : null } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;

@@ -142,7 +142,15 @@ export const pickAccount = operation({
   depends: { accountRooms, cfg },
   run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): { provider: string; why: string; fallback?: true } => {
     const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
-    if (rooms.length === 0) return { provider: input.lead, why: "" };
+    // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
+    const fallback = d.cfg.rotation?.fallback ?? [];
+    const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
+      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } }).find((r) => !r.out));
+    // a host with none of the rolling accounts: a fallback it has, else the lead as it is
+    if (rooms.length === 0) {
+      const one = spare();
+      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: "" };
+    }
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)
     const best = rooms
@@ -159,11 +167,9 @@ export const pickAccount = operation({
     const provider = best.r.id + (slash === -1 ? "" : input.lead.slice(slash));
     if (!best.r.out) return { provider, why: "" };
 
-    // every account out: the first fallback that is not, on its own default model (the lead's model is another account's)
-    const fallback = d.cfg.rotation?.fallback ?? [];
-    const spare = fallback.length === 0 ? undefined
-      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } }).find((r) => !r.out);
-    if (spare) return { provider: spare.id, why: "", fallback: true };
+    // every account out: a fallback
+    const one = spare();
+    if (one) return { provider: one.id, why: "", fallback: true };
 
     return {
       provider,

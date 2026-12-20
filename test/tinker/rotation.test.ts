@@ -26,7 +26,12 @@ const goOn = operation({
   depends: { planResumes },
   run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] } }) => planResumes.run({ input }),
 });
-const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn } });
+const pickHave = operation({
+  label: "test.pick.have",
+  depends: { pickAccount },
+  run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number; have: string[] } }) => pickAccount.run({ input }),
+});
+const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn, pickHave } });
 
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
@@ -437,4 +442,14 @@ test("the keeper on a host moves a lead only to a fallback that host has", async
   await k.look();
   k.close();
   expect(switched).toEqual(["hhhhhhh-1 kimi"]);
+});
+
+test("a host with none of the rolling accounts: a fallback it has; none: the lead as it is", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const on = await live.run(p.pickHave, { input: { lead: base.lead, usage: null, now: NOW, have: ["codex"] } });
+  const none = await live.run(p.pickHave, { input: { lead: base.lead, usage: null, now: NOW, have: ["kimi"] } });
+  await live.close();
+  expect(on).toEqual({ provider: "codex", why: "", fallback: true });
+  expect(none).toEqual({ provider: base.lead, why: "" });
 });
