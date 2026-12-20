@@ -47,7 +47,7 @@ const chip = "w-fit max-w-full rounded bg-muted px-1.5 py-0.5 font-medium text-f
  */
 function UsageLine({ id, usage }: { id: string; usage: AccountUsage }) {
   const { plan, windows, note } = usage;
-  const unread = note === "Usage unavailable";
+  const unread = note === "Usage unavailable" || note === "unavailable";
   // no usage read at all: the tag beside the name says it (UsageTag), no line here
   if (unread && !plan && !windows.length) return null;
   return (
@@ -67,7 +67,8 @@ function UsageLine({ id, usage }: { id: string; usage: AccountUsage }) {
 /** An account with no usage read (a long-term token, a host that does not say): one tag beside its name. */
 export function UsageTag({ id, usage }: { id: string; usage: AccountUsage }) {
   const { plan, windows, note } = usage;
-  if (note !== "Usage unavailable" || plan || windows.length) return null;
+  // the host's word ("Usage unavailable") or the daemon's status ("unavailable"); a real error stays a red line
+  if (!["Usage unavailable", "unavailable"].includes(note) || plan || windows.length) return null;
   return (
     <span data-usage={id} className={chip + " text-xs"}>
       no usage

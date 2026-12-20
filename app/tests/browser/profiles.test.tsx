@@ -315,8 +315,11 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   inactive?.querySelector("summary")?.click();
   expect(inactive?.open).toBe(true);
   expect(row("gemini")).toBe("Geminiunavailable");
-  // a provider turned off is not shown (the human, 12-20)
-  expect(host.querySelector("[data-profile='opencode']")).toBeNull();
+  // a provider turned off waits in the closed fold, where it can be turned on again
+  expect(row("opencode")).toBe("OpenCodeoff");
+  expect(host.querySelector("[data-profile='opencode']")?.closest("details[data-inactive]")).toBe(
+    inactive,
+  );
 
   // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
   const at = (iso: string) =>
@@ -333,7 +336,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(tone("claude", "weekly")).toBe("");
   expect(used("work")).toBeNull();
   expect(used("gemini")).toBe("Free");
-  expect(used("opencode")).toBeNull();
+  expect(used("opencode")).toBe("Day —");
 
   // The linked host has its own heading.
   const box = host.querySelector("[data-host-accounts='srv_box'] h2")?.textContent;

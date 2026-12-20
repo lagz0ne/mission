@@ -88,14 +88,16 @@ export function ProfilesSection() {
   const engines = useRun(readEngines);
   const compact = useRun(readCompact);
 
-  // a provider turned off is not shown at all (the human, 12-20); one that is on but cannot run folds away
-  const shown = list.profiles.filter((profile) => profile.enabled);
+  // the list shows only providers that can run (the human, 12-20); one turned off, or one that cannot run and no chat
+  // uses, waits in the closed fold at the end, where it can be turned on again
+  const shown = list.profiles;
   const inactive = shown.filter(
     (profile) =>
-      !profile.custom &&
-      (!profile.enabled || profile.status === "unavailable") &&
-      profile.signedIn !== "yes" &&
-      !rows.some((row) => row.provider === profile.id),
+      !profile.enabled ||
+      (!profile.custom &&
+        profile.status === "unavailable" &&
+        profile.signedIn !== "yes" &&
+        !rows.some((row) => row.provider === profile.id)),
   );
   return (
     <SettingsSection
@@ -145,7 +147,7 @@ export function ProfilesSection() {
           {inactive.length ? (
             <details data-inactive>
               <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
-                Inactive providers ({inactive.length})
+                Off or unavailable ({inactive.length})
               </summary>
               <div className="divide-y border-t">
                 {inactive.map((one) => (
@@ -363,8 +365,9 @@ function HostAccounts({ host }: { host: HostUsage }) {
   // a provider turned off there is not shown; one it cannot run and no chat uses folds away, as on this server
   const off = (id: string) => listed().some((one) => one.id === id && !one.enabled);
   const idle = (id: string) =>
-    listed().some((one) => one.id === id && one.status === "unavailable") &&
-    !rows.some((row) => row.provider === id);
+    off(id) ||
+    (listed().some((one) => one.id === id && one.status === "unavailable") &&
+      !rows.some((row) => row.provider === id));
   const extra = [
     ...new Set([
       ...listed()
@@ -389,7 +392,7 @@ function HostAccounts({ host }: { host: HostUsage }) {
       windows: [],
       note: host.note ? "" : "Usage unavailable",
     })),
-  ].filter((one) => !off(one.id));
+  ];
 
   return (
     <div data-host-accounts={host.serverId} className="contents">
@@ -432,7 +435,7 @@ function HostInactive({
   return (
     <details data-inactive>
       <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
-        Inactive providers ({accounts.length})
+        Off or unavailable ({accounts.length})
       </summary>
       <div className="divide-y border-t">
         {accounts.map((one) => (

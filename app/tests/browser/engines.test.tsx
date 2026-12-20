@@ -126,7 +126,19 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
           ? { serverId: server ?? "home" }
           : method === "getProvidersSnapshot"
             ? snapshot
-            : (answers[method] ?? null),
+            : method === "listProviderUsage"
+              ? {
+                  providers: [
+                    {
+                      providerId: "claude",
+                      displayName: "Claude",
+                      status: "unavailable",
+                      planLabel: null,
+                      windows: [],
+                    },
+                  ],
+                }
+              : (answers[method] ?? null),
   });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
 
@@ -162,13 +174,17 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
     const far = "[data-host-accounts='srv_box']";
     await expect
       .poll(() => host.querySelector(`${far} details[data-inactive]`)?.textContent ?? "")
-      .toContain("Inactive providers (1)");
+      .toContain("Off or unavailable (1)");
     expect(
       host.querySelector(`${far} details[data-inactive] [data-host-account='gemini']`),
     ).not.toBeNull();
     expect(
       host.querySelector(`${far} details[data-inactive] [data-host-account='claude']`),
     ).toBeNull();
+    // the daemon's own "unavailable" is the same tag, not a red line
+    await expect
+      .poll(() => host.querySelector("[data-profile='claude'] [data-usage]")?.textContent)
+      .toBe("no usage");
     // an account with no usage read is one tag, and its border has no bar
     expect(
       host.querySelector(`${far} [data-host-account='claude'] [data-usage]`)?.textContent,
