@@ -118,8 +118,15 @@ export const compactSet = operation({
     const before = await compactRead.run({ input: {} });
     if (before.kind === "failed") return { kind: "refused", why: before.error };
 
-    if (!before.rows.some((row) => row.id === input.id)) {
-      return { kind: "refused", why: `${input.id} is no Claude account that is on here` };
+    const was = before.rows.find((row) => row.id === input.id);
+    if (!was) return { kind: "refused", why: `${input.id} is no Claude account that is on here` };
+
+    // the env can only gain keys here: a window and % under DISABLE_AUTO_COMPACT would say a thing that does not hold
+    if (was.off) {
+      return {
+        kind: "refused",
+        why: `${input.id} has DISABLE_AUTO_COMPACT: it never compacts by itself`,
+      };
     }
 
     // Paseo merges a provider's env key by key (its daemon-config-store deepMerge): only these two keys change

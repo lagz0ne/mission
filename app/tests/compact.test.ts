@@ -26,7 +26,7 @@ const snapshot = {
 };
 
 /** A server on a daemon whose config the test holds: patches merge into it by key, as Paseo's do. */
-async function server(env: Record<string, string>) {
+async function server(env: Record<string, string>, keeps = true) {
   const providers: Record<
     string,
     { extends?: string; label?: string; env?: Record<string, string> }
@@ -43,7 +43,8 @@ async function server(env: Record<string, string>) {
     if (method !== "patchDaemonConfig") return null;
 
     patches.push(args[0]);
-    const patch = Object(args[0]).providers ?? {};
+    // a daemon that does not keep it: the read back shows the change is not there
+    const patch = keeps ? (Object(args[0]).providers ?? {}) : {};
     for (const [id, one] of Object.entries<{ env: Record<string, string> }>(patch)) {
       const was = config.providers[id] ?? {};
       config.providers[id] = { ...was, env: { ...was.env, ...one.env } };
@@ -122,6 +123,50 @@ test("a change writes the two keys only, the rest of the env stays, and the answ
     });
     expect(refused).toEqual({ kind: "refused", why: "codex is no Claude account that is on here" });
     expect(patches).toHaveLength(1);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("an account that never compacts by itself, or a daemon that does not keep the change, is never called set", async () => {
+  const off = await server({ DISABLE_AUTO_COMPACT: "1" });
+  const lost = await server({}, false);
+
+  try {
+    const input = { id: "work", window: 300_000, pct: 70 };
+    expect(await off.scope.run(compactSet, { input })).toEqual({
+      kind: "refused",
+      why: "work has DISABLE_AUTO_COMPACT: it never compacts by itself",
+    });
+    expect(off.patches).toEqual([]);
+    expect(await lost.scope.run(compactSet, { input })).toEqual({
+      kind: "refused",
+      why: "Paseo did not keep the change for work",
+    });
+  } finally {
+    await off.scope.close();
+    await lost.scope.close();
+  }
+});
+
+test("a daemon that does not answer: the read fails and says why, and a change is refused with it", async () => {
+  const fake = fakeLink([], false, {
+    call: async () => {
+      throw new Error("daemon gone");
+    },
+  });
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [preset(link, async () => fake.link)],
+  }).ready;
+
+  try {
+    expect(await scope.run(compactRead, { input: {} })).toEqual({
+      kind: "failed",
+      error: "daemon gone",
+    });
+    const input = { id: "work", window: 300_000, pct: 70 };
+    expect(await scope.run(compactSet, { input })).toEqual({ kind: "refused", why: "daemon gone" });
   } finally {
     await scope.close();
   }

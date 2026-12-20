@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { accountRequest, type AccountBook } from "./account-contract";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
+import { readCompact } from "./engines";
 import { providers } from "./start-agent";
 
 /** The profiles as last read; `state` says if a read runs or failed. */
@@ -108,13 +109,19 @@ export const readProfiles = operation({
 export const addProfile = operation({
   label: "paseo.profiles.add.tab",
   input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
-  depends: { add: bridge.api["profiles.add"], readProfiles, providers: providers.controller },
-  run: async ({ add, readProfiles, providers }, { input }) => {
+  depends: {
+    add: bridge.api["profiles.add"],
+    readProfiles,
+    readCompact,
+    providers: providers.controller,
+  },
+  run: async ({ add, readProfiles, readCompact, providers }, { input }) => {
     const answer = await add.run({ input });
     if (answer.kind !== "added") return answer;
     providers.set(null);
 
-    await readProfiles.run({ input: {} });
+    // a new Claude account shows in Engines > Auto compacting too
+    await Promise.all([readProfiles.run({ input: {} }), readCompact.run({ input: {} })]);
     return answer;
   },
 });
@@ -167,11 +174,18 @@ export const profilesKit = resource({
 export const changeAccount = operation({
   label: "accounts.change.tab",
   input: accountRequest,
-  depends: { change: bridge.api["profiles.change"], readProfiles, providers: providers.controller },
-  run: async ({ change, readProfiles, providers }, { input }) => {
+  depends: {
+    change: bridge.api["profiles.change"],
+    readProfiles,
+    readCompact,
+    providers: providers.controller,
+  },
+  run: async ({ change, readProfiles, readCompact, providers }, { input }) => {
     const result = await change.run({ input });
     if (input.action !== "check") providers.set(null);
-    await readProfiles.run({ input: {} });
+
+    // an account turned on or off comes or goes in Engines > Auto compacting too
+    await Promise.all([readProfiles.run({ input: {} }), readCompact.run({ input: {} })]);
     return result;
   },
 });

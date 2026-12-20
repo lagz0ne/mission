@@ -92,3 +92,58 @@ test("an account on Claude Code's default; Set writes the window and %, and the 
     host.remove();
   }
 });
+
+test("a read that fails says why; a change the daemon does not keep says so", async () => {
+  let gone = true;
+  const fake = fakeLink([], false, {
+    call: async (method) => {
+      if (gone) throw new Error("daemon gone");
+      // the daemon drops the patch: nothing changes
+      return method === "patchDaemonConfig" ? { config } : (answers[method] ?? null);
+    },
+  });
+  const run = async () => ({ code: 0, out: "{}" });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <CompactSection />
+        </ScopeProvider>,
+      ),
+    );
+    await live.run(readCompact, { input: {} });
+    await expect
+      .poll(() => host.querySelector("[role=alert]")?.textContent)
+      .toContain("daemon gone");
+
+    gone = false;
+    await live.run(readCompact, { input: {} });
+    const form = await expect
+      .poll(() => host.querySelector<HTMLFormElement>("form[aria-label='Compacting of work']"))
+      .not.toBeNull()
+      .then(() => host.querySelector<HTMLFormElement>("form[aria-label='Compacting of work']"));
+    const pct = form?.querySelector<HTMLInputElement>("input[name=pct]");
+    if (!form || !pct) throw new Error("Missing the form");
+
+    pct.value = "50";
+    await act(async () => form.requestSubmit());
+    await expect
+      .poll(() => host.querySelector("[role=alert]")?.textContent)
+      .toContain("did not keep");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

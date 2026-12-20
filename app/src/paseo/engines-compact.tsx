@@ -53,7 +53,7 @@ function CompactCard({ row }: { row: CompactRow }) {
             )
             .join(", ")}
         >
-          <CompactSaid row={row} window={window} />
+          <CompactSaid row={row} />
         </SettingsRow>
         <form
           aria-label={"Compacting of " + row.id}
@@ -95,7 +95,7 @@ function CompactCard({ row }: { row: CompactRow }) {
             />
           </label>
           <Said said={save.data} />
-          <Button type="submit" disabled={save.status === "pending"}>
+          <Button type="submit" disabled={row.off || save.status === "pending"}>
             {save.status === "pending" ? <Spinner /> : null}
             Set
           </Button>
@@ -106,12 +106,14 @@ function CompactCard({ row }: { row: CompactRow }) {
 }
 
 /** When the account compacts now. */
-function CompactSaid({ row, window }: { row: CompactRow; window: number }) {
+function CompactSaid({ row }: { row: CompactRow }) {
+  const of =
+    row.window === null ? "Claude Code's window" : `${Math.round(row.window / 1000)}k tokens`;
   const said = row.off
-    ? "never by itself (DISABLE_AUTO_COMPACT)"
+    ? "never by itself (DISABLE_AUTO_COMPACT): a window and % set here wait until that is gone"
     : row.window === null && row.pct === null
       ? "Claude Code's own default"
-      : `at ${row.pct ?? "its default"}% of ${Math.round(window / 1000)}k tokens`;
+      : `at ${row.pct ?? "Claude Code's own"}% of ${of}`;
   return <span className="text-sm">Compacts {said}</span>;
 }
 
