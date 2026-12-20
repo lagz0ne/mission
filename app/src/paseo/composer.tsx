@@ -102,7 +102,10 @@ function SubmittedMessage({
   const { text, images, error } = draft.submitted;
   const pending = error === undefined;
   return (
-    <div role={pending ? "status" : "alert"} className="rounded-lg bg-muted px-3 py-2 text-xs">
+    <div
+      role={pending ? "status" : "alert"}
+      className="flex flex-col gap-1.5 rounded-lg bg-muted px-2.5 py-2 text-xs"
+    >
       {pending ? (
         <p>Sending…</p>
       ) : (
@@ -112,19 +115,23 @@ function SubmittedMessage({
       )}
       <pre
         data-pending-message={pending || undefined}
-        className="max-h-24 overflow-auto whitespace-pre-wrap break-words select-text"
+        className="max-h-24 overflow-auto rounded-md bg-background/60 px-2 py-1 whitespace-pre-wrap break-words select-text"
       >
         {text}
       </pre>
-      {images.map((one, at) => (
-        <img
-          key={at}
-          data-picture
-          className="inline-block size-10 rounded object-cover"
-          src={`data:${one.mimeType};base64,${one.data}`}
-          alt=""
-        />
-      ))}
+      {images.length ? (
+        <div className="flex flex-wrap gap-1">
+          {images.map((one, at) => (
+            <img
+              key={at}
+              data-picture
+              className="size-8 rounded object-cover"
+              src={`data:${one.mimeType};base64,${one.data}`}
+              alt=""
+            />
+          ))}
+        </div>
+      ) : null}
       {!pending ? <ResolveMessage agent={agent} draft={draft} resolve={resolve} /> : null}
     </div>
   );
@@ -144,14 +151,16 @@ function ResolveMessage({
   return (
     <>
       {occupied ? (
-        <p>Select the original text to copy it. Restore is available when the draft is empty.</p>
+        <p className="text-muted-foreground">
+          Clear the draft to restore. Select the text to copy it.
+        </p>
       ) : null}
-      <div className="flex gap-3">
+      <div className="flex gap-4">
         <button
           type="button"
           data-restore
           disabled={occupied}
-          className="py-2 font-medium disabled:opacity-50"
+          className="py-0.5 font-medium disabled:opacity-50"
           onClick={() => resolve(true)}
         >
           Restore original
@@ -159,7 +168,7 @@ function ResolveMessage({
         <button
           type="button"
           data-discard
-          className="py-2 text-destructive"
+          className="py-0.5 text-destructive"
           onClick={() => resolve(false)}
         >
           Discard original
@@ -248,7 +257,8 @@ function MessageBox({ agent, since, row, server, phoneAction }: Box) {
         if (answer.kind === "command") addBack(images);
         finish();
       },
-      () => finish(""),
+      // the link's own words (a socket that closed), so the card says why
+      (failed: unknown) => finish(failed instanceof Error ? failed.message : ""),
     );
     return true;
   };
