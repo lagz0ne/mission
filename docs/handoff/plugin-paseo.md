@@ -363,11 +363,21 @@ or whether another path can merge the file without running the hook.
 
 The real Pi executable and its extensions were not run. Their discovery
 of project files, imports and other settings is untested. If they create
-mcp.json themselves, the next isolated open will be refused. Other Pi
-inputs such as settings.json, AGENTS.md and skills in .pi/agent remain
-unchecked. The check leaves project .pi/mcp.json and other providers'
-own MCP settings alone. Built-in Pi MCP, sign-in and live calls remain
-untested.
+mcp.json themselves, the next isolated open will be refused.
+Built-in Pi MCP, sign-in and live calls remain untested.
+
+The home inputs follow-up (12-20, from a read-only survey of the pinned adapters) refuses
+more of the lead's private home, because it lasts across resumes. Any entry refuses the open:
+.pi/agent/{AGENTS.md, CLAUDE.md, SYSTEM.md, APPEND_SYSTEM.md, extensions, skills, prompts},
+.claude/{agents, output-styles} and .codex/{prompts, rules, hooks.json, plugins}. Paseo inlines
+.codex/prompts bodies itself. .claude/plugins may hold only Claude's own store/ of private
+files: the real Claude CLI writes a usage counter there on its first turn. Files a provider writes
+for itself are read: .claude.json (mcpServers, also per project), Claude settings (mcpServers,
+enabledPlugins, extraKnownMarketplaces, hooks, enableAllProjectMcpServers, enabledMcpjsonServers),
+.pi/agent/settings.json (packages, extensions, skills, prompts) and .codex/config.toml
+(mcp_servers, developer_instructions, instruction files). Unreadable JSON is let through.
+The checkout's own files stay project input. Pi's reading of parent AGENTS.md and CLAUDE.md,
+the Pi CLI and /etc managed files are untested; the Pi binary is not on this host.
 
 The combined hook gives an isolated linked lead the Mission skill, only the MCP grants
 from home and the same clean environment for linked checks. History opens get no tools.
