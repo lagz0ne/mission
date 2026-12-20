@@ -36,8 +36,8 @@ check and a cross-review, one commit per bug. The human picks the order and says
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
 
 ## In flight
-12-19 (round 8), live 1302635 build 2026.12.20-0319 on the 78ffd87 line (a release worktree on that
-line; main gets the same commits). Rollback chain: src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
+12-20 (round 8), live 27932f1 build 2026.12.20-0520: the app lead's 57c7a32 (Engines) plus bbe9f15 (a release
+worktree on that line; main gets the same commits). Rollback chain: src-57c7a32, src-1302635, src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
 - b-bun15: 2329fec, the AOT server is compiled by stable Bun 1.5.0 (human 12-19). mission-ops aot-build.sh (mission/app)
   still fetches the canary.
 - b-reconnect: 99ff596 each tab keeps mission.linkLog (last 200 link events) in localStorage; 8bb0462 a hidden page
@@ -47,9 +47,14 @@ line; main gets the same commits). Rollback chain: src-5328d53, src-50e88f6, src
   streams wait out Tinker retry backoff up to 5 s after the socket opens); four Fable review rounds. Open low: a Paseo
   plus link outage can flip paseo -> reconnecting after an open; Retry now waits up to 6 s after an open. Next: read the human's tab record to
   confirm (how: the inspect socket, what "storage", filter mission.linkLog; empty answer = no tab open).
+- b-term-keys: bbe9f15 terminal keys as Paseo's terminal routes them (src/paseo/term-keys.ts): Ctrl+V and Ctrl+C copy
+  and paste off a Mac, Ctrl+Shift+C copies, Mac Cmd/Option edit keys, macOptionIsMeta. The key bar holds Ctrl/Alt for
+  the next key and has Paste (prompt fallback), Home, End, PgUp, PgDn. Fable review done (6 found, all fixed). Next:
+  the human's phone check.
 - Release: stage a worktree src-<sha> from the mission checkout, run the package script there, then switch with the
   stamp-checking switch script (it rolls back by itself). Run nothing else in the release folder after the package
-  step: check:plain there rewrote dist/client/index.html and the switch's stamp check failed (12-19 15:35).
+  step: check:plain there rewrote dist/client/index.html and the switch's stamp check failed (12-19 15:35). The app
+  lead's 57c7a32 had no app/mission-cli.env and its inspect socket was gone: the switch checks the old release loosely.
 In the ledger: `mission ledger mission/bugee --verify`. Round 1 (leg r1). Shipped and live:
 - c935950 b-create (dialog shuts and opens the mission), build 2026.12.14-0812.
 - 558f4a2 b-recents, b-switch-anim, build 2026.12.14-0856.
