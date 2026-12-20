@@ -13,7 +13,11 @@ export function ModelsSection() {
     { id: "home", name: "This server", models: book?.models ?? [] },
     ...hosts.map((one) => ({ id: one.serverId, name: one.name, models: one.book?.models ?? [] })),
   ].filter((group) => group.models.length);
-  if (!groups.length) return <NoModels state={state} error={error} />;
+  if (!groups.length) {
+    // a list that did not come back is not an empty one: the server drops a failed model read
+    const listed = Boolean(book) || hosts.some((one) => one.book);
+    return <NoModels state={listed || state !== "done" ? state : "missing"} error={error} />;
+  }
 
   return (
     <SettingsSection
@@ -53,7 +57,9 @@ function NoModels({ state, error }: { state: string; error: string }) {
       ? "Loading models…"
       : state === "failed"
         ? "Could not read the models: " + error
-        : "No account here lists its models.";
+        : state === "missing"
+          ? "The model list did not come back. Refresh to try again."
+          : "No account here lists its models.";
   return (
     <SettingsSection title="Models">
       <p

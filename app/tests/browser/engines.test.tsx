@@ -175,10 +175,18 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
   }
 });
 
-test("the Models tab with nothing to list says why", async () => {
+test.each([
+  ["a read that fails", "Could not read the models: Paseo is down"],
+  [
+    "a model list that does not come back",
+    "The model list did not come back. Refresh to try again.",
+  ],
+])("the Models tab with nothing to list says why: %s", async (kind, said) => {
   const fake = fakeLink([], false, {
-    call: async () => {
-      throw new Error("Paseo is down");
+    call: async (method) => {
+      if (kind === "a read that fails") throw new Error("Paseo is down");
+      // no server id: the server drops the model list (the book) and keeps the profiles
+      return method === "getLastServerInfoMessage" ? null : (answers[method] ?? null);
     },
   });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
@@ -205,9 +213,7 @@ test("the Models tab with nothing to list says why", async () => {
       ),
     );
 
-    await expect
-      .poll(() => host.querySelector("[data-models-none]")?.textContent)
-      .toBe("Could not read the models: Paseo is down");
+    await expect.poll(() => host.querySelector("[data-models-none]")?.textContent).toBe(said);
   } finally {
     await act(async () => root.unmount());
     host.remove();
