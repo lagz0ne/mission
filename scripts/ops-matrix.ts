@@ -526,7 +526,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       const expected = join(homes[host], "lead-homes", digest(JSON.stringify([id, provider])));
       if (seen?.provider !== provider || seen.homeMarker !== false || seen.envMarker !== false || seen.ownConfig !== true ||
           current.env?.PASEO_HOME !== null || current.env?.PASEO_AGENT_ID !== id ||
-          !Array.isArray(current.env.MISSION_KEYS) || current.env.MISSION_KEYS.length !== 0 ||
+          JSON.stringify(current.env.MISSION_KEYS) !== '["MISSION_KEY"]' ||
           seen.homeDigest !== digest(expected) || !existsSync(expected)) throw new Error(label + " isolated ACP environment mismatch");
       const reload = phase === "reload";
       const saved = reload || phase === "switch-back";
