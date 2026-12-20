@@ -22,3 +22,17 @@ for (const path of ["/queue?id=hq-one", "/queue#hq-one", "/queue?request=hq-one#
     }
   });
 }
+
+test("the old /accounts address opens Engines", async () => {
+  const scope = createScope({ capsules: [exits({ store: localStorage })] });
+  const tab = await scope.ready;
+  const history = createMemoryHistory({ initialEntries: ["/accounts"] });
+  const router = createRouter({ routeTree, history, context: { scope } });
+
+  try {
+    await router.load();
+    await expect.poll(() => router.state.location.pathname).toBe("/engines");
+  } finally {
+    await tab.close();
+  }
+});

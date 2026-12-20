@@ -3,7 +3,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  isRedirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -16,7 +15,7 @@ import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { queueSource } from "@/paseo/queue.server";
-import { routeTree, toEngines } from "@/routes";
+import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 
 import "@/style.css";
@@ -149,20 +148,3 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
     },
   );
 }
-
-test("the old /accounts address opens Engines", () => {
-  const route = (path: string) =>
-    routeTree.children?.find((one) => "path" in one.options && one.options.path === path);
-  expect(route("/engines")).toBeDefined();
-  expect(route("/accounts")?.options.beforeLoad).toBe(toEngines);
-
-  let thrown: unknown;
-
-  try {
-    toEngines();
-  } catch (error) {
-    thrown = error;
-  }
-
-  expect(isRedirect(thrown) && thrown.options.to).toBe("/engines");
-});
