@@ -96,6 +96,25 @@ test("home entries that add instructions, code, hooks or servers refuse the open
   } finally { f.cleanup(); }
 });
 
+test("links are refused before any settings file is read, Pi settings included", () => {
+  const f = fixture("custom", false);
+  try {
+    const home = f.open();
+    mkdirSync(join(home, ".pi", "agent"), { recursive: true, mode: 0o700 });
+    const outside = join(f.dir, "outside.json");
+    // Content that the key check would refuse: the link check must name the file first.
+    for (const [path, body] of [[".pi/agent/settings.json", JSON.stringify({ extensions: ["/x.ts"] })], [".claude.json", JSON.stringify({ mcpServers: { x: {} } })]] as const) {
+      writeFileSync(outside, body);
+      for (const link of [symlinkSync, linkSync]) {
+        link(outside, join(home, path));
+        expect(() => f.open()).toThrow("private regular file for " + path);
+        rmSync(join(home, path));
+      }
+    }
+    expect(f.open()).toBe(home);
+  } finally { f.cleanup(); }
+});
+
 test("Claude's own plugin store may stay; any other plugin entry refuses the open", () => {
   const f = fixture("custom", false);
   try {
@@ -141,15 +160,38 @@ test("a private provider file that names its own servers, plugins, hooks or inst
     for (const line of ["[mcp_servers.x]\ncommand = \"x\"", "developer_instructions = \"x\"", "  model_instructions_file = \"/x\""]) {
       const full = join(home, ".codex/config.toml");
       writeFileSync(full, "model = \"m\"\n" + line + "\n", { mode: 0o600 });
-      expect(() => f.open()).toThrow(".codex/config.toml with MCP servers or instructions");
+      expect(() => f.open()).toThrow(".codex/config.toml with MCP servers");
       rmSync(full);
     }
     // What providers write for themselves still opens: empty keys, unrelated settings, a model choice.
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: {}, projects: { "/w": { mcpServers: {}, allowedTools: [] } }, numStartups: 3 }), { mode: 0o600 });
     writeFileSync(join(home, ".pi/agent/settings.json"), JSON.stringify({ sessionDir: "s", packages: [] }), { mode: 0o600 });
     writeFileSync(join(home, ".codex/config.toml"), "model = \"m\"\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n", { mode: 0o600 });
-    writeFileSync(join(home, ".claude/settings.local.json"), "not json", { mode: 0o600 });
+    writeFileSync(join(home, ".claude/settings.local.json"), "", { mode: 0o600 });
     expect(f.open()).toBe(home);
+    // A file that does not parse is refused; a byte order mark does not hide a key.
+    writeFileSync(join(home, ".claude/settings.local.json"), "not json", { mode: 0o600 });
+    expect(() => f.open()).toThrow("cannot read .claude/settings.local.json");
+    writeFileSync(join(home, ".claude/settings.local.json"), String.fromCharCode(0xfeff) + JSON.stringify({ hooks: { Stop: [{}] } }), { mode: 0o600 });
+    expect(() => f.open()).toThrow("hooks in .claude/settings.local.json");
+    rmSync(join(home, ".claude/settings.local.json"));
+    for (const [path, body, key] of [
+      [".claude/settings.json", JSON.stringify({ apiKeyHelper: "/bin/x" }), "apiKeyHelper"],
+      [".claude/settings.json", JSON.stringify({ statusLine: { type: "command", command: "x" } }), "statusLine"],
+      [".claude.json", JSON.stringify({ projects: { "/w": { enabledMcpjsonServers: ["x"] } } }), "projects.*.enabledMcpjsonServers"],
+    ] as const) {
+      writeFileSync(join(home, path), body, { mode: 0o600 });
+      expect(() => f.open()).toThrow(key + " in " + path);
+      rmSync(join(home, path));
+    }
+    for (const line of ['["mcp_servers".x]', 'mcp_servers.x.command = "y"', "mcp_servers = { x = {} }", '"developer_instructions" = "y"', 'notify = ["x"]']) {
+      writeFileSync(join(home, ".codex/config.toml"), line + "\n", { mode: 0o600 });
+      expect(() => f.open()).toThrow(".codex/config.toml with MCP servers");
+    }
+    writeFileSync(join(home, ".codex/config.toml"), "# mcp_servers are granted by Mission\nmodel = \"m\"\n", { mode: 0o600 });
+    expect(f.open()).toBe(home);
+    writeFileSync(join(home, ".claude.json"), Buffer.alloc((16 << 20) + 1, 32), { mode: 0o600 });
+    expect(() => f.open()).toThrow(".claude.json over 16 MiB");
   } finally { f.cleanup(); }
 });
 
