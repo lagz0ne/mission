@@ -39,6 +39,7 @@ test("Queue detail projects only the selected live request on its host", async (
   const row = {
     id: input.id,
     created_at: "now",
+    closed_at: "",
     status: "open",
     comments: [{ text: "private" }],
     description,
@@ -78,6 +79,11 @@ test("Queue detail projects only the selected live request on its host", async (
 
     set({ description: undefined });
     expect(await read()).toEqual({ kind: "read", description: "" });
+
+    // a request done in the last 3 days still opens its description
+    const closedAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    set({ status: "closed", closed_at: closedAt });
+    expect(await read("now:1:closed")).toEqual({ kind: "read", description });
   } finally {
     await live.close();
     rmSync(cwd, { recursive: true, force: true });

@@ -117,3 +117,45 @@ test("Hub actions run fixed scripts against only the selected version and pass l
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("the queue lists open requests and those done in the last 3 days, without actions; older done ones stay out", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "hub-done-"));
+  mkdirSync(join(cwd, "lib"));
+  writeFileSync(join(cwd, "lib/queue.sh"), "all() { jq -s . rows; }\n");
+  const at = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString().replace(/\.\d+Z$/, "Z");
+  const row = (id: string, status: string, updated: string) =>
+    JSON.stringify({ id, title: id, priority: 2, created_by: "lead", created_at: at(200), updated_at: updated, status, comments: [] });
+  writeFileSync(
+    join(cwd, "rows"),
+    [
+      row("hq-open", "open", at(100)),
+      row("hq-axe", "closed", at(5)),
+      row("hq-old", "closed", at(80)),
+      row("hq-odd", "closed", "not a time"),
+    ].join("\n"),
+  );
+
+  const live = await joined(fakeLink([]).link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+    server: [
+      preset(queueTerminal, async () => async (script: string, args: string[], input: string) => {
+        const result = spawnSync("sh", ["-c", script, "mission-term", ...args], { cwd, input, encoding: "utf8" });
+        return { code: result.status, out: result.stdout };
+      }),
+    ],
+  });
+
+  try {
+    const read = await live.run(bridge.api["queue.read"], { input: {} });
+    expect(read.kind).toBe("read");
+    const rows = read.kind === "read" ? read.rows : [];
+    expect(rows.map((one) => [one.id, one.status])).toEqual([
+      ["hq-open", "open"],
+      ["hq-axe", "closed"],
+    ]);
+  } finally {
+    await live.close();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

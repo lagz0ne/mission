@@ -572,6 +572,27 @@ test("Queue opens a linked request code even after three days and keeps the othe
   }
 });
 
+test("Queue shows requests done in the last 3 days under Done, with no actions; a link to one opens it", async () => {
+  const now = new Date().toISOString();
+  const done = async () =>
+    JSON.stringify([
+      { id: "hq-run", title: "Build", from: "tools", priority: 2, created_at: now, status: "open" },
+      { id: "hq-axe", title: "Farm question", from: "throughput", priority: 2, created_at: now, updated_at: now, status: "closed" },
+    ]);
+  const { element, close } = await open("/queue?request=hq-axe", link.link, done);
+  try {
+    const section = () => element.querySelector("section[aria-label=Done]");
+    await expect.poll(() => section()?.querySelector("[data-request=hq-axe]")).toBeTruthy();
+    expect(element.querySelector("section[aria-label=Waiting] [data-request=hq-run]")).toBeTruthy();
+
+    await expect.poll(() => element.querySelector("details[open]")?.closest("[data-request]")?.getAttribute("data-request")).toBe("hq-axe");
+    expect(section()?.querySelector("button")?.textContent ?? "").not.toMatch(/Add note|Unblock/);
+    expect(element.innerText).not.toContain("is no longer in the queue");
+  } finally {
+    await close();
+  }
+});
+
 test("Queue explains when a linked request code has left the queue", async () => {
   const { element, close } = await open("/queue?request=hq-gone", link.link, agedQueue);
   try {

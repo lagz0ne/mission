@@ -24,10 +24,17 @@ const list = `bash -eo pipefail -c '
   all | jq -ac "$1"
 ' queue`;
 
-const snapshot = `${list} 'map(select(.status != "closed") | ${summary})'`;
+// open requests, and those closed in the last 3 days: an id someone names in a chat can still be found (the human,
+// 12-20: "some one mentioned hq-axe but I don't see any job with that id")
+const recent = `(.status != "closed" or
+    ((((.closed_at // .updated_at // .created_at // "") | fromdateiso8601?) // 0) > (now - 259200)))`;
+
+const kept = `select(${recent})`;
+
+const snapshot = `${list} 'map(${kept} | ${summary})'`;
 
 // Captured only inside the remote reader. No descriptions in list or follow replies.
-const index = `${list} 'map(select(.status != "closed") |
+const index = `${list} 'map(${kept} |
     {row: (${summary}), description: (.description // "")})'`;
 
 // Serialize Mission callers on the Hub. Never pass a note to unblock: the CLI
@@ -324,7 +331,7 @@ export const queueAction = operation({
 const detail = `bash -eo pipefail -c '
   . ./lib/queue.sh
   req_get "$1" | jq -ace --arg id "$1" --arg version "$2" "$3"
-' queue "$1" "$2" 'select(.id == $id and (.status == "open" or .status == "blocked" or .status == "in_progress") and
+' queue "$1" "$2" 'select(.id == $id and ${recent} and
     (${version}) == $version) | {id, version: $version, description: (.description // "")}'`;
 
 const requestContent = z.strictObject({

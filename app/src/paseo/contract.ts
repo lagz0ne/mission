@@ -269,7 +269,7 @@ export const queueRows = z.array(
   z.object({
     id: z.string(),
     title: z.string(),
-    status: z.enum(["open", "in_progress", "blocked"]),
+    status: z.enum(["open", "in_progress", "blocked", "closed"]),
     priority: z.number(),
     from: z.string(),
     created_at: z.string(),

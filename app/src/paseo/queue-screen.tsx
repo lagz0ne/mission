@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { data } from "@tinkered/core";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
-import { ChevronRight, CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
+import { CircleCheck, ChevronRight, CirclePause, ListOrdered, Play, RotateCw } from "lucide-react";
 import { useCallback } from "react";
 
 import { Age } from "@/board/mission-row";
@@ -45,6 +45,13 @@ const groups = [
     empty: "Nothing blocked.",
     Icon: CirclePause,
     color: "text-signal-text",
+  },
+  {
+    status: "closed",
+    label: "Done",
+    empty: "Nothing done in the last 3 days.",
+    Icon: CircleCheck,
+    color: "text-muted-foreground",
   },
 ] as const;
 
@@ -227,7 +234,9 @@ function RequestRow({ row, target }: { row: QueueRow; target: boolean }) {
         <div className="px-3 pb-3 sm:px-4">
           <p className="text-xs text-muted-foreground">From {row.from}</p>
           {row.status === "blocked" && row.reason ? <QueueInstruction text={row.reason} /> : null}
-          {row.version ? <QueueActions row={row} version={row.version} /> : null}
+          {row.version && row.status !== "closed" ? (
+            <QueueActions row={row} version={row.version} />
+          ) : null}
           {open ? <QueueDetail key={row.version} row={row} /> : null}
         </div>
       </details>
@@ -289,7 +298,7 @@ function QueueGroups() {
     <>
       {missing ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {request} is no longer in the queue.
+          {request} is no longer in the queue. Done requests stay here for 3 days.
         </p>
       ) : null}
       {groups.map((group) => (
@@ -297,7 +306,14 @@ function QueueGroups() {
           key={group.status}
           group={group}
           request={request}
-          rows={rows.filter((row) => row.status === group.status)}
+          rows={rows
+            .filter((row) => row.status === group.status)
+            // the last one done first
+            .toSorted((one, other) =>
+              group.status === "closed"
+                ? (other.updated_at || other.created_at).localeCompare(one.updated_at || one.created_at)
+                : 0,
+            )}
         />
       ))}
       {hidden || older ? (
