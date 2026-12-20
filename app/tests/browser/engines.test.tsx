@@ -178,7 +178,8 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
     expect(fold("srv_box")).toBe(false);
     expect(host.querySelector("[data-models='srv_box'] summary")?.textContent).toBe("box2 models");
 
-    const far = "[data-host-accounts='srv_box']";
+    // grouped by account: box's rows sit inside each account, in the one list
+    const far = "[data-profiles]";
     await expect
       .poll(() => host.querySelector(`${far} details[data-inactive]`)?.textContent ?? "")
       .toContain("Off or unavailable (2)");

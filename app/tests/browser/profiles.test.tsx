@@ -287,11 +287,20 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
 
   const row = (id: string) =>
     host.querySelector(`[data-profile='${id}'] [data-identity]`)?.textContent;
-  await expect.poll(() => row("claude")).toBe("Claudesigned in · oauth token");
+  // grouped by account (the human, 12-20): Claude is on this server and on box, one row with both inside
+  await expect
+    .poll(() => host.querySelector("[data-account='claude'] [data-account-places]")?.textContent)
+    .toBe("This server · box");
+  const group = required(host, "[data-account='claude'] > summary");
+  expect(group.textContent).toContain("Claude");
+  expect(group.textContent).toContain("2 missions · 2 chats");
+  expect(group.textContent).toContain("100%");
+  expect(group.getBoundingClientRect().height).toBeLessThanOrEqual(125);
   const summary = required(host, "[data-profile='claude'] > summary");
+  expect(summary.checkVisibility()).toBe(false);
+  group.click();
+  expect(row("claude")).toBe("This serversigned in · oauth token");
   expect(summary.textContent).toContain("1 mission · 1 chat");
-  expect(summary.textContent).toContain("100%");
-  expect(summary.getBoundingClientRect().height).toBeLessThanOrEqual(125);
   const sign = required(host, "[aria-label='Sign in to Claude']");
   expect(sign.checkVisibility()).toBe(false);
   summary.click();
@@ -307,6 +316,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => links("srv_box/claude"))
     .toEqual(["/hosts/srv_box/a/there", "/m/mission/far"]);
+  // on one machine only: its own row, the machine beside the name
   expect(row("work")).toBe("Claude (work)signed out");
   const inactive = host
     .querySelector("[data-profile='gemini']")
@@ -314,9 +324,9 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(inactive?.open).toBe(false);
   inactive?.querySelector("summary")?.click();
   expect(inactive?.open).toBe(true);
-  expect(row("gemini")).toBe("Geminiunavailable");
+  expect(row("gemini")).toBe("This serverunavailable");
   // a provider turned off waits in the closed fold, where it can be turned on again
-  expect(row("opencode")).toBe("OpenCodeoff");
+  expect(row("opencode")).toBe("This serveroff");
   expect(required(host, "[data-profile='opencode']").closest("details[data-inactive]")).toBe(
     inactive,
   );
@@ -338,9 +348,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(used("gemini")).toBe("Free");
   expect(used("opencode")).toBe("Day —");
 
-  // The linked host has its own heading.
-  const box = host.querySelector("[data-host-accounts='srv_box'] h2")?.textContent;
-  expect(box).toBe("box");
+  // box's row of Claude, inside the account, with its own usage
   expect(used("srv_box/claude")).toBe(
     `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54%`,
   );

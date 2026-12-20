@@ -527,10 +527,10 @@ view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,p
 view src/paseo/permits.tsx#TermWait reads{paseo.agents.get,paseo.live.farLeads.of} runs{}
 view src/paseo/permits.tsx#TermWaitAt reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
+view src/paseo/profiles-screen.tsx#AccountGroups reads{paseo.hosts.views.get,paseo.profiles.get} runs{}
 view src/paseo/profiles-screen.tsx#AddProfile reads{} runs{paseo.profiles.add.tab}
-view src/paseo/profiles-screen.tsx#HostAccounts reads{?,paseo.hosts.views.get} runs{}
+view src/paseo/profiles-screen.tsx#HostNote reads{?,paseo.hosts.views.get} runs{}
 view src/paseo/profiles-screen.tsx#MakeToken reads{} runs{paseo.profiles.signin.tab}
-view src/paseo/profiles-screen.tsx#ProfileRow reads{paseo.profiles.get} runs{}
 view src/paseo/profiles-screen.tsx#ProfilesSection reads{paseo.live.agents.where,paseo.profiles.get} runs{engines.compact.read,engines.defaults.read,paseo.profiles.load}
 view src/paseo/profiles-screen.tsx#SignIn reads{} runs{paseo.profiles.signin.tab}
 view src/paseo/profiles-screen.tsx#TokenFields reads{} runs{paseo.profiles.token.tab}
@@ -668,4 +668,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{193} lines{37361}
+outside tests files{193} lines{37367}

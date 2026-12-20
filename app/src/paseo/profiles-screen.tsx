@@ -88,20 +88,9 @@ export function ProfilesSection() {
   const engines = useRun(readEngines);
   const compact = useRun(readCompact);
 
-  // the list shows only providers that can run (the human, 12-20); one turned off, or one that cannot run and no chat
-  // uses, waits in the closed fold at the end, where it can be turned on again
-  const shown = list.profiles;
-  const inactive = shown.filter(
-    (profile) =>
-      !profile.enabled ||
-      (!profile.custom &&
-        profile.status === "unavailable" &&
-        profile.signedIn !== "yes" &&
-        !rows.some((row) => row.provider === profile.id)),
-  );
   return (
     <SettingsSection
-      title="This server"
+      title="Accounts"
       trailing={
         <Tip label="Read the profiles again">
           <Button
@@ -135,41 +124,201 @@ export function ProfilesSection() {
             Could not read the profiles: {list.error}
           </p>
         ) : null}
-        <SettingsCard>
-          {shown
-            .filter((one) => !inactive.includes(one))
-            .map((one) => (
-              <ProfileRow key={one.id} profile={one} rows={rows} />
-            ))}
-          <AddSetting kind="profile">
-            <AddProfile />
-          </AddSetting>
-          {inactive.length ? (
-            <details data-inactive>
-              <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
-                Off or unavailable ({inactive.length})
-              </summary>
-              <div className="divide-y border-t">
-                {inactive.map((one) => (
-                  <ProfileRow key={one.id} profile={one} rows={rows} />
-                ))}
-              </div>
-            </details>
-          ) : null}
-        </SettingsCard>
-        {list.hosts.map((one) => (
-          <HostAccounts key={one.serverId} host={one} />
-        ))}
+        <AccountGroups rows={rows} />
       </div>
     </SettingsSection>
   );
 }
 
-/** One profile: its name; what it is built on, whether it runs here; its sign-in. */
-function ProfileRow({ profile, rows }: { profile: Profile; rows: readonly Agent[] }) {
-  const { book } = useData(profileList);
+/** One account on one machine: what the row inside its account shows. */
+type Place = {
+  id: string;
+  server?: string;
+  name: string;
+  profile?: Profile;
+  usage: AccountUsage;
+  book?: AccountBook;
+  rows: readonly Agent[];
+  idle: boolean;
+};
+
+/**
+ * Engines > Accounts (the human, 12-20): grouped by account, not by machine. An account is its name (the profile id,
+ * as rolling names it): the same name on this server and on linked hosts is one row, its machines inside. A machine's
+ * provider turned off, or one it cannot run and no chat uses, is idle; an account idle everywhere waits in the closed
+ * fold at the end, where it can be turned on again.
+ */
+function AccountGroups({ rows }: { rows: readonly Agent[] }) {
+  const list = useData(profileList);
+  const views = useData(hostViews);
+  const home: Place[] = list.profiles.map((profile) => ({
+    id: profile.id,
+    name: "This server",
+    profile,
+    usage: profile.usage,
+    book: list.book,
+    rows,
+    idle:
+      !profile.enabled ||
+      (!profile.custom &&
+        profile.status === "unavailable" &&
+        profile.signedIn !== "yes" &&
+        !rows.some(
+          (row) => row.provider === profile.id && row.labels["paseo.parent-agent-id"] === undefined,
+        )),
+  }));
+  const far: Place[] = list.hosts.flatMap((host) => {
+    const view = views[host.serverId];
+    const there = view?.out ? [] : (view?.agents ?? []);
+    const ran = (id: string) =>
+      there.some((row) => row.provider === id && row.labels["paseo.parent-agent-id"] === undefined);
+
+    const entries = host.book?.entries ?? [];
+    const unread = { plan: "", windows: [], note: host.note ? "" : "Usage unavailable" };
+    const ids = [
+      ...new Set([...host.accounts.map((one) => one.id), ...entries.map((one) => one.id)]),
+    ];
+    return ids.map((id) => {
+      const entry = entries.find((one) => one.id === id);
+      return {
+        id,
+        server: host.serverId,
+        name: host.name,
+        usage: host.accounts.find((one) => one.id === id) ?? unread,
+        book: host.book,
+        rows: there,
+        // a provider the host did not list (no book): idle unless a chat there uses it
+        idle: entry ? !entry.enabled || (entry.status === "unavailable" && !ran(id)) : !ran(id),
+      };
+    });
+  });
+  const byId = new Map<string, Place[]>();
+  for (const place of [...home, ...far]) byId.set(place.id, [...(byId.get(place.id) ?? []), place]);
+  const groups = [...byId.values()];
+  const idle = groups.filter((places) => places.every((place) => place.idle));
+
   return (
-    <AccountRow id={profile.id} profile={profile} usage={profile.usage} book={book} rows={rows} />
+    <>
+      <SettingsCard>
+        {groups
+          .filter((places) => !idle.includes(places))
+          .map((places) => (
+            <AccountGroup key={places[0]?.id} places={places} />
+          ))}
+        <AddSetting kind="profile">
+          <AddProfile />
+        </AddSetting>
+        {idle.length ? (
+          <details data-inactive>
+            <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
+              Off or unavailable ({idle.length})
+            </summary>
+            <div className="divide-y border-t">
+              {idle.map((places) => (
+                <AccountGroup key={places[0]?.id} places={places} />
+              ))}
+            </div>
+          </details>
+        ) : null}
+      </SettingsCard>
+      {list.hosts.map((host) => (
+        <HostNote key={host.serverId} host={host} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * A linked host that did not say its usage, or is offline, says it once under the list. It keeps the host's chats in
+ * view too: who uses each account there.
+ */
+function HostNote({ host }: { host: HostUsage }) {
+  void useData(watchHost({ server: host.serverId }));
+  const view = useData(hostViews, (views) => views[host.serverId]);
+  const said = host.note || (view?.out ? "Host offline" : "");
+  if (!said) return null;
+  return (
+    <p data-host-note={host.serverId} className="px-1 text-xs text-destructive">
+      {host.name}: {said}
+    </p>
+  );
+}
+
+/**
+ * One account: one machine shows its row as it is, with the machine's name; on more than one, the account folds its
+ * machines (each with its own sign-in and controls) under one line with the fullest usage of them.
+ */
+function AccountGroup({ places }: { places: readonly Place[] }) {
+  const [first] = places;
+  if (!first) return null;
+  if (places.length === 1) return <PlaceRow place={first} where={first.name} />;
+
+  // the line shows the fullest window; with none, a real error (a rate limit), then a plan, then the tag
+  const unread = ["Usage unavailable", "unavailable", ""];
+  const fullest = (place: Place) =>
+    Math.max(
+      place.usage.plan ? -2 : -4,
+      unread.includes(place.usage.note) ? -4 : -1.5,
+      ...place.usage.windows.map((one) => one.usedPct ?? -1),
+    );
+  const best = [...places].sort((a, b) => fullest(b) - fullest(a))[0] ?? first;
+
+  const label =
+    first.profile?.label ||
+    places.flatMap((place) => place.book?.entries.filter((one) => one.id === first.id) ?? [])[0]
+      ?.label ||
+    first.id;
+
+  const used = places.flatMap((place) =>
+    place.rows.filter(
+      (row) => row.provider === first.id && row.labels["paseo.parent-agent-id"] === undefined,
+    ),
+  );
+
+  return (
+    <details data-account={first.id} className="group/account-group">
+      <summary className="relative flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-accent/60 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-sm font-medium text-foreground">{label}</span>
+              <UsageTag id={"all/" + first.id} usage={best.usage} />
+              <span data-account-places className="text-xs text-muted-foreground">
+                {places.map((place) => place.name).join(" · ")}
+              </span>
+            </span>
+            <Assignments rows={used} />
+          </span>
+          <Usage id={"all/" + first.id} usage={best.usage} meters />
+        </span>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground group-open/account-group:rotate-90"
+        />
+        <UsageEdge usage={best.usage} />
+      </summary>
+      <div className="divide-y border-t bg-muted/30">
+        {places.map((place) => (
+          <PlaceRow key={place.server ?? "home"} place={place} title={place.name} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** One account on one machine, as its own row: its sign-in, usage and controls. */
+function PlaceRow({ place, title, where }: { place: Place; title?: string; where?: string }) {
+  return (
+    <AccountRow
+      id={place.id}
+      profile={place.profile}
+      usage={place.usage}
+      book={place.book}
+      server={place.server}
+      rows={place.rows}
+      title={title}
+      where={where}
+    />
   );
 }
 
@@ -180,6 +329,10 @@ type Account = {
   book?: AccountBook;
   server?: string;
   rows: readonly Agent[];
+  /** inside an account of more machines: the machine's name in place of the account's */
+  title?: string;
+  /** an account on one machine: which one, beside its name */
+  where?: string;
 };
 
 function Assignments({ rows }: { rows: readonly Agent[] }) {
@@ -262,7 +415,7 @@ function AccountDetails({
 }
 
 /** The ID is scoped to a server, even when two servers have the same display name. */
-function AccountRow({ id, profile, usage, book, server, rows }: Account) {
+function AccountRow({ id, profile, usage, book, server, rows, title, where }: Account) {
   const entry = book?.entries.find((one) => one.id === id);
   const account = profile ?? entry;
   const name = account?.label || id;
@@ -282,7 +435,7 @@ function AccountRow({ id, profile, usage, book, server, rows }: Account) {
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
             <span className="flex min-w-0 flex-wrap items-center gap-2">
-              <Identity name={name} account={account} />
+              <RowName name={name} title={title} where={where} account={account} />
               <UsageTag id={key} usage={usage} />
             </span>
             <Assignments rows={matches} />
@@ -351,105 +504,23 @@ function AccountFold({
   );
 }
 
-/**
- * The accounts of a host the daemon links to, with their usage: a lead that runs there uses these (12-16: the leads
- * and their Claude account are on a linked host, not on Mission's own daemon).
- */
-function HostAccounts({ host }: { host: HostUsage }) {
-  void useData(watchHost({ server: host.serverId }));
-  const view = useData(hostViews, (views) => views[host.serverId]);
-  const rows = view?.out ? [] : (view?.agents ?? []);
-
-  const ids = new Set(host.accounts.map((one) => one.id));
-  const listed = () => host.book?.entries ?? [];
-  // a provider turned off there is not shown; one it cannot run and no chat uses folds away, as on this server
-  const off = (id: string) => listed().some((one) => one.id === id && !one.enabled);
-  const idle = (id: string) =>
-    off(id) ||
-    (listed().some((one) => one.id === id && one.status === "unavailable") &&
-      !rows.some((row) => row.provider === id));
-  const extra = [
-    ...new Set([
-      ...listed()
-        .filter(
-          // every provider the host lists: one turned off still shows (in the fold), to be turned on again
-          (one) => !ids.has(one.id),
-        )
-        .map((one) => one.id),
-      ...rows
-        .filter(
-          (row) => row.labels["paseo.parent-agent-id"] === undefined && !ids.has(row.provider),
-        )
-        .map((row) => row.provider),
-    ]),
-  ];
-
-  const all = [
-    ...host.accounts,
-    ...extra.map((id) => ({
-      id,
-      plan: "",
-      windows: [],
-      note: host.note ? "" : "Usage unavailable",
-    })),
-  ];
-
-  return (
-    <div data-host-accounts={host.serverId} className="contents">
-      <h2 className="px-1 pt-2 text-xs font-medium text-muted-foreground">{host.name}</h2>
-      <SettingsCard>
-        <p className="hidden px-3 py-3 text-xs text-muted-foreground only:block">
-          No accounts reported.
-        </p>
-        {host.note ? <p className="px-3 py-2 text-xs text-destructive">{host.note}</p> : null}
-        {view?.out ? <p className="px-3 py-2 text-xs text-destructive">Host offline</p> : null}
-        {all
-          .filter((one) => !idle(one.id))
-          .map((one) => (
-            <AccountRow
-              key={one.id}
-              id={one.id}
-              book={host.book}
-              usage={one}
-              server={host.serverId}
-              rows={rows}
-            />
-          ))}
-        <HostInactive host={host} rows={rows} accounts={all.filter((one) => idle(one.id))} />
-      </SettingsCard>
-    </div>
-  );
-}
-
-/** A linked host's providers it cannot run, folded as on this server. */
-function HostInactive({
-  host,
-  rows,
-  accounts,
+/** A row's name: the machine's inside an account of more machines; an account on one machine says which, after it. */
+function RowName({
+  name,
+  title,
+  where,
+  account,
 }: {
-  host: HostUsage;
-  rows: readonly Agent[];
-  accounts: readonly (AccountUsage & { id: string })[];
+  name: string;
+  title?: string;
+  where?: string;
+  account?: Profile | AccountEntry;
 }) {
-  if (!accounts.length) return null;
   return (
-    <details data-inactive>
-      <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
-        Off or unavailable ({accounts.length})
-      </summary>
-      <div className="divide-y border-t">
-        {accounts.map((one) => (
-          <AccountRow
-            key={one.id}
-            id={one.id}
-            book={host.book}
-            usage={one}
-            server={host.serverId}
-            rows={rows}
-          />
-        ))}
-      </div>
-    </details>
+    <>
+      <Identity name={title ?? name} account={account} />
+      {where ? <span className="text-xs text-muted-foreground">{where}</span> : null}
+    </>
   );
 }
 
