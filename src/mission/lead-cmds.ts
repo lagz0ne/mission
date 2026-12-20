@@ -226,12 +226,15 @@ export const spawnLead = operation({
     // the account with the most room, when the config has a rotation (src/mission/accounts.ts); else the config's lead
     // with the daemon's accounts and the usage limits its agents' turns stopped on, as the keeper and Engines judge them
     const now = clock.currentTimeMillis();
+    // of the daemon that runs the lead (with linked hosts the port holds them all: the home's, as host("") gives it)
+    const T = c.rotation && P.host ? await P.host("").catch(() => P) : P;
     const [usage, agents, have] = c.rotation ? await Promise.all([
-      P.usage ? P.usage().catch(() => null) : null,
-      P.agents("all").catch((): PortAgent[] => []),
-      P.providers ? P.providers().catch(() => null) : null,
+      T.usage ? T.usage().catch(() => null) : null,
+      T.agents("all").catch((): PortAgent[] => []),
+      // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
+      T.providers ? T.providers().catch(() => null) : null,
     ]) : [null, [], null];
-    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have: have?.length ? have : null } });
+    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
