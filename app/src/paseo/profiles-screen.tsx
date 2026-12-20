@@ -39,6 +39,9 @@ import {
 } from "./profiles";
 import { Usage } from "./usage";
 
+const panel = "min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6";
+const column = "mx-auto flex max-w-2xl flex-col gap-4";
+
 export function EnginesScreen() {
   return (
     <>
@@ -54,20 +57,23 @@ export function EnginesScreen() {
             <TabsTrigger value="models">Models</TabsTrigger>
           </TabsList>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
-          <div className="mx-auto max-w-2xl">
-            <TabsContent value="accounts" keepMounted className="flex flex-col gap-4">
-              <ProfilesSection />
-            </TabsContent>
-            <TabsContent value="defaults" keepMounted className="flex flex-col gap-4">
-              <DefaultsSection />
-              <CompactSection />
-            </TabsContent>
-            <TabsContent value="models" keepMounted className="flex flex-col gap-4">
-              <ModelsSection />
-            </TabsContent>
+        {/* each tab scrolls on its own: a tap on Models after a long Accounts opens at its top */}
+        <TabsContent value="accounts" keepMounted className={panel}>
+          <div className={column}>
+            <ProfilesSection />
           </div>
-        </div>
+        </TabsContent>
+        <TabsContent value="defaults" keepMounted className={panel}>
+          <div className={column}>
+            <DefaultsSection />
+            <CompactSection />
+          </div>
+        </TabsContent>
+        <TabsContent value="models" keepMounted className={panel}>
+          <div className={column}>
+            <ModelsSection />
+          </div>
+        </TabsContent>
       </Tabs>
     </>
   );

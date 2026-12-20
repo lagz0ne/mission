@@ -8,12 +8,12 @@ import { profileList } from "./profiles";
 
 /** Engines > Models: each model once, with the accounts that serve it; this server first, then each linked host. */
 export function ModelsSection() {
-  const { book, hosts } = useData(profileList);
+  const { book, hosts, state, error } = useData(profileList);
   const groups = [
     { id: "home", name: "This server", models: book?.models ?? [] },
     ...hosts.map((one) => ({ id: one.serverId, name: one.name, models: one.book?.models ?? [] })),
   ].filter((group) => group.models.length);
-  if (!groups.length) return null;
+  if (!groups.length) return <NoModels state={state} error={error} />;
 
   return (
     <SettingsSection
@@ -42,6 +42,29 @@ export function ModelsSection() {
           </SettingsCard>
         </details>
       ))}
+    </SettingsSection>
+  );
+}
+
+/** The Models tab with nothing to list says why: still reading, a read that failed, or no account lists its models. */
+function NoModels({ state, error }: { state: string; error: string }) {
+  const said =
+    state === "loading"
+      ? "Loading models…"
+      : state === "failed"
+        ? "Could not read the models: " + error
+        : "No account here lists its models.";
+  return (
+    <SettingsSection title="Models">
+      <p
+        data-models-none
+        role={state === "failed" ? "alert" : "status"}
+        className={
+          "px-1 text-xs " + (state === "failed" ? "text-destructive" : "text-muted-foreground")
+        }
+      >
+        {said}
+      </p>
     </SettingsSection>
   );
 }
