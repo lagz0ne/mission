@@ -14,8 +14,8 @@ export function ModelsSection() {
     ...hosts.map((one) => ({ id: one.serverId, name: one.name, models: one.book?.models ?? [] })),
   ].filter((group) => group.models.length);
   if (!groups.length) {
-    // a list that did not come back is not an empty one: the server drops a failed model read
-    const listed = Boolean(book) || hosts.some((one) => one.book);
+    // empty only when every list came back: the server drops a failed or late model read
+    const listed = Boolean(book) && hosts.every((one) => one.book);
     return <NoModels state={listed || state !== "done" ? state : "missing"} error={error} />;
   }
 
