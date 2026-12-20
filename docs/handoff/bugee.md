@@ -36,8 +36,8 @@ check and a cross-review, one commit per bug. The human picks the order and says
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
 
 ## In flight
-12-20 (round 8), live f5efbaf build 2026.12.20-0836: the app lead's 49f910c + e7eb02d, 3fcf273, 8842e43, 7150540, 0135584 (a release
-worktree on that line; main gets the same commits). Rollback chain: src-90ef2d5, src-49f910c, src-27932f1, src-57c7a32, src-1302635, src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
+12-20 (round 8), live 69a9722 build 2026.12.20-1031: the app lead's 49f910c + e7eb02d, 3fcf273, 8842e43, 7150540, 0135584, ca3a196, b49921d (a release
+worktree on that line; main gets the same commits). Rollback chain: src-99f3aed, src-f5efbaf, src-90ef2d5, src-49f910c, src-27932f1, src-57c7a32, src-1302635, src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
 - b-bun15: 2329fec, the AOT server is compiled by stable Bun 1.5.0 (human 12-19). mission-ops aot-build.sh (mission/app)
   still fetches the canary.
 - b-reconnect: 99ff596 each tab keeps mission.linkLog (last 200 link events) in localStorage; 8bb0462 a hidden page
