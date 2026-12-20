@@ -502,6 +502,17 @@ In the ledger: `mission ledger mission/app --verify`.
 - A ledger check skipped as "the lead ... is not on host ..." after the move: an old lead token or an old `host:` note.
   Fixed 12-16 by mission/make-mission-works-cross-hosts and `mission log mission/app - "host: here"`.
 
+- engines (12-20, the human: "Use Engines ... plan the page", then "Go ahead with the plan"): branch mission-app/engines
+  in its own worktree, not pushed, not deployed. /engines (Accounts redirects there; first.server.ts lists it): Models
+  (each model once with its accounts, linked hosts too), Defaults and Rolling from the mission config through the
+  mission's own judges (src/mission/accounts.ts), a form that writes lead, mode, thinking, rotation and its fallback
+  (engines.server.ts: offered checks, one read before the write, read back), and Auto compacting for each Claude account
+  (compact.server.ts: CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in Paseo's provider env; Paseo
+  merges env by key, so a value can change but not go back to unset). rotation.fallback (server/core/config.ts): accounts
+  outside the rolling a lead goes to, on their own defaults, when every rolling account is out; the keeper, mission start
+  and Engines all judge it. The rotation keeper reads the config at each look. Open: the harness block (E3: Paseo's
+  extraArgs, shownModels for each harness); shipping waits on the human.
+
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
