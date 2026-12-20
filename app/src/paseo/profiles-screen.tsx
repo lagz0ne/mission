@@ -372,8 +372,8 @@ function HostAccounts({ host }: { host: HostUsage }) {
     ...new Set([
       ...listed()
         .filter(
-          (one) =>
-            !ids.has(one.id) && (one.enabled || one.base === "codex" || one.base === "claude"),
+          // every provider the host lists: one turned off still shows (in the fold), to be turned on again
+          (one) => !ids.has(one.id),
         )
         .map((one) => one.id),
       ...rows

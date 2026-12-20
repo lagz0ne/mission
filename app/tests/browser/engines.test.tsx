@@ -116,6 +116,13 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
         enabled: true,
         source: "builtin",
       },
+      {
+        provider: "opencode",
+        label: "OpenCode",
+        status: "ready",
+        enabled: false,
+        source: "builtin",
+      },
     ],
   };
   const fake = fakeLink([], false, {
@@ -174,13 +181,17 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
     const far = "[data-host-accounts='srv_box']";
     await expect
       .poll(() => host.querySelector(`${far} details[data-inactive]`)?.textContent ?? "")
-      .toContain("Off or unavailable (1)");
+      .toContain("Off or unavailable (2)");
     expect(
       host.querySelector(`${far} details[data-inactive] [data-host-account='gemini']`),
     ).not.toBeNull();
     expect(
       host.querySelector(`${far} details[data-inactive] [data-host-account='claude']`),
     ).toBeNull();
+    // a provider turned off on the host waits in its fold, to be turned on again
+    expect(
+      host.querySelector(`${far} details[data-inactive] [data-host-account='opencode']`),
+    ).not.toBeNull();
     // the daemon's own "unavailable" is the same tag, not a red line
     await expect
       .poll(() => host.querySelector("[data-profile='claude'] [data-usage]")?.textContent)

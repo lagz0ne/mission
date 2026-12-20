@@ -317,7 +317,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   expect(row("gemini")).toBe("Geminiunavailable");
   // a provider turned off waits in the closed fold, where it can be turned on again
   expect(row("opencode")).toBe("OpenCodeoff");
-  expect(host.querySelector("[data-profile='opencode']")?.closest("details[data-inactive]")).toBe(
+  expect(required(host, "[data-profile='opencode']").closest("details[data-inactive]")).toBe(
     inactive,
   );
 
