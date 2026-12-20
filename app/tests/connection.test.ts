@@ -532,3 +532,21 @@ test("a socket that opens while the page is hidden keeps the grace for the retur
     Reflect.deleteProperty(globalThis, "document");
   }
 });
+
+test("an outage's grace ends with it: the next outage does not count from the old one's grace", async () => {
+  const { tab, server, pass } = await joined();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  await server.close();
+  await pass(0);
+  socket(true);
+  await pass(1_000);
+  // the link back, then down again: tell the look directly
+  const back = { link: false, paseo: false };
+  const down = { link: true, paseo: false };
+  tab.run(connection.look, { input: back });
+  tab.run(connection.look, { input: down });
+  const after = tab.run(connection.look, { input: down });
+  expect(after.wait).toBe(2_000);
+
+  await tab.close();
+});

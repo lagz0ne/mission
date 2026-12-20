@@ -186,7 +186,9 @@ const starts = operation({
   run: ({ facts: seen }) => {
     const from = seen.shownFrom;
     if (from === null) return [];
-    const link = seen.linkSince === null ? null : Math.max(seen.linkSince, seen.linkFrom);
+    // a grace counts only for the outage it was given to (socketOpened)
+    const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
+    const link = seen.linkSince === null ? null : Math.max(seen.linkSince, grace);
     return [seen.offSince, link, seen.paseoSince]
       .filter((at) => at !== null)
       .map((at) => Math.max(at, from));
@@ -278,7 +280,8 @@ const pick = operation({
   depends: { facts, nextCheck },
   run: ({ facts: seen, nextCheck }, { input: cut }): Trouble => {
     const off = (seen.offSince ?? Infinity) <= cut;
-    const link = Math.max(seen.linkSince ?? Infinity, seen.linkFrom) <= cut;
+    const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
+    const link = Math.max(seen.linkSince ?? Infinity, grace) <= cut;
     if (off) return { kind: "offline", since: seen.linkSince };
     if (!link) return { kind: "paseo" };
     if (seen.probe === "out") return { kind: "signed-out" };
