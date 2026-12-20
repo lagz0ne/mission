@@ -136,6 +136,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // each daemon in turn; one that fails says why, and the others go on
   const lookOnce = async (): Promise<Move[]> => {
     const c = read();
+    // rotation turned off: no account waits any more
+    if (c && !c.rotation) o.waits?.({});
     if (!c?.rotation) return [];
     const { ports, close } = await o.ports();
     try {

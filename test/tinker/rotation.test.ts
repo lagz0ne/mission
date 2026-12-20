@@ -365,3 +365,18 @@ test("a keeper that reads its config at each look moves a lead once rotation is 
   expect(switched).toEqual(["ddddddd-1 claude-b"]);
   expect(said).toContain("accounts: config file x is not JSON; the last config stays");
 });
+
+test("rotation turned off in the file: the keeper clears the account waits it wrote", async () => {
+  const waits: Record<string, number | "unknown">[] = [];
+  const port = { usage: async () => [], agents: async () => [], switchProvider: async () => {} } as unknown as PaseoPort;
+  let file: Config = { ...base, rotation: rot };
+  const k = keepAccounts({
+    cfg: () => file,
+    ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), waits: (w) => waits.push(w), now: () => NOW, everyMs: 0,
+  });
+  await k.look();
+  file = base;
+  await k.look();
+  expect(waits.at(-1)).toEqual({});
+  expect(waits).toHaveLength(2);
+});
