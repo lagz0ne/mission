@@ -585,9 +585,30 @@ test("Queue shows requests done in the last 3 days under Done, with no actions; 
     await expect.poll(() => section()?.querySelector("[data-request=hq-axe]")).toBeTruthy();
     expect(element.querySelector("section[aria-label=Waiting] [data-request=hq-run]")).toBeTruthy();
 
-    await expect.poll(() => element.querySelector("details[open]")?.closest("[data-request]")?.getAttribute("data-request")).toBe("hq-axe");
+    await expect.poll(() => element.querySelector("[data-request] > details[open]")?.closest("[data-request]")?.getAttribute("data-request")).toBe("hq-axe");
     expect(section()?.querySelector("button")?.textContent ?? "").not.toMatch(/Add note|Unblock/);
     expect(element.innerText).not.toContain("is no longer in the queue");
+  } finally {
+    await close();
+  }
+});
+
+test("Queue folds Done by default: its rows wait behind its title until it is opened", async () => {
+  const now = new Date().toISOString();
+  const done = async () =>
+    JSON.stringify([
+      { id: "hq-run", title: "Build", from: "tools", priority: 2, created_at: now, status: "open" },
+      { id: "hq-axe", title: "Farm question", from: "throughput", priority: 2, created_at: now, updated_at: now, status: "closed" },
+    ]);
+  const { element, close } = await open("/queue", link.link, done);
+  try {
+    const fold = () => element.querySelector<HTMLDetailsElement>("section[aria-label=Done] > details");
+    await expect.poll(() => fold()?.textContent).toContain("Done1");
+    expect(fold()?.open).toBe(false);
+    expect(element.querySelector("section[aria-label=Waiting] [data-request=hq-run]")).toBeTruthy();
+
+    await userEvent.click(fold()?.querySelector("summary") ?? element);
+    expect(fold()?.open).toBe(true);
   } finally {
     await close();
   }

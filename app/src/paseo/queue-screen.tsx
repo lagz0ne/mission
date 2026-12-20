@@ -253,6 +253,33 @@ function Group({
   group: (typeof groups)[number];
   rows: QueueRow[];
 }) {
+  const list = (
+    <ul className="divide-y rounded-lg border bg-card">
+      {rows.map((row) => (
+        <RequestRow key={row.id} row={row} target={row.id === request} />
+      ))}
+    </ul>
+  );
+  // Done is folded (the human, 12-20: "Fold Done by default"); a link to one of its requests opens it
+  if (group.status === "closed" && rows.length) {
+    return (
+      <section aria-label={group.label}>
+        <details open={rows.some((row) => row.id === request)} className="group/done">
+          <summary className="mb-2 flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden
+              className="size-4 text-muted-foreground transition-transform group-open/done:rotate-90 motion-reduce:transition-none"
+            />
+            <group.Icon className={`size-4 ${group.color}`} />
+            {group.label}
+            <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+          </summary>
+          {list}
+        </details>
+      </section>
+    );
+  }
+
   return (
     <section aria-label={group.label}>
       <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
@@ -261,11 +288,7 @@ function Group({
         <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
       </h2>
       {rows.length ? (
-        <ul className="divide-y rounded-lg border bg-card">
-          {rows.map((row) => (
-            <RequestRow key={row.id} row={row} target={row.id === request} />
-          ))}
-        </ul>
+        list
       ) : (
         <p className="pl-6 text-sm text-muted-foreground">{group.empty}</p>
       )}
