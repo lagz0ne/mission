@@ -31,6 +31,7 @@ connection.back value writes{connection.facts,connection.status}
 connection.countBack value writes{connection.linkRounds}
 connection.countBack value writes{}
 connection.due value writes{}
+connection.look value writes{connection.detail,connection.facts,connection.linkRounds,connection.status}
 connection.look value writes{connection.detail,connection.facts,connection.status}
 connection.look value writes{connection.facts,connection.linkRounds,connection.status}
 connection.look value writes{connection.facts,connection.status}
@@ -47,6 +48,8 @@ connection.probe value writes{connection.facts}
 connection.record value writes{}
 connection.retry value writes{connection.facts,connection.nudge}
 connection.shown value writes{connection.facts}
+connection.socketOpened value writes{connection.facts}
+connection.socketOpened value writes{}
 connection.starts value writes{}
 engines.agents value writes{}
 engines.models value writes{}
