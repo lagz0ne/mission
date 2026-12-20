@@ -226,8 +226,8 @@ export const spawnLead = operation({
     // the account with the most room, when the config has a rotation (src/mission/accounts.ts); else the config's lead
     // with the daemon's accounts and the usage limits its agents' turns stopped on, as the keeper and Engines judge them
     const now = clock.currentTimeMillis();
-    // of the daemon that runs the lead (with linked hosts the port holds them all: the home's, as host("") gives it)
-    const T = c.rotation && P.host ? await P.host("").catch(() => P) : P;
+    // of the daemon that runs the lead: the one that holds its workspace (a port of several daemons holds them all)
+    const T = c.rotation && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
     const [usage, agents, have] = c.rotation ? await Promise.all([
       T.usage ? T.usage().catch(() => null) : null,
       T.agents("all").catch((): PortAgent[] => []),

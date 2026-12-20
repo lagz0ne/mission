@@ -88,6 +88,8 @@ export interface PaseoPort {
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;
+  /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
+  workspacePort?(workspace: string): Promise<PaseoPort>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
   switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;

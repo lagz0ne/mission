@@ -161,3 +161,16 @@ test("owner: where the last read of agents listed an id; a host that did not ans
   await many.port.agents("ls");
   expect(["a-home", "a-b", "a-c", "x"].map((id) => many.owner(id))).toEqual(["home", "srv-b", undefined, undefined]);
 });
+
+test("workspacePort: the daemon that holds a workspace, also through a member that is several daemons", async () => {
+  const t = three();
+  try {
+    // the home is itself two daemons (H and the one beside it, B), as bothDaemons makes it; C is a linked host
+    const both = manyPort(t.H, [{ name: "the Paseo daemon in /b", port: t.B, strict: true }]).port;
+    const { port } = manyPort(both, [{ name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+    const owner = async (id: string) => (await (await port.workspacePort?.(id))?.workspaces("all"))?.map((x) => x.id);
+    expect(await owner("wks_b")).toEqual(["wks_b"]);
+    expect(await owner("wks_c")).toEqual(["wks_c"]);
+    expect(await owner("wks_h")).toEqual(["wks_h"]);
+  } finally { t.done(); }
+});
