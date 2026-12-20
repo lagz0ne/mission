@@ -27,7 +27,7 @@ import {
 
 /**
  * The keys a phone's keyboard lacks, as Paseo's key bar has them (Esc, Tab, Ctrl and Alt held for the next key,
- * arrows, Paste), with ^C and the keys a pager or an editor wants. Each goes as the screen reads keys (term-keys.ts).
+ * arrows, Enter, Paste), with ^C and the keys a pager or an editor wants. Each goes as the screen reads keys (term-keys.ts).
  */
 const keys: readonly ({ label: string; name: string } & (
   | { key: string; ctrl?: boolean }
@@ -39,6 +39,7 @@ const keys: readonly ({ label: string; name: string } & (
   { label: "Ctrl", name: "Control", hold: "ctrl" },
   { label: "Alt", name: "Alt", hold: "alt" },
   { label: "^C", name: "Control C", key: "c", ctrl: true },
+  { label: "⏎", name: "Enter", key: "Enter" },
   { label: "↑", name: "Up", key: "ArrowUp" },
   { label: "↓", name: "Down", key: "ArrowDown" },
   { label: "←", name: "Left", key: "ArrowLeft" },

@@ -265,7 +265,8 @@ test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the ne
   await userEvent.click(button("Left"));
   await userEvent.click(button("Up"));
   await userEvent.click(button("Page up"));
-  await expect.poll(inputs).toEqual(["\x03", "\x04", "\x1bb", "\x1b[A", "\x1b[5~"]);
+  await userEvent.click(button("Enter"));
+  await expect.poll(inputs).toEqual(["\x03", "\x04", "\x1bb", "\x1b[A", "\x1b[5~", "\r"]);
   expect(button("Alt").getAttribute("aria-pressed")).toBe("false");
 
   // Paste reads the clipboard; a browser that will not read it asks for the text
