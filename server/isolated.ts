@@ -76,35 +76,54 @@ const ABSENT = [
 ];
 // JSON files a provider writes for itself, and the keys that must stay empty.
 // "projects.*.mcpServers" checks that key in every project entry.
+const CLAUDE_SETTINGS = ["mcpServers", "enabledPlugins", "extraKnownMarketplaces", "hooks", "enableAllProjectMcpServers",
+  "enabledMcpjsonServers", "apiKeyHelper", "statusLine"];
 const GRANTING: [string, string[]][] = [
-  [".claude.json", ["mcpServers", "projects.*.mcpServers"]],
-  [".claude/.claude.json", ["mcpServers", "projects.*.mcpServers"]],
-  [".claude/settings.json", ["mcpServers", "enabledPlugins", "extraKnownMarketplaces", "hooks", "enableAllProjectMcpServers", "enabledMcpjsonServers"]],
-  [".claude/settings.local.json", ["mcpServers", "enabledPlugins", "extraKnownMarketplaces", "hooks", "enableAllProjectMcpServers", "enabledMcpjsonServers"]],
+  [".claude.json", ["mcpServers", "projects.*.mcpServers", "projects.*.enabledMcpjsonServers"]],
+  [".claude/.claude.json", ["mcpServers", "projects.*.mcpServers", "projects.*.enabledMcpjsonServers"]],
+  [".claude/settings.json", CLAUDE_SETTINGS],
+  [".claude/settings.local.json", CLAUDE_SETTINGS],
   [".pi/agent/settings.json", ["packages", "extensions", "skills", "prompts"]],
 ];
+// Codex config words that add servers, instructions or a program to run, outside a comment.
+const CODEX_WORDS = /^[^#\n]*\b(mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b|^\s*"?notify"?\s*=/m;
+// The most of one settings file read, and of Claude's own store listed.
+const MAX_FILE = 16 << 20, MAX_STORE = 8192;
 // A real folder of private regular files, with no folder or link inside.
 function onlyFiles(dir: string): boolean {
   const entry = lstatSync(dir, { throwIfNoEntry: false });
-  return !!entry?.isDirectory() && readdirSync(dir).every((n) => { const e = lstatSync(join(dir, n)); return e.isFile() && privateInput(e); });
+  if (!entry?.isDirectory()) return false;
+  const names = readdirSync(dir);
+  return names.length <= MAX_STORE && names.every((n) => { const e = lstatSync(join(dir, n)); return e.isFile() && privateInput(e); });
 }
-const full = (v: unknown): boolean => v !== undefined && v !== null && v !== false &&
+// The text of a settings file (a byte order mark taken off), after its link check passed.
+function settingsText(home: string, path: string): string | undefined {
+  const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
+  if (!entry) return;
+  if (entry.size > MAX_FILE) throw new Error("Mission isolation refuses " + path + " over 16 MiB");
+  return readFileSync(join(home, path), "utf8").replace(/^\u{FEFF}/u, "");
+}
+const full = (v: unknown): boolean => v !== undefined && v !== null && v !== false && v !== "" &&
   !(typeof v === "object" && Object.keys(v as object).length === 0);
 function refuseKeys(home: string, path: string, keys: string[]) {
-  const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
-  if (!entry?.isFile()) return;
-  let data: Record<string, unknown>;
-  // A file the provider cannot read either adds nothing; the link checks still apply.
-  try { data = JSON.parse(readFileSync(join(home, path), "utf8")); } catch { return; }
-  if (!data || typeof data !== "object") return;
+  const text = settingsText(home, path);
+  if (text === undefined) return;
+  let data: unknown;
+  // An empty file adds nothing. A file that still does not parse is refused, so a
+  // provider that reads it more leniently cannot load what this check missed.
+  try { data = text.trim() === "" ? {} : JSON.parse(text); }
+  catch { throw new Error("Mission isolation cannot read " + path + ". Fix or remove it in the lead's private home."); }
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Mission isolation cannot read " + path + " as settings");
+  const d = data as Record<string, unknown>;
   for (const key of keys) {
     const [head, , tail] = key.split(".");
-    const values = tail ? Object.values((data[head!] ?? {}) as Record<string, Record<string, unknown>>).map((p) => p?.[tail]) : [data[key]];
+    const values = tail ? Object.values((d[head!] ?? {}) as Record<string, Record<string, unknown>>).map((p) => p?.[tail]) : [d[key]];
     if (values.some(full)) throw new Error("Mission isolation refuses " + key + " in " + path + ". Use Mission grants and rules.");
   }
 }
 
 // Check this fixed set for all providers, including wrappers and aliases.
+// Metadata first: no settings file is read until every link check has passed.
 function checkInputs(home: string) {
   // No provider writes these for itself in a fresh home. Each one can add
   // instructions, code, hooks or MCP servers that Mission never granted, and
@@ -122,23 +141,23 @@ function checkInputs(home: string) {
   if (folder && !(folder.isDirectory() && readdirSync(plugins).every((n) => n === "store" && onlyFiles(join(plugins, n))))) {
     throw new Error("Mission isolation requires .claude/plugins to hold only Claude's own store. Remove the plugins from the lead's private home.");
   }
-  // Providers write these files themselves, so check their content: a private
-  // copy must not name servers, plugins, hooks or instructions of its own.
-  for (const [path, keys] of GRANTING) refuseKeys(home, path, keys);
-  const codex = lstatSync(join(home, ".codex/config.toml"), { throwIfNoEntry: false });
-  if (codex?.isFile() && /^\s*(\[\s*mcp_servers\b|developer_instructions\s*=|experimental_instructions_file\s*=|model_instructions_file\s*=)/m.test(readFileSync(join(home, ".codex/config.toml"), "utf8"))) {
-    throw new Error("Mission isolation refuses .codex/config.toml with MCP servers or instructions of its own. Use Mission grants and rules.");
-  }
   for (const path of [".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands"]) {
     checkCollection(home, path);
   }
   for (const path of [
     ".codex/AGENTS.md", ".codex/AGENTS.override.md", ".codex/config.toml",
     ".claude/CLAUDE.md", ".claude/CLAUDE.local.md", ".claude/settings.json", ".claude/settings.local.json",
-    ".claude.json", ".claude/.claude.json",
+    ".claude.json", ".claude/.claude.json", ".pi/agent/settings.json",
   ]) {
     const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
     if (entry && !privateInput(entry)) throw new Error("Mission isolation requires a private regular file for " + path);
+  }
+  // Providers write these files themselves, so check their content: a private
+  // copy must not name servers, plugins, hooks or instructions of its own.
+  for (const [path, keys] of GRANTING) refuseKeys(home, path, keys);
+  const codex = settingsText(home, ".codex/config.toml");
+  if (codex !== undefined && CODEX_WORDS.test(codex)) {
+    throw new Error("Mission isolation refuses .codex/config.toml with MCP servers, instructions or notify of its own. Use Mission grants and rules.");
   }
 }
 
