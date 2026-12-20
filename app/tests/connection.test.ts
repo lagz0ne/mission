@@ -489,3 +489,19 @@ test("the socket opened: a stream still waiting out its retry gets 4 s more, so 
 
   await tab.close();
 });
+
+test("a socket that opens and is shut again every few seconds gets one grace for the outage, not one for each open", async () => {
+  const { tab, server, status, pass } = await joined();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  await server.close();
+  await pass(0);
+  socket(true);
+  await pass(3_000);
+  socket(true);
+  await pass(3_000);
+  socket(true);
+  await pass(1_000);
+  expect(status().kind).toBe("reconnecting");
+
+  await tab.close();
+});

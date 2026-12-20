@@ -83,6 +83,8 @@ type Facts = {
   shownFrom: number | null;
   /** The link counts its blip from no sooner than this: 4 s after the socket in use opened (socketEvent). */
   linkFrom: number;
+  /** The link outage (its linkSince) that already had its grace: one grace for each outage. */
+  graceFor: number | null;
 };
 
 /** A trouble the bar says, in order: offline, signed out, reconnecting, Paseo out of reach. */
@@ -109,6 +111,7 @@ const facts = data<Facts>({
     backAt: null,
     shownFrom: 0,
     linkFrom: 0,
+    graceFor: null,
   },
 });
 
@@ -196,14 +199,16 @@ const streamGrace = 4_000;
 /**
  * The socket in use opened: a stream that still waits out its retry (Tinker's 50 ms doubling to 5 s) gets streamGrace
  * more before its link fault counts, so Reconnecting shows no sooner than 6 s after the open. Only the blip moves: the
- * fault stays, and a stream that never comes back still shows (a hung server, a refused watch).
+ * fault stays, and a stream that never comes back still shows (a hung server, a refused watch). One grace for each
+ * outage: a socket that opens and is shut again every few seconds does not push it on and on.
  */
 const socketOpened = operation({
   label: "connection.socketOpened",
   depends: { facts: facts.controller },
   run: ({ facts }, { clock }) => {
     const was = facts.get();
-    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace });
+    if (was.linkSince !== null && was.graceFor === was.linkSince) return false;
+    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace, graceFor: was.linkSince });
     return true;
   },
 });
@@ -271,7 +276,7 @@ const pick = operation({
   depends: { facts, nextCheck },
   run: ({ facts: seen, nextCheck }, { input: cut }): Trouble => {
     const off = (seen.offSince ?? Infinity) <= cut;
-    const link = (seen.linkSince ?? Infinity) <= cut;
+    const link = Math.max(seen.linkSince ?? Infinity, seen.linkFrom) <= cut;
     if (off) return { kind: "offline", since: seen.linkSince };
     if (!link) return { kind: "paseo" };
     if (seen.probe === "out") return { kind: "signed-out" };
