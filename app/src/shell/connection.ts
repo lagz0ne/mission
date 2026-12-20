@@ -22,6 +22,9 @@ import { builds } from "./build";
  */
 export const linkLogKey = "mission.linkLog";
 
+/** A window event whose detail is one more row for the record: the socket's dial, open and close (cmds/browser.tsx). */
+export const linkNoteEvent = "mission:link-note";
+
 /** Adds one row to the record. Storage that is full, blocked or missing keeps no row, and the tab goes on. */
 const record = operation({
   label: "connection.record",
@@ -388,6 +391,8 @@ export const connection = capsule({
         note(now.kind === "reconnecting" ? `bar reconnecting, server ${now.server}` : `bar ${now.kind}`);
       };
       const stopBar = bar.watch(sayBar);
+      const fromSocket = (event: Event) => note(String(Reflect.get(event, "detail")));
+      globalThis.addEventListener(linkNoteEvent, fromSocket, { signal: closing });
       closing.addEventListener("abort", stopBar, { once: true });
       // the page hidden or shown: a row, and the bar counts from when it shows (setShown)
       const page = globalThis.document;

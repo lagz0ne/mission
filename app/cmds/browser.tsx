@@ -19,7 +19,7 @@ import { routeTree } from "@/routes";
 
 import "@/style.css";
 import { shell } from "@/shell";
-import { connection, workerProbe } from "@/shell/connection";
+import { connection, linkNoteEvent, workerProbe } from "@/shell/connection";
 import { stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
 import { lastChatKey } from "@/shell/state";
@@ -65,12 +65,21 @@ const app = createScope({
       socket: (url) => {
         const socket = new WebSocket(url);
         let opened = false;
+        // the tab's link record (src/shell/connection.ts, linkNoteEvent): each dial, its open and its close, timed
+        const began = Date.now();
+        const dial = `dial ${document.visibilityState === "hidden" ? "hidden" : "shown"}`;
+        window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: dial }));
 
         socket.addEventListener("open", () => {
           opened = true;
+          const open = `socket open +${Date.now() - began} ms`;
+          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: open }));
           if (wire.current === socket) handshakes.dispatchEvent(new Event("open"));
         });
-        socket.addEventListener("close", () => {
+        socket.addEventListener("close", (event) => {
+          const how = `${event.code}${event.reason ? ` ${event.reason}` : ""}`;
+          const shut = `socket closed ${how} +${Date.now() - began} ms${opened ? "" : ", never open"}`;
+          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: shut }));
           if (!opened && wire.current === socket) handshakes.dispatchEvent(new Event("failed"));
         });
 

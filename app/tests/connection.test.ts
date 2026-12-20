@@ -8,7 +8,7 @@ import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
 import { builds } from "@/shell/build";
-import { connection, linkLogKey, linkRounds, type Probe } from "@/shell/connection";
+import { connection, linkLogKey, linkNoteEvent, linkRounds, type Probe } from "@/shell/connection";
 
 import { wsClient, wsServer } from "./support/ws";
 
@@ -395,6 +395,7 @@ test("the tab keeps a record of its link: the drop, the bar's change, and off li
     await pass(2_000);
     expect(status().kind).toBe("reconnecting");
     goOffline();
+    globalThis.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: "dial shown" }));
     await pass(0);
 
     const rows: unknown = JSON.parse(kept.get(linkLogKey) ?? "[]");
@@ -403,7 +404,7 @@ test("the tab keeps a record of its link: the drop, the bar's change, and off li
       expect(Number.isNaN(Date.parse(at))).toBe(false);
       return what;
     });
-    expect(said).toEqual(["link down", "bar reconnecting, server unknown", "offline"]);
+    expect(said).toEqual(["link down", "bar reconnecting, server unknown", "offline", "dial shown"]);
 
     await tab.close();
   } finally {
