@@ -184,7 +184,7 @@ test("a private provider file that names its own servers, plugins, hooks or inst
       expect(() => f.open()).toThrow(key + " in " + path);
       rmSync(join(home, path));
     }
-    for (const line of ['["mcp_servers".x]', 'mcp_servers.x.command = "y"', "mcp_servers = { x = {} }", '"developer_instructions" = "y"', 'notify = ["x"]']) {
+    for (const line of ['["mcp_servers".x]', 'mcp_servers.x.command = "y"', "mcp_servers = { x = {} }", '"developer_instructions" = "y"', 'notify = ["x"]', "'notify' = [\"x\"]", "[hooks]"]) {
       writeFileSync(join(home, ".codex/config.toml"), line + "\n", { mode: 0o600 });
       expect(() => f.open()).toThrow(".codex/config.toml with MCP servers");
     }

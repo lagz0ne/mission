@@ -86,15 +86,23 @@ const GRANTING: [string, string[]][] = [
   [".pi/agent/settings.json", ["packages", "extensions", "skills", "prompts"]],
 ];
 // Codex config words that add servers, instructions or a program to run, outside a comment.
-const CODEX_WORDS = /^[^#\n]*\b(mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b|^\s*"?notify"?\s*=/m;
+const CODEX_WORDS = /^[^#\n]*\b(mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b|^\s*["']?notify["']?\s*=|^\s*\[\s*["']?hooks\b/m;
 // The most of one settings file read, and of Claude's own store listed.
 const MAX_FILE = 16 << 20, MAX_STORE = 8192;
 // A real folder of private regular files, with no folder or link inside.
 function onlyFiles(dir: string): boolean {
   const entry = lstatSync(dir, { throwIfNoEntry: false });
   if (!entry?.isDirectory()) return false;
-  const names = readdirSync(dir);
-  return names.length <= MAX_STORE && names.every((n) => { const e = lstatSync(join(dir, n)); return e.isFile() && privateInput(e); });
+  // Read names one by one, so a huge folder is refused without listing it all.
+  const names = opendirSync(dir);
+  try {
+    for (let n = 0, d = names.readSync(); d; d = names.readSync()) {
+      if (++n > MAX_STORE) return false;
+      const e = lstatSync(join(dir, d.name));
+      if (!e.isFile() || !privateInput(e)) return false;
+    }
+    return true;
+  } finally { names.closeSync(); }
 }
 // The text of a settings file (a byte order mark taken off), after its link check passed.
 function settingsText(home: string, path: string): string | undefined {
