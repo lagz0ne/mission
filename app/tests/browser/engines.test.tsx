@@ -95,6 +95,86 @@ test("a model served by two accounts is one row that names both", async () => {
   }
 });
 
+test("on a phone, a linked host's models fold, and a provider it cannot run folds away", async () => {
+  const snapshot = {
+    entries: [
+      {
+        provider: "claude",
+        label: "Claude",
+        status: "ready",
+        enabled: true,
+        source: "builtin",
+        models: [
+          { id: "opus", label: "Opus" },
+          { id: "haiku", label: "Haiku" },
+        ],
+      },
+      {
+        provider: "gemini",
+        label: "Gemini",
+        status: "unavailable",
+        enabled: true,
+        source: "builtin",
+      },
+    ],
+  };
+  const fake = fakeLink([], false, {
+    call: async (method, _args, server) =>
+      method === "listHosts"
+        ? { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] }
+        : method === "getLastServerInfoMessage"
+          ? { serverId: server ?? "home" }
+          : method === "getProvidersSnapshot"
+            ? snapshot
+            : (answers[method] ?? null),
+  });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <ModelsSection />
+          <ProfilesSection />
+        </ScopeProvider>,
+      ),
+    );
+
+    await expect.poll(() => host.querySelector("details[data-models='srv_box']")).not.toBeNull();
+    const fold = (id: string) =>
+      host.querySelector<HTMLDetailsElement>(`details[data-models='${id}']`)?.open;
+    expect(fold("home")).toBe(true);
+    expect(fold("srv_box")).toBe(false);
+    expect(host.querySelector("[data-models='srv_box'] summary")?.textContent).toBe("box2 models");
+
+    const far = "[data-host-accounts='srv_box']";
+    await expect
+      .poll(() => host.querySelector(`${far} details[data-inactive]`)?.textContent ?? "")
+      .toContain("Inactive providers (1)");
+    expect(
+      host.querySelector(`${far} details[data-inactive] [data-host-account='gemini']`),
+    ).not.toBeNull();
+    expect(
+      host.querySelector(`${far} details[data-inactive] [data-host-account='claude']`),
+    ).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("Defaults and Rolling show the mission config, with each account's room", async () => {
   const fake = fakeLink([], false, {
     call: async (method) =>

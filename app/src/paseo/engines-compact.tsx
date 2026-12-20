@@ -10,7 +10,7 @@ import { compactRows, saveCompact } from "./engines";
 // Engines > Auto compacting: for each Claude account, the window its sessions count and the % of it at which they
 // compact. Codex and the other harnesses keep their own settings; Paseo gives no way to set them for each account.
 
-const field = "h-8 w-24 min-w-0 rounded-md border bg-transparent px-2 text-sm";
+const field = "h-9 w-full min-w-0 rounded-md border bg-transparent px-2 text-sm";
 
 /** The section; a read that failed says why. */
 export function CompactSection() {
@@ -42,22 +42,24 @@ function CompactCard({ row }: { row: CompactRow }) {
   const save = useRun(saveCompact);
   const biggest = Math.max(0, ...row.models.map((model) => model.max ?? 0));
   const window = row.window ?? biggest;
+  const counted = row.models.length;
   return (
     <div data-compact-row={row.id}>
       <SettingsCard>
         <SettingsRow
           label={row.label}
-          hint={row.models
-            .map(
-              (model) => `${model.label} ${model.max ? Math.round(model.max / 1000) + "k" : "?"}`,
-            )
-            .join(", ")}
+          hint={
+            counted +
+            " model" +
+            (counted === 1 ? "" : "s") +
+            (biggest ? `, windows up to ${Math.round(biggest / 1000)}k` : "")
+          }
         >
           <CompactSaid row={row} />
         </SettingsRow>
         <form
           aria-label={"Compacting of " + row.id}
-          className="flex flex-wrap items-center justify-end gap-2 px-3 py-2"
+          className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 px-3 py-2"
           onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
@@ -70,7 +72,7 @@ function CompactCard({ row }: { row: CompactRow }) {
             });
           }}
         >
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
             Window (k tokens)
             <input
               name="window"
@@ -82,7 +84,7 @@ function CompactCard({ row }: { row: CompactRow }) {
               className={field}
             />
           </label>
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
             At %
             <input
               name="pct"
@@ -94,11 +96,13 @@ function CompactCard({ row }: { row: CompactRow }) {
               className={field}
             />
           </label>
-          <Said said={save.data} />
-          <Button type="submit" disabled={row.off || save.status === "pending"}>
+          <Button type="submit" className="h-9" disabled={row.off || save.status === "pending"}>
             {save.status === "pending" ? <Spinner /> : null}
             Set
           </Button>
+          <div className="col-span-3 empty:hidden">
+            <Said said={save.data} />
+          </div>
         </form>
       </SettingsCard>
     </div>

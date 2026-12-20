@@ -1,6 +1,7 @@
 import { useData } from "@tinkered/react";
+import { ChevronRight } from "lucide-react";
 
-import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { SettingsCard, SettingsSection } from "@/components/settings";
 
 import type { ModelRow } from "./account-contract";
 import { profileList } from "./profiles";
@@ -19,44 +20,58 @@ export function ModelsSection() {
       title="Models"
       info="Each model once, with the accounts that serve it. A star marks an account whose default it is."
     >
-      {groups.map((group) => (
-        <div key={group.id} data-models={group.id} className="flex flex-col gap-1">
-          {groups.length > 1 ? (
-            <h3 className="px-1 pt-1 text-xs text-muted-foreground">{group.name}</h3>
-          ) : null}
+      {groups.map((group, index) => (
+        // each host folds: four hosts of 25 models made a phone scroll 15 screens
+        <details key={group.id} data-models={group.id} open={index === 0} className="group/models">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1 font-medium">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3.5 transition-transform group-open/models:rotate-90"
+              />
+              {group.name}
+            </span>
+            <span className="tabular-nums">
+              {group.models.length} model{group.models.length === 1 ? "" : "s"}
+            </span>
+          </summary>
           <SettingsCard>
             {group.models.map((row) => (
               <Model key={row.id} row={row} />
             ))}
           </SettingsCard>
-        </div>
+        </details>
       ))}
     </SettingsSection>
   );
 }
 
-/** One model: its name, and a chip for each account that serves it. */
+/** One model: its name and id on one line, a chip for each account that serves it below. */
 function Model({ row }: { row: ModelRow }) {
   return (
-    <div data-model={row.id}>
-      <SettingsRow label={row.label} hint={row.label === row.id ? undefined : row.id}>
-        <span className="flex flex-wrap justify-end gap-1">
-          {row.accounts.map((one) => (
-            <span
-              key={one.id}
-              data-model-account={one.id}
-              title={one.ready ? undefined : "Not ready"}
-              className={
-                "rounded border px-1.5 py-0.5 text-xs " +
-                (one.ready ? "text-foreground" : "text-muted-foreground line-through")
-              }
-            >
-              {one.main ? "★ " : ""}
-              {one.label}
-            </span>
-          ))}
-        </span>
-      </SettingsRow>
+    <div data-model={row.id} className="flex flex-col gap-1 px-3 py-2">
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <span className="text-sm">{row.label}</span>
+        {row.label === row.id ? null : (
+          <span className="truncate text-xs text-muted-foreground">{row.id}</span>
+        )}
+      </div>
+      <span className="flex flex-wrap gap-1">
+        {row.accounts.map((one) => (
+          <span
+            key={one.id}
+            data-model-account={one.id}
+            title={one.ready ? undefined : "Not ready"}
+            className={
+              "rounded border px-1.5 py-0.5 text-xs " +
+              (one.ready ? "text-foreground" : "text-muted-foreground line-through")
+            }
+          >
+            {one.main ? "★ " : ""}
+            {one.label}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }

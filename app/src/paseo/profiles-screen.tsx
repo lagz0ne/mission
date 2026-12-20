@@ -8,6 +8,7 @@ import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlaceTitle } from "@/shell/top-bar";
 
 import type { AccountBook, AccountEntry } from "./account-contract";
@@ -44,14 +45,30 @@ export function EnginesScreen() {
       <PlaceTitle>
         <h1 className="flex items-center text-sm font-medium">Engines</h1>
       </PlaceTitle>
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
-        <div className="mx-auto flex max-w-2xl flex-col gap-4">
-          <ModelsSection />
-          <DefaultsSection />
-          <CompactSection />
-          <ProfilesSection />
+      {/* A phone shows one part at a time (the human, 12-20: one long page was impractical there). */}
+      <Tabs defaultValue="accounts" className="min-h-0 flex-1 gap-0">
+        <div className="border-b px-4 py-2 sm:px-6">
+          <TabsList className="mx-auto w-full max-w-2xl group-data-horizontal/tabs:h-10">
+            <TabsTrigger value="accounts">Accounts</TabsTrigger>
+            <TabsTrigger value="defaults">Defaults</TabsTrigger>
+            <TabsTrigger value="models">Models</TabsTrigger>
+          </TabsList>
         </div>
-      </div>
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
+          <div className="mx-auto max-w-2xl">
+            <TabsContent value="accounts" keepMounted className="flex flex-col gap-4">
+              <ProfilesSection />
+            </TabsContent>
+            <TabsContent value="defaults" keepMounted className="flex flex-col gap-4">
+              <DefaultsSection />
+              <CompactSection />
+            </TabsContent>
+            <TabsContent value="models" keepMounted className="flex flex-col gap-4">
+              <ModelsSection />
+            </TabsContent>
+          </div>
+        </div>
+      </Tabs>
     </>
   );
 }
@@ -327,6 +344,10 @@ function HostAccounts({ host }: { host: HostUsage }) {
 
   const ids = new Set(host.accounts.map((one) => one.id));
   const listed = () => host.book?.entries ?? [];
+  // a provider the host cannot run and no chat uses folds away, as on this server
+  const idle = (id: string) =>
+    listed().some((one) => one.id === id && one.status === "unavailable") &&
+    !rows.some((row) => row.provider === id);
   const extra = [
     ...new Set([
       ...listed()
@@ -343,6 +364,16 @@ function HostAccounts({ host }: { host: HostUsage }) {
     ]),
   ];
 
+  const all = [
+    ...host.accounts,
+    ...extra.map((id) => ({
+      id,
+      plan: "",
+      windows: [],
+      note: host.note ? "" : "Usage unavailable",
+    })),
+  ];
+
   return (
     <div data-host-accounts={host.serverId} className="contents">
       <h2 className="px-1 pt-2 text-xs font-medium text-muted-foreground">{host.name}</h2>
@@ -352,15 +383,42 @@ function HostAccounts({ host }: { host: HostUsage }) {
         </p>
         {host.note ? <p className="px-3 py-2 text-xs text-destructive">{host.note}</p> : null}
         {view?.out ? <p className="px-3 py-2 text-xs text-destructive">Host offline</p> : null}
-        {[
-          ...host.accounts,
-          ...extra.map((id) => ({
-            id,
-            plan: "",
-            windows: [],
-            note: host.note ? "" : "Usage unavailable",
-          })),
-        ].map((one) => (
+        {all
+          .filter((one) => !idle(one.id))
+          .map((one) => (
+            <AccountRow
+              key={one.id}
+              id={one.id}
+              book={host.book}
+              usage={one}
+              server={host.serverId}
+              rows={rows}
+            />
+          ))}
+        <HostInactive host={host} rows={rows} accounts={all.filter((one) => idle(one.id))} />
+      </SettingsCard>
+    </div>
+  );
+}
+
+/** A linked host's providers it cannot run, folded as on this server. */
+function HostInactive({
+  host,
+  rows,
+  accounts,
+}: {
+  host: HostUsage;
+  rows: readonly Agent[];
+  accounts: readonly (AccountUsage & { id: string })[];
+}) {
+  if (!accounts.length) return null;
+  return (
+    <details data-inactive>
+      <summary className="cursor-pointer px-3 py-2.5 text-sm text-muted-foreground">
+        Inactive providers ({accounts.length})
+      </summary>
+      <div className="divide-y border-t">
+        {accounts.map((one) => (
           <AccountRow
             key={one.id}
             id={one.id}
@@ -370,8 +428,8 @@ function HostAccounts({ host }: { host: HostUsage }) {
             rows={rows}
           />
         ))}
-      </SettingsCard>
-    </div>
+      </div>
+    </details>
   );
 }
 

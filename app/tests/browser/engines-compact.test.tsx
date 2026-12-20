@@ -67,7 +67,7 @@ test("an account on Claude Code's default; Set writes the window and %, and the 
     await expect
       .poll(() => host.querySelector("[data-compact-row=work]")?.textContent)
       .toContain("Claude Code's own default");
-    expect(host.textContent).toContain("Opus 1000k");
+    expect(host.textContent).toContain("1 model, windows up to 1000k");
 
     const form = host.querySelector<HTMLFormElement>("form[aria-label='Compacting of work']");
     const window = form?.querySelector<HTMLInputElement>("input[name=window]");
