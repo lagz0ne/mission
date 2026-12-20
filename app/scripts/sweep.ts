@@ -2363,6 +2363,9 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     }
 
     const seen: string[] = [];
+    // the steps between (profiles) leave Settings: the plugin links are only there
+    await page.goto(app + "/settings", { waitUntil: "load", timeout: 30000 });
+    await page.locator("[data-version]").waitFor({ state: "visible", timeout: 15000 });
     for (const href of pluginScreens) {
       const link = page.locator("a[href=" + JSON.stringify(href) + "]");
       await link.first().click();
