@@ -3,9 +3,11 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
+import type { EnginesRead } from "@/paseo/account-contract";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import { paseoApi } from "@/paseo/contract";
 import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
@@ -183,6 +185,20 @@ const handedTerm = operation({
   },
 });
 
+/** The mission config's defaults, as a test server answers them: one account to roll to. */
+const enginesSaid = operation({
+  label: "test.side.engines",
+  input: paseoApi["engines.read"].input,
+  run: (): EnginesRead => ({
+    kind: "read",
+    lead: { provider: "claude", model: "opus" },
+    mode: "auto",
+    thinking: "high",
+    ctxMax: 400_000,
+    rotation: { accounts: ["claude", "work"], switchAt: 95 },
+  }),
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -211,6 +227,7 @@ export function serverSide(fake: Link) {
           "profiles.pair": pairAccount,
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
+          "engines.read": enginesSaid,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

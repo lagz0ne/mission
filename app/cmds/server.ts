@@ -25,6 +25,7 @@ import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
+import { enginesRead } from "@/paseo/engines.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
@@ -230,6 +231,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.pair": pairAccount,
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
+          "engines.read": enginesRead,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

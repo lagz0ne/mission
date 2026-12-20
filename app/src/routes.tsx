@@ -426,6 +426,9 @@ const engines = createRoute({
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
+    void import("@/paseo/engines")
+      .then(({ readEngines }) => context.scope.run(readEngines, { input: {} }))
+      .catch(() => undefined);
   },
   component: EnginesScreen,
   pendingMs: 0,

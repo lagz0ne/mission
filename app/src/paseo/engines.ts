@@ -1,6 +1,8 @@
-import { operation } from "@tinkered/core";
+import { data, operation } from "@tinkered/core";
+import { z } from "zod/mini";
 
-import type { AccountEntry, ModelRow } from "./account-contract";
+import type { AccountEntry, EnginesRead, ModelRow } from "./account-contract";
+import { bridge } from "./bridge";
 
 // Engines (the human, 12-19: "models (as in same model across providers)"): one row for each model, with each account
 // that serves it. Two accounts on Claude give the same model ids, so a model they both serve is one row.
@@ -33,5 +35,25 @@ export const modelRows = operation({
     return [...rows.values()].sort(
       (a, b) => b.accounts.length - a.accounts.length || a.label.localeCompare(b.label),
     );
+  },
+});
+
+/** Engines > Defaults as last read; `loading` until the first read answers. */
+export const enginesDefaults = data<EnginesRead | { kind: "loading" }>({
+  label: "engines.defaults",
+  initial: { kind: "loading" },
+});
+
+/** Reads the defaults and the rolling from the mission config, through the server. */
+export const readEngines = operation({
+  label: "engines.defaults.read",
+  input: z.object({}),
+  depends: { read: bridge.api["engines.read"], set: enginesDefaults.controller },
+  run: async ({ read, set }) => {
+    const answer = await read
+      .run({ input: {} })
+      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
+    set.set(answer);
+    return answer;
   },
 });

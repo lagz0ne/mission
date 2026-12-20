@@ -5,6 +5,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import { readEngines } from "@/paseo/engines";
+import { DefaultsSection } from "@/paseo/engines-defaults";
 import { ModelsSection } from "@/paseo/engines-models";
 import { cli } from "@/paseo/profile-cli.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
@@ -86,6 +88,65 @@ test("a model served by two accounts is one row that names both", async () => {
     await expect.poll(() => accounts("opus")).toEqual(["Claude", "★ Claude (work)"]);
     expect(accounts("haiku")).toEqual(["Claude"]);
     expect(host.querySelectorAll("[data-model]")).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("Defaults and Rolling show the mission config, with each account's room", async () => {
+  const fake = fakeLink([], false, {
+    call: async (method) =>
+      method === "listProviderUsage"
+        ? {
+            providers: [
+              {
+                providerId: "claude",
+                displayName: "Claude",
+                status: "available",
+                planLabel: "Max",
+                windows: [
+                  { id: "weekly", label: "Weekly", usedPct: 97, resetsAt: "2026-12-21T07:00:00Z" },
+                ],
+              },
+            ],
+          }
+        : (answers[method] ?? null),
+  });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <DefaultsSection />
+          <ProfilesSection />
+        </ScopeProvider>,
+      ),
+    );
+    await live.run(readEngines, { input: {} });
+
+    await expect
+      .poll(() => host.querySelector("[data-defaults]")?.textContent)
+      .toContain("opus on Claude");
+    expect(host.querySelector("[data-defaults]")?.textContent).toContain("400k tokens");
+    await expect
+      .poll(() => host.querySelector("[data-roll='claude']")?.textContent)
+      .toContain("97% used · out");
+    expect(host.querySelector("[data-roll='work']")?.textContent).toContain("2. Claude (work)");
+    expect(host.querySelector("[data-rolling]")?.textContent).toContain("95% used");
   } finally {
     await act(async () => root.unmount());
     host.remove();

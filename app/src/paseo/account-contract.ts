@@ -18,6 +18,20 @@ export type ModelAccount = { id: string; label: string; ready: boolean; main: bo
 /** One model, with each account that serves it (Engines > Models). */
 export type ModelRow = { id: string; label: string; accounts: ModelAccount[] };
 
+/** Engines > Defaults: what the mission config says a new lead runs on, and its rolling (mission/account-auto-rotation). */
+export type EnginesRead =
+  | {
+      kind: "read";
+      lead: { provider: string; model: string };
+      mode: string;
+      thinking: string;
+      /** the context window of a lead, in tokens */
+      ctxMax: number;
+      /** the accounts a lead may move to, in order, and the used % at which one is out; null: no rolling */
+      rotation: { accounts: string[]; switchAt: number } | null;
+    }
+  | { kind: "failed"; error: string };
+
 export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };
 const id = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
 const target = { server: id, id };
