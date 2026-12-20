@@ -1,3 +1,4 @@
+import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
@@ -6,7 +7,7 @@ import { encodeKey, heldData, holdTerminal, routeKey, terminalHeld } from "@/pas
 // A terminal's keys, as Paseo's terminal routes them: the bytes a key sends, where a key press goes on a Mac and off
 // one, and Ctrl or Alt held from the phone's key bar for the next key, typed or tapped.
 
-const scope = await createScope({});
+const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] });
 
 const key = (input: { key: string; ctrl?: boolean; alt?: boolean; shift?: boolean; appCursor?: boolean }) =>
   scope.run(encodeKey, { input });

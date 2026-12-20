@@ -291,14 +291,14 @@ paseo.terminals.encodeKey exits{value} faults{} reads{} writes{} calls{paseo.ter
 paseo.terminals.first exits{gone,here,unknown} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.follow} uses{} tree{paseo.bridge.api/terminal.follow for(if && if ??) catch(?:)} own{9} depth{2} reach{1} weight{9}
 paseo.terminals.heard exits{value} faults{} reads{paseo.terminals.get} writes{paseo.terminals.set} calls{} uses{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
 paseo.terminals.heldData exits{value} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} tree{if ??(?:) &&(paseo.terminals.encodeKey) ??} own{3} depth{3} reach{4} weight{30}
-paseo.terminals.heldKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} tree{|| if paseo.terminals.encodeKey || || ?:} own{5} depth{3} reach{4} weight{32}
+paseo.terminals.heldKey exits{send,xterm} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} tree{|| if paseo.terminals.encodeKey || || ?:} own{5} depth{3} reach{4} weight{32}
 paseo.terminals.hold exits{value} faults{} reads{paseo.terminals.held.get} writes{paseo.terminals.held.set} calls{} uses{} tree{?? if ?: || if} own{4} depth{1} reach{0} weight{4}
 paseo.terminals.host exits{value} faults{} reads{paseo.live.farLeads.where,paseo.terminals.farTerms.get} writes{} calls{} uses{} tree{if .find if ?:} own{3} depth{1} reach{0} weight{3}
 paseo.terminals.hosts exits{value} faults{} reads{paseo.terminals.farTerms.get} writes{paseo.terminals.farTerms.set} calls{} uses{} tree{if .filter .map} own{1} depth{1} reach{0} weight{1}
 paseo.terminals.keyBytes exits{value} faults{} reads{} writes{} calls{paseo.terminals.ctrlSign} uses{} tree{&& if && if if if ?:(paseo.terminals.ctrlSign)} own{7} depth{2} reach{1} weight{12}
 paseo.terminals.kill exits{failed,killed} faults{?,decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{?,paseo.bridge.api/daemon.call,paseo.terminals.host,paseo.terminals.load} uses{} tree{paseo.terminals.host paseo.bridge.api/daemon.call if || if ? && if(paseo.terminals.load)} own{5} depth{3} reach{8} weight{45}
 paseo.terminals.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.terminals.get} writes{paseo.terminals.set} calls{paseo.bridge.api/daemon.call,paseo.terminals.ask,paseo.terminals.heard,paseo.terminals.hosts} uses{} tree{paseo.bridge.api/daemon.call ?: if(?:) ?? paseo.terminals.hosts .map ||(.some) if paseo.terminals.ask ?: paseo.terminals.heard} own{7} depth{2} reach{6} weight{19}
-paseo.terminals.macKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{} uses{} tree{fn(&&) ?:(?:(&& ?:)) ?:} own{9} depth{3} reach{0} weight{9}
+paseo.terminals.macKey exits{send,xterm} faults{} reads{} writes{} calls{} uses{} tree{fn(&&) ?:(?:(&& ?:)) ?:} own{9} depth{3} reach{0} weight{9}
 paseo.terminals.mark exits{value} faults{} reads{paseo.terminals.state.get} writes{paseo.terminals.state.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.terminals.new exits{failed,made} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} tree{paseo.bridge.api/daemon.call if if paseo.terminals.load} own{2} depth{2} reach{7} weight{21}
 paseo.terminals.pcKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{} uses{} tree{if if if(?:) if ?:} own{7} depth{2} reach{0} weight{7}
@@ -663,4 +663,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{192} lines{37159}
+outside tests files{192} lines{37160}

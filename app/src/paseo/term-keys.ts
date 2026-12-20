@@ -18,6 +18,9 @@ export type KeyRoute =
 /** Ctrl or Alt, held from the key bar for the next key. */
 export type Held = { ctrl: boolean; alt: boolean };
 
+/** A key that is xterm's or bytes to send: what a held key or a Mac's edit key can be. */
+type KeyOrBytes = Extract<KeyRoute, { kind: "xterm" | "send" }>;
+
 const none: Held = { ctrl: false, alt: false };
 
 // the keys a CSI sequence ends with, the ones "~" ends, and the ones with a byte of their own
@@ -157,7 +160,7 @@ export const heldKey = operation({
   label: "paseo.terminals.heldKey",
   input: event,
   depends: { encodeKey },
-  run: ({ encodeKey }, { input }): KeyRoute => {
+  run: ({ encodeKey }, { input }): KeyOrBytes => {
     // ⌘ with what is held is the browser's (⌘V on an iPad pastes): what is held waits
     if (lone.has(input.key) || input.meta) return { kind: "xterm" };
 
@@ -178,7 +181,7 @@ export const heldKey = operation({
 export const macKey = operation({
   label: "paseo.terminals.macKey",
   input: event,
-  run: (_, { input }): KeyRoute => {
+  run: (_, { input }): KeyOrBytes => {
     const only = (one: boolean) =>
       one && [input.ctrl, input.alt, input.meta, input.shift].filter(Boolean).length === 1;
     const data = only(input.meta)
