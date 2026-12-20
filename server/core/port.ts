@@ -37,7 +37,7 @@ export interface RunRequest {
   workspace: string;
   /** <provider>/<model> */
   provider: string;
-  mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string;
+  mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string;
 }
 /** "ls": what "paseo ls -g" and "paseo workspace ls" show: not archived, not in the background; agents the newest first.
  *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */

@@ -7,6 +7,7 @@ import { capsule, createScope, operation } from "@tinkered/core";
 
 import { type Limit, pickAccount, planMoves, planResumes, turnLimits } from "../../src/mission/accounts.ts";
 import { cfg } from "../../src/mission/deps.ts";
+import { rotationOf } from "../../server/core/config.ts";
 import { keepAccounts } from "../../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 
@@ -379,4 +380,25 @@ test("rotation turned off in the file: the keeper clears the account waits it wr
   await k.look();
   expect(waits.at(-1)).toEqual({});
   expect(waits).toHaveLength(2);
+});
+
+test("every rolling account out: a fallback that is not out, on its own defaults; none: the lead waits", async () => {
+  const usage = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
+  expect(await picked({ ...rot, fallback: ["codex"] }, usage)).toEqual({ provider: "codex", why: "", fallback: true });
+  const tired = [...usage.slice(0, 3), used("codex", [99, at(5)])];
+  expect((await picked({ ...rot, fallback: ["codex"] }, tired)).why).toContain("every account is out");
+});
+
+test("a lead whose rolling is all out moves to the fallback with no model, mode or thinking of its own", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const usage = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
+  const got = await live.run(p.moves, { input: { leads: [lead("eeeeeee-1", "claude", "running")], usage, now: NOW } });
+  await live.close();
+  expect(got.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["codex", null, null, null]]);
+});
+
+test("the config's fallback: strings only, and an account of the rotation is no fallback", () => {
+  expect(rotationOf({ accounts: ["a", "b"], fallback: ["b", "c", 3, ""] })).toEqual({ rotation: { accounts: ["a", "b"], switchAt: 95, fallback: ["c"] } });
+  expect(rotationOf({ accounts: ["a"], fallback: "c" })).toEqual({ rotation: { accounts: ["a"], switchAt: 95 } });
 });

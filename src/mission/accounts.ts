@@ -101,7 +101,7 @@ export interface AccountRoom { id: string; out: boolean; room: number | null; ba
 export const accountRooms = operation({
   label: "account.rooms",
   depends: { cfg },
-  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): AccountRoom[] => {
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids?: string[] }>): AccountRoom[] => {
     const rot = d.cfg.rotation;
     if (!rot) return [];
 
@@ -121,7 +121,8 @@ export const accountRooms = operation({
     };
     // a turn that stopped on the usage limit: out until its reset, also when the daemon says nothing of the account
     // have: the accounts the daemon has (a host has only some of them); none said: all
-    return rot.accounts.filter((id) => !input.have || input.have.includes(id)).map((id) => {
+    // ids: other accounts to judge the same way (the fallback); none: the rotation's
+    return (input.ids ?? rot.accounts).filter((id) => !input.have || input.have.includes(id)).map((id) => {
       const r = room(id);
       const hit = Math.max(0, ...(input.limits ?? []).filter((l) => l.id === id && l.until > input.now).map((l) => l.until));
       if (hit === 0) return r;
@@ -138,8 +139,8 @@ export const accountRooms = operation({
  */
 export const pickAccount = operation({
   label: "account.pick",
-  depends: { accountRooms },
-  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): { provider: string; why: string } => {
+  depends: { accountRooms, cfg },
+  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): { provider: string; why: string; fallback?: true } => {
     const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     if (rooms.length === 0) return { provider: input.lead, why: "" };
 
@@ -157,6 +158,12 @@ export const pickAccount = operation({
     const slash = input.lead.indexOf("/");
     const provider = best.r.id + (slash === -1 ? "" : input.lead.slice(slash));
     if (!best.r.out) return { provider, why: "" };
+
+    // every account out: the first fallback that is not, on its own default model (the lead's model is another account's)
+    const fallback = d.cfg.rotation?.fallback ?? [];
+    const spare = fallback.length === 0 ? undefined
+      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } }).find((r) => !r.out);
+    if (spare) return { provider: spare.id, why: "", fallback: true };
 
     return {
       provider,
@@ -194,6 +201,8 @@ export const planMoves = operation({
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
+      // a fallback is another account, maybe another harness: its own defaults, not the lead's model, mode and thinking
+      if (picked.fallback) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode: null, thinking: null, text }];
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },

@@ -29,7 +29,7 @@ export interface Config {
   /** the projects set to false in "worktrees": a new mission there works in the project folder (new-new) */
   mainOnly?: string[];
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
-  rotation?: { accounts: string[]; switchAt: number };
+  rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
@@ -41,14 +41,17 @@ export const configPath = (env: Record<string, string | undefined> = process.env
 
 const tilde = (p: string, home: string): string => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
 
-/** "rotation": { "accounts": [<provider id>, ...], "switchAt": <used %, 95 when not given> }. No accounts: no rotation. */
-export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switchAt: number } } {
+/** "rotation": { "accounts": [<provider id>, ...], "switchAt": <used %, 95 when not given>, "fallback": [<provider id>, ...] }.
+ *  No accounts: no rotation. */
+export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switchAt: number; fallback?: string[] } } {
   if (typeof v !== "object" || v === null) return {};
-  const r = v as { accounts?: unknown; switchAt?: unknown };
+  const r = v as { accounts?: unknown; switchAt?: unknown; fallback?: unknown };
   const accounts = Array.isArray(r.accounts) ? r.accounts.filter((a): a is string => typeof a === "string" && a !== "") : [];
   if (accounts.length === 0) return {};
   const at = Number(r.switchAt ?? 95);
-  return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95 } };
+  // a fallback account that is in the rotation too is no fallback: it is judged with the others
+  const fallback = Array.isArray(r.fallback) ? r.fallback.filter((a): a is string => typeof a === "string" && a !== "" && !accounts.includes(a)) : [];
+  return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95, ...(fallback.length ? { fallback } : {}) } };
 }
 
 /** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */

@@ -229,7 +229,9 @@ export const spawnLead = operation({
     const usage = c.rotation && P.usage ? await P.usage().catch(() => null) : null;
     const account = d.pickAccount.run({ input: { lead: c.lead, usage, now: clock.currentTimeMillis() } });
     if (account.why !== "") h.err(`mission: ${account.why}\n`);
-    try { id = await P.run({ workspace: w, provider: account.provider, mode: c.mode, thinking: m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
+    // a fallback is another account, maybe another harness: it starts on its own defaults
+    if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
+    try { id = await P.run({ workspace: w, provider: account.provider, mode: account.fallback ? undefined : c.mode, thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
@@ -512,6 +514,7 @@ export const hostStart = operation({
       // the account with the most room there, when the config has a rotation: that host's accounts, its usage, and the
       // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
       let provider = c.lead;
+      let fallback = false;
       if (c.rotation) {
         // a read that fails is said; with no list of the host's accounts the pick could name one it does not have: the
         // config's lead then, as before
@@ -528,12 +531,14 @@ export const hostStart = operation({
         if (T && have?.length) {
           const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have } });
           if (account.why !== "") h.err(`mission: ${account.why}\n`);
+          if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
           provider = account.provider;
+          fallback = account.fallback === true;
         }
       }
       made = plan.agentId;
       let id = "";
-      try { id = await P.run({ workspace: w, provider, mode: c.mode, thinking: c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
+      try { id = await P.run({ workspace: w, provider, mode: fallback ? undefined : c.mode, thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it

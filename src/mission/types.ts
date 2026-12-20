@@ -162,7 +162,8 @@ export interface PortSchedule { id: string; name: string | null; cadence: string
  *  HTTP through the tunnel with its token (server/host-start.ts). */
 export type LeadMcp = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
 export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, LeadMcp>; dropped?: boolean }
-export interface RunRequest { workspace: string; provider: string; mode: string; thinking: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
+/** mode, thinking: none on a fallback account, which starts on its own defaults (another harness may have other words) */
+export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
 export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }
@@ -171,7 +172,9 @@ export interface WorktreeRequest { repo: string; branch: string; base: string; f
 export interface PortTerminal { id: string; name: string; workspaceId: string; cwd: string; createdAt: string }
 export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
 /** "rotation" in the config: accounts are Paseo provider ids (claude, or a profile built on it with its own sign-in) */
-export interface Rotation { accounts: string[]; switchAt: number }
+/** fallback: the accounts a lead goes to, in order, when every account of the rotation is out (Engines; the human,
+ *  12-19: "fallbacks"); a lead there runs on that account's own default model */
+export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */
 export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
