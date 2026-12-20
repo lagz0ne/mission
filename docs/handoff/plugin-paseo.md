@@ -453,7 +453,7 @@ The older terminal path still handles checks outside a linked call, including ma
    B's server id. A Mission installation that serves its own home checkout logs to its own ledger dir.
 
 ## Waiting on the human
-- Pi MCP check on main at 707ef43. No deployment. The call log waits for a ship yes.
+- Pi MCP check on main at 707ef43 and the call log at 1d523e7. No deployment.
 - Keep live changes for ask-switch.
 
 ## Traps
